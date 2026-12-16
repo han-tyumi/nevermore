@@ -16,7 +16,7 @@ It's an early test, and it only runs on Windows.
 
 F13 and F14 are for a controller's back buttons, which can usually be set to act as those keys.
 Open your inventory, point at something you're wearing, and press one to have it remembered.
-When your gear looks different from last time, the card lists what to point at. With nothing
+When your gear looks different from last time, the slots to point at are outlined. With nothing
 pointed at, it shows your level, free bag squares and orbs.
 
 F13 and F14 only read the screen, once per press. The copy shortcuts send the game one Ctrl+C,

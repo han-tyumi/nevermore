@@ -1,9 +1,9 @@
-//! The card's window on Windows: on top, see-through to clicks, and never focused.
+//! The card and the outlines on Windows: on top, see-through to clicks, and never focused.
 const std = @import("std");
 
 const Handle = ?*anyopaque;
 const Point = extern struct { x: i32, y: i32 };
-const Rect = extern struct { left: i32, top: i32, right: i32, bottom: i32 };
+pub const Rect = extern struct { left: i32, top: i32, right: i32, bottom: i32 };
 const Message = extern struct { window: Handle, id: u32, w: usize, l: isize, time: u32, point: Point };
 const PaintInfo = extern struct { canvas: Handle, erase: i32, area: Rect, restore: i32, update: i32, reserved: [32]u8 };
 const WindowProcedure = *const fn (Handle, u32, usize, isize) callconv(.winapi) isize;
@@ -54,6 +54,9 @@ extern "user32" fn BeginPaint(Handle, *PaintInfo) callconv(.winapi) Handle;
 extern "user32" fn EndPaint(Handle, *const PaintInfo) callconv(.winapi) i32;
 extern "user32" fn FillRect(Handle, *const Rect, Handle) callconv(.winapi) i32;
 extern "user32" fn DrawTextW(Handle, [*]const u16, i32, *Rect, u32) callconv(.winapi) i32;
+extern "user32" fn SetWindowRgn(Handle, Handle, i32) callconv(.winapi) i32;
+extern "gdi32" fn CombineRgn(Handle, Handle, Handle, i32) callconv(.winapi) i32;
+extern "gdi32" fn CreateRectRgn(i32, i32, i32, i32) callconv(.winapi) Handle;
 extern "gdi32" fn CreateSolidBrush(u32) callconv(.winapi) Handle;
 extern "gdi32" fn CreateFontW(i32, i32, i32, i32, i32, u32, u32, u32, u32, u32, u32, u32, u32, [*:0]const u16) callconv(.winapi) Handle;
 extern "gdi32" fn SelectObject(Handle, Handle) callconv(.winapi) Handle;
@@ -85,14 +88,18 @@ const width = 340;
 const margin = 24;
 const padding = 16;
 const line_gap = 5;
+const outline_thickness = 3;
 
 const LineStyle = struct { color: u32, size: u32, bold: bool };
 const Line = struct { text: []const u16, style: LineStyle };
+const Outline = struct { area: Rect, color: u32 };
 const CardStyle = struct { background: u32, border: u32, seconds: u32 };
 
 var handle: Handle = null;
+var outline_handle: Handle = null;
 var card_memory: std.heap.ArenaAllocator = undefined;
 var lines: std.ArrayList(Line) = .empty;
+var outlines: std.ArrayList(Outline) = .empty;
 var card_background: u32 = 0;
 
 pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
@@ -107,9 +114,11 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
 
     const wide_title = try std.unicode.utf8ToUtf16LeAllocZ(allocator, title);
     defer allocator.free(wide_title);
-    const extended_style = layered | click_through | topmost | tool_window | no_activate;
-    handle = CreateWindowExW(extended_style, class_name, wide_title, popup, 0, 0, width, width, null, null, instance, null) orelse return error.WindowNotCreated;
-    _ = SetLayeredWindowAttributes(handle, 0, opacity, 0x2);
+    for ([_]*Handle{ &handle, &outline_handle }) |created| {
+        const extended_style = layered | click_through | topmost | tool_window | no_activate;
+        created.* = CreateWindowExW(extended_style, class_name, wide_title, popup, 0, 0, width, width, null, null, instance, null) orelse return error.WindowNotCreated;
+        _ = SetLayeredWindowAttributes(created.*, 0, opacity, 0x2);
+    }
 
     const corner_attribute = 33;
     const rounded: u32 = 2;
@@ -119,6 +128,7 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
 pub fn close() void {
     if (handle == null) return;
     _ = DestroyWindow(handle);
+    _ = DestroyWindow(outline_handle);
     handle = null;
     card_memory.deinit();
 }
@@ -132,10 +142,11 @@ pub fn registerShortcut(id: u32, modifiers: u32, key: u32) bool {
     return RegisterHotKey(handle, @intCast(id), modifiers | no_repeat, key) != 0;
 }
 
-/// Takes the card off the screen at once, so it can't cover what's being read.
+/// Takes everything off the screen at once, so it can't cover what's being read.
 pub fn hide() void {
     _ = KillTimer(handle, hide_timer);
     _ = ShowWindow(handle, 0);
+    _ = ShowWindow(outline_handle, 0);
     _ = DwmFlush();
 }
 
@@ -165,14 +176,19 @@ pub fn clipboardText(allocator: std.mem.Allocator) ![]u8 {
     return std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.span(text));
 }
 
-pub fn clearLines() void {
+pub fn clear() void {
     lines = .empty;
+    outlines = .empty;
     _ = card_memory.reset(.retain_capacity);
 }
 
 pub fn addLine(text: []const u8, style: LineStyle) !void {
     const memory = card_memory.allocator();
     try lines.append(memory, .{ .text = try std.unicode.utf8ToUtf16LeAlloc(memory, text), .style = style });
+}
+
+pub fn addOutline(outline: Outline) !void {
+    try outlines.append(card_memory.allocator(), outline);
 }
 
 pub fn show(style: CardStyle) void {
@@ -188,12 +204,81 @@ pub fn show(style: CardStyle) void {
     var work_area: Rect = undefined;
     const get_work_area = 0x30;
     _ = SystemParametersInfoW(get_work_area, 0, &work_area, 0);
+    const top = work_area.top + scaled(margin);
+    const corner: Rect = .{ .left = work_area.right - scaled(width + margin), .top = top, .right = work_area.right - scaled(margin), .bottom = top + height };
+    place(handle, besideOutlines(corner, work_area));
+    showOutlines();
+    _ = SetTimer(handle, hide_timer, style.seconds * 1000, null);
+}
+
+/// Moves the card left of every outline if it would cover one.
+fn besideOutlines(card: Rect, work_area: Rect) Rect {
+    var leftmost = card.right;
+    var covers_one = false;
+    for (outlines.items) |outline| {
+        leftmost = @min(leftmost, outline.area.left);
+        covers_one = covers_one or overlaps(card, outline.area);
+    }
+    if (!covers_one) return card;
+    const left = @max(work_area.left, leftmost - scaled(width + margin));
+    return .{ .left = left, .top = card.top, .right = left + scaled(width), .bottom = card.bottom };
+}
+
+fn overlaps(one: Rect, other: Rect) bool {
+    return one.left < other.right and other.left < one.right and one.top < other.bottom and other.top < one.bottom;
+}
+
+/// The outlines share a window that's cut to their shape, so there's nothing between them.
+fn showOutlines() void {
+    if (outlines.items.len == 0) {
+        _ = ShowWindow(outline_handle, 0);
+        return;
+    }
+    const bounds = outlineBounds();
+    const shape = CreateRectRgn(0, 0, 0, 0);
+    for (outlines.items) |outline| {
+        const area = within(bounds, outline.area);
+        const thickness = scaled(outline_thickness);
+        const ring = CreateRectRgn(area.left, area.top, area.right, area.bottom);
+        defer _ = DeleteObject(ring);
+        const hole = CreateRectRgn(area.left + thickness, area.top + thickness, area.right - thickness, area.bottom - thickness);
+        defer _ = DeleteObject(hole);
+        const join = 2;
+        const cut_out = 4;
+        _ = CombineRgn(ring, ring, hole, cut_out);
+        _ = CombineRgn(shape, shape, ring, join);
+    }
+
+    // Windows frees the shape once it's in use.
+    if (SetWindowRgn(outline_handle, shape, 0) == 0) _ = DeleteObject(shape);
+    place(outline_handle, bounds);
+}
+
+fn outlineBounds() Rect {
+    var bounds = outlines.items[0].area;
+    for (outlines.items[1..]) |outline| {
+        bounds = .{
+            .left = @min(bounds.left, outline.area.left),
+            .top = @min(bounds.top, outline.area.top),
+            .right = @max(bounds.right, outline.area.right),
+            .bottom = @max(bounds.bottom, outline.area.bottom),
+        };
+    }
+    return bounds;
+}
+
+/// Measures an area from the top left corner of another.
+fn within(bounds: Rect, area: Rect) Rect {
+    return .{ .left = area.left - bounds.left, .top = area.top - bounds.top, .right = area.right - bounds.left, .bottom = area.bottom - bounds.top };
+}
+
+/// Shows a window somewhere, newly drawn.
+fn place(window: Handle, area: Rect) void {
     const always_on_top = -1;
     const no_activate_and_show = 0x10 | 0x40;
-    _ = SetWindowPos(handle, always_on_top, work_area.right - scaled(width + margin), work_area.top + scaled(margin), scaled(width), height, no_activate_and_show);
-    _ = InvalidateRect(handle, null, 0);
-    _ = UpdateWindow(handle);
-    _ = SetTimer(handle, hide_timer, style.seconds * 1000, null);
+    _ = SetWindowPos(window, always_on_top, area.left, area.top, area.right - area.left, area.bottom - area.top, no_activate_and_show);
+    _ = InvalidateRect(window, null, 0);
+    _ = UpdateWindow(window);
 }
 
 fn handleMessage(window: Handle, message: u32, w: usize, l: isize) callconv(.winapi) isize {
@@ -202,12 +287,7 @@ fn handleMessage(window: Handle, message: u32, w: usize, l: isize) callconv(.win
             var info: PaintInfo = undefined;
             const canvas = BeginPaint(window, &info);
             defer _ = EndPaint(window, &info);
-            var area: Rect = undefined;
-            _ = GetClientRect(window, &area);
-            const brush = CreateSolidBrush(windowsColor(card_background));
-            defer _ = DeleteObject(brush);
-            _ = FillRect(canvas, &area, brush);
-            _ = layOut(canvas, .draw);
+            if (window == outline_handle) drawOutlines(canvas) else drawCard(canvas);
             return 0;
         },
         wm_erase_background => return 1,
@@ -221,6 +301,25 @@ fn handleMessage(window: Handle, message: u32, w: usize, l: isize) callconv(.win
         },
         else => return DefWindowProcW(window, message, w, l),
     }
+}
+
+fn drawOutlines(canvas: Handle) void {
+    if (outlines.items.len == 0) return;
+    const bounds = outlineBounds();
+    for (outlines.items) |outline| fill(canvas, within(bounds, outline.area), outline.color);
+}
+
+fn drawCard(canvas: Handle) void {
+    var area: Rect = undefined;
+    _ = GetClientRect(handle, &area);
+    fill(canvas, area, card_background);
+    _ = layOut(canvas, .draw);
+}
+
+fn fill(canvas: Handle, area: Rect, color: u32) void {
+    const brush = CreateSolidBrush(windowsColor(color));
+    defer _ = DeleteObject(brush);
+    _ = FillRect(canvas, &area, brush);
 }
 
 /// Places the lines from top to bottom, wrapping long ones, and returns the card's height.

@@ -96,7 +96,7 @@ look! = |{ profile, saved }, width, lines| {
 	shows_gear = Gear.is_shown(lines, width)
 	slots = if (shows_gear) Gear.visible_slots(width, Tooltip.covered_areas(lines)) else []
 	var $seen = []
-	for { slot, area } in slots {
+	for { slot, area, .. } in slots {
 		$seen = $seen.append({ slot, picture: Overlay.colors_in!(area, Gear.grid) })
 	}
 	seen = if (tooltips.pointed_at == Err(NoTooltip)) $seen else Gear.without_empty($seen)
@@ -110,7 +110,8 @@ look! = |{ profile, saved }, width, lines| {
 		(Ok(text), Ok(orb)) => crafting_card(text, orb, profile)
 		(Ok(text), Err(NotCrafting)) => item_card(model, text, { newly_worn: model.saved.worn != saved.worn and tooltips.worn == tooltips.pointed_at })
 	}
-	{ model, card: Ok(add_line(shown, reminder(synced.unsure_of))) }
+	unsure_frames = slots.keep_if(|{ slot, .. }| synced.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
+	{ model, card: Ok(point_out(shown, unsure_frames)) }
 }
 
 ## Saves what changed, along with the level and any stack of orbs that was just read.
@@ -165,12 +166,18 @@ status_card = |{ level, orbs, .. }, free_squares, is_up_to_date| {
 	])
 }
 
-reminder : List(Str) -> Overlay.Line
-reminder = |unsure_of| {
-	names = unsure_of->Str.join_with(", ")
-	text = if (unsure_of.is_empty()) "" else "Point at these so I can update them: ${names}."
-	{ text, color: warning_color, size: 14, bold: True }
-}
+## Outlines the gear that needs to be pointed at.
+point_out : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
+point_out = |shown, frames|
+	if frames.is_empty() {
+		shown
+	} else {
+		{
+			..shown,
+			lines: shown.lines.append({ text: "Point at the outlined gear so I can update it.", color: warning_color, size: 14, bold: True }),
+			outlines: frames.map(|area| { area, color: warning_color }),
+		}
+	}
 
 ## The game logs lines such as ": Someone (Witch) is now level 8".
 current_level! : U64 => U64
@@ -226,10 +233,7 @@ message_card : Str, Str -> Overlay.Card
 message_card = |title, detail| card([{ text: title, color: plain, size: 18, bold: True }, body(detail, muted)])
 
 card : List(Overlay.Line) -> Overlay.Card
-card = |lines| { lines: lines.drop_if(|line| line.text.is_empty()), background: 0x17060a, border: 0x6b2a38, seconds: 8 }
-
-add_line : Overlay.Card, Overlay.Line -> Overlay.Card
-add_line = |shown, line| if (line.text.is_empty()) shown else { ..shown, lines: shown.lines.append(line) }
+card = |lines| { lines: lines.drop_if(|line| line.text.is_empty()), outlines: [], background: 0x17060a, border: 0x6b2a38, seconds: 8 }
 
 body : Str, U32 -> Overlay.Line
 body = |text, color| { text, color, size: 14, bold: False }

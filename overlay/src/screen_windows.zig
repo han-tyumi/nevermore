@@ -1,11 +1,11 @@
 //! Reads the text shown in a window, with the text recognition built into Windows.
 const std = @import("std");
+const Rect = @import("window_windows.zig").Rect;
 
 const Allocator = std.mem.Allocator;
 const Handle = ?*anyopaque;
 const Object = *anyopaque;
 const Point = extern struct { x: i32, y: i32 };
-const Rect = extern struct { left: i32, top: i32, right: i32, bottom: i32 };
 const Box = extern struct { left: f32, top: f32, width: f32, height: f32 };
 const Guid = extern struct { first: u32, second: u16, third: u16, rest: [8]u8 };
 
@@ -59,6 +59,9 @@ pub const Picture = struct {
     pixels: []const [4]u8,
     width: usize,
 
+    /// Where it was on the screen.
+    source: Rect,
+
     pub fn of(window: Handle) !Picture {
         var area: Rect = undefined;
         var corner: Point = .{ .x = 0, .y = 0 };
@@ -88,7 +91,20 @@ pub const Picture = struct {
         _ = SetStretchBltMode(canvas, smooth);
         if (StretchBlt(canvas, 0, 0, width, height, source, area.left, area.top, source_width, source_height, copy_pixels) == 0) return error.CaptureFailed;
         _ = GdiFlush();
-        return .{ .canvas = canvas, .bitmap = bitmap, .previous = previous, .pixels = pixels.?[0..@intCast(width * height)], .width = @intCast(width) };
+        return .{ .canvas = canvas, .bitmap = bitmap, .previous = previous, .pixels = pixels.?[0..@intCast(width * height)], .width = @intCast(width), .source = area };
+    }
+
+    /// Finds part of the picture on the screen it was taken from.
+    pub fn onScreen(picture: Picture, area: Area) Rect {
+        const source = picture.source;
+        const source_width = source.right - source.left;
+        const width: i32 = @intCast(picture.width);
+        return .{
+            .left = source.left + @divTrunc(@as(i32, @intCast(area.left)) * source_width, width),
+            .top = source.top + @divTrunc(@as(i32, @intCast(area.top)) * source_width, width),
+            .right = source.left + @divTrunc(@as(i32, @intCast(area.right)) * source_width, width),
+            .bottom = source.top + @divTrunc(@as(i32, @intCast(area.bottom)) * source_width, width),
+        };
     }
 
     pub fn free(picture: Picture) void {
@@ -394,4 +410,10 @@ test "reads nothing from an empty picture" {
     const lines = try picture.read(std.testing.allocator);
     defer freeLines(std.testing.allocator, lines);
     try std.testing.expectEqual(0, lines.len);
+}
+
+test "finds part of a picture on the screen it came from" {
+    const picture: Picture = .{ .canvas = null, .bitmap = null, .previous = null, .pixels = &.{}, .width = 5120, .source = .{ .left = 100, .top = 50, .right = 2660, .bottom = 1650 } };
+    const expected: Rect = .{ .left = 2028, .top = 711, .right = 2190, .bottom = 803 };
+    try std.testing.expectEqual(expected, picture.onScreen(.{ .left = 3856, .top = 1323, .right = 4180, .bottom = 1507 }));
 }

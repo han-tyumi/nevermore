@@ -8,7 +8,11 @@ Overlay := [].{
 	## Colours are written as 0xRRGGBB, and sizes in pixels at 100% display scaling.
 	Line : { text : Str, color : U32, size : U32, bold : Bool }
 
-	Card : { lines : List(Line), background : U32, border : U32, seconds : U32 }
+	## A box drawn around part of what `read_screen!` just saw, for as long as the card shows.
+	Outline : { area : ScreenArea, color : U32 }
+
+	## The card moves aside when it would cover an outline.
+	Card : { lines : List(Line), outlines : List(Outline), background : U32, border : U32, seconds : U32 }
 
 	## Makes a model, then waits for shortcuts such as "Ctrl+Alt+D", passing each one's
 	## message to `update!`.

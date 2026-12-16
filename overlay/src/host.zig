@@ -1,4 +1,4 @@
-//! Runs a Roc overlay app: gives it memory, a log, the clipboard, shortcuts and a card to draw.
+//! Runs a Roc overlay app: gives it memory, a log, the clipboard, shortcuts, and a card and outlines to draw.
 const std = @import("std");
 const builtin = @import("builtin");
 const abi = @import("roc_platform_abi.zig");
@@ -175,9 +175,15 @@ fn nextShortcut() callconv(.c) abi.HostNext_shortcutResult {
 
 fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
     defer card.decref(&roc_host);
-    window.clearLines();
+    window.clear();
     for (card.lines.items()) |*line| {
         window.addLine(line.text.asSlice(), .{ .color = line.color, .size = line.size, .bold = line.bold }) catch break;
+    }
+    if (last_picture) |picture| {
+        for (card.outlines.items()) |outline| {
+            const area: screen.Area = .{ .left = outline.area.left, .top = outline.area.top, .right = outline.area.right, .bottom = outline.area.bottom };
+            window.addOutline(.{ .area = picture.onScreen(area), .color = outline.color }) catch break;
+        }
     }
     window.show(.{ .background = card.background, .border = card.border, .seconds = card.seconds });
 }

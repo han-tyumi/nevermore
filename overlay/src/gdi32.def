@@ -1,8 +1,10 @@
 LIBRARY gdi32.dll
 EXPORTS
+    CombineRgn
     CreateCompatibleDC
     CreateDIBSection
     CreateFontW
+    CreateRectRgn
     CreateSolidBrush
     DeleteDC
     DeleteObject
