@@ -4,6 +4,7 @@ import Cards
 import Gear
 import Item
 import Kind
+import Next
 import Panel
 import Stash
 import Tooltip
@@ -82,36 +83,70 @@ Judge := [].{
 		checked = Bag.sync(before.bag, { seen: bag, moment: { gold: Gear.gold(lines, panel_side), trip }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
 		orbs = pointed_at.map_ok(|item| Verdict.count_orbs(before.orbs, item)).ok_or(before.orbs)
 		memory = { ..before, orbs, worn: synced.remembered.worn, pictures: synced.remembered.pictures, bag: checked.remembered, can_salvage: before.can_salvage or lines.any(is_salvage_bench) }
-		shown = match (pointed_at, Tooltip.picked_orb(lines)) {
-			(Err(NoTooltip), _) if Gear.is_shown(lines, panel_side) => Cards.status({ level: memory.level, orbs: memory.orbs, free_squares: Bag.count_free(bag), is_up_to_date: synced.unsure_of.is_empty() })
-			(Err(NoTooltip), _) => Cards.nothing
-			(Err(ShowsRanges), _) => Cards.message("I can't read roll ranges", "Hide those first.")
-			(Err(Unclear), _) => Cards.message("I can't read all of it", "Move off it and back, then try again.")
-			(Ok(item), Ok(orb)) => crafting_card(item, orb, profile)
-			(Ok(item), Err(NotCrafting)) => item_card(memory, item, { profile, newly_worn: memory.worn != before.worn and worn == pointed_at })
-		}
-		unsure_frames = Gear.visible_slots(panel_side, Tooltip.covered_areas(lines)).keep_if(|{ slot, .. }| synced.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
+		visible_slots = Gear.visible_slots(panel_side, Tooltip.covered_areas(lines))
+		unsure_frames = visible_slots.keep_if(|{ slot, .. }| synced.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
 
 		# When a checked item is put on, the old one takes its place in the bag and can look the same.
-		marks = checked.in_sight
+		in_bag = checked.in_sight
 			.drop_if(|{ item, .. }| Worn.holds(memory.worn, item, profile))
-			.map(|{ item, place, .. }| { area: Bag.frame(place, panel_side), action: decide(memory, item, profile).action })
-		has_unchecked = checked.has_unchecked and pointed_at == Err(NoTooltip)
-		orb = match (pointed_at, Tooltip.picked_orb(lines)) {
-			(Ok(item), Err(NotCrafting)) => suggested_orb(memory, item, profile)
-			_ => ""
+			.map(|{ item, place, .. }| { item, area: Bag.frame(place, panel_side), verdict: decide(memory, item, profile) })
+		find = |name|
+			match in_bag.find_first(|{ item, .. }| item.name == name) {
+				Ok({ area, .. }) => Ok(area)
+				Err(_) => Stash.find(stash, name)
+			}
+		mark_bag = |card, used| {
+			marks = in_bag.map(|{ area, verdict, .. }| { area, action: verdict.action }).drop_if(|{ area, .. }| used.contains(area))
+			Cards.mark_checked(card, marks)
 		}
-		orb_frame = match checked.in_sight.find_first(|{ item, .. }| item.name == orb) {
-			Ok({ place, .. }) => Ok(Bag.frame(place, panel_side))
-			Err(_) => Stash.find(stash, orb)
-		}
-		with_news = if (memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(shown) else shown
-		with_gear = Cards.point_out(with_news, unsure_frames)
+		with_news = |shown| if (memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(shown) else shown
 
-		# The stack to use stands out when nothing else in the bag is outlined.
-		card = match orb_frame {
-			Ok(area) => Cards.mark_orb(with_gear, area)
-			Err(NotInSight) => Cards.mark_checked(with_gear, { marks, has_unchecked })
+		card = if pointed_at == Err(NoTooltip) and Gear.is_shown(lines, panel_side) {
+			steps = Next.steps(
+				{
+					worn: memory.worn,
+					unsure_of: synced.unsure_of,
+					checked: in_bag.map(|{ item, verdict, .. }| { item, verdict }),
+					has_unchecked: checked.has_unchecked,
+					level: memory.level,
+					orbs: memory.orbs,
+					orbs_in_sight: Verdict.orb_names.keep_if(|name| find(name).is_ok()),
+				},
+				profile,
+			)
+			frame_of = |item| visible_slots.keep_if(|{ slot, .. }| Kind.slots_for(item.class) == [slot]).map(|{ frame, .. }| frame)
+			used = steps.join_map(
+				|step|
+					match step {
+						UseOrb({ orb, item, .. }) => find(orb).map_ok(|area| frame_of(item).append(area)).ok_or([])
+						UseRune({ rune, item, .. }) => find(rune.name).map_ok(|area| frame_of(item).append(area)).ok_or([])
+						_ => []
+					},
+			)
+			Cards.status({ steps, level: memory.level, orbs: memory.orbs, free_squares: Bag.count_free(bag) })
+				|> with_news
+				|> Cards.mark_gear(unsure_frames)
+				|> mark_bag(used)
+				|> Cards.mark_use(used)
+		} else {
+			shown = match (pointed_at, Tooltip.picked_orb(lines)) {
+				(Err(NoTooltip), _) => Cards.nothing
+				(Err(ShowsRanges), _) => Cards.message("I can't read roll ranges", "Hide those first.")
+				(Err(Unclear), _) => Cards.message("I can't read all of it", "Move off it and back, then try again.")
+				(Ok(item), Ok(orb)) => crafting_card(item, orb, profile)
+				(Ok(item), Err(NotCrafting)) => item_card(memory, item, { profile, newly_worn: memory.worn != before.worn and worn == pointed_at })
+			}
+			orb = match (pointed_at, Tooltip.picked_orb(lines)) {
+				(Ok(item), Err(NotCrafting)) => suggested_orb(memory, item, profile)
+				_ => ""
+			}
+			with_gear = shown |> with_news |> Cards.point_out(unsure_frames)
+
+			# The stack to use stands out when nothing else in the bag is outlined.
+			match find(orb) {
+				Ok(area) => Cards.mark_use(with_gear, [area])
+				Err(NotInSight) => mark_bag(with_gear, [])
+			}
 		}
 		{ memory, card }
 	}
@@ -135,7 +170,7 @@ item_in = |tooltip|
 item_card : Judge.Memory, Item, { profile : Verdict.Profile, newly_worn : Bool } -> Overlay.Card
 item_card = |memory, item, { profile, newly_worn }|
 	if Worn.holds(memory.worn, item, profile) {
-		Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Verdict.improve(item, profile, memory.orbs).text })
+		Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Verdict.improve(item, profile, memory.orbs) })
 	} else {
 		Cards.verdict(item, decide(memory, item, profile))
 	}
@@ -206,10 +241,8 @@ expect look(after_wand, character_text).card.outlines.len() == 8
 expect look(after_wand, character_text).memory == after_wand
 
 expect texts(look({ ..new_memory, level: 8, pictures: screen_from(character_text).slots }, character_text)) == [
-	"Your gear is up to date",
-	"Level 8, 59 of 60 bag squares free",
-	"Point at your orbs to count them.",
-	unchecked_reminder,
+	"What to do next",
+	"Point at the items in your bag to check them.",
 ]
 
 expect texts(look(after_wand, linen_belt_text)) == [
@@ -221,8 +254,6 @@ expect texts(look(after_wand, linen_belt_text)) == [
 	outline_reminder,
 ]
 expect texts(look(wear(after_wand, copied_belt).memory, linen_belt_text)).first() == Ok("Sell")
-
-unchecked_reminder = "Bag items without an outline aren't checked yet."
 
 ## The outlines in the bag, which are all below the gear.
 bag_outlines : Judge.Judged -> List(Overlay.Outline)
@@ -249,14 +280,38 @@ expect {
 	outlines(wide_screen) == outlines(screen).map(|outline| { ..outline, area: further_right(outline.area) })
 }
 
+## A look at the full bag with nothing pointed at, after reading some worn items. The gear on screen
+## is taken to be what was read.
+look_at_bag : Judge.Memory, { worn : List(Str) } -> Judge.Judged
+look_at_bag = |memory, { worn }| look({ ..memory, worn: worn.keep_oks(Item.parse), pictures: screen_from(full_bag_text).slots }, full_bag_text)
+
+unchecked_reminder = "Point at the bag items without an outline to check them."
+
+# A belt that was checked below its level is the first thing to do once the level is reached.
+high_belt : Judge.Memory
+high_belt = {
+	belt = Item.parse("Item Class: Belts\nRarity: Magic\nGood Belt\n--------\nRequires: Level 9\n40% increased Mana Recovery from Flasks").map_err(|_| NothingRead)
+	{ ..after_wand, bag: Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, moment: { gold: "523", trip: "" }, read: belt }).remembered }
+}
+
+expect [8, 9, Verdict.unknown_level].map(|level| texts(look_at_bag({ ..high_belt, level }, { worn: [worn_linen_belt] })).drop_first(1)) == [
+	[unchecked_reminder, "Point at your orbs once, so I can say where to use them."],
+	["Wear Good Belt. It's better than yours.", unchecked_reminder],
+	["Wear Good Belt if you're level 9. It's better than yours.", unchecked_reminder],
+]
+
 # The orb to use is outlined instead, once its stack has been read in the bag.
 after_orb : Judge.Memory
-after_orb = {
-	orb = Item.parse("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 1/40").map_err(|_| NothingRead)
+after_orb = { ..after_stack("Orb of Transmutation\n--------\nStack Size: 1/40"), orbs: { ..after_belt.orbs, transmutation: 1 } }
+
+## What's remembered once a stack in the bag has been checked too.
+after_stack : Str -> Judge.Memory
+after_stack = |text| {
+	stack = Item.parse("Item Class: Stackable Currency\nRarity: Currency\n${text}").map_err(|_| NothingRead)
 	bag = screen_from(full_bag_text).bag
 	edges = bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
-	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, moment: { gold: "523", trip: "" }, read: orb })
-	{ ..after_belt, orbs: { ..after_belt.orbs, transmutation: 1 }, bag: checked.remembered }
+	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, moment: { gold: "523", trip: "" }, read: stack })
+	{ ..after_belt, bag: checked.remembered }
 }
 
 look_at_belt : Judge.Memory, { bag : Bag.Seen, stash : List(Bag.Picture) } -> Judge.Judged
@@ -267,8 +322,41 @@ tooltip_over_orb = screen_from(linen_belt_text).bag
 orbs_in_stash = Stash.slots.map(|{ picture, .. }| picture)
 
 expect texts(look(after_orb, linen_belt_text)).contains("Use a Transmutation. You last had 1.")
-expect bag_outlines(look_at_belt(after_orb, { bag: screen_from(full_bag_text).bag, stash: [] })) == [{ area: { left: 3230, top: 1956, right: 3390, bottom: 2116 }, color: 0x78b4ff }]
+expect bag_outlines(look_at_belt(after_orb, { bag: screen_from(full_bag_text).bag, stash: [] })) == [{ area: orb_area, color: 0x78b4ff }]
 expect bag_outlines(look_at_belt(after_orb, { bag: tooltip_over_orb, stash: [] })) == [{ area: belt_area, color: 0xcd5aff }]
+
+# With nothing pointed at, the belt to use it on is outlined too.
+orb_area : Overlay.ScreenArea
+orb_area = { left: 3230, top: 1956, right: 3390, bottom: 2116 }
+
+expect {
+	judged = look_at_bag(after_orb, { worn: [worn_linen_belt] })
+	blue = judged.card.outlines.keep_if(|outline| outline.color == 0x78b4ff).map(|outline| outline.area)
+	texts(judged).contains("Use the outlined Transmutation on your belt, then point there again.") and blue == [{ left: 3856, top: 1323, right: 4180, bottom: 1507 }, orb_area]
+}
+expect texts(look_at_bag({ ..after_orb, bag: Bag.nothing }, { worn: [worn_linen_belt] })).contains("Use a Transmutation on your belt, then point there again. You last had 1.")
+
+# So is the wand for a rune that was read in the bag.
+expect {
+	after_rune = after_stack("Lesser Rune\n--------\nWand or Staff: 12% more Spell Damage\nArmour: +10% to Fire Resistance")
+	wand = "Item Class: Wands\nRarity: Rare\nFoe Song\nBone Wand\n--------\nSockets: S\n--------\n15% increased Mana Regeneration Rate\n20% increased Mana Recovery from Flasks"
+	advice = |worn| {
+		judged = look_at_bag(after_rune, { worn: [worn] })
+		{ text: texts(judged).last(), outlines: judged.card.outlines.count_if(|outline| outline.color == 0x78b4ff) }
+	}
+	[wand, "${wand}\n--------\nItem Level: 5"].map(advice) == [
+		{ text: Ok("If the socket in your wand is empty, fill it for good with the outlined Lesser Rune: 12% more Spell Damage."), outlines: 2 },
+		{ text: Ok("Put the outlined Lesser Rune in your wand for good: 12% more Spell Damage."), outlines: 2 },
+	]
+}
+
+# With nothing to do, it says how things are.
+expect {
+	screen = screen_from(character_text)
+	empty_bag = { ..screen.bag, squares: screen.bag.squares.map(|_| 0x060606) }
+	judged = Judge.screen({ ..new_memory, pictures: screen.slots }, { ..screen, bag: empty_bag }, { profile: test_profile, trip: "" })
+	texts(judged) == ["Nothing to do right now", "I'll know your level once you level up, 60 of 60 bag squares free"]
+}
 
 # It can be in the stash instead.
 expect {

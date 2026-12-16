@@ -12,7 +12,7 @@ Item := {
 	has_armour_or_evasion : Bool,
 	flask_strength : Dec,
 	quality : Dec,
-	has_socket : Bool,
+	socket : [NoSocket, Empty, Filled, Unsure],
 	is_corrupted : Bool,
 	is_identified : Bool,
 	granted_skill : Str,
@@ -47,7 +47,7 @@ Item := {
 			has_armour_or_evasion: ["Armour", "Evasion Rating"].any(|defence| property(lines, defence).is_ok()),
 			flask_strength: lines.find_first(|line| line.starts_with("Recovers ")).map_ok(recovery_strength).ok_or(0),
 			quality: property(lines, "Quality").map_ok(first_number).ok_or(0),
-			has_socket: property(lines, "Sockets").is_ok(),
+			socket: socket_in(lines),
 			is_corrupted: lines.contains("Corrupted"),
 			is_identified: !(lines.contains("Unidentified")),
 			granted_skill: lines.map(granted_skill).find_first(|skill| !(skill.is_empty())).ok_or(""),
@@ -56,6 +56,20 @@ Item := {
 		})
 	}
 }
+
+## Copied text marks what a rune added. A tooltip doesn't, or say whether a socket is empty. Copied
+## text always has an item level, and a tooltip's is left out.
+socket_in : List(Str) -> [NoSocket, Empty, Filled, Unsure]
+socket_in = |lines|
+	if property(lines, "Sockets").is_err() {
+		NoSocket
+	} else if lines.any(|line| line.ends_with(" (rune)")) {
+		Filled
+	} else if property(lines, "Item Level").is_ok() {
+		Empty
+	} else {
+		Unsure
+	}
 
 ## Finds "Level 2 Bone Blast" in "Grants Skill: Level 2 Bone Blast". On screen there's a symbol
 ## before it, which can be read as letters.
@@ -200,7 +214,9 @@ wand =
 expect Item.parse(wand).map_ok(|item| item.base) == Ok("Bone Wand")
 expect Item.parse(wand).map_ok(|item| item.level_needed) == Ok(12)
 expect Item.parse(wand).map_ok(|item| item.quality) == Ok(8)
-expect Item.parse(wand).map_ok(|item| item.has_socket) == Ok(True)
+expect Item.parse(wand).map_ok(|item| item.socket) == Ok(Empty)
+expect Item.parse("${wand}\n+10% to Fire Resistance (rune)").map_ok(|item| item.socket) == Ok(Filled)
+expect ["", "\nSockets: S"].map(|sockets| Item.parse("Item Class: Boots\nRarity: Normal\nRough Greaves\n--------\nArmour: 22${sockets}").map_ok(|item| item.socket)) == [Ok(NoSocket), Ok(Unsure)]
 expect Item.parse("hello").is_err()
 expect rune_effects(["Stack Size: 2/10", "Wand Or Staff: Gain 12% of Damage As Extra Lightning", "Damage", "All Equipment: +6 to Strength"]) == [{ gear: "Wand Or Staff", stat: "Gain 12% of Damage As Extra Lightning Damage" }, { gear: "All Equipment", stat: "+6 to Strength" }]
 expect to_stat("35(25-40)% increased Spell Damage") == { pattern: "#% increased Spell Damage", value: 35 }

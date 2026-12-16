@@ -1,6 +1,8 @@
 import pf.Overlay
 import Build
 import Item
+import Kind
+import Next
 import Verdict
 
 ## The wording and colours of the cards.
@@ -26,27 +28,32 @@ Cards := [].{
 	message : Str, Str -> Overlay.Card
 	message = |title, detail| card([heading(title), body(detail, muted)])
 
-	worn : { name : Str, is_new : Bool, orb_tip : Str } -> Overlay.Card
+	worn : { name : Str, is_new : Bool, orb_tip : Verdict.OrbTip } -> Overlay.Card
 	worn = |{ name, is_new, orb_tip }|
 		card([
 			heading(if (is_new) "Remembered as worn" else "You're wearing this"),
 			body(name, muted),
-			tip(orb_tip),
+			tip(use_orb(orb_tip)),
 		])
 
-	status : { level : U64, orbs : Verdict.Orbs, free_squares : U64, is_up_to_date : Bool } -> Overlay.Card
-	status = |{ level, orbs, free_squares, is_up_to_date }| {
-		count = |amount, name| if (amount > 0) ["${amount.to_str()} ${name}"] else []
-		owned = count(orbs.transmutation, "Transmutation")
-			.concat(count(orbs.augmentation, "Augmentation"))
-			.concat(count(orbs.regal, "Regal"))
-			.concat(count(orbs.exalted, "Exalted"))
-		card([
-			heading(if (is_up_to_date) "Your gear is up to date" else "Your gear has changed"),
-			body("Level ${level.to_str()}, ${free_squares.to_str()} of 60 bag squares free", muted),
-			body(if (owned.is_empty()) "Point at your orbs to count them." else "Orbs last counted: ${owned |> Str.join_with(", ")}", muted),
-		])
-	}
+	## Says what to do next, or how things are when there's nothing to do.
+	status : { steps : List(Next.Step), level : U64, orbs : Verdict.Orbs, free_squares : U64 } -> Overlay.Card
+	status = |{ steps, level, orbs, free_squares }|
+		if steps.is_empty() {
+			count = |amount, name| if (amount > 0) ["${amount.to_str()} ${name}"] else []
+			owned = count(orbs.transmutation, "Transmutation")
+				.concat(count(orbs.augmentation, "Augmentation"))
+				.concat(count(orbs.regal, "Regal"))
+				.concat(count(orbs.exalted, "Exalted"))
+			known_level = if (level == Verdict.unknown_level) "I'll know your level once you level up" else "Level ${level.to_str()}"
+			card([
+				heading("Nothing to do right now"),
+				body("${known_level}, ${free_squares.to_str()} of 60 bag squares free", muted),
+				body(if (owned.is_empty()) "" else "Orbs last counted: ${owned |> Str.join_with(", ")}", muted),
+			])
+		} else {
+			card([heading("What to do next")].concat(steps.map(step_line)))
+		}
 
 	verdict : Item, Verdict -> Overlay.Card
 	verdict = |item, verdict_on_it|
@@ -58,7 +65,7 @@ Cards := [].{
 			]
 				.concat(verdict_on_it.good_stats.map(|stat| body(stat, stat_color)))
 				.append(body(if (verdict_on_it.score > 0 or verdict_on_it.worn_score > 0) "Score ${short(verdict_on_it.score)}, yours ${short(verdict_on_it.worn_score)}" else "", muted))
-				.append(tip(verdict_on_it.orb_tip.text)),
+				.append(tip(use_orb(verdict_on_it.orb_tip))),
 		)
 
 	crafting : { orb : Str, item : Str, advice : { action : Str, reason : Str } } -> Overlay.Card
@@ -73,29 +80,20 @@ Cards := [].{
 	note_salvaging = |shown| { ..shown, lines: shown.lines.append(tip("You can salvage, so I'll say when to.")) }
 
 	## Outlines the gear that needs to be pointed at.
-	point_out : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
-	point_out = |shown, frames|
-		if frames.is_empty() {
-			shown
-		} else {
-			{
-				..shown,
-				lines: shown.lines.append({ text: "Point at the outlined gear you're wearing so I can update it.", color: warning_color, size: 14, bold: True }),
-				outlines: frames.map(|area| { area, color: warning_color }),
-			}
-		}
+	mark_gear : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
+	mark_gear = |shown, frames| { ..shown, outlines: shown.outlines.concat(frames.map(|area| { area, color: warning_color })) }
 
-	## Outlines the stack of orbs to use.
-	mark_orb : Overlay.Card, Overlay.ScreenArea -> Overlay.Card
-	mark_orb = |shown, area| { ..shown, outlines: shown.outlines.append({ area, color: tip_color }) }
+	## Asks for that gear too, on a card about something else.
+	point_out : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
+	point_out = |shown, frames| if (frames.is_empty()) shown else Cards.mark_gear({ ..shown, lines: shown.lines.append(step_line(PointAtGear)) }, frames)
+
+	## Outlines something to use, and what to use it on.
+	mark_use : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
+	mark_use = |shown, areas| { ..shown, outlines: shown.outlines.concat(areas.map(|area| { area, color: tip_color })) }
 
 	## Outlines the checked items in the bag in the colour of what to do with them.
-	mark_checked : Overlay.Card, { marks : List({ area : Overlay.ScreenArea, action : Str }), has_unchecked : Bool } -> Overlay.Card
-	mark_checked = |shown, { marks, has_unchecked }| {
-		..shown,
-		lines: if (has_unchecked) shown.lines.append(body("Bag items without an outline aren't checked yet.", muted)) else shown.lines,
-		outlines: shown.outlines.concat(marks.map(|{ area, action }| { area, color: action_color(action) })),
-	}
+	mark_checked : Overlay.Card, List({ area : Overlay.ScreenArea, action : Str }) -> Overlay.Card
+	mark_checked = |shown, marks| { ..shown, outlines: shown.outlines.concat(marks.map(|{ area, action }| { area, color: action_color(action) })) }
 }
 
 describe : Build.Problem -> Str
@@ -109,6 +107,52 @@ describe = |problem|
 		UnknownField(field) => "I don't know the field \"${field}\". The README lists them."
 		_ => ""
 	}
+
+step_line : Next.Step -> Overlay.Line
+step_line = |step|
+	match step {
+		PointAtGear => { text: "Point at the outlined gear you're wearing so I can update it.", color: warning_color, size: 14, bold: True }
+		Wear(items) => body("Wear ${joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color("Wear"))
+		CheckBag({ some_are_checked }) => body(if (some_are_checked) "Point at the bag items without an outline to check them." else "Point at the items in your bag to check them.", plain)
+		UseOrb({ orb, item, last_count, is_in_sight }) => {
+			which = if (is_in_sight) "the outlined ${short_orb(orb)}" else an_orb(orb)
+			count = if (is_in_sight) "" else " You last had ${last_count.to_str()}."
+			tip("Use ${which} on ${your(item)}, then point there again.${count}")
+		}
+		UseRune({ rune, item, stat }) =>
+			tip(if (item.socket == Empty) "Put the outlined ${rune.name} in ${your(item)} for good: ${stat}." else "If the socket in ${your(item)} is empty, fill it for good with the outlined ${rune.name}: ${stat}.")
+		CountOrbs => body("Point at your orbs once, so I can say where to use them.", plain)
+	}
+
+name_to_wear : { name : Str, level_to_check : Try(U64, [LevelIsFine]) } -> Str
+name_to_wear = |{ name, level_to_check }|
+	match level_to_check {
+		Ok(level) => "${name} if you're level ${level.to_str()}"
+		Err(LevelIsFine) => name
+	}
+
+## Two rings can be worn, so a ring goes by its name.
+your : Item -> Str
+your = |item| if (Kind.slots_for(item.class).len() == 1) "your ${Kind.called(item.class)}" else item.name
+
+joined : List(Str) -> Str
+joined = |names|
+	match names {
+		[.. as others, last] if !(others.is_empty()) => "${others |> Str.join_with(", ")} and ${last}"
+		_ => names |> Str.join_with(", ")
+	}
+
+use_orb : Verdict.OrbTip -> Str
+use_orb = |{ orb, last_count }| if (orb.is_empty()) "" else "Use ${an_orb(orb)}. You last had ${last_count.to_str()}."
+
+an_orb : Str -> Str
+an_orb = |orb| {
+	name = short_orb(orb)
+	"${if (name.starts_with("A") or name.starts_with("E")) "an" else "a"} ${name}"
+}
+
+short_orb : Str -> Str
+short_orb = |orb| orb.drop_prefix("Orb of ").drop_suffix(" Orb")
 
 card : List(Overlay.Line) -> Overlay.Card
 card = |lines| { lines: lines.drop_if(|line| line.text.is_empty()), outlines: [], background: 0x17060a, border: 0x6b2a38, seconds: 8 }

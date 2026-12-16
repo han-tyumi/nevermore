@@ -8,7 +8,7 @@ Verdict := {
 	score : Dec,
 	worn_score : Dec,
 	good_stats : List(Str),
-	orb_tip : { orb : Str, text : Str },
+	orb_tip : OrbTip,
 }.{
 	Profile : {
 		slots : List({ class : Str, needs_energy_shield : Bool }),
@@ -25,7 +25,14 @@ Verdict := {
 		skills : List(Str),
 	}
 
+	## An orb to use, and how many there were when its stack was last read. Some can have been used
+	## since.
+	OrbTip : { orb : Str, last_count : U64 }
+
 	Orbs : { transmutation : U64, augmentation : U64, regal : U64, exalted : U64 }
+
+	orb_names : List(Str)
+	orb_names = ["Orb of Transmutation", "Orb of Augmentation", "Regal Orb", "Exalted Orb"]
 
 	Player : { level : U64, can_salvage : Bool, orbs : Orbs }
 
@@ -69,13 +76,40 @@ Verdict := {
 	}
 
 	## Which orb to use on an item that's worth wearing, or nothing.
-	improve : Item, Profile, Orbs -> { orb : Str, text : Str }
+	improve : Item, Profile, Orbs -> OrbTip
 	improve = |item, profile, orbs| if (item.is_corrupted or !(suits(item, profile))) no_orb_tip else orb_tip(item, count_good_stats(item, profile), orbs)
+
+	count_good_stats : Item, Profile -> U64
+	count_good_stats = |item, profile| item.stats.count_if(|stat| is_good(stat.pattern, profile))
+
+	## The rune that does the most for gear that's being worn. A rune can't be taken back out, so it
+	## only goes on yellow gear with two good stats, like the sockets from Artificer's Orbs.
+	best_rune : { runes : List(Item), worn : List(Item), level : U64 }, Profile -> Try({ rune : Item, item : Item, stat : Str }, [NoneFits])
+	best_rune = |{ runes, worn, level }, profile| {
+		keepers = worn.keep_if(|item| (item.socket == Empty or item.socket == Unsure) and !(item.is_corrupted) and is_keeper(item, profile))
+		var $best = { worth: 0, found: Err(NoneFits) }
+		for rune in runes.keep_if(|known| known.level_needed <= level) {
+			for { gear, stat } in rune.rune_effects {
+				{ pattern, value } = Item.stat_of(stat)
+				worth = value * weight_of(pattern, profile)
+
+				# A stat that's already there can be from a rune.
+				fitting = keepers.find_first(|item| goes_in(gear, item.class) and (item.socket == Empty or !(item.stats.any(|known| is_same_stat(known.pattern, pattern)))))
+				match fitting {
+					Ok(item) if worth > $best.worth => {
+						$best = { worth, found: Ok({ rune, item, stat }) }
+					}
+					_ => {}
+				}
+			}
+		}
+		$best.found
+	}
 
 	## Whether to use an orb on an item in the crafting menu.
 	craft : Item, Str, Profile -> { action : Str, reason : Str }
 	craft = |item, orb, profile| {
-		good_stat_count = count_good_stats(item, profile)
+		good_stat_count = Verdict.count_good_stats(item, profile)
 		if !(suits(item, profile)) {
 			{ action: "Save it", reason: "This build doesn't use the item." }
 		} else {
@@ -84,7 +118,7 @@ Verdict := {
 				"Orb of Augmentation" if good_stat_count > 0 => { action: "Use it", reason: "It adds a second stat." }
 				"Regal Orb" if good_stat_count >= 2 => { action: "Use it", reason: "Both stats are good, and it adds a third." }
 				"Exalted Orb" if good_stat_count >= 3 => { action: "Use it", reason: "It has ${good_stat_count.to_str()} good stats, and this adds another." }
-				"Artificer's Orb" if item.rarity == "Rare" and good_stat_count >= 2 => { action: "Use it", reason: "It adds a socket for a rune." }
+				"Artificer's Orb" if is_keeper(item, profile) => { action: "Use it", reason: "It adds a socket for a rune." }
 				"Artificer's Orb" => { action: "Save it", reason: "Use it on a yellow item you'll keep for a while." }
 				"Orb of Augmentation" | "Regal Orb" | "Exalted Orb" => { action: "Save it", reason: "The item has too few good stats." }
 				_ => { action: "Your call", reason: "I don't know this one yet." }
@@ -93,8 +127,9 @@ Verdict := {
 	}
 }
 
-count_good_stats : Item, Verdict.Profile -> U64
-count_good_stats = |item, profile| item.stats.count_if(|stat| is_good(stat.pattern, profile))
+## Whether it's worth something that can't be undone.
+is_keeper : Item, Verdict.Profile -> Bool
+is_keeper = |item, profile| item.rarity == "Rare" and suits(item, profile) and Verdict.count_good_stats(item, profile) >= 2
 
 is_good : Str, Verdict.Profile -> Bool
 is_good = |pattern, profile| weight_of(pattern, profile) > 0
@@ -141,7 +176,7 @@ unique_advice : Item, Verdict.Profile -> { action : Str, reason : Str }
 unique_advice = |item, profile|
 	if !(item.is_identified) {
 		{ action: "Identify", reason: "Uniques are always worth a look." }
-	} else if count_good_stats(item, profile) > 0 {
+	} else if Verdict.count_good_stats(item, profile) > 0 {
 		{ action: "Keep", reason: "It's unique and has stats this build wants. Read its other effects before you wear it." }
 	} else {
 		{ action: "Stash", reason: "It's unique, but has no stats this build wants. Keep it for another character." }
@@ -175,6 +210,18 @@ fits_gear = |gear, profile| {
 		_ => True
 	}
 }
+
+## Whether an effect for some kind of gear, as a rune names it, is for this class. Shields, foci and
+## bucklers are left out, because it isn't known whether they count as armour.
+goes_in : Str, Str -> Bool
+goes_in = |gear, class|
+	match gear.with_ascii_lowercased() {
+		"martial weapon" => Kind.is_martial(class)
+		"wand or staff" => Kind.is_caster(class)
+		"armour" => Kind.is_armour(class)
+		"all equipment" => True
+		_ => False
+	}
 
 currency_uses : List({ name : Str, use : Str })
 currency_uses = [
@@ -213,7 +260,7 @@ missing_skill = |item, profile| {
 
 recycle : Item, Verdict.Player, Str -> { action : Str, reason : Str }
 recycle = |item, player, reason|
-	if item.has_socket or item.quality > 0 {
+	if item.socket != NoSocket or item.quality > 0 {
 		if player.can_salvage {
 			{ action: "Salvage", reason }
 		} else {
@@ -225,20 +272,19 @@ recycle = |item, player, reason|
 		{ action: "Sell", reason }
 	}
 
-## The counts are from when each stack was last read, and some can have been used since. A flask
-## can't be yellow.
-orb_tip : Item, U64, Verdict.Orbs -> { orb : Str, text : Str }
+## A flask can't be yellow.
+orb_tip : Item, U64, Verdict.Orbs -> Verdict.OrbTip
 orb_tip = |item, good_stat_count, orbs|
 	match item.rarity {
-		"Normal" if orbs.transmutation > 0 => { orb: "Orb of Transmutation", text: "Use a Transmutation. You last had ${orbs.transmutation.to_str()}." }
-		"Magic" if item.stats.len() < 2 and good_stat_count > 0 and orbs.augmentation > 0 => { orb: "Orb of Augmentation", text: "Use an Augmentation. You last had ${orbs.augmentation.to_str()}." }
-		"Magic" if good_stat_count >= 2 and !(Kind.is_flask(item.class)) and orbs.regal > 0 => { orb: "Regal Orb", text: "Use a Regal. You last had ${orbs.regal.to_str()}." }
-		"Rare" if good_stat_count >= 3 and item.stats.len() < 6 and orbs.exalted > 1 => { orb: "Exalted Orb", text: "Use an Exalted. You last had ${orbs.exalted.to_str()}." }
+		"Normal" if orbs.transmutation > 0 => { orb: "Orb of Transmutation", last_count: orbs.transmutation }
+		"Magic" if item.stats.len() < 2 and good_stat_count > 0 and orbs.augmentation > 0 => { orb: "Orb of Augmentation", last_count: orbs.augmentation }
+		"Magic" if good_stat_count >= 2 and !(Kind.is_flask(item.class)) and orbs.regal > 0 => { orb: "Regal Orb", last_count: orbs.regal }
+		"Rare" if good_stat_count >= 3 and item.stats.len() < 6 and orbs.exalted > 1 => { orb: "Exalted Orb", last_count: orbs.exalted }
 		_ => no_orb_tip
 	}
 
-no_orb_tip : { orb : Str, text : Str }
-no_orb_tip = { orb: "", text: "" }
+no_orb_tip : Verdict.OrbTip
+no_orb_tip = { orb: "", last_count: 0 }
 
 test_profile : Verdict.Profile
 test_profile = {
@@ -263,7 +309,7 @@ verdict_for = |text|
 	}
 
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").action == "Wear"
-expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").orb_tip == { orb: "Orb of Augmentation", text: "Use an Augmentation. You last had 6." }
+expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").orb_tip == { orb: "Orb of Augmentation", last_count: 6 }
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% Increased Spell Damage").action == "Wear"
 expect verdict_for("Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified").action == "Identify"
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: Level 20, 30 Int\n--------\n20% increased Spell Damage").action == "Stash"
@@ -322,3 +368,21 @@ expect suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n${t
 expect suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n${two_good_stats}\n--------\nCorrupted") == ""
 expect suggested_for("Item Class: Mana Flasks\nRarity: Magic\nFlask\n--------\n${two_good_stats}") == ""
 expect suggested_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nArmour: 20") == ""
+
+storm_rune = "Item Class: Stackable Currency\nRarity: Currency\nStorm Rune\n--------\nMartial Weapon: Adds 1 to 10 Lightning Damage\nWand or Staff: 25% increased Spell Damage\nArmour: +10% to Fire Resistance"
+
+rare_wand = "Item Class: Wands\nRarity: Rare\nThing\nBone Wand\n--------\nSockets: S\n30% increased Spell Damage\n+10% to Fire Resistance"
+
+rare_gloves = "Item Class: Gloves\nRarity: Rare\nThing\nGloves\n--------\nEnergy Shield: 9\nSockets: S\n5% increased Spell Damage\n6% increased Spell Damage"
+
+rune_for : List(Str) -> Try(Str, [NoneFits])
+rune_for = |worn| Verdict.best_rune({ runes: [storm_rune].keep_oks(Item.parse), worn: worn.keep_oks(Item.parse), level: 8 }, test_profile).map_ok(|{ item, stat, .. }| "${item.class}: ${stat}")
+
+# A wand gets more out of it than gloves, but only copied text says that its socket is empty. Read off
+# the screen, the stat it has already could be from the same rune.
+expect rune_for([rare_gloves, "${rare_wand}\nItem Level: 5"]) == Ok("Wands: 25% increased Spell Damage")
+expect rune_for([rare_gloves, rare_wand]) == Ok("Gloves: +10% to Fire Resistance")
+expect rune_for([rare_gloves.replace_first("\nSockets: S", "")]) == Err(NoneFits)
+expect rune_for(["${rare_gloves}\n+10% to Cold Resistance (rune)"]) == Err(NoneFits)
+expect rune_for([rare_gloves.replace_first("Rare", "Magic")]) == Err(NoneFits)
+expect rune_for([rare_gloves.replace_first("\n6% increased Spell Damage", "")]) == Err(NoneFits)

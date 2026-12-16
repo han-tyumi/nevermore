@@ -18,8 +18,11 @@ bag takes a controller and a 16:10 or 16:9 screen, and finding orbs in the stash
 
 F13 and F14 are for a controller's back buttons, which can usually be set to act as those keys.
 Open your inventory, point at something you're wearing, and press one to have it remembered.
-When your gear looks different from last time, the slots to point at are outlined. With nothing
-pointed at, it shows your level, free bag squares and orbs.
+When your gear looks different from last time, the slots to point at are outlined.
+
+Press it with nothing pointed at, and it says what to do next, with the most useful first: gear to
+point at, checked items that are better than yours, bag items to check, and an orb or rune to use on
+what you're wearing. When nothing is left, it shows your level, free bag squares and orbs.
 
 Items you've checked in your bag are outlined in the colour of what to do with them. That lasts for
 the whole trip, until you next leave a town or hideout, so finding gold and selling things is fine.
@@ -33,8 +36,13 @@ Check an item again yourself after changing it, or when something that looks the
 since the last press. That can happen when you drop, use or sell one, or buy something with gold you
 only just got.
 
-When a card says to use an orb, only its stack is outlined, so it stands out. That works for checked
-stacks in your bag, and for transmutation, augmentation and regal orbs in the stash's currency tab.
+When an item's card says to use an orb, only the orb's stack is outlined, so it stands out. The card
+about what to do next outlines the gear to use it on too. That works for checked stacks in your bag,
+and for transmutation, augmentation and regal orbs in the stash's currency tab.
+
+A rune can't be taken back out, so one is only suggested for yellow gear with two good stats and a
+socket. It has to be checked in your bag. The screen doesn't say whether a socket is empty, so the
+card leaves that to you, unless you copied the item.
 
 Once you can salvage items, press one near the salvage bench, with its name on screen. From then on
 the cards say when to salvage something, instead of stashing it for later.

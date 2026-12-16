@@ -32,6 +32,7 @@ names and area names before you commit any of it.
   - `Tooltip` finds the item in the text on screen, and `Item` reads that or copied text.
   - `Judge` decides what to say and what to remember, and `Cards` words it.
   - `Verdict` scores an item and decides what to do with it.
+  - `Next` decides what to do next, and in which order to say it.
   - `Worn` and `Gear` remember what you're wearing.
   - `Bag` remembers which items in your bag you've checked.
   - `Panel` says where the gear and bag are on each shape of screen.
