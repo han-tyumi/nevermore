@@ -9,6 +9,7 @@ import Filter
 import Gear
 import Judge
 import Level
+import Look
 import Panel
 import Settings
 import Stash
@@ -36,15 +37,18 @@ main! = |arguments|
 
 wait_for_shortcuts! : {} => Try({}, [Exit(I32)])
 wait_for_shortcuts! = |{}|
-	match Settings.read(Overlay.read_settings!({ app_name: app_name }).ok_or(Settings.without_file)) {
-		Err(problem) => fail_to_start!(Cards.settings_failure(problem))
-		Ok({ shortcuts }) =>
-			match Overlay.run!({ title: app_name, shortcuts, init!: load_memory!, update! }) {
+	match read_settings!({}) {
+		Err(problem) => fail_to_start!(Cards.settings_failure(problem, "open Nevermore again"))
+		Ok({ shortcuts, look }) =>
+			match Overlay.run!({ title: app_name, shortcuts, init!: load_memory!, update!: |memory, shortcut| update!(memory, { shortcut, look }) }) {
 				Err(AlreadyRunning) => fail_to_start!(Cards.already_running)
 				Err(ShortcutUnavailable(keys)) => fail_to_start!(Cards.shortcut_taken(keys))
 				Ok({}) => Ok({})
 			}
 	}
+
+read_settings! : {} => Try(Settings.Chosen, Settings.Problem)
+read_settings! = |{}| Settings.read(Overlay.read_settings!({ app_name: app_name }).ok_or(Settings.without_file))
 
 ## Says why Nevermore can't start on the screen, and in the terminal it was started from.
 fail_to_start! : Overlay.Card => Try({}, [Exit(I32)])
@@ -87,6 +91,13 @@ quit! = |{}|
 ## a test can use a real screen without the picture.
 replay! : List(Str), { save_to : Try(Str, [NotSaving]) } => Try({}, [Exit(I32)])
 replay! = |screenshots, { save_to }| {
+	look = match read_settings!({}) {
+		Ok(chosen) => chosen.look
+		Err(_) => {
+			Overlay.log!("settings.json has a mistake, so the default colours are used")
+			Look.defaults
+		}
+	}
 	var $memory = load_memory!({})
 	var $all_read = True
 	for path in screenshots {
@@ -111,7 +122,7 @@ replay! = |screenshots, { save_to }| {
 				}
 				judged = match read_profile!({}) {
 					Err(failure) => { memory: $memory, card: Cards.build_failure(failure) }
-					Ok(profile) => Judge.screen($memory, screen, { profile, trip: "" })
+					Ok(profile) => Judge.screen($memory, screen, { profile, trip: "", look })
 				}
 				$memory = judged.memory
 				for line in judged.card.lines {
@@ -140,8 +151,8 @@ expect file_name("shots/one") == "one"
 load_memory! : {} => Judge.Memory
 load_memory! = |{}| Judge.from_saved(Overlay.load!({ app_name: app_name }))
 
-update! : Judge.Memory, Settings.Action => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
-update! = |memory, shortcut|
+update! : Judge.Memory, { shortcut : Settings.Action, look : Look.Choices } => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
+update! = |memory, { shortcut, look }|
 	match shortcut {
 		LookAtScreen =>
 			match Overlay.read_screen!(game_title) {
@@ -150,11 +161,11 @@ update! = |memory, shortcut|
 				Ok(read) => {
 					screen = look_closer!(read)
 					trip = Trip.current(logged!(Trip.line_parts)).ok_or("")
-					follow_build!(memory, |before, profile| Judge.screen(before, screen, { profile, trip }))
+					follow_build!(memory, |before, profile| Judge.screen(before, screen, { profile, trip, look }))
 				}
 			}
-		JudgeCopy => use_copy!(memory, { puts_on: False })
-		WearCopy => use_copy!(memory, { puts_on: True })
+		JudgeCopy => use_copy!(memory, { puts_on: False, look })
+		WearCopy => use_copy!(memory, { puts_on: True, look })
 		UpdateFilter =>
 			match update_filter!({}) {
 				Ok(card) | Err(card) => { model: memory, card: Ok(card) }
@@ -208,31 +219,39 @@ read_setting! = |name| {
 
 ## Brings the item filter picked in the game up to date with the build, and says how it went.
 update_filter! : {} => Try(Overlay.Card, Overlay.Card)
-update_filter! = |{}| {
+update_filter! = |{}|
+	match read_settings!({}) {
+		Err(problem) => Err(Cards.settings_failure(problem, "update the filter again"))
+		Ok({ look, .. }) => update_filter_for!({ look: look })
+	}
+
+## Brings the filter up to date with the build and how the settings say it should look.
+update_filter_for! : { look : Look.Choices } => Try(Overlay.Card, Overlay.Card)
+update_filter_for! = |{ look }| {
 	name = read_setting!("item_filter").ok_or("")
 	path = "${game_files!({})}/${name}"
 	match (read_profile!({}), Overlay.read_file!(path)) {
 		(Err(failure), _) => Err(Cards.build_failure(failure))
 		(_, Err(NotFound)) => Err(Cards.message("I can't find your item filter", "Pick one in the game's options that's on this computer."))
 		(Ok(profile), Ok(filter)) =>
-			match Filter.update(filter, profile) {
+			match Filter.update(filter, profile, { look: look }) {
 				Err(NoMarkers) => Err(Cards.message("I can't change this filter", "It needs lines that mark where my rules go."))
-				Ok(updated) if updated == filter => Ok(Cards.message("Your filter already matches your build", name))
+				Ok(updated) if updated == filter => Ok(Cards.message("Your filter already matches your build and settings", name))
 				Ok(updated) =>
 					match Overlay.write_file!({ path, text: updated }) {
-						Ok({}) => Ok(Cards.message("Your filter now matches your build", "Reload it in the game's options."))
+						Ok({}) => Ok(Cards.message("Your filter now matches your build and settings", "Reload it in the game's options."))
 						Err(NotWritten) => Err(Cards.message("I couldn't save your filter", name))
 					}
 			}
 	}
 }
 
-use_copy! : Judge.Memory, { puts_on : Bool } => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
-use_copy! = |memory, { puts_on }|
+use_copy! : Judge.Memory, { puts_on : Bool, look : Look.Choices } => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
+use_copy! = |memory, { puts_on, look }|
 	match Overlay.copy_from!(game_title) {
 		Err(NotInFront) => { model: memory, card: Err(NoCard) }
 		Err(NothingCopied) => { model: memory, card: Ok(Cards.nothing) }
-		Ok(text) => follow_build!(memory, |before, profile| Judge.copy(before, text, { profile, puts_on: puts_on }))
+		Ok(text) => follow_build!(memory, |before, profile| Judge.copy(before, text, { profile, puts_on, look }))
 	}
 
 ## Looks again at what the first read can miss, and at the gear and bag if they're showing.

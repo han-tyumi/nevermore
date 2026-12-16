@@ -4,6 +4,7 @@ import Cards
 import Gear
 import Item
 import Kind
+import Look
 import Next
 import Panel
 import Stash
@@ -59,21 +60,21 @@ Judge := [].{
 	}
 
 	## Judges an item the game copied, which may be one that's being put on.
-	copy : Memory, Str, { profile : Verdict.Profile, puts_on : Bool } -> Judged
-	copy = |before, text, { profile, puts_on }|
+	copy : Memory, Str, { profile : Verdict.Profile, puts_on : Bool, look : Look.Choices } -> Judged
+	copy = |before, text, { profile, puts_on, look }|
 		match Item.parse(text) {
 			Err(NotAnItem) => { memory: before, card: Cards.message("That isn't an item", "Point at an item first.") }
 			Ok(item) => {
 				wears = puts_on and Kind.is_gear(item.class)
 				worn = if (wears) Worn.wear(before.worn, item, profile) else before.worn
 				memory = { ..before, worn, orbs: Verdict.count_orbs(before.orbs, item) }
-				{ memory, card: item_card(memory, item, { profile, newly_worn: wears }) }
+				{ memory, card: item_card(memory, item, { profile, look, newly_worn: wears }) }
 			}
 		}
 
 	## Brings everything remembered up to date with the screen, then judges the item pointed at.
-	screen : Memory, Screen, { profile : Verdict.Profile, trip : Str } -> Judged
-	screen = |before, { width, lines, slots, bag, stash }, { profile, trip }| {
+	screen : Memory, Screen, { profile : Verdict.Profile, trip : Str, look : Look.Choices } -> Judged
+	screen = |before, { width, lines, slots, bag, stash }, { profile, trip, look }| {
 		panel_side = Panel.side(width)
 		tooltips = Tooltip.read(lines)
 		pointed_at = item_in(tooltips.pointed_at)
@@ -97,7 +98,7 @@ Judge := [].{
 			}
 		mark_bag = |card, used| {
 			marks = in_bag.map(|{ area, verdict, .. }| { area, action: verdict.action }).drop_if(|{ area, .. }| used.contains(area))
-			Cards.mark_checked(card, marks)
+			Cards.mark_checked(card, marks, { look: look })
 		}
 		with_news = |shown| if (memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(shown) else shown
 
@@ -123,7 +124,7 @@ Judge := [].{
 						_ => []
 					},
 			)
-			Cards.status({ steps, level: memory.level, orbs: memory.orbs, free_squares: Bag.count_free(bag) })
+			Cards.status({ steps, level: memory.level, orbs: memory.orbs, free_squares: Bag.count_free(bag), look })
 				|> with_news
 				|> Cards.mark_gear(unsure_frames)
 				|> mark_bag(used)
@@ -134,7 +135,7 @@ Judge := [].{
 				(Err(ShowsRanges), _) => Cards.message("I can't read roll ranges", "Hide those first.")
 				(Err(Unclear), _) => Cards.message("I can't read all of it", "Move off it and back, then try again.")
 				(Ok(item), Ok(orb)) => crafting_card(item, orb, profile)
-				(Ok(item), Err(NotCrafting)) => item_card(memory, item, { profile, newly_worn: memory.worn != before.worn and worn == pointed_at })
+				(Ok(item), Err(NotCrafting)) => item_card(memory, item, { profile, look, newly_worn: memory.worn != before.worn and worn == pointed_at })
 			}
 			orb = match (pointed_at, Tooltip.picked_orb(lines)) {
 				(Ok(item), Err(NotCrafting)) => suggested_orb(memory, item, profile)
@@ -167,12 +168,12 @@ item_in = |tooltip|
 		Err(problem) => Err(problem)
 	}
 
-item_card : Judge.Memory, Item, { profile : Verdict.Profile, newly_worn : Bool } -> Overlay.Card
-item_card = |memory, item, { profile, newly_worn }|
+item_card : Judge.Memory, Item, { profile : Verdict.Profile, look : Look.Choices, newly_worn : Bool } -> Overlay.Card
+item_card = |memory, item, { profile, look, newly_worn }|
 	if Worn.holds(memory.worn, item, profile) {
 		Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Verdict.improve(item, profile, memory.orbs) })
 	} else {
-		Cards.verdict(item, decide(memory, item, profile))
+		Cards.verdict(item, decide(memory, item, profile), { look: look })
 	}
 
 ## The orb that the item's card says to use, or nothing.
@@ -213,7 +214,7 @@ screen_from = |text| {
 }
 
 look : Judge.Memory, Str -> Judge.Judged
-look = |memory, text| Judge.screen(memory, screen_from(text), { profile: test_profile, trip: "" })
+look = |memory, text| Judge.screen(memory, screen_from(text), { profile: test_profile, trip: "", look: Look.defaults })
 
 texts : Judge.Judged -> List(Str)
 texts = |judged| judged.card.lines.map(|line| line.text)
@@ -230,7 +231,7 @@ worn_linen_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n31% 
 copied_orbs = "Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 3/20"
 
 wear : Judge.Memory, Str -> Judge.Judged
-wear = |memory, text| Judge.copy(memory, text, { profile: test_profile, puts_on: True })
+wear = |memory, text| Judge.copy(memory, text, { profile: test_profile, puts_on: True, look: Look.defaults })
 
 expect texts(look(new_memory, worn_wand_text)) == ["Remembered as worn", "Apprentice's Bone Wand of Excitement", outline_reminder]
 expect texts(look(after_wand, worn_wand_text)) == ["You're wearing this", "Apprentice's Bone Wand of Excitement", outline_reminder]
@@ -270,13 +271,20 @@ expect bag_outlines(look(after_wand, linen_belt_text)) == [{ area: belt_area, co
 expect bag_outlines(look(after_belt, full_bag_text)) == [{ area: belt_area, color: 0xcd5aff }]
 expect bag_outlines(look(after_wand, full_bag_text)) == []
 
+# Choosing the colour of gear worth trying changes the card and the outline in the bag with it.
+orange_look = { ..Look.defaults, try_color: 0xff8800 }
+
+orange_belt = Judge.screen(after_wand, screen_from(linen_belt_text), { profile: test_profile, trip: "", look: orange_look })
+expect bag_outlines(orange_belt) == [{ area: belt_area, color: 0xff8800 }]
+expect orange_belt.card.lines.first().map_ok(|line| line.color) == look(after_wand, linen_belt_text).card.lines.first().map_ok(|_| 0xff8800)
+
 # At 16:9, the panel and everything outlined in it are further right, but not by as much as the
 # screen is wider.
 expect {
 	screen = screen_from(linen_belt_text)
 	further_right = |area| { ..area, left: area.left + 348, right: area.right + 348 }
 	wide_screen = { ..screen, width: 5688, lines: screen.lines.map(further_right) }
-	outlines = |shown| Judge.screen(after_wand, shown, { profile: test_profile, trip: "" }).card.outlines
+	outlines = |shown| Judge.screen(after_wand, shown, { profile: test_profile, trip: "", look: Look.defaults }).card.outlines
 	outlines(wide_screen) == outlines(screen).map(|outline| { ..outline, area: further_right(outline.area) })
 }
 
@@ -315,7 +323,7 @@ after_stack = |text| {
 }
 
 look_at_belt : Judge.Memory, { bag : Bag.Seen, stash : List(Bag.Picture) } -> Judge.Judged
-look_at_belt = |memory, { bag, stash }| Judge.screen(memory, { ..screen_from(linen_belt_text), bag, stash }, { profile: test_profile, trip: "" })
+look_at_belt = |memory, { bag, stash }| Judge.screen(memory, { ..screen_from(linen_belt_text), bag, stash }, { profile: test_profile, trip: "", look: Look.defaults })
 
 tooltip_over_orb = screen_from(linen_belt_text).bag
 
@@ -354,7 +362,7 @@ expect {
 expect {
 	screen = screen_from(character_text)
 	empty_bag = { ..screen.bag, squares: screen.bag.squares.map(|_| 0x060606) }
-	judged = Judge.screen({ ..new_memory, pictures: screen.slots }, { ..screen, bag: empty_bag }, { profile: test_profile, trip: "" })
+	judged = Judge.screen({ ..new_memory, pictures: screen.slots }, { ..screen, bag: empty_bag }, { profile: test_profile, trip: "", look: Look.defaults })
 	texts(judged) == ["Nothing to do right now", "I'll know your level once you level up, 60 of 60 bag squares free"]
 }
 
@@ -381,7 +389,7 @@ look_with : Judge.Memory, Str, { line : Str } -> Judge.Judged
 look_with = |memory, text, { line }| {
 	screen = screen_from(text)
 	lines = screen.lines.append({ text: line, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })
-	Judge.screen(memory, { ..screen, lines }, { profile: test_profile, trip: "" })
+	Judge.screen(memory, { ..screen, lines }, { profile: test_profile, trip: "", look: Look.defaults })
 }
 
 after_bench : Judge.Memory
@@ -403,14 +411,14 @@ expect {
 	colors(False) == [0x14f0f0] and colors(True) == [0x46dc5f]
 }
 expect {
-	advice = |memory| texts(Judge.copy(memory, "Item Class: Bows\nRarity: Normal\nCrude Bow\n--------\nSockets: S", { profile: test_profile, puts_on: False })).first()
+	advice = |memory| texts(Judge.copy(memory, "Item Class: Bows\nRarity: Normal\nCrude Bow\n--------\nSockets: S", { profile: test_profile, puts_on: False, look: Look.defaults })).first()
 	[after_belt, after_bench].map(advice) == [Ok("Stash"), Ok("Salvage")]
 }
 
 expect texts(look(after_wand, regal_orb_text)) == ["Use it", "Regal Orb on Apprentice's Bone Wand of Excitement", "Both stats are good, and it adds a third."]
 
 expect texts(wear(new_memory, copied_belt)).first() == Ok("Remembered as worn")
-expect Judge.copy(new_memory, copied_belt, { profile: test_profile, puts_on: False }).memory == new_memory
+expect Judge.copy(new_memory, copied_belt, { profile: test_profile, puts_on: False, look: Look.defaults }).memory == new_memory
 expect wear(new_memory, copied_orbs).memory == { ..new_memory, orbs: { ..new_memory.orbs, regal: 3 } }
 expect wear(new_memory, "Item Class: Jewels\nRarity: Magic\nEmerald").memory == new_memory
 expect texts(wear(new_memory, "hello")) == ["That isn't an item", "Point at an item first."]

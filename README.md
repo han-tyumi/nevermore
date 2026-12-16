@@ -66,11 +66,26 @@ you write one, and anything you leave out keeps its default, so this one changes
     "wear_copy": [],
     "update_filter": [],
     "quit": []
+  },
+  "filter": {
+    "try_color": "#CD5AFF",
+    "salvage_color": "#46DC5F",
+    "white_jewellery_color": "#9646BE",
+    "background_color": "#3E005C",
+    "marker_color": "Purple",
+    "beams": true,
+    "map_icons": true,
+    "sound": 3,
+    "volume": 300,
+    "high_tier_size": 45,
+    "yellow_size": 43,
+    "blue_size": 39,
+    "last_area_level": 64
   }
 }
 ```
 
-Each can have any number of shortcuts, such as `["F13", "Ctrl+Alt+L"]`.
+Each of the `shortcuts` can have any number of keys, such as `["F13", "Ctrl+Alt+L"]`.
 
 | Name            | What it does                                        |
 | --------------- | --------------------------------------------------- |
@@ -88,8 +103,34 @@ With a controller, set one of its buttons to act as a key. F13 to F24 are good o
 keyboards have them. In the stash, copying doesn't work with a controller, and nor do some other keys,
 because they move you from the item to the search box.
 
+`filter` is the look of the rules that `nevermore filter` writes, and of the cards that go with
+them. Colours are written like `#CD5AFF`.
+
+| Name                    | What it does                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `try_color`             | Gear worth trying: its label's border, the cards that say to wear or keep, and the bag's outlines                                          |
+| `salvage_color`         | The same for gear to salvage if it's no use, and the cards that say to salvage                                                             |
+| `white_jewellery_color` | The outline around white jewellery                                                                                                         |
+| `background_color`      | The label's background                                                                                                                     |
+| `marker_color`          | The beam of light and the map icon, in one of the game's names: Red, Green, Blue, Brown, White, Yellow, Cyan, Grey, Orange, Pink or Purple |
+| `beams`, `map_icons`    | `false` leaves out the beams of light, or the icons on the map                                                                             |
+| `sound`                 | The game's number for the sound of the best finds, from 1 to 16, or 0 for none                                                             |
+| `volume`                | How loud that is, from 1 to 300                                                                                                            |
+| `high_tier_size`        | The text size of yellow gear with a high tier, from 18 to 45                                                                               |
+| `yellow_size`           | The text size of other yellow gear, from 18 to 45                                                                                          |
+| `blue_size`             | The text size of blue gear, from 18 to 45                                                                                                  |
+| `last_area_level`       | The last area level where the rules apply, from 1 to 100. After it, the rest of your filter takes over                                     |
+
+The game refuses a whole filter over one value it doesn't accept, so these are checked before
+anything is written.
+
+Shortcuts and the colours of the cards are read when Nevermore starts, so open it again after
+changing them. The filter's look is read each time the filter is updated, by `nevermore filter` or the
+`update_filter` shortcut. Reload the filter in the game's options after that.
+
 When something in the file is wrong, or another program has a shortcut already, Nevermore says so on
-a card and closes. Fix it and open Nevermore again.
+a card and closes. Fix it and open Nevermore again. Updating the filter says so too, and leaves your
+filter alone.
 
 ## Your build
 
@@ -127,10 +168,10 @@ in the section is wrong, the card on your next press names it, such as a missing
 the wrong kind, or a field or class that's misspelled.
 
 An item filter can't read a build, so `nevermore filter` writes rules into the filter you picked in
-the game. Up to area level 64, they show the blue and yellow weapons, off hands, jewellery and armour
-the build wears in purple, with a green border when there's something to salvage, and outline white
-jewellery. They go between these two lines, which you add where you want them. The rest of the filter
-is left alone.
+the game. Up to area level 64, or the one in your [settings](#settings), they colour the blue and
+yellow weapons, off hands, jewellery and armour the build wears, with another border when there's
+something to salvage, and outline white jewellery. They go between these two lines, which you add
+where you want them. The rest of the filter is left alone.
 
 ```
 # NEVERMORE START

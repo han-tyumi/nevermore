@@ -2,6 +2,7 @@ import pf.Overlay
 import Build
 import Item
 import Kind
+import Look
 import Next
 import Settings
 import Verdict
@@ -26,13 +27,13 @@ Cards := [].{
 	already_running : Overlay.Card
 	already_running = message("Nevermore is already running", "To close it, run \"nevermore quit\" in a terminal.")
 
-	## Says what's wrong with settings.json. Nevermore doesn't start until it's right, because a
-	## shortcut that isn't there can't be pressed to find out.
-	settings_failure : Settings.Problem -> Overlay.Card
-	settings_failure = |problem|
+	## Says what's wrong with settings.json, and what to do once it's fixed. Nevermore doesn't start
+	## until it's right, because a shortcut that isn't there can't be pressed to find out.
+	settings_failure : Settings.Problem, Str -> Overlay.Card
+	settings_failure = |problem, then_do|
 		match problem {
-			NotJson => message("Your settings file isn't valid JSON", "Check settings.json for a missing comma, quote or bracket, then open Nevermore again.")
-			_ => card([heading("Fix settings.json"), body(describe_setting(problem), muted), body("Then open Nevermore again.", muted)])
+			NotJson => message("Your settings file isn't valid JSON", "Check settings.json for a missing comma, quote or bracket, then ${then_do}.")
+			_ => card([heading("Fix settings.json"), body(describe_setting(problem), muted), body("Then ${then_do}.", muted)])
 		}
 
 	shortcut_taken : Str -> Overlay.Card
@@ -53,8 +54,8 @@ Cards := [].{
 		])
 
 	## Says what to do next, or how things are when there's nothing to do.
-	status : { steps : List(Next.Step), level : U64, orbs : Verdict.Orbs, free_squares : U64 } -> Overlay.Card
-	status = |{ steps, level, orbs, free_squares }|
+	status : { steps : List(Next.Step), level : U64, orbs : Verdict.Orbs, free_squares : U64, look : Look.Choices } -> Overlay.Card
+	status = |{ steps, level, orbs, free_squares, look }|
 		if steps.is_empty() {
 			count = |amount, name| if (amount > 0) ["${amount.to_str()} ${name}"] else []
 			owned = count(orbs.transmutation, "Transmutation")
@@ -68,14 +69,14 @@ Cards := [].{
 				body(if (owned.is_empty()) "" else "Orbs last counted: ${owned |> Str.join_with(", ")}", muted),
 			])
 		} else {
-			card([heading("What to do next")].concat(steps.map(step_line)))
+			card([heading("What to do next")].concat(steps.map(|step| step_line(step, look))))
 		}
 
-	verdict : Item, Verdict -> Overlay.Card
-	verdict = |item, verdict_on_it|
+	verdict : Item, Verdict, { look : Look.Choices } -> Overlay.Card
+	verdict = |item, verdict_on_it, { look }|
 		card(
 			[
-				headline(verdict_on_it.action),
+				headline(verdict_on_it.action, action_color(verdict_on_it.action, look)),
 				body(item.name, muted),
 				body(verdict_on_it.reason, plain),
 			]
@@ -87,7 +88,7 @@ Cards := [].{
 	crafting : { orb : Str, item : Str, advice : { action : Str, reason : Str } } -> Overlay.Card
 	crafting = |{ orb, item, advice }|
 		card([
-			headline(advice.action),
+			headline(advice.action, other_action_color(advice.action)),
 			body("${orb} on ${item}", muted),
 			body(advice.reason, plain),
 		])
@@ -101,15 +102,15 @@ Cards := [].{
 
 	## Asks for that gear too, on a card about something else.
 	point_out : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
-	point_out = |shown, frames| if (frames.is_empty()) shown else Cards.mark_gear({ ..shown, lines: shown.lines.append(step_line(PointAtGear)) }, frames)
+	point_out = |shown, frames| if (frames.is_empty()) shown else Cards.mark_gear({ ..shown, lines: shown.lines.append(point_at_gear) }, frames)
 
 	## Outlines something to use, and what to use it on.
 	mark_use : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
 	mark_use = |shown, areas| { ..shown, outlines: shown.outlines.concat(areas.map(|area| { area, color: tip_color })) }
 
 	## Outlines the checked items in the bag in the colour of what to do with them.
-	mark_checked : Overlay.Card, List({ area : Overlay.ScreenArea, action : Str }) -> Overlay.Card
-	mark_checked = |shown, marks| { ..shown, outlines: shown.outlines.concat(marks.map(|{ area, action }| { area, color: action_color(action) })) }
+	mark_checked : Overlay.Card, List({ area : Overlay.ScreenArea, action : Str }), { look : Look.Choices } -> Overlay.Card
+	mark_checked = |shown, marks, { look }| { ..shown, outlines: shown.outlines.concat(marks.map(|{ area, action }| { area, color: action_color(action, look) })) }
 }
 
 describe : Build.Problem -> Str
@@ -124,11 +125,14 @@ describe = |problem|
 		_ => ""
 	}
 
-step_line : Next.Step -> Overlay.Line
-step_line = |step|
+point_at_gear : Overlay.Line
+point_at_gear = { text: "Point at the outlined gear you're wearing so I can update it.", color: warning_color, size: 14, bold: True }
+
+step_line : Next.Step, Look.Choices -> Overlay.Line
+step_line = |step, look|
 	match step {
-		PointAtGear => { text: "Point at the outlined gear you're wearing so I can update it.", color: warning_color, size: 14, bold: True }
-		Wear(items) => body("Wear ${joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color("Wear"))
+		PointAtGear => point_at_gear
+		Wear(items) => body("Wear ${joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color("Wear", look))
 		CheckBag({ some_are_checked }) => body(if (some_are_checked) "Point at the bag items without an outline to check them." else "Point at the items in your bag to check them.", plain)
 		UseOrb({ orb, item, last_count, is_in_sight }) => {
 			which = if (is_in_sight) "the outlined ${short_orb(orb)}" else an_orb(orb)
@@ -180,6 +184,9 @@ describe_setting = |problem|
 		UnknownKeys({ place, keys }) => "${place}: I don't know the shortcut \"${keys}\". The README lists the keys."
 		NeededElsewhere({ place, keys }) => "${place}: \"${keys}\" is needed for typing or copying. Try it with Ctrl+Alt."
 		KeysUsedTwice({ keys, first, second }) => "shortcuts: \"${keys}\" is used twice, for ${first} and for ${second}"
+		NotAColor({ place, text }) => "${place}: \"${text}\" isn't a colour. Write it like \"#CD5AFF\"."
+		NotAGameColor({ place, text }) => "${place}: \"${text}\" isn't one of the game's colours. The README lists them."
+		OutOfRange({ place, found, least, most }) => "${place} is ${found.to_str()}, but it has to be from ${least.to_str()} to ${most.to_str()}"
 	}
 
 card : List(Overlay.Line) -> Overlay.Card
@@ -188,8 +195,8 @@ card = |lines| { lines: lines.drop_if(|line| line.text.is_empty()), outlines: []
 heading : Str -> Overlay.Line
 heading = |text| { text, color: plain, size: 18, bold: True }
 
-headline : Str -> Overlay.Line
-headline = |text| { text, color: action_color(text), size: 26, bold: True }
+headline : Str, U32 -> Overlay.Line
+headline = |text, color| { text, color, size: 26, bold: True }
 
 body : Str, U32 -> Overlay.Line
 body = |text, color| { text, color, size: 14, bold: False }
@@ -215,11 +222,18 @@ tip_color = 0x78b4ff
 warning_color : U32
 warning_color = 0xffb400
 
-action_color : Str -> U32
-action_color = |action|
+## What to do with an item is in the colour the filter gives gear worth trying and gear to salvage.
+action_color : Str, Look.Choices -> U32
+action_color = |action, look|
 	match action {
-		"Wear" | "Keep" => 0xcd5aff
-		"Salvage" => 0x46dc5f
+		"Wear" | "Keep" => look.try_color
+		"Salvage" => look.salvage_color
+		_ => other_action_color(action)
+	}
+
+other_action_color : Str -> U32
+other_action_color = |action|
+	match action {
 		"Disenchant" => 0xffb400
 		"Identify" | "Use" | "Use it" => 0x78b4ff
 		"Stash" | "Save it" => 0x14f0f0
@@ -241,7 +255,7 @@ expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClas
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownField("pure_energy_shield_after") })) == ["Fix the nevermore section of One.build", "I don't know the field \"pure_energy_shield_after\". The README lists them."]
 
 shown_by_settings_failure : Settings.Problem -> List(Str)
-shown_by_settings_failure = |problem| Cards.settings_failure(problem).lines.map(|line| line.text)
+shown_by_settings_failure = |problem| Cards.settings_failure(problem, "open Nevermore again").lines.map(|line| line.text)
 
 expect shown_by_settings_failure(NotJson) == ["Your settings file isn't valid JSON", "Check settings.json for a missing comma, quote or bracket, then open Nevermore again."]
 expect [
@@ -250,10 +264,27 @@ expect [
 	UnknownKeys({ place: "shortcuts: look entry 2", keys: "F25" }),
 	NeededElsewhere({ place: "shortcuts: look entry 1", keys: "K" }),
 	KeysUsedTwice({ keys: "F9", first: "look", second: "quit" }),
+	NotAColor({ place: "filter: try_color", text: "purple" }),
+	NotAGameColor({ place: "filter: marker_color", text: "Gray" }),
+	OutOfRange({ place: "filter: yellow_size", found: 50, least: 18, most: 45 }),
 ].map(shown_by_settings_failure) == [
 	["Fix settings.json", "I don't know the field \"Look\". The README lists them.", "Then open Nevermore again."],
 	["Fix settings.json", "shortcuts: look should be a list", "Then open Nevermore again."],
 	["Fix settings.json", "shortcuts: look entry 2: I don't know the shortcut \"F25\". The README lists the keys.", "Then open Nevermore again."],
 	["Fix settings.json", "shortcuts: look entry 1: \"K\" is needed for typing or copying. Try it with Ctrl+Alt.", "Then open Nevermore again."],
 	["Fix settings.json", "shortcuts: \"F9\" is used twice, for look and for quit", "Then open Nevermore again."],
+	["Fix settings.json", "filter: try_color: \"purple\" isn't a colour. Write it like \"#CD5AFF\".", "Then open Nevermore again."],
+	["Fix settings.json", "filter: marker_color: \"Gray\" isn't one of the game's colours. The README lists them.", "Then open Nevermore again."],
+	["Fix settings.json", "filter: yellow_size is 50, but it has to be from 18 to 45", "Then open Nevermore again."],
 ]
+
+# What to do next depends on what was being done when the mistake was found.
+expect Cards.settings_failure(OutOfRange({ place: "filter: sound", found: 17, least: 0, most: 16 }), "update the filter again").lines.map(|line| line.text).last() == Ok("Then update the filter again.")
+
+# The colours for salvaging and for gear worth trying are chosen, and what else is outlined keeps its own.
+expect {
+	look = { ..Look.defaults, try_color: 0x010203, salvage_color: 0x040506 }
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	marks = ["Wear", "Keep", "Salvage", "Stash", "Disenchant"].map(|action| { area, action })
+	Cards.mark_checked(Cards.nothing, marks, { look: look }).outlines.map(|outline| outline.color) == [0x010203, 0x010203, 0x040506, 0x14f0f0, 0xffb400]
+}

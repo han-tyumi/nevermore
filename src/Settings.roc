@@ -1,13 +1,14 @@
 import pf.Overlay
 import Anything
 import Lenient
+import Look
 
 ## What someone chose in settings.json, which is theirs alone to write.
 Settings := [].{
 
 	Action : [LookAtScreen, JudgeCopy, WearCopy, UpdateFilter, Quit]
 
-	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }) }
+	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }), look : Look.Choices }
 
 	## Places are worded the way they're written in the file, such as "shortcuts: look entry 2".
 	Problem : [
@@ -18,6 +19,9 @@ Settings := [].{
 		UnknownKeys({ place : Str, keys : Str }),
 		NeededElsewhere({ place : Str, keys : Str }),
 		KeysUsedTwice({ keys : Str, first : Str, second : Str }),
+		NotAColor({ place : Str, text : Str }),
+		NotAGameColor({ place : Str, text : Str }),
+		OutOfRange({ place : Str, found : U64, least : U64, most : U64 }),
 	]
 
 	without_file : Str
@@ -36,12 +40,12 @@ Settings := [].{
 		names = sections ? |_| WrongType({ place: "everything", should_be: "inside { and }" })
 		Lenient.check_field_names(names.keys(), { needed: [], optional: section_names })?
 
-		Ok({ shortcuts: read_shortcuts(text)? })
+		Ok({ shortcuts: read_shortcuts(text)?, look: read_look(text)? })
 	}
 }
 
 section_names : List(Str)
-section_names = ["shortcuts"]
+section_names = ["shortcuts", "filter"]
 
 ## F9 is on any keyboard, and the game doesn't use it.
 actions : List({ name : Str, message : Settings.Action, default_keys : List(Str) })
@@ -90,6 +94,76 @@ read_keys = |keys, place|
 			},
 	)
 
+look_fields : List(Str)
+look_fields = ["try_color", "salvage_color", "white_jewellery_color", "background_color", "marker_color", "beams", "map_icons", "sound", "volume", "high_tier_size", "yellow_size", "blue_size", "last_area_level"]
+
+## The filter section has text, numbers and true or false in it, so it's read once for each kind, to
+## tell which value is the wrong kind.
+read_look : Str -> Try(Look.Choices, Settings.Problem)
+read_look = |text| {
+	anything : Try(Dict(Str, Lenient(Dict(Str, Lenient(Anything)))), [InvalidJson(Str)])
+	anything = Json.parse(text)
+	texts : Try(Dict(Str, Lenient(Dict(Str, Lenient(Str)))), [InvalidJson(Str)])
+	texts = Json.parse(text)
+	numbers : Try(Dict(Str, Lenient(Dict(Str, Lenient(U64)))), [InvalidJson(Str)])
+	numbers = Json.parse(text)
+	flags : Try(Dict(Str, Lenient(Dict(Str, Lenient(Bool)))), [InvalidJson(Str)])
+	flags = Json.parse(text)
+
+	Lenient.check_field_names(filter_section(anything)?.keys(), { needed: [], optional: look_fields })?
+	named = filter_section(texts)?
+	whole = filter_section(numbers)?
+	true_or_false = filter_section(flags)?
+	defaults = Look.defaults
+	color = |name, default| read_field(named, { name, should_be: "text", default, check: read_color })
+	between = |name, default, limit| read_field(whole, { name, should_be: "a whole number", default, check: read_between(limit) })
+	on_or_off = |name, default| read_field(true_or_false, { name, should_be: "true or false", default, check: |flag, _| Ok(flag) })
+	Ok({
+		try_color: color("try_color", defaults.try_color)?,
+		salvage_color: color("salvage_color", defaults.salvage_color)?,
+		white_jewellery_color: color("white_jewellery_color", defaults.white_jewellery_color)?,
+		background_color: color("background_color", defaults.background_color)?,
+		marker_color: read_field(named, { name: "marker_color", should_be: "text", default: defaults.marker_color, check: read_game_color })?,
+		beams: on_or_off("beams", defaults.beams)?,
+		map_icons: on_or_off("map_icons", defaults.map_icons)?,
+		sound: between("sound", defaults.sound, Look.sound_limit)?,
+		volume: between("volume", defaults.volume, Look.volume_limit)?,
+		high_tier_size: between("high_tier_size", defaults.high_tier_size, Look.size_limit)?,
+		yellow_size: between("yellow_size", defaults.yellow_size, Look.size_limit)?,
+		blue_size: between("blue_size", defaults.blue_size, Look.size_limit)?,
+		last_area_level: between("last_area_level", defaults.last_area_level, Look.area_level_limit)?,
+	})
+}
+
+## The fields of the filter section, which are none when it's left out.
+filter_section : Try(Dict(Str, Lenient(Dict(Str, Lenient(a)))), [InvalidJson(Str)]) -> Try(Dict(Str, Lenient(a)), Settings.Problem)
+filter_section = |sections|
+	match sections.ok_or(Dict.empty()).get("filter") {
+		Ok(section) => Ok(Lenient.usable(section, { place: "filter", should_be: "an object" })?)
+		Err(_) => Ok(Dict.empty())
+	}
+
+## Takes a field's value after checking it, or the default when it's left out.
+read_field : Dict(Str, Lenient(value)), { name : Str, should_be : Str, default : checked, check : value, Str -> Try(checked, Settings.Problem) } -> Try(checked, Settings.Problem)
+read_field = |fields, { name, should_be, default, check }|
+	match fields.get(name) {
+		Ok(raw) => {
+			place = "filter: ${name}"
+			check(Lenient.usable(raw, { place, should_be })?, place)
+		}
+		Err(_) => Ok(default)
+	}
+
+read_color : Str, Str -> Try(U32, Settings.Problem)
+read_color = |text, place| Look.color_from(text).map_err(|_| NotAColor({ place, text }))
+
+read_game_color : Str, Str -> Try(Str, Settings.Problem)
+read_game_color = |text, place| Look.named_color(text).map_err(|_| NotAGameColor({ place, text }))
+
+read_between : Look.Limit -> (U64, Str -> Try(U64, Settings.Problem))
+read_between = |{ least, most }|
+	|found, place| if (found >= least and found <= most) Ok(found) else Err(OutOfRange({ place, found, least, most }))
+
 shortcuts_in : Str -> Try(List({ keys : Str, message : Settings.Action }), Settings.Problem)
 shortcuts_in = |text| Settings.read(text).map_ok(|chosen| chosen.shortcuts.map(|{ keys, message }| { keys: keys.name, message }))
 
@@ -120,3 +194,51 @@ expect shortcuts_in("{ \"shortcuts\": { \"look\": [\"F13\", 14] } }") == Err(Wro
 expect shortcuts_in("{ \"shortcuts\": { \"look\": [\"F13\", \"F25\"] } }") == Err(UnknownKeys({ place: "shortcuts: look entry 2", keys: "F25" }))
 expect shortcuts_in("{ \"shortcuts\": { \"look\": [\"K\"] } }") == Err(NeededElsewhere({ place: "shortcuts: look entry 1", keys: "K" }))
 expect shortcuts_in("{ \"shortcuts\": { \"judge_copy\": [\"Ctrl+Alt+D\"], \"wear_copy\": [\"alt+ctrl+d\"] } }") == Err(KeysUsedTwice({ keys: "alt+ctrl+d", first: "judge_copy", second: "wear_copy" }))
+
+look_in : Str -> Try(Look.Choices, Settings.Problem)
+look_in = |text| Settings.read(text).map_ok(|chosen| chosen.look)
+
+filter_with : Str -> Str
+filter_with = |fields| "{ \"filter\": { ${fields} } }"
+
+# Without a file, or without a word on the filter in it, nothing about the look changes.
+expect look_in(Settings.without_file) == Ok(Look.defaults)
+expect look_in("{ \"shortcuts\": { \"look\": [\"F13\"] } }") == Ok(Look.defaults)
+expect look_in("{ \"filter\": {} }") == Ok(Look.defaults)
+
+# What's chosen replaces the default, and what isn't stays.
+expect look_in(filter_with("\"try_color\": \"#ff8800\", \"marker_color\": \"orange\", \"beams\": false, \"sound\": 0, \"yellow_size\": 30, \"last_area_level\": 45")) == Ok({ ..Look.defaults, try_color: 0xff8800, marker_color: "Orange", beams: False, sound: 0, yellow_size: 30, last_area_level: 45 })
+
+# The limits themselves are fine.
+expect look_in(filter_with("\"sound\": 16, \"volume\": 1, \"blue_size\": 18, \"high_tier_size\": 45, \"last_area_level\": 100")) == Ok({ ..Look.defaults, sound: 16, volume: 1, blue_size: 18, high_tier_size: 45, last_area_level: 100 })
+
+# A name is misspelled.
+expect look_in(filter_with("\"try_colour\": \"#ff8800\"")) == Err(UnknownField("try_colour"))
+expect look_in("{ \"filters\": {} }") == Err(UnknownField("filters"))
+
+# A value is the wrong kind.
+expect look_in("{ \"filter\": [] }") == Err(WrongType({ place: "filter", should_be: "an object" }))
+expect look_in(filter_with("\"try_color\": 16746496")) == Err(WrongType({ place: "filter: try_color", should_be: "text" }))
+expect look_in(filter_with("\"beams\": \"off\"")) == Err(WrongType({ place: "filter: beams", should_be: "true or false" }))
+expect look_in(filter_with("\"sound\": \"3\"")) == Err(WrongType({ place: "filter: sound", should_be: "a whole number" }))
+expect look_in(filter_with("\"yellow_size\": 30.5")) == Err(WrongType({ place: "filter: yellow_size", should_be: "a whole number" }))
+expect look_in(filter_with("\"yellow_size\": -30")) == Err(WrongType({ place: "filter: yellow_size", should_be: "a whole number" }))
+
+# A colour is written the way the game writes it, or with a name it doesn't have.
+expect look_in(filter_with("\"salvage_color\": \"70 220 95\"")) == Err(NotAColor({ place: "filter: salvage_color", text: "70 220 95" }))
+expect look_in(filter_with("\"background_color\": \"#3e005\"")) == Err(NotAColor({ place: "filter: background_color", text: "#3e005" }))
+expect look_in(filter_with("\"white_jewellery_color\": \"#gg0000\"")) == Err(NotAColor({ place: "filter: white_jewellery_color", text: "#gg0000" }))
+expect look_in(filter_with("\"marker_color\": \"Gray\"")) == Err(NotAGameColor({ place: "filter: marker_color", text: "Gray" }))
+expect look_in(filter_with("\"marker_color\": \"#ff8800\"")) == Err(NotAGameColor({ place: "filter: marker_color", text: "#ff8800" }))
+
+# A number is outside what the game accepts.
+expect look_in(filter_with("\"sound\": 17")) == Err(OutOfRange({ place: "filter: sound", found: 17, least: 0, most: 16 }))
+expect look_in(filter_with("\"volume\": 301")) == Err(OutOfRange({ place: "filter: volume", found: 301, least: 1, most: 300 }))
+expect look_in(filter_with("\"blue_size\": 17")) == Err(OutOfRange({ place: "filter: blue_size", found: 17, least: 18, most: 45 }))
+expect look_in(filter_with("\"high_tier_size\": 46")) == Err(OutOfRange({ place: "filter: high_tier_size", found: 46, least: 18, most: 45 }))
+expect look_in(filter_with("\"last_area_level\": 0")) == Err(OutOfRange({ place: "filter: last_area_level", found: 0, least: 1, most: 100 }))
+expect look_in(filter_with("\"last_area_level\": 101")) == Err(OutOfRange({ place: "filter: last_area_level", found: 101, least: 1, most: 100 }))
+
+# The shortcuts still work beside it, and a mistake in either is found.
+expect Settings.read("{ \"shortcuts\": { \"look\": [\"F13\"] }, \"filter\": { \"beams\": false } }").map_ok(|chosen| (chosen.shortcuts.len(), chosen.look.beams)) == Ok((1, False))
+expect Settings.read("{ \"shortcuts\": { \"look\": [\"F25\"] }, \"filter\": { \"beams\": false } }").is_err()
