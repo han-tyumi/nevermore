@@ -70,7 +70,7 @@ Verdict := {
 
 	## Which orb to use on an item that's worth wearing, or nothing.
 	improve : Item, Profile, Orbs -> { orb : Str, text : Str }
-	improve = |item, profile, orbs| orb_tip(item, count_good_stats(item, profile), orbs)
+	improve = |item, profile, orbs| if (item.is_corrupted or !(suits(item, profile))) no_orb_tip else orb_tip(item, count_good_stats(item, profile), orbs)
 
 	## Whether to use an orb on an item in the crafting menu.
 	craft : Item, Str, Profile -> { action : Str, reason : Str }
@@ -225,13 +225,14 @@ recycle = |item, player, reason|
 		{ action: "Sell", reason }
 	}
 
-## The counts are from when each stack was last read, and some can have been used since.
+## The counts are from when each stack was last read, and some can have been used since. A flask
+## can't be yellow.
 orb_tip : Item, U64, Verdict.Orbs -> { orb : Str, text : Str }
 orb_tip = |item, good_stat_count, orbs|
 	match item.rarity {
 		"Normal" if orbs.transmutation > 0 => { orb: "Orb of Transmutation", text: "Use a Transmutation. You last had ${orbs.transmutation.to_str()}." }
 		"Magic" if item.stats.len() < 2 and good_stat_count > 0 and orbs.augmentation > 0 => { orb: "Orb of Augmentation", text: "Use an Augmentation. You last had ${orbs.augmentation.to_str()}." }
-		"Magic" if good_stat_count >= 2 and orbs.regal > 0 => { orb: "Regal Orb", text: "Use a Regal. You last had ${orbs.regal.to_str()}." }
+		"Magic" if good_stat_count >= 2 and !(Kind.is_flask(item.class)) and orbs.regal > 0 => { orb: "Regal Orb", text: "Use a Regal. You last had ${orbs.regal.to_str()}." }
 		"Rare" if good_stat_count >= 3 and item.stats.len() < 6 and orbs.exalted > 1 => { orb: "Exalted Orb", text: "Use an Exalted. You last had ${orbs.exalted.to_str()}." }
 		_ => no_orb_tip
 	}
@@ -311,3 +312,13 @@ expect {
 	magic_wand.map_ok(|item| ["Orb of Augmentation", "Regal Orb"].map(|orb| Verdict.craft(item, orb, test_profile).action)) == Ok(["Use it", "Save it"])
 }
 expect verdict_for("Item Class: Jewels\nRarity: Magic\nEmerald").action == "Keep"
+
+suggested_for : Str -> Str
+suggested_for = |text| Item.parse(text).map_ok(|item| Verdict.improve(item, { ..test_profile, slots: test_profile.slots.append({ class: "Mana Flasks", needs_energy_shield: False }) }, { transmutation: 1, augmentation: 1, regal: 1, exalted: 2 }).orb).ok_or("")
+
+two_good_stats = "20% increased Spell Damage\n+10% to Fire Resistance"
+
+expect suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n${two_good_stats}") == "Regal Orb"
+expect suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n${two_good_stats}\n--------\nCorrupted") == ""
+expect suggested_for("Item Class: Mana Flasks\nRarity: Magic\nFlask\n--------\n${two_good_stats}") == ""
+expect suggested_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nArmour: 20") == ""

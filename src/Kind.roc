@@ -44,6 +44,13 @@ Kind := [].{
 			_ => False
 		}
 
+	is_flask : Str -> Bool
+	is_flask = |class|
+		match use_of(class) {
+			Flask(_) => True
+			_ => False
+		}
+
 	is_jewellery : Str -> Bool
 	is_jewellery = |class|
 		match use_of(class) {
