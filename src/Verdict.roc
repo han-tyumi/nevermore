@@ -22,14 +22,26 @@ Verdict := {
 
 	score : Item, Profile -> Dec
 	score = |item, profile| {
-		from_stats = item.stats.map(|stat| stat.value * weight_of(stat.pattern, profile)).sum()
+		# An armour piece's own energy shield already includes this modifier.
+		counted = item.stats.drop_if(|stat| item.energy_shield > 0 and stat.pattern == "+# to maximum Energy Shield")
+		from_stats = counted.map(|stat| stat.value * weight_of(stat.pattern, profile)).sum()
 		from_stats + item.energy_shield * profile.energy_shield_weight
 	}
 
-	decide : Item, Try(Item, [NothingWorn]), Profile, Player -> Verdict
-	decide = |item, worn, profile, player| {
+	## Updates the counts when the item is a stack of orbs.
+	count_orbs : Orbs, Item -> Orbs
+	count_orbs = |orbs, item|
+		match item.name {
+			"Orb of Transmutation" => { ..orbs, transmutation: item.stack_size }
+			"Orb of Augmentation" => { ..orbs, augmentation: item.stack_size }
+			"Regal Orb" => { ..orbs, regal: item.stack_size }
+			"Exalted Orb" => { ..orbs, exalted: item.stack_size }
+			_ => orbs
+		}
+
+	decide : Item, Dec, Profile, Player -> Verdict
+	decide = |item, worn_score, profile, player| {
 		item_score = score(item, profile)
-		worn_score = worn.map_ok(|worn_item| score(worn_item, profile)).ok_or(0)
 		good_stats = item.stats.keep_if(|stat| weight_of(stat.pattern, profile) > 0)
 		{ action, reason } = choose({ item, item_score, worn_score, profile, player })
 
@@ -56,6 +68,8 @@ choose : { item : Item, item_score : Dec, worn_score : Dec, profile : Verdict.Pr
 choose = |{ item, item_score, worn_score, profile, player }|
 	if item.rarity == "Unique" {
 		{ action: "Keep", reason: "Uniques are worth reading yourself." }
+	} else if item.rarity == "Currency" {
+		{ action: "Keep", reason: "You have ${item.stack_size.to_str()} in this stack." }
 	} else if !(suits(item, profile)) {
 		recycle(item, player, "This build doesn't use it.")
 	} else if !(item.is_identified) {
@@ -110,7 +124,7 @@ test_player = { level: 8, can_salvage: False, orbs: { transmutation: 0, augmenta
 verdict_for : Str -> Verdict
 verdict_for = |text|
 	match Item.parse(text) {
-		Ok(item) => Verdict.decide(item, Err(NothingWorn), test_profile, test_player)
+		Ok(item) => Verdict.decide(item, 0, test_profile, test_player)
 		Err(_) => {
 			crash "The test item should parse."
 		}
@@ -123,3 +137,16 @@ expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequi
 expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArmour: 20").action == "Disenchant"
 expect verdict_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nSockets: S").action == "Stash"
 expect verdict_for("Item Class: Bows\nRarity: Normal\nCrude Bow").action == "Sell"
+
+no_orbs : Verdict.Orbs
+no_orbs = { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }
+
+expect {
+	stack = Item.parse("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 3/20")
+	stack.map_ok(|item| Verdict.count_orbs(no_orbs, item)) == Ok({ ..no_orbs, regal: 3 })
+}
+expect {
+	robe = Item.parse("Item Class: Body Armours\nRarity: Magic\nRobe\n--------\nEnergy Shield: 26\n--------\n+5 to maximum Energy Shield")
+	profile = { ..test_profile, weights: [{ stat: "+# to maximum Energy Shield", weight: 1 }] }
+	robe.map_ok(|item| Verdict.score(item, profile)) == Ok(13)
+}

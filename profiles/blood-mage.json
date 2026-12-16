@@ -24,6 +24,7 @@
     { "stat": "#% increased Cast Speed", "weight": 1 },
     { "stat": "#% increased Movement Speed", "weight": 2 },
     { "stat": "+# to maximum Life", "weight": 0.3 },
+    { "stat": "# Life Regeneration per second", "weight": 1.5 },
     { "stat": "+# to maximum Mana", "weight": 0.15 },
     { "stat": "+# to maximum Energy Shield", "weight": 0.3 },
     { "stat": "+#% to Fire Resistance", "weight": 0.7 },

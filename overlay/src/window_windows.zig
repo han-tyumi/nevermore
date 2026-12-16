@@ -1,5 +1,6 @@
 //! The card's window on Windows: on top, see-through to clicks, and never focused.
 const std = @import("std");
+const controller = @import("controller_windows.zig");
 
 const Handle = ?*anyopaque;
 const Point = extern struct { x: i32, y: i32 };
@@ -79,6 +80,8 @@ const draw_wrapped = 0x10 | 0x800;
 const draw_measure_only = 0x400;
 
 const hide_timer = 1;
+const controller_timer = 2;
+const controller_poll_milliseconds = 30;
 const opacity = 238;
 const width = 340;
 const margin = 24;
@@ -131,11 +134,19 @@ pub fn registerShortcut(id: u32, modifiers: u32, key: u32) bool {
     return RegisterHotKey(handle, @intCast(id), modifiers | no_repeat, key) != 0;
 }
 
+pub fn startPolling() void {
+    _ = SetTimer(handle, controller_timer, controller_poll_milliseconds, null);
+}
+
 /// Waits for a shortcut, keeping the card drawn and hiding it on time. Null means the window closed.
 pub fn nextShortcut() ?u32 {
     var message: Message = undefined;
     while (GetMessageW(&message, null, 0, 0) > 0) {
         if (message.id == wm_hotkey) return @intCast(message.w);
+        if (message.id == wm_timer and message.w == controller_timer) {
+            if (controller.poll()) |id| return id;
+            continue;
+        }
         _ = DispatchMessageW(&message);
     }
     return null;

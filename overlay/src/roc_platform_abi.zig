@@ -971,6 +971,54 @@ comptime {
     }
 }
 
+/// Element type for __AnonStruct_79e457a3a9045c87
+pub const __AnonStruct_79e457a3a9045c87 = if (@sizeOf(usize) == 4) extern struct {
+    @"buttons": u32,
+    @"id": u32,
+    @"hold": bool,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        _ = value;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        _ = value;
+        _ = amount;
+    }
+} else extern struct {
+    @"buttons": u32,
+    @"id": u32,
+    @"hold": bool,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        _ = value;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        _ = value;
+        _ = amount;
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(__AnonStruct_79e457a3a9045c87) != 12) @compileError("__AnonStruct_79e457a3a9045c87 size mismatch");
+        if (@alignOf(__AnonStruct_79e457a3a9045c87) != 4) @compileError("__AnonStruct_79e457a3a9045c87 alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(__AnonStruct_79e457a3a9045c87) != 12) @compileError("__AnonStruct_79e457a3a9045c87 size mismatch");
+        if (@alignOf(__AnonStruct_79e457a3a9045c87) != 4) @compileError("__AnonStruct_79e457a3a9045c87 alignment mismatch");
+    }
+}
+
 /// Tag discriminant for Try.
 pub const HostCopy_fromResultTag = enum(u8) {
     @"Err" = 0,
@@ -1423,6 +1471,56 @@ comptime {
     }
 }
 
+/// Arguments for Host.watch_buttons!
+/// Roc signature: { buttons : U32, hold : Bool, id : U32 } => {}
+/// Refcounted fields are owned by the hosted function.
+pub const HostWatch_buttonsArgs = if (@sizeOf(usize) == 4) extern struct {
+    @"buttons": u32,
+    @"id": u32,
+    @"hold": bool,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        _ = value;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        _ = value;
+        _ = amount;
+    }
+} else extern struct {
+    @"buttons": u32,
+    @"id": u32,
+    @"hold": bool,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        _ = value;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        _ = value;
+        _ = amount;
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostWatch_buttonsArgs) != 12) @compileError("HostWatch_buttonsArgs size mismatch");
+        if (@alignOf(HostWatch_buttonsArgs) != 4) @compileError("HostWatch_buttonsArgs alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostWatch_buttonsArgs) != 12) @compileError("HostWatch_buttonsArgs size mismatch");
+        if (@alignOf(HostWatch_buttonsArgs) != 4) @compileError("HostWatch_buttonsArgs alignment mismatch");
+    }
+}
+
 // Platform Type Aliases
 
 pub const HostCopy_fromErr = NotInFrontOrNothingCopied;
@@ -1430,6 +1528,7 @@ pub const HostLast_line_withArg0 = __AnonStruct_ce66fec299384ec5;
 pub const HostRegister_shortcutArg0 = __AnonStruct_8b6b7e82e544ef92;
 pub const HostShow_cardArg0 = __AnonStruct_e760e8ddf8f3b34e;
 pub const HostShow_cardArg0Lines = __AnonStruct_96f40cad83fc03f2;
+pub const HostWatch_buttonsArg0 = __AnonStruct_79e457a3a9045c87;
 
 // Generated Refcount Helpers
 
@@ -1555,6 +1654,12 @@ pub const __AnonStruct_96f40cad83fc03f2Release = struct {
     }
 };
 
+pub const __AnonStruct_79e457a3a9045c87Release = struct {
+    pub fn release(value: __AnonStruct_79e457a3a9045c87, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
 /// Release one owned reference to a `RocList(__AnonStruct_96f40cad83fc03f2)`.
 ///
 /// The allocation's final reference is claimed atomically before any element
@@ -1607,11 +1712,6 @@ pub extern fn roc_crashed(bytes: [*]const u8, len: usize) callconv(.c) void;
 //
 // The platform host must export these symbols with the exact direct C ABI signatures.
 // Refcounted arguments are owned by the hosted function.
-
-/// Hosted symbol for Host.clipboard_text!
-/// Roc signature: {} => Str
-/// The result is owned by Roc: return exactly one owned reference.
-pub extern fn overlay_clipboard_text() callconv(.c) RocStr;
 
 /// Hosted symbol for Host.close!
 /// Roc signature: {} => {}
@@ -1681,6 +1781,10 @@ pub extern fn overlay_save(arg0: RocStr) callconv(.c) void;
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);
 pub extern fn overlay_show_card(arg0: HostShow_cardArgs) callconv(.c) void;
+
+/// Hosted symbol for Host.watch_buttons!
+/// Roc signature: { buttons : U32, hold : Bool, id : U32 } => {}
+pub extern fn overlay_watch_buttons(arg0: HostWatch_buttonsArgs) callconv(.c) void;
 
 
 /// Default memory management functions for Roc platforms.

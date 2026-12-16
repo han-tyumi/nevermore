@@ -4,64 +4,49 @@ import Verdict
 ## The worn items, kept as the text the game copied.
 Worn := [].{
 
-	## Adds an item. When its slots are full, it replaces the weakest one.
+	## Adds an item, taking off whatever it replaces.
 	wear : List(Str), Str, Verdict.Profile -> List(Str)
 	wear = |worn, text, profile|
 		match Item.parse(text) {
 			Err(NotAnItem) => worn
 			Ok(item) => {
 				others = worn.drop_if(|worn_text| worn_text == text)
-				room = others.keep_if(|worn_text| is_class(worn_text, item.class)).len() < slot_count(item.class)
-				kept = if room {
-					others
-				} else {
-					match weakest(others, item.class, profile) {
-						Ok(weakest_text) => others.drop_if(|worn_text| worn_text == weakest_text)
-						Err(NothingWorn) => others
-					}
-				}
-				kept.append(text)
+				replaced = replaced_by(others, item, profile)
+				others.drop_if(|worn_text| replaced.contains(worn_text)).append(text)
 			}
 		}
 
-	## The worn item a new one would replace. An empty slot means it replaces nothing.
-	rival : List(Str), Item, Verdict.Profile -> Try(Item, [NothingWorn])
-	rival = |worn, item, profile|
-		if worn.keep_if(|text| is_class(text, item.class)).len() < slot_count(item.class) {
-			Err(NothingWorn)
-		} else {
-			text = weakest(worn, item.class, profile)?
-			Item.parse(text).map_err(|_| NothingWorn)
-		}
+	## The score of everything an item would replace, or 0 for an empty slot.
+	score_to_beat : List(Str), Item, Verdict.Profile -> Dec
+	score_to_beat = |worn, item, profile| replaced_by(worn, item, profile).map(|text| score_of(text, profile)).sum()
 }
 
-slot_count : Str -> U64
-slot_count = |class| if (class == "Rings") 2 else 1
-
-is_class : Str, Str -> Bool
-is_class = |text, class| Item.parse(text).map_ok(|item| item.class == class).ok_or(False)
-
-weakest : List(Str), Str, Verdict.Profile -> Try(Str, [NothingWorn])
-weakest = |worn, class, profile| {
-	var $weakest : Try({ text : Str, item_score : Dec }, [NothingWorn])
-	var $weakest = Err(NothingWorn)
-	for text in worn {
-		match Item.parse(text) {
-			Ok(item) if item.class == class => {
-				item_score = Verdict.score(item, profile)
-				is_weaker = match $weakest {
-					Ok(current) => item_score < current.item_score
-					Err(_) => True
-				}
-				if is_weaker {
-					$weakest = Ok({ text, item_score })
-				}
-			}
-			_ => {}
+## A staff takes both hands. Rings have two slots, so a new one replaces the weaker.
+replaced_by : List(Str), Item, Verdict.Profile -> List(Str)
+replaced_by = |worn, item, profile| {
+	same_class = worn.keep_if(|text| class_of(text) == item.class)
+	if item.class == "Staves" {
+		worn.keep_if(|text| class_of(text) == "Staves" or one_handed.contains(class_of(text)))
+	} else if one_handed.contains(item.class) {
+		worn.keep_if(|text| class_of(text) == "Staves" or class_of(text) == item.class)
+	} else if item.class == "Rings" {
+		match same_class {
+			[first, second, ..] => if (score_of(second, profile) < score_of(first, profile)) [second] else [first]
+			_ => []
 		}
+	} else {
+		same_class
 	}
-	$weakest.map_ok(|found| found.text)
 }
+
+one_handed : List(Str)
+one_handed = ["Wands", "Sceptres", "Foci", "Shields"]
+
+class_of : Str -> Str
+class_of = |text| Item.parse(text).map_ok(|item| item.class).ok_or("")
+
+score_of : Str, Verdict.Profile -> Dec
+score_of = |text, profile| Item.parse(text).map_ok(|item| Verdict.score(item, profile)).ok_or(0)
 
 test_profile : Verdict.Profile
 test_profile = {
@@ -71,21 +56,28 @@ test_profile = {
 	weights: [{ stat: "+# to maximum Life", weight: 1 }],
 }
 
+test_item : Str, Str -> Str
+test_item = |class, life| "Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life"
+
 ring : Str -> Str
-ring = |life| "Item Class: Rings\nRarity: Magic\nIron Ring\n--------\n+${life} to maximum Life"
+ring = |life| test_item("Rings", life)
 
-wand = "Item Class: Wands\nRarity: Normal\nBone Wand"
+wand = test_item("Wands", "3")
 
-rival_life : List(Str), Str -> Try(Dec, [NothingWorn, NotAnItem])
-rival_life = |worn, text| {
-	item = Item.parse(text)?
-	rival = Worn.rival(worn, item, test_profile)?
-	Ok(Verdict.score(rival, test_profile))
-}
+focus = test_item("Foci", "4")
+
+staff = test_item("Staves", "6")
+
+to_beat : List(Str), Str -> Try(Dec, [NotAnItem])
+to_beat = |worn, text| Item.parse(text).map_ok(|item| Worn.score_to_beat(worn, item, test_profile))
 
 expect Worn.wear([ring("5"), wand], ring("9"), test_profile) == [ring("5"), wand, ring("9")]
 expect Worn.wear([ring("5"), ring("9")], ring("7"), test_profile) == [ring("9"), ring("7")]
 expect Worn.wear([ring("5"), ring("9")], ring("5"), test_profile) == [ring("9"), ring("5")]
 expect Worn.wear([wand], "hello", test_profile) == [wand]
-expect rival_life([ring("9"), ring("5"), wand], ring("50")) == Ok(5)
-expect rival_life([ring("9"), wand], ring("50")) == Err(NothingWorn)
+expect Worn.wear([wand, focus, ring("5")], staff, test_profile) == [ring("5"), staff]
+expect Worn.wear([staff], wand, test_profile) == [wand]
+expect to_beat([ring("9"), ring("5"), wand], ring("50")) == Ok(5)
+expect to_beat([ring("9"), wand], ring("50")) == Ok(0)
+expect to_beat([wand, focus, ring("5")], staff) == Ok(7)
+expect to_beat([staff], wand) == Ok(6)

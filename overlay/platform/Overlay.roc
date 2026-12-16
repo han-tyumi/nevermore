@@ -10,7 +10,8 @@ Overlay := [].{
 
 	Card : { lines : List(Line), background : U32, border : U32, seconds : U32 }
 
-	## Makes a model, then waits for shortcuts such as "Ctrl+Alt+D", passing each one's message to `update!`.
+	## Makes a model, then waits for shortcuts such as "Ctrl+Alt+D" or, on a controller, "L3+R3" and
+	## "Hold L3+R3", passing each one's message to `update!`.
 	## Returns once the overlay's window is closed.
 	run! : { title : Str, shortcuts : List({ keys : Str, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [ShortcutUnavailable(Str)])
 	run! = |{ title, shortcuts, init!, update! }| {
@@ -18,9 +19,15 @@ Overlay := [].{
 
 		var $id = 0
 		for shortcut in shortcuts {
-			{ modifiers, key } = parse_keys(shortcut.keys) ? |_| ShortcutUnavailable(shortcut.keys)
-			if !(Host.register_shortcut!({ id: $id, modifiers, key })) {
-				return Err(ShortcutUnavailable(shortcut.keys))
+			match parse_shortcut(shortcut.keys) {
+				Ok(Keys({ modifiers, key })) =>
+					if !(Host.register_shortcut!({ id: $id, modifiers, key })) {
+						return Err(ShortcutUnavailable(shortcut.keys))
+					}
+				Ok(Buttons({ buttons, hold })) => Host.watch_buttons!({ id: $id, buttons, hold })
+				Err(_) => {
+					return Err(ShortcutUnavailable(shortcut.keys))
+				}
 			}
 			$id = $id + 1
 		}
@@ -47,9 +54,6 @@ Overlay := [].{
 		}
 	}
 
-	clipboard_text! : {} => Str
-	clipboard_text! = |{}| Host.clipboard_text!({})
-
 	## Presses Ctrl+C in the window with this title, and returns what it copied.
 	copy_from! : Str => Try(Str, [NotInFront, NothingCopied])
 	copy_from! = |window_title| Host.copy_from!(window_title)
@@ -75,6 +79,34 @@ Overlay := [].{
 
 	log! : Str => {}
 	log! = |message| Host.log!(message)
+}
+
+parse_shortcut : Str -> Try([Keys({ modifiers : U32, key : U32 }), Buttons({ buttons : U32, hold : Bool })], [UnknownKeys])
+parse_shortcut = |keys|
+	match parse_buttons(keys.drop_prefix("Hold ")) {
+		Ok(buttons) => Ok(Buttons({ buttons, hold: keys.starts_with("Hold ") }))
+		Err(_) => parse_keys(keys).map_ok(|parsed| Keys(parsed))
+	}
+
+## The button numbers are the ones XInput uses.
+parse_buttons : Str -> Try(U32, [UnknownKeys])
+parse_buttons = |keys| {
+	var $buttons = 0
+	for part in keys.split_on("+") {
+		number = match part {
+			"Menu" => 0x10
+			"View" => 0x20
+			"L3" => 0x40
+			"R3" => 0x80
+			"LB" => 0x100
+			"RB" => 0x200
+			_ => {
+				return Err(UnknownKeys)
+			}
+		}
+		$buttons = $buttons + number
+	}
+	Ok($buttons)
 }
 
 ## The modifier numbers are the ones Windows uses, and letters and digits are their own key codes.
@@ -114,3 +146,6 @@ parse_keys = |keys| {
 expect parse_keys("Ctrl+Alt+D") == Ok({ modifiers: 3, key: 68 })
 expect parse_keys("Ctrl+Wheel") == Err(UnknownKeys)
 expect parse_keys("Ctrl") == Err(UnknownKeys)
+expect parse_shortcut("Hold L3+R3") == Ok(Buttons({ buttons: 0xC0, hold: True }))
+expect parse_shortcut("L3+R3") == Ok(Buttons({ buttons: 0xC0, hold: False }))
+expect parse_shortcut("Ctrl+Alt+D") == Ok(Keys({ modifiers: 3, key: 68 }))

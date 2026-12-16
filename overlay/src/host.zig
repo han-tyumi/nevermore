@@ -2,6 +2,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const abi = @import("roc_platform_abi.zig");
+const controller = @import("controller_windows.zig");
 const files = @import("files.zig");
 const programs = @import("programs_windows.zig");
 const window = @import("window_windows.zig");
@@ -35,10 +36,6 @@ fn log(message: abi.RocStr) callconv(.c) void {
     // Without a console there is nowhere to write, which is fine.
     output.writeStreamingAll(io, message.asSlice()) catch return;
     output.writeStreamingAll(io, "\n") catch return;
-}
-
-fn clipboardText() callconv(.c) abi.RocStr {
-    return handOver(window.clipboardText(allocator) catch return abi.RocStr.empty());
 }
 
 fn copyFrom(title: abi.RocStr) callconv(.c) abi.HostCopy_fromResult {
@@ -99,6 +96,11 @@ fn registerShortcut(shortcut: abi.HostRegister_shortcutArgs) callconv(.c) bool {
     return window.registerShortcut(shortcut.id, shortcut.modifiers, shortcut.key);
 }
 
+fn watchButtons(combination: abi.HostWatch_buttonsArgs) callconv(.c) void {
+    controller.add(.{ .id = combination.id, .buttons = @intCast(combination.buttons), .hold = combination.hold });
+    window.startPolling();
+}
+
 fn nextShortcut() callconv(.c) abi.HostNext_shortcutResult {
     var result = std.mem.zeroes(abi.HostNext_shortcutResult);
     if (window.nextShortcut()) |id| {
@@ -148,7 +150,6 @@ comptime {
     for (.{
         .{ &close, "overlay_close" },
         .{ &log, "overlay_log" },
-        .{ &clipboardText, "overlay_clipboard_text" },
         .{ &copyFrom, "overlay_copy_from" },
         .{ &programFolder, "overlay_program_folder" },
         .{ &lastLineWith, "overlay_last_line_with" },
@@ -158,6 +159,7 @@ comptime {
         .{ &registerShortcut, "overlay_register_shortcut" },
         .{ &nextShortcut, "overlay_next_shortcut" },
         .{ &showCard, "overlay_show_card" },
+        .{ &watchButtons, "overlay_watch_buttons" },
         .{ &rocAlloc, "roc_alloc" },
         .{ &rocDealloc, "roc_dealloc" },
         .{ &rocRealloc, "roc_realloc" },

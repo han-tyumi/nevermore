@@ -41,19 +41,24 @@ pub fn copyFrom(allocator: Allocator, title: []const u8) ![]u8 {
     return window.clipboardText(allocator);
 }
 
-/// The shortcut's own keys are still held, so Alt is lifted around the press and put back.
+/// A keyboard shortcut's own keys are still held, so Alt is lifted around the press and put
+/// back. From a controller nothing is held, so the keys stay down long enough to be noticed.
 fn pressCopy() void {
-    const alt_held = isHeld(alt_key);
-    const control_held = isHeld(control_key);
-    var buffer: [6]Input = undefined;
-    var inputs: std.ArrayList(Input) = .initBuffer(&buffer);
-    if (!control_held) inputs.appendAssumeCapacity(keyInput(control_key, .down));
-    if (alt_held) inputs.appendAssumeCapacity(keyInput(alt_key, .up));
-    inputs.appendAssumeCapacity(keyInput('C', .down));
-    inputs.appendAssumeCapacity(keyInput('C', .up));
-    if (alt_held) inputs.appendAssumeCapacity(keyInput(alt_key, .down));
-    if (!control_held) inputs.appendAssumeCapacity(keyInput(control_key, .up));
-    _ = SendInput(@intCast(inputs.items.len), inputs.items.ptr, @sizeOf(Input));
+    if (isHeld(control_key)) {
+        if (isHeld(alt_key)) {
+            send(&.{ keyInput(alt_key, .up), keyInput('C', .down), keyInput('C', .up), keyInput(alt_key, .down) });
+        } else {
+            send(&.{ keyInput('C', .down), keyInput('C', .up) });
+        }
+    } else {
+        send(&.{ keyInput(control_key, .down), keyInput('C', .down) });
+        Sleep(50);
+        send(&.{ keyInput('C', .up), keyInput(control_key, .up) });
+    }
+}
+
+fn send(inputs: []const Input) void {
+    _ = SendInput(@intCast(inputs.len), inputs.ptr, @sizeOf(Input));
 }
 
 fn isHeld(key: i32) bool {

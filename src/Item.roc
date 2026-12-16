@@ -5,6 +5,7 @@ Item := {
 	name : Str,
 	base : Str,
 	level_needed : U64,
+	stack_size : U64,
 	energy_shield : Dec,
 	quality : Dec,
 	has_socket : Bool,
@@ -27,6 +28,7 @@ Item := {
 			name,
 			base: titles.last().ok_or(name),
 			level_needed: property(lines, "Requires").map_ok(required_level).ok_or(0),
+			stack_size: property(lines, "Stack Size").map_ok(stack_count).ok_or(1),
 			energy_shield: property(lines, "Energy Shield").map_ok(first_number).ok_or(0),
 			quality: property(lines, "Quality").map_ok(first_number).ok_or(0),
 			has_socket: property(lines, "Sockets").is_ok(),
@@ -57,6 +59,10 @@ is_property = |line| line.contains(": ") or line.ends_with(":")
 ## Detailed copies describe each modifier in braces on the line above it.
 is_note : Str -> Bool
 is_note = |line| line.starts_with("{") or line == "Unidentified" or line == "Corrupted"
+
+## Finds 3 in "3/40".
+stack_count : Str -> U64
+stack_count = |stack| stack.split_first("/").map_ok(|parts| U64.from_str(parts.before).ok_or(1)).ok_or(1)
 
 ## Finds 5 in "Level 5, 11 Int". Items without a level requirement leave that part out.
 required_level : Str -> U64
@@ -163,3 +169,4 @@ expect Item.parse(robe).map_ok(|item| item.level_needed) == Ok(5)
 expect Item.parse(robe).map_ok(|item| item.energy_shield) == Ok(35)
 expect Item.parse(robe).map_ok(|item| item.stats) == Ok([{ pattern: "# to # Physical Thorns damage", value: 2 }])
 expect required_level("11 Int") == 0
+expect stack_count("3/40") == 3

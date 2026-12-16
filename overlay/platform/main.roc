@@ -6,7 +6,6 @@ platform ""
 	packages {}
 	provides { "roc_main": main_for_host! }
 	hosted {
-		"overlay_clipboard_text": Host.clipboard_text!,
 		"overlay_close": Host.close!,
 		"overlay_copy_from": Host.copy_from!,
 		"overlay_last_line_with": Host.last_line_with!,
@@ -18,10 +17,11 @@ platform ""
 		"overlay_register_shortcut": Host.register_shortcut!,
 		"overlay_save": Host.save!,
 		"overlay_show_card": Host.show_card!,
+		"overlay_watch_buttons": Host.watch_buttons!,
 	}
 	targets: {
 		inputs_dir: "targets/",
-		x64win: { inputs: ["host.lib", app, "msvc_runtime.lib", "advapi32.lib", "api-ms-win-crt-conio-l1-1-0.lib", "api-ms-win-crt-convert-l1-1-0.lib", "api-ms-win-crt-environment-l1-1-0.lib", "api-ms-win-crt-filesystem-l1-1-0.lib", "api-ms-win-crt-heap-l1-1-0.lib", "api-ms-win-crt-locale-l1-1-0.lib", "api-ms-win-crt-math-l1-1-0.lib", "api-ms-win-crt-multibyte-l1-1-0.lib", "api-ms-win-crt-private-l1-1-0.lib", "api-ms-win-crt-process-l1-1-0.lib", "api-ms-win-crt-runtime-l1-1-0.lib", "api-ms-win-crt-stdio-l1-1-0.lib", "api-ms-win-crt-string-l1-1-0.lib", "api-ms-win-crt-time-l1-1-0.lib", "api-ms-win-crt-utility-l1-1-0.lib", "dwmapi.lib", "gdi32.lib", "kernel32.lib", "ntdll.lib", "shell32.lib", "user32.lib"] },
+		x64win: { inputs: ["host.lib", app, "msvc_runtime.lib", "advapi32.lib", "api-ms-win-crt-conio-l1-1-0.lib", "api-ms-win-crt-convert-l1-1-0.lib", "api-ms-win-crt-environment-l1-1-0.lib", "api-ms-win-crt-filesystem-l1-1-0.lib", "api-ms-win-crt-heap-l1-1-0.lib", "api-ms-win-crt-locale-l1-1-0.lib", "api-ms-win-crt-math-l1-1-0.lib", "api-ms-win-crt-multibyte-l1-1-0.lib", "api-ms-win-crt-private-l1-1-0.lib", "api-ms-win-crt-process-l1-1-0.lib", "api-ms-win-crt-runtime-l1-1-0.lib", "api-ms-win-crt-stdio-l1-1-0.lib", "api-ms-win-crt-string-l1-1-0.lib", "api-ms-win-crt-time-l1-1-0.lib", "api-ms-win-crt-utility-l1-1-0.lib", "dwmapi.lib", "gdi32.lib", "kernel32.lib", "ntdll.lib", "shell32.lib", "user32.lib", "xinput1_4.lib"] },
 	}
 
 import Host
