@@ -1,32 +1,43 @@
 const std = @import("std");
 
-const platform_targets = "platform/targets/x64win";
+const target_folder = "platform/targets/x64win";
 
-/// Windows libraries the overlay draws with, which the shared linker inputs don't include.
+const shared_windows_libraries = [_][]const u8{
+    "msvc_runtime",
+    "advapi32",
+    "api-ms-win-crt-conio-l1-1-0",
+    "api-ms-win-crt-convert-l1-1-0",
+    "api-ms-win-crt-environment-l1-1-0",
+    "api-ms-win-crt-filesystem-l1-1-0",
+    "api-ms-win-crt-heap-l1-1-0",
+    "api-ms-win-crt-locale-l1-1-0",
+    "api-ms-win-crt-math-l1-1-0",
+    "api-ms-win-crt-multibyte-l1-1-0",
+    "api-ms-win-crt-private-l1-1-0",
+    "api-ms-win-crt-process-l1-1-0",
+    "api-ms-win-crt-runtime-l1-1-0",
+    "api-ms-win-crt-stdio-l1-1-0",
+    "api-ms-win-crt-string-l1-1-0",
+    "api-ms-win-crt-time-l1-1-0",
+    "api-ms-win-crt-utility-l1-1-0",
+    "kernel32",
+    "ntdll",
+    "shell32",
+    "user32",
+};
+
+/// Windows libraries the overlay draws with, which the shared link inputs don't include.
 const extra_windows_libraries = [_][]const u8{ "gdi32", "dwmapi" };
 
 pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
-    const target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .msvc });
-
-    const link_inputs = b.addExecutable(.{
-        .name = "link_inputs",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/link_inputs.zig"),
-            .target = b.graph.host,
-            .optimize = .ReleaseSafe,
-        }),
-    });
-    const fetch = runLinkInputs(b, link_inputs, "fetch");
-    const stage = runLinkInputs(b, link_inputs, "stage");
-    stage.step.dependOn(&fetch.step);
 
     const host = b.addLibrary(.{
         .name = "host",
         .linkage = .static,
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/host.zig"),
-            .target = target,
+            .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .msvc }),
             .optimize = optimize,
             .strip = optimize != .debug,
             .pic = true,
@@ -35,22 +46,18 @@ pub fn build(b: *std.Build) void {
     host.bundle_compiler_rt = true;
 
     const copy = b.addUpdateSourceFiles();
-    copy.step.dependOn(&stage.step);
-    copy.addCopyFileToSource(host.getEmittedBin(), platform_targets ++ "/host.lib");
+    copy.addCopyFileToSource(host.getEmittedBin(), target_folder ++ "/host.lib");
+    const link_inputs = b.dependency("link_inputs", .{}).path("targets/x64win");
+    for (shared_windows_libraries) |name| {
+        const file_name = b.fmt("{s}.lib", .{name});
+        copy.addCopyFileToSource(link_inputs.path(b, file_name), b.pathJoin(&.{ target_folder, file_name }));
+    }
     for (extra_windows_libraries) |name| {
+        const file_name = b.fmt("{s}.lib", .{name});
         const make_library = b.addSystemCommand(&.{ b.graph.zig_exe, "dlltool", "-m", "i386:x86-64", "-d" });
         make_library.addFileArg(b.path(b.fmt("src/{s}.def", .{name})));
         make_library.addArg("-l");
-        const library = make_library.addOutputFileArg(b.fmt("{s}.lib", .{name}));
-        copy.addCopyFileToSource(library, b.fmt("{s}/{s}.lib", .{ platform_targets, name }));
+        copy.addCopyFileToSource(make_library.addOutputFileArg(file_name), b.pathJoin(&.{ target_folder, file_name }));
     }
     b.getInstallStep().dependOn(&copy.step);
-}
-
-fn runLinkInputs(b: *std.Build, tool: *std.Build.Step.Compile, command: []const u8) *std.Build.Step.Run {
-    const run = b.addRunArtifact(tool);
-    run.setCwd(b.path("."));
-    run.addArg(command);
-    run.has_side_effects = true;
-    return run;
 }

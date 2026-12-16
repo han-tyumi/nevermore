@@ -2,7 +2,12 @@
     .name = .roc_overlay,
     .version = "0.1.0",
     .minimum_zig_version = "0.17.0",
-    .dependencies = .{},
+    .dependencies = .{
+        .link_inputs = .{
+            .url = "https://github.com/lukewilliamboswell/roc-platform-template-zig/releases/download/link-inputs-sha256-f9f8f03f88bd43957c2da73772c9a47363b48494acfbeab561972aaf9947883a/link-inputs-all.tar",
+            .hash = "N-V-__8AAMptfQBGuBOpuI7vdjE6P64jGCvEwVs7FXagaP_h",
+        },
+    },
     .fingerprint = 0x205ebae80cb12cff,
-    .paths = .{ "build.zig", "build.zig.zon", "platform", "src", "tools" },
+    .paths = .{ "build.zig", "build.zig.zon", "platform", "src" },
 }
