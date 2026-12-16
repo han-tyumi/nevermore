@@ -2,55 +2,41 @@ import Item
 import Kind
 import Verdict
 
-## The worn items, kept as the text the game copied.
+## The worn items.
 Worn := [].{
 
 	## Whether an item is one of the worn ones, however each was read.
-	holds : List(Str), Item, Verdict.Profile -> Bool
-	holds = |worn, item, profile| worn.any(|text| is_same_item(text, item, profile))
+	holds : List(Item), Item, Verdict.Profile -> Bool
+	holds = |worn, item, profile| worn.any(|other| is_same_item(other, item, profile))
 
 	## Adds an item, taking off whatever it replaces.
-	wear : List(Str), Str, Verdict.Profile -> List(Str)
-	wear = |worn, text, profile|
-		match Item.parse(text) {
-			Err(NotAnItem) => worn
-			Ok(item) => {
-				others = worn.drop_if(|worn_text| is_same_item(worn_text, item, profile))
-				replaced = replaced_by(others, item, profile)
-				others.drop_if(|worn_text| replaced.contains(worn_text)).append(text)
-			}
-		}
+	wear : List(Item), Item, Verdict.Profile -> List(Item)
+	wear = |worn, item, profile| {
+		others = worn.drop_if(|other| is_same_item(other, item, profile))
+		replaced = replaced_by(others, item, profile)
+		others.drop_if(|other| replaced.contains(other)).append(item)
+	}
 
 	## The score of everything an item would replace, or 0 for an empty slot.
-	score_to_beat : List(Str), Item, Verdict.Profile -> Dec
-	score_to_beat = |worn, item, profile| replaced_by(worn, item, profile).map(|text| score_of(text, profile)).sum()
+	score_to_beat : List(Item), Item, Verdict.Profile -> Dec
+	score_to_beat = |worn, item, profile| replaced_by(worn, item, profile).map(|other| Verdict.score(other, profile)).sum()
 }
 
 ## Copied text has more detail than the screen, so this compares what both have.
-is_same_item : Str, Item, Verdict.Profile -> Bool
-is_same_item = |text, item, profile|
-	match Item.parse(text) {
-		Ok(other) => other.class == item.class and other.name.caseless_ascii_equals(item.name) and Verdict.score(other, profile) == Verdict.score(item, profile)
-		Err(NotAnItem) => False
-	}
+is_same_item : Item, Item, Verdict.Profile -> Bool
+is_same_item = |one, other, profile| one.class == other.class and one.name.caseless_ascii_equals(other.name) and Verdict.score(one, profile) == Verdict.score(other, profile)
 
 ## Rings have two slots, so a new one replaces the weaker.
-replaced_by : List(Str), Item, Verdict.Profile -> List(Str)
+replaced_by : List(Item), Item, Verdict.Profile -> List(Item)
 replaced_by = |worn, item, profile| {
-	rivals = worn.keep_if(|text| Kind.compete(item.class, class_of(text)))
+	rivals = worn.keep_if(|other| Kind.compete(item.class, other.class))
 	has_two_slots = Kind.slots_for(item.class).len() == 2
 	match rivals {
 		[_] if has_two_slots => []
-		[first, second, ..] if has_two_slots => if (score_of(second, profile) < score_of(first, profile)) [second] else [first]
+		[first, second, ..] if has_two_slots => if (Verdict.score(second, profile) < Verdict.score(first, profile)) [second] else [first]
 		_ => rivals
 	}
 }
-
-class_of : Str -> Str
-class_of = |text| Item.parse(text).map_ok(|item| item.class).ok_or("")
-
-score_of : Str, Verdict.Profile -> Dec
-score_of = |text, profile| Item.parse(text).map_ok(|item| Verdict.score(item, profile)).ok_or(0)
 
 test_profile : Verdict.Profile
 test_profile = {
@@ -61,10 +47,17 @@ test_profile = {
 	skills: [],
 }
 
-test_item : Str, Str -> Str
-test_item = |class, life| "Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life"
+item_from : Str -> Item
+item_from = |text|
+	match Item.parse(text) {
+		Ok(item) => item
+		Err(NotAnItem) => crash "This should be an item"
+	}
 
-ring : Str -> Str
+test_item : Str, Str -> Item
+test_item = |class, life| item_from("Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life")
+
+ring : Str -> Item
 ring = |life| test_item("Rings", life)
 
 wand = test_item("Wands", "3")
@@ -73,18 +66,14 @@ focus = test_item("Foci", "4")
 
 staff = test_item("Staves", "6")
 
-to_beat : List(Str), Str -> Try(Dec, [NotAnItem])
-to_beat = |worn, text| Item.parse(text).map_ok(|item| Worn.score_to_beat(worn, item, test_profile))
-
 expect Worn.wear([ring("5"), wand], ring("9"), test_profile) == [ring("5"), wand, ring("9")]
 expect Worn.wear([ring("5"), ring("9")], ring("7"), test_profile) == [ring("9"), ring("7")]
 expect Worn.wear([ring("5"), ring("9")], ring("5"), test_profile) == [ring("9"), ring("5")]
-expect Worn.wear([wand], "hello", test_profile) == [wand]
 expect Worn.wear([wand, focus, ring("5")], staff, test_profile) == [ring("5"), staff]
 expect Worn.wear([staff], wand, test_profile) == [wand]
 expect Worn.wear([wand, focus], test_item("Shields", "2"), test_profile) == [wand, test_item("Shields", "2")]
-expect Worn.wear([ring("5"), wand], "Item Class: Rings\nRarity: Magic\nThing\n--------\n5 to Maximum Life", test_profile).len() == 2
-expect to_beat([ring("9"), ring("5"), wand], ring("50")) == Ok(5)
-expect to_beat([ring("9"), wand], ring("50")) == Ok(0)
-expect to_beat([wand, focus, ring("5")], staff) == Ok(7)
-expect to_beat([staff], wand) == Ok(6)
+expect Worn.wear([ring("5"), wand], item_from("Item Class: Rings\nRarity: Magic\nTHING\n--------\n5 to Maximum Life"), test_profile).len() == 2
+expect Worn.score_to_beat([ring("9"), ring("5"), wand], ring("50"), test_profile) == 5
+expect Worn.score_to_beat([ring("9"), wand], ring("50"), test_profile) == 0
+expect Worn.score_to_beat([wand, focus, ring("5")], staff, test_profile) == 7
+expect Worn.score_to_beat([staff], wand, test_profile) == 6

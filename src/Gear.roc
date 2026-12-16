@@ -13,8 +13,8 @@ Gear := [].{
 
 	Area : { left : U32, top : U32, right : U32, bottom : U32 }
 
-	## The worn items as text, and what each slot looked like when its item was read.
-	Remembered : { worn : List(Str), pictures : List(SlotPicture) }
+	## The worn items, and what each slot looked like when its item was read.
+	Remembered : { worn : List(Item), pictures : List(SlotPicture) }
 
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 6, rows: 6 }
@@ -62,11 +62,11 @@ Gear := [].{
 
 	## Brings the remembered gear up to date with the worn item that was just read, if any, and
 	## the slots that can be seen. Returns the slots that need to be pointed at.
-	sync : Remembered, { read : Try(Str, [NothingRead]), seen : List(SlotPicture) }, Verdict.Profile -> { remembered : Remembered, unsure_of : List(Str) }
+	sync : Remembered, { read : Try(Item, [NothingRead]), seen : List(SlotPicture) }, Verdict.Profile -> { remembered : Remembered, unsure_of : List(Str) }
 	sync = |before, { read, seen }, profile| {
 		after_reading = match read {
 			Err(NothingRead) => before
-			Ok(text) => remember(before, text, seen, profile)
+			Ok(item) => remember(before, item, seen, profile)
 		}
 		filled = Gear.without_empty(seen)
 		empty = seen.keep_if(|entry| is_empty(entry.picture))
@@ -76,10 +76,10 @@ Gear := [].{
 		came_off = |class| {
 			possible = Kind.slots_for(class)
 			left = possible.drop_if(|name| empty.any(|entry| entry.slot == name))
-			!(possible.is_empty()) and after_reading.worn.count_if(|text| class_of(text) == class) > left.len()
+			!(possible.is_empty()) and after_reading.worn.count_if(|item| item.class == class) > left.len()
 		}
-		missing = after_reading.worn.map(class_of).keep_if(came_off)
-		worn = after_reading.worn.drop_if(|text| missing.contains(class_of(text)))
+		missing = after_reading.worn.map(|item| item.class).keep_if(came_off)
+		worn = after_reading.worn.drop_if(|item| missing.contains(item.class))
 		kept = after_reading.pictures.drop_if(|known| empty.any(|entry| entry.slot == known.slot) or missing.any(|class| Kind.slots_for(class).contains(known.slot)))
 
 		# A slot seen for the first time is taken to hold the item remembered for it.
@@ -125,15 +125,11 @@ widen = |{ left, top, right, bottom }, { across, down }| { left: left.minus_satu
 overlaps : Gear.Area, Gear.Area -> Bool
 overlaps = |one, other| one.left < other.right and other.left < one.right and one.top < other.bottom and other.top < one.bottom
 
-class_of : Str -> Str
-class_of = |text| Item.parse(text).map_ok(|item| item.class).ok_or("")
-
 ## Puts on the item that was read, and works out which slot it's in.
-remember : Gear.Remembered, Str, List(Gear.SlotPicture), Verdict.Profile -> Gear.Remembered
-remember = |before, text, seen, profile| {
-	already_worn = Item.parse(text).map_ok(|item| Worn.holds(before.worn, item, profile)).ok_or(True)
-	worn = if (already_worn) before.worn else Worn.wear(before.worn, text, profile)
-	possible = Kind.slots_for(class_of(text))
+remember : Gear.Remembered, Item, List(Gear.SlotPicture), Verdict.Profile -> Gear.Remembered
+remember = |before, item, seen, profile| {
+	worn = if (Worn.holds(before.worn, item, profile)) before.worn else Worn.wear(before.worn, item, profile)
+	possible = Kind.slots_for(item.class)
 	is_settled = |entry| before.pictures.any(|known| known.slot == entry.slot and looks_same(known.picture, entry.picture))
 	found = seen.find_first(|entry| possible.contains(entry.slot) and !(is_empty(entry.picture)) and !(is_settled(entry)))
 	pictures = match found {
@@ -145,9 +141,9 @@ remember = |before, text, seen, profile| {
 	{ worn, pictures }
 }
 
-has_spare_item : Str, List(Str), List(Gear.SlotPicture) -> Bool
+has_spare_item : Str, List(Item), List(Gear.SlotPicture) -> Bool
 has_spare_item = |name, worn, pictures| {
-	fitting = worn.map(|text| Kind.slots_for(class_of(text))).keep_if(|possible| possible.contains(name))
+	fitting = worn.map(|item| Kind.slots_for(item.class)).keep_if(|possible| possible.contains(name))
 	fitting.len() > pictures.count_if(|known| fitting.any(|possible| possible.contains(known.slot)))
 }
 
@@ -171,8 +167,12 @@ brightness = |color| U32.max(color // 0x10000, U32.max(color // 0x100 % 0x100, c
 test_profile : Verdict.Profile
 test_profile = { slots: [], granted_skills: [], energy_shield_weight: 0, weights: [{ stat: "+# to maximum Life", weight: 1 }], skills: [] }
 
-test_item : Str, Str -> Str
-test_item = |class, life| "Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life"
+test_item : Str, Str -> Item
+test_item = |class, life|
+	match Item.parse("Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life") {
+		Ok(item) => item
+		Err(NotAnItem) => crash "This should be an item"
+	}
 
 ## A slot filled with one shade of grey.
 shown : Str, U32 -> Gear.SlotPicture

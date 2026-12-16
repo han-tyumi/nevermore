@@ -103,7 +103,7 @@ expect file_name("C:\\Pictures\\one.two.png") == "one.two"
 expect file_name("shots/one") == "one"
 
 load_memory! : {} => Judge.Memory
-load_memory! = |{}| Judge.memory_from(Overlay.load!({ app_name: app_name }))
+load_memory! = |{}| Judge.from_saved(Overlay.load!({ app_name: app_name }))
 
 update! : Judge.Memory, Shortcut => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
 update! = |memory, shortcut|
@@ -135,7 +135,7 @@ follow_build! = |memory, judge|
 		Ok(profile) => {
 			judged = judge({ ..memory, level: current_level!(memory.level) }, profile)
 			if judged.memory != memory {
-				match Overlay.save!({ app_name: app_name, text: Json.to_str(judged.memory) }) {
+				match Overlay.save!({ app_name: app_name, text: Judge.to_saved(judged.memory) }) {
 					Ok({}) => {}
 					Err(NotWritten) => Overlay.log!("What I remember couldn't be saved")
 				}

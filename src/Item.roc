@@ -1,5 +1,7 @@
 ## An item, read from the text the game puts on the clipboard.
 Item := {
+	## What it was read from.
+	text : Str,
 	class : Str,
 	rarity : Str,
 	name : Str,
@@ -15,6 +17,7 @@ Item := {
 	stats : List({ pattern : Str, value : Dec }),
 	rune_effects : List({ gear : Str, stat : Str }),
 }.{
+	is_eq : _
 
 	## Splits a line such as "+12% to Fire Resistance" into its pattern and number.
 	stat_of : Str -> { pattern : Str, value : Dec }
@@ -31,6 +34,7 @@ Item := {
 		lines = sections.drop_first(1).join_map(|section| section)
 
 		Ok({
+			text,
 			class,
 			rarity,
 			name,
