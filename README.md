@@ -7,13 +7,13 @@ and says whether to use or save the orb you pick in the crafting menu.
 
 It's an early test, and it only runs on Windows.
 
-| Shortcut | What it does |
-| --- | --- |
+| Shortcut   | What it does                                                                           |
+| ---------- | -------------------------------------------------------------------------------------- |
 | F13 or F14 | Look at the screen: judge the item, count a stack of orbs, and catch up with your gear |
-| Ctrl+Alt+D | Judge the item by copying it |
-| Ctrl+Alt+W | Copy the item and remember it as one you're wearing |
-| Ctrl+Alt+F | Update your item filter from your build |
-| Ctrl+Alt+Q | Quit |
+| Ctrl+Alt+D | Judge the item by copying it                                                           |
+| Ctrl+Alt+W | Copy the item and remember it as one you're wearing                                    |
+| Ctrl+Alt+F | Update your item filter from your build                                                |
+| Ctrl+Alt+Q | Quit                                                                                   |
 
 F13 and F14 are for a controller's back buttons, which can usually be set to act as those keys.
 Open your inventory, point at something you're wearing, and press one to have it remembered.
@@ -57,10 +57,12 @@ The rest of the filter is left alone.
 ## Build
 
 With [mise](https://mise.jdx.dev), run `mise install` and `mise run build`, then open
-`nevermore.exe`. `mise run test` runs the tests.
+`nevermore.exe`. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code fits together.
 
-- `src/` reads an item, scores it and picks the verdict.
-- `overlay/` shows the card. It's a Roc platform with a [Zig](https://ziglang.org) host,
-  based on [roc-platform-template-zig](https://github.com/lukewilliamboswell/roc-platform-template-zig).
+## License
+
+[MIT](LICENSE). The overlay's host started from
+[roc-platform-template-zig](https://github.com/lukewilliamboswell/roc-platform-template-zig), which
+has [its own license](overlay/LICENSE-roc-platform-template-zig).
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.

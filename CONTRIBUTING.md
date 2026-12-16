@@ -1,0 +1,60 @@
+# Contributing
+
+## Set up
+
+[mise](https://mise.jdx.dev) installs every tool at the version this repository pins. You need
+Windows to build and test.
+
+```
+mise install
+mise run setup
+```
+
+| Command           | What it does                                                             |
+| ----------------- | ------------------------------------------------------------------------ |
+| `mise run check`  | Runs every check CI does: formatting, spelling, types and tests          |
+| `mise run format` | Formats everything                                                       |
+| `mise run build`  | Builds `nevermore.exe`. Quit the running one first                       |
+| `mise run glue`   | Regenerates the Zig bindings, after changing `overlay/platform/Host.roc` |
+
+`mise run setup` adds Git hooks that format what you commit, check its message, and run the checks
+before a push.
+
+## How it fits together
+
+- `src/` is the app, in Roc. Only `main.roc` talks to the outside world. Every other module is pure,
+  so its tests sit beside it as `expect`s.
+  - `Tooltip` finds the item in the text on screen, and `Item` reads that or copied text.
+  - `Verdict` scores an item and decides what to do with it.
+  - `Worn` and `Gear` remember what you're wearing.
+  - `Build` reads the game's build file, and `Filter` writes item filter rules from it.
+- `overlay/platform/` is the Roc platform: what any overlay app can ask for.
+- `overlay/src/` is its Zig host, the only code that calls Windows. `roc_platform_abi.zig` is
+  generated.
+
+## The game's rules
+
+These come from Grinding Gear Games' [developer docs](https://www.pathofexile.com/developer/docs),
+and breaking them could cost someone their account.
+
+- Read the screen or clipboard only when someone presses a shortcut, and once per press.
+- Never read the game's memory, change how it runs, or play for anyone. The only input it may get is
+  the Ctrl+C of the copy shortcuts.
+- Change a file the game reads only when asked to, and only between Nevermore's own markers.
+
+## Conventions
+
+- If a rule can be a check, make it one instead of writing it here.
+- Roc is for the app, and Zig for the host and any script that needs logic. Simple commands are
+  mise tasks. Please don't add another language.
+- A test should catch a mistake someone could really make. Prefer text the game really showed.
+- Names should explain the code. A comment says what the code can't, about the code as it is now.
+- Keep screenshots, character names and anything else personal out of the repository.
+
+## Commits and versions
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), and versions
+follow [Semantic Versioning](https://semver.org). Nothing is released yet. The first release will be
+0.1.0, and until 1.0.0 a breaking change raises the middle number and anything else the last.
+
+Work is tracked in [GitHub issues](https://github.com/han-tyumi/nevermore/issues).
