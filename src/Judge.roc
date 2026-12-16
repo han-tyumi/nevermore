@@ -4,6 +4,7 @@ import Cards
 import Gear
 import Item
 import Kind
+import Stash
 import Tooltip
 import Verdict
 import Worn
@@ -18,9 +19,9 @@ Judge := [].{
 
 	Memory : { level : U64, orbs : Verdict.Orbs, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered }
 
-	## Everything read from the screen for one press. The gear and bag are empty if they weren't
-	## showing.
-	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Bag.Seen }
+	## Everything read from the screen for one press. The gear, bag and stash are empty if they
+	## weren't showing.
+	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Bag.Seen, stash : List(Bag.Picture) }
 
 	## What's remembered next, and the card to show.
 	Judged : { memory : Memory, card : Overlay.Card }
@@ -68,7 +69,7 @@ Judge := [].{
 
 	## Brings everything remembered up to date with the screen, then judges the item pointed at.
 	screen : Memory, Screen, { profile : Verdict.Profile, town_visit : Str } -> Judged
-	screen = |before, { width, lines, slots, bag }, { profile, town_visit }| {
+	screen = |before, { width, lines, slots, bag, stash }, { profile, town_visit }| {
 		tooltips = Tooltip.read(lines)
 		pointed_at = item_in(tooltips.pointed_at)
 		worn = item_in(tooltips.worn)
@@ -92,7 +93,22 @@ Judge := [].{
 			.drop_if(|{ item, .. }| Worn.holds(memory.worn, item, profile))
 			.map(|{ item, place, .. }| { area: Bag.frame(place, width), action: decide(memory, item, profile).action })
 		has_unchecked = checked.has_unchecked and pointed_at == Err(NoTooltip)
-		{ memory, card: shown |> Cards.point_out(unsure_frames) |> Cards.mark_checked({ marks, has_unchecked }) }
+		orb = match (pointed_at, Tooltip.picked_orb(lines)) {
+			(Ok(item), Err(NotCrafting)) => suggested_orb(memory, item, profile)
+			_ => ""
+		}
+		orb_frame = match checked.in_sight.find_first(|{ item, .. }| item.name == orb) {
+			Ok({ place, .. }) => Ok(Bag.frame(place, width))
+			Err(_) => Stash.find(stash, orb)
+		}
+		with_gear = Cards.point_out(shown, unsure_frames)
+
+		# The stack to use stands out when nothing else in the bag is outlined.
+		card = match orb_frame {
+			Ok(area) => Cards.mark_orb(with_gear, area)
+			Err(NotInSight) => Cards.mark_checked(with_gear, { marks, has_unchecked })
+		}
+		{ memory, card }
 	}
 }
 
@@ -110,10 +126,17 @@ item_in = |tooltip|
 item_card : Judge.Memory, Item, { profile : Verdict.Profile, newly_worn : Bool } -> Overlay.Card
 item_card = |memory, item, { profile, newly_worn }|
 	if Worn.holds(memory.worn, item, profile) {
-		Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Verdict.improve(item, profile, memory.orbs) })
+		Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Verdict.improve(item, profile, memory.orbs).text })
 	} else {
 		Cards.verdict(item, decide(memory, item, profile))
 	}
+
+## The orb that the item's card says to use, or nothing.
+suggested_orb : Judge.Memory, Item, Verdict.Profile -> Str
+suggested_orb = |memory, item, profile| {
+	orb_tip = if (Worn.holds(memory.worn, item, profile)) Verdict.improve(item, profile, memory.orbs) else decide(memory, item, profile).orb_tip
+	orb_tip.orb
+}
 
 decide : Judge.Memory, Item, Verdict.Profile -> Verdict
 decide = |{ level, orbs, worn, .. }, item, profile| Verdict.decide(item, Worn.score_to_beat(worn, item, profile), profile, { level, can_salvage: False, orbs })
@@ -142,7 +165,7 @@ screen_from : Str -> Judge.Screen
 screen_from = |text| {
 	screen : Try(Judge.Screen, [InvalidJson(Str)])
 	screen = Json.parse(text)
-	screen.ok_or({ width: 0, lines: [], slots: [], bag: Bag.hidden })
+	screen.ok_or({ width: 0, lines: [], slots: [], bag: Bag.hidden, stash: [] })
 }
 
 look : Judge.Memory, Str -> Judge.Judged
@@ -206,6 +229,36 @@ belt_area = { left: 3070, top: 2436, right: 3390, bottom: 2596 }
 expect bag_outlines(look(after_wand, linen_belt_text)) == [{ area: belt_area, color: 0xcd5aff }]
 expect bag_outlines(look(after_belt, full_bag_text)) == [{ area: belt_area, color: 0xcd5aff }]
 expect bag_outlines(look(after_wand, full_bag_text)) == []
+
+# The orb to use is outlined instead, once its stack has been read in the bag.
+after_orb : Judge.Memory
+after_orb = {
+	orb = Item.parse("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 1/40").map_err(|_| NothingRead)
+	bag = screen_from(full_bag_text).bag
+	edges = bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
+	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, moment: { gold: "523", town_visit: "" }, read: orb })
+	{ ..after_belt, orbs: { ..after_belt.orbs, transmutation: 1 }, bag: checked.remembered }
+}
+
+look_at_belt : Judge.Memory, { bag : Bag.Seen, stash : List(Bag.Picture) } -> Judge.Judged
+look_at_belt = |memory, { bag, stash }| Judge.screen(memory, { ..screen_from(linen_belt_text), bag, stash }, { profile: test_profile, town_visit: "" })
+
+tooltip_over_orb = screen_from(linen_belt_text).bag
+
+orbs_in_stash = Stash.slots.map(|{ picture, .. }| picture)
+
+expect texts(look(after_orb, linen_belt_text)).contains("Use a Transmutation. You last had 1.")
+expect bag_outlines(look_at_belt(after_orb, { bag: screen_from(full_bag_text).bag, stash: [] })) == [{ area: { left: 3230, top: 1956, right: 3390, bottom: 2116 }, color: 0x78b4ff }]
+expect bag_outlines(look_at_belt(after_orb, { bag: tooltip_over_orb, stash: [] })) == [{ area: belt_area, color: 0xcd5aff }]
+
+# It can be in the stash instead.
+expect {
+	outlines = look_at_belt(after_orb, { bag: tooltip_over_orb, stash: orbs_in_stash }).card.outlines
+	bag_outlines(look_at_belt(after_orb, { bag: tooltip_over_orb, stash: orbs_in_stash })) == [] and outlines.contains({ area: { left: 782, top: 578, right: 938, bottom: 734 }, color: 0x78b4ff })
+}
+
+# No orb is suggested without one.
+expect bag_outlines(look_at_belt(after_belt, { bag: tooltip_over_orb, stash: orbs_in_stash })) == [{ area: belt_area, color: 0xcd5aff }]
 
 # It's judged afresh, against the belt that's worn now.
 expect bag_outlines(look(wear(after_belt, copied_belt).memory, full_bag_text)) == [{ area: belt_area, color: 0xdcbfb3 }]

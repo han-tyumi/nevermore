@@ -100,7 +100,10 @@ Bag := [].{
 		known = if (moment.gold == before.gold or has_only_sold(before, moment)) before.checked else []
 
 		now_read = match (read, Bag.pointed_at(seen)) {
-			(Ok(item), Ok(place)) => [{ item, place, picture: without_hint(picture_of(squares, place), squares, place), lookalikes: 0 }]
+			(Ok(item), Ok(place)) => {
+				picture = without_hint(picture_of(squares, place), squares, place)
+				[{ item, place, picture: if (item.class == "Stackable Currency") without_number(picture) else picture, lookalikes: 0 }]
+			}
 			_ => []
 		}
 		is_replaced = |old| now_read.any(|new| overlap(old.place, new.place) and (old.place != new.place or old.item != new.item))
@@ -108,12 +111,12 @@ Bag := [].{
 
 		# When one of two items that look the same is gone, there's no telling which is left.
 		checked = known
-			.drop_if(|old| gone.any(|other| is_alike(other.picture, old.picture)) or now_read.any(|new| new.place == old.place))
+			.drop_if(|old| gone.any(|other| Bag.is_alike(other.picture, old.picture)) or now_read.any(|new| new.place == old.place))
 			.concat(now_read)
 			.map(|entry| { ..entry, lookalikes: U64.max(entry.lookalikes, count_alike(squares, entry)) })
 
 		# An unchecked item that looks the same could have taken its place.
-		is_checked_too = |entry| checked.count_if(|other| is_alike(other.picture, entry.picture)) >= entry.lookalikes
+		is_checked_too = |entry| checked.count_if(|other| Bag.is_alike(other.picture, entry.picture)) >= entry.lookalikes
 		in_sight = checked.keep_if(|entry| is_in_place(squares, entry) and is_checked_too(entry))
 		{
 			remembered: { gold: moment.gold, town_visit: moment.town_visit, checked },
@@ -121,6 +124,10 @@ Bag := [].{
 			has_unchecked: places_like({ columns: 1, rows: 1 }).any(|place| is_filled(squares, place) and !(in_sight.any(|entry| overlap(entry.place, place)))),
 		}
 	}
+
+	## Generous, because mistaking two items for one is worse than the other way around.
+	is_alike : Picture, Picture -> Bool
+	is_alike = |one, other| matches(one, other, 24)
 }
 
 ## There's nothing to loot in a town, so more gold means something was sold. Less gold means
@@ -190,6 +197,10 @@ without_hint = |picture, squares, { column, row, columns, .. }| {
 	}
 }
 
+## Leaves out the number on a stack, in the top left, so the stack is still known after using some.
+without_number : Bag.Picture -> Bag.Picture
+without_number = |picture| picture.map_with_index(|color, index| if (index // (cells - 4) < 2 and index % (cells - 4) < 2) unseen else color)
+
 ## Everywhere an item of some size could be.
 places_like : { columns : U64, rows : U64 } -> List(Bag.Place)
 places_like = |{ columns, rows }| {
@@ -235,11 +246,7 @@ has_left = |squares, entry| {
 
 count_alike : Bag.Picture, Bag.Checked -> U64
 count_alike = |squares, { place, picture, .. }|
-	places_like({ columns: place.columns, rows: place.rows }).count_if(|other| is_alike(picture_of(squares, other), picture))
-
-## Generous, because mistaking two items for one is worse than the other way around.
-is_alike : Bag.Picture, Bag.Picture -> Bool
-is_alike = |one, other| matches(one, other, 24)
+	places_like({ columns: place.columns, rows: place.rows }).count_if(|other| Bag.is_alike(picture_of(squares, other), picture))
 
 ## Whether two pictures agree wherever both were seen, as long as that's most of them.
 matches : Bag.Picture, Bag.Picture, U32 -> Bool
@@ -360,6 +367,18 @@ expect marked(Bag.sync(after_gems, { seen: belt_bag, moment: in_field, read: Err
 # Items could have been swapped for ones that look the same once the gold is different.
 expect Bag.sync(after_gems, { seen: full_bag, moment: { ..in_field, gold: "530" }, read: Err(NothingRead) }).remembered == { gold: "530", town_visit: "", checked: [] }
 expect Bag.sync(after_gems, { seen: Bag.hidden, moment: { ..in_field, gold: "" }, read: Err(NothingRead) }).remembered == after_gems
+
+# Using some of a stack changes its number, but another item in its square is still noticed.
+expect {
+	stack = match Item.parse("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 10/40") {
+		Ok(item) => item
+		Err(NotAnItem) => crash "This should be an item"
+	}
+	edges = full_bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
+	after_stack = Bag.sync(Bag.nothing, { seen: { ..full_bag, edges }, moment: in_field, read: Ok(stack) }).remembered
+	with_number = |{ rows }| { ..full_bag, squares: full_bag.squares.map_with_index(|color, index| if (index // 96 >= 1 and index // 96 <= rows and index % 96 >= 10 and index % 96 < 12) 0xffffff else color) }
+	marked(after_stack, with_number({ rows: 2 })) == ["Orb of Transmutation"] and marked(after_stack, with_number({ rows: 3 })) == []
+}
 
 # The marks outlast a sale, but only in the same visit to a town.
 expect {

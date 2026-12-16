@@ -9,6 +9,7 @@ import Filter
 import Gear
 import Judge
 import Level
+import Stash
 import Tooltip
 import Verdict
 import Visit
@@ -215,9 +216,13 @@ look_closer! = |read| {
 		for edge in Bag.edge_areas(width) {
 			$edges = $edges.concat(Overlay.colors_in!(edge, Bag.edge_grid))
 		}
-		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Bag.area(width), Bag.grid), edges: $edges } }
+		var $stash = []
+		for { compared, .. } in Stash.slots {
+			$stash = $stash.append(Overlay.colors_in!(compared, Stash.grid))
+		}
+		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Bag.area(width), Bag.grid), edges: $edges }, stash: $stash }
 	} else {
-		{ width, lines, slots: [], bag: Bag.hidden }
+		{ width, lines, slots: [], bag: Bag.hidden, stash: [] }
 	}
 }
 

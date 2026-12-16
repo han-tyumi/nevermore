@@ -8,7 +8,7 @@ Verdict := {
 	score : Dec,
 	worn_score : Dec,
 	good_stats : List(Str),
-	orb_tip : Str,
+	orb_tip : { orb : Str, text : Str },
 }.{
 	Profile : {
 		slots : List({ class : Str, needs_energy_shield : Bool }),
@@ -64,12 +64,12 @@ Verdict := {
 			score: item_score,
 			worn_score,
 			good_stats: good_stats.map(|stat| stat.pattern.replace_first("#", stat.value.to_str().drop_suffix(".0"))),
-			orb_tip: if (action == "Wear") improve(item, profile, player.orbs) else "",
+			orb_tip: if (action == "Wear") improve(item, profile, player.orbs) else no_orb_tip,
 		}
 	}
 
 	## Which orb to use on an item that's worth wearing, or nothing.
-	improve : Item, Profile, Orbs -> Str
+	improve : Item, Profile, Orbs -> { orb : Str, text : Str }
 	improve = |item, profile, orbs| orb_tip(item, count_good_stats(item, profile), orbs)
 
 	## Whether to use an orb on an item in the crafting menu.
@@ -225,15 +225,19 @@ recycle = |item, player, reason|
 		{ action: "Sell", reason }
 	}
 
-orb_tip : Item, U64, Verdict.Orbs -> Str
+## The counts are from when each stack was last read, and some can have been used since.
+orb_tip : Item, U64, Verdict.Orbs -> { orb : Str, text : Str }
 orb_tip = |item, good_stat_count, orbs|
 	match item.rarity {
-		"Normal" if orbs.transmutation > 0 => "Use a Transmutation. You have ${orbs.transmutation.to_str()}."
-		"Magic" if item.stats.len() < 2 and good_stat_count > 0 and orbs.augmentation > 0 => "Use an Augmentation. You have ${orbs.augmentation.to_str()}."
-		"Magic" if good_stat_count >= 2 and orbs.regal > 0 => "Use a Regal. You have ${orbs.regal.to_str()}."
-		"Rare" if good_stat_count >= 3 and item.stats.len() < 6 and orbs.exalted > 1 => "Use an Exalted. You have ${orbs.exalted.to_str()}."
-		_ => ""
+		"Normal" if orbs.transmutation > 0 => { orb: "Orb of Transmutation", text: "Use a Transmutation. You last had ${orbs.transmutation.to_str()}." }
+		"Magic" if item.stats.len() < 2 and good_stat_count > 0 and orbs.augmentation > 0 => { orb: "Orb of Augmentation", text: "Use an Augmentation. You last had ${orbs.augmentation.to_str()}." }
+		"Magic" if good_stat_count >= 2 and orbs.regal > 0 => { orb: "Regal Orb", text: "Use a Regal. You last had ${orbs.regal.to_str()}." }
+		"Rare" if good_stat_count >= 3 and item.stats.len() < 6 and orbs.exalted > 1 => { orb: "Exalted Orb", text: "Use an Exalted. You last had ${orbs.exalted.to_str()}." }
+		_ => no_orb_tip
 	}
+
+no_orb_tip : { orb : Str, text : Str }
+no_orb_tip = { orb: "", text: "" }
 
 test_profile : Verdict.Profile
 test_profile = {
@@ -258,7 +262,7 @@ verdict_for = |text|
 	}
 
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").action == "Wear"
-expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").orb_tip == "Use an Augmentation. You have 6."
+expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").orb_tip == { orb: "Orb of Augmentation", text: "Use an Augmentation. You last had 6." }
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% Increased Spell Damage").action == "Wear"
 expect verdict_for("Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified").action == "Identify"
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: Level 20, 30 Int\n--------\n20% increased Spell Damage").action == "Stash"

@@ -58,7 +58,7 @@ Cards := [].{
 			]
 				.concat(verdict_on_it.good_stats.map(|stat| body(stat, stat_color)))
 				.append(body(if (verdict_on_it.score > 0 or verdict_on_it.worn_score > 0) "Score ${short(verdict_on_it.score)}, yours ${short(verdict_on_it.worn_score)}" else "", muted))
-				.append(tip(verdict_on_it.orb_tip)),
+				.append(tip(verdict_on_it.orb_tip.text)),
 		)
 
 	crafting : { orb : Str, item : Str, advice : { action : Str, reason : Str } } -> Overlay.Card
@@ -81,6 +81,10 @@ Cards := [].{
 				outlines: frames.map(|area| { area, color: warning_color }),
 			}
 		}
+
+	## Outlines the stack of orbs to use.
+	mark_orb : Overlay.Card, Overlay.ScreenArea -> Overlay.Card
+	mark_orb = |shown, area| { ..shown, outlines: shown.outlines.append({ area, color: tip_color }) }
 
 	## Outlines the checked items in the bag in the colour of what to do with them.
 	mark_checked : Overlay.Card, { marks : List({ area : Overlay.ScreenArea, action : Str }), has_unchecked : Bool } -> Overlay.Card

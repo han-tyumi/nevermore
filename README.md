@@ -24,6 +24,9 @@ Items you've checked in your bag are outlined in the colour of what to do with t
 might be another that looks the same, or your gold changes, it has to be checked again. Selling
 during one visit to a town is fine.
 
+When a card says to use an orb, only its stack is outlined, so it stands out. That works for checked
+stacks in your bag, and for transmutation, augmentation and regal orbs in the stash's currency tab.
+
 F13 and F14 only read the screen, once per press. The copy shortcuts send the game one Ctrl+C,
 which doesn't work in the stash on a controller. Your level comes from the game's log. It does
 nothing to the game on its own, and never reads its memory.
