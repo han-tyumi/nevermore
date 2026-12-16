@@ -62,7 +62,6 @@ score_of = |text, profile| Item.parse(text).map_ok(|item| Verdict.score(item, pr
 
 test_profile : Verdict.Profile
 test_profile = {
-	name: "Test",
 	slots: [],
 	granted_skills: [],
 	energy_shield_weight: 0,

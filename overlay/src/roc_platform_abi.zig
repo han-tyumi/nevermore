@@ -1764,6 +1764,13 @@ comptime {
     }
 }
 
+/// Arguments for Host.read_file!
+/// Roc signature: Str => Try(Str, [NotFound])
+/// Refcounted fields are owned by the hosted function.
+pub const HostRead_fileArgs = extern struct {
+    arg0: RocStr,
+};
+
 /// Arguments for Host.read_screen!
 /// Roc signature: Str => Try({ lines : List({ bottom : U32, color : U32, left : U32, right : U32, text : Str, top : U32 }), width : U32 }, [NotInFront, Unreadable])
 /// Refcounted fields are owned by the hosted function.
@@ -1889,6 +1896,9 @@ pub const HostCopy_fromErr = NotInFrontOrNothingCopied;
 pub const HostLast_line_withArg0 = __AnonStruct_ce66fec299384ec5;
 pub const HostRead_areaArg0 = __AnonStruct_99d16cc1b71aee2b;
 pub const HostRead_area = __AnonStruct_ca941c367eb60afd;
+pub const HostRead_fileResult = HostLast_line_withResult;
+pub const HostRead_fileResultPayload = HostLast_line_withResultPayload;
+pub const HostRead_fileResultTag = HostLast_line_withResultTag;
 pub const HostRead_screenErr = NotInFrontOrUnreadable;
 pub const HostRead_screenOk = __AnonStruct_1de34dab2b5562c5;
 pub const HostRead_screenOkLines = __AnonStruct_ca941c367eb60afd;
@@ -2164,6 +2174,11 @@ pub extern fn overlay_colors_in(arg0: HostColors_inArgs) callconv(.c) RocListWit
 /// The result is owned by Roc: return exactly one owned reference.
 pub extern fn overlay_copy_from(arg0: RocStr) callconv(.c) HostCopy_fromResult;
 
+/// Hosted symbol for Host.documents_folder!
+/// Roc signature: {} => Str
+/// The result is owned by Roc: return exactly one owned reference.
+pub extern fn overlay_documents_folder() callconv(.c) RocStr;
+
 /// Hosted symbol for Host.last_line_with!
 /// Roc signature: { path : Str, text : Str } => Try(Str, [NotFound])
 /// Owned arguments. Release each exactly once before returning, unless it is
@@ -2207,6 +2222,14 @@ pub extern fn overlay_program_folder(arg0: RocStr) callconv(.c) HostProgram_fold
 /// Roc signature: { bottom : U32, left : U32, right : U32, top : U32 } => List({ bottom : U32, color : U32, left : U32, right : U32, text : Str, top : U32 })
 /// The result is owned by Roc: return exactly one owned reference.
 pub extern fn overlay_read_area(arg0: HostRead_areaArgs) callconv(.c) RocList(__AnonStruct_ca941c367eb60afd);
+
+/// Hosted symbol for Host.read_file!
+/// Roc signature: Str => Try(Str, [NotFound])
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+/// The result is owned by Roc: return exactly one owned reference.
+pub extern fn overlay_read_file(arg0: RocStr) callconv(.c) HostLast_line_withResult;
 
 /// Hosted symbol for Host.read_screen!
 /// Roc signature: Str => Try({ lines : List({ bottom : U32, color : U32, left : U32, right : U32, text : Str, top : U32 }), width : U32 }, [NotInFront, Unreadable])

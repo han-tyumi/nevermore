@@ -10,11 +10,12 @@ Verdict := {
 	orb_tip : Str,
 }.{
 	Profile : {
-		name : Str,
 		slots : List({ class : Str, needs_energy_shield : Bool }),
 		granted_skills : List({ class : Str, skill : Str }),
 		energy_shield_weight : Dec,
 		weights : List({ stat : Str, weight : Dec }),
+
+		## Written without spaces, such as "BoneCage".
 		skills : List(Str),
 	}
 
@@ -103,7 +104,7 @@ choose = |{ item, item_score, worn_score, profile, player }|
 	} else if item.rarity == "Currency" {
 		currency_advice(item, profile)
 	} else if item.class == "Skill Gems" {
-		if profile.skills.any(|skill| skill.caseless_ascii_equals(item.name)) {
+		if profile.skills.any(|skill| skill.caseless_ascii_equals(item.name.replace_each(" ", ""))) {
 			{ action: "Keep", reason: "This build uses it." }
 		} else {
 			{ action: "Stash", reason: "This build doesn't use it." }
@@ -253,12 +254,11 @@ orb_tip = |item, good_stat_count, orbs|
 
 test_profile : Verdict.Profile
 test_profile = {
-	name: "Test",
 	slots: [{ class: "Wands", needs_energy_shield: False }, { class: "Gloves", needs_energy_shield: True }, { class: "Sceptres", needs_energy_shield: False }],
 	granted_skills: [{ class: "Sceptres", skill: "Skeletal Warrior" }],
 	energy_shield_weight: 0.5,
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
-	skills: ["Contagion"],
+	skills: ["Contagion", "BoneCage"],
 }
 
 test_player : Verdict.Player
@@ -301,6 +301,7 @@ expect {
 expect verdict_for("Item Class: Gloves\nRarity: Unique\nFacebreaker\nStocky Mitts\n--------\n50% increased Stun Buildup").action == "Stash"
 expect verdict_for("Item Class: Wands\nRarity: Unique\nThing\nBone Wand\n--------\n20% increased Spell Damage").action == "Keep"
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nContagion").action == "Keep"
+expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nBone Cage").action == "Keep"
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper").action == "Stash"
 expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)").action == "Use"
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 10/40").reason == "You have 10. Use them on white gear you'd wear."

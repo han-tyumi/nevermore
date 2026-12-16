@@ -137,8 +137,23 @@ fn lastLineWith(search: abi.HostLast_line_withArgs) callconv(.c) abi.HostLast_li
     return result;
 }
 
+fn documentsFolder() callconv(.c) abi.RocStr {
+    return handOver(programs.documentsFolder(allocator) catch return abi.RocStr.empty());
+}
+
+fn readFile(path: abi.RocStr) callconv(.c) abi.HostRead_fileResult {
+    defer path.decref(&roc_host);
+    var result = std.mem.zeroes(abi.HostRead_fileResult);
+    result.tag = .Err;
+    if (files.read(allocator, currentIo(), path.asSlice())) |text| {
+        result.payload = .{ .ok = handOver(text) };
+        result.tag = .Ok;
+    } else |_| {}
+    return result;
+}
+
 fn load() callconv(.c) abi.RocStr {
-    return handOver(files.load(allocator, currentIo(), state_path) catch return abi.RocStr.empty());
+    return handOver(files.read(allocator, currentIo(), state_path) catch return abi.RocStr.empty());
 }
 
 fn save(text: abi.RocStr) callconv(.c) void {
@@ -220,11 +235,13 @@ comptime {
         .{ &colorsIn, "overlay_colors_in" },
         .{ &copyFrom, "overlay_copy_from" },
         .{ &programFolder, "overlay_program_folder" },
+        .{ &documentsFolder, "overlay_documents_folder" },
         .{ &lastLineWith, "overlay_last_line_with" },
         .{ &load, "overlay_load" },
         .{ &save, "overlay_save" },
         .{ &open, "overlay_open" },
         .{ &readArea, "overlay_read_area" },
+        .{ &readFile, "overlay_read_file" },
         .{ &readScreen, "overlay_read_screen" },
         .{ &registerShortcut, "overlay_register_shortcut" },
         .{ &nextShortcut, "overlay_next_shortcut" },

@@ -14,6 +14,7 @@ extern "kernel32" fn GetEnvironmentVariableW([*:0]const u16, [*]u16, u32) callco
 extern "kernel32" fn OpenProcess(u32, i32, u32) callconv(.winapi) Handle;
 extern "kernel32" fn QueryFullProcessImageNameW(Handle, u32, [*]u16, *u32) callconv(.winapi) i32;
 extern "kernel32" fn Sleep(u32) callconv(.winapi) void;
+extern "shell32" fn SHGetFolderPathW(Handle, i32, Handle, u32, *[260:0]u16) callconv(.winapi) i32;
 extern "user32" fn FindWindowW(?[*:0]const u16, [*:0]const u16) callconv(.winapi) Handle;
 extern "user32" fn GetAsyncKeyState(i32) callconv(.winapi) i16;
 extern "user32" fn GetClipboardSequenceNumber() callconv(.winapi) u32;
@@ -92,6 +93,13 @@ pub fn programFolder(allocator: Allocator, title: []const u8) ![]u8 {
     const program = try std.unicode.utf16LeToUtf8Alloc(allocator, buffer[0..length]);
     defer allocator.free(program);
     return allocator.dupe(u8, std.fs.path.dirname(program) orelse return error.NotRunning);
+}
+
+pub fn documentsFolder(allocator: Allocator) ![]u8 {
+    var buffer: [260:0]u16 = undefined;
+    const documents = 5;
+    if (SHGetFolderPathW(null, documents, null, 0, &buffer) != 0) return error.NoDocumentsFolder;
+    return std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.sliceTo(&buffer, 0));
 }
 
 pub fn statePath(allocator: Allocator, app_name: []const u8) ![]u8 {

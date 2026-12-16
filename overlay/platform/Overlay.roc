@@ -84,6 +84,13 @@ Overlay := [].{
 	program_folder! : Str => Try(Str, [NotRunning])
 	program_folder! = |window_title| Host.program_folder!(window_title)
 
+	## Where Windows keeps this person's documents.
+	documents_folder! : {} => Str
+	documents_folder! = |{}| Host.documents_folder!({})
+
+	read_file! : Str => Try(Str, [NotFound])
+	read_file! = |path| Host.read_file!(path)
+
 	## Searches a file from the end, so it's quick in a log that keeps growing.
 	last_line_with! : { path : Str, text : Str } => Try(Str, [NotFound])
 	last_line_with! = |search| Host.last_line_with!(search)

@@ -1,16 +1,16 @@
-//! The app's saved state, and searching other programs' logs.
+//! The app's saved state, and reading other programs' files.
 const std = @import("std");
 
 const Allocator = std.mem.Allocator;
 const Dir = std.Io.Dir;
 
-const largest_state = 1024 * 1024;
+const largest_file = 1024 * 1024;
 
 /// Bounds how much of a huge log is read each time.
 const largest_search = 16 * 1024 * 1024;
 
-pub fn load(allocator: Allocator, io: std.Io, path: []const u8) ![]u8 {
-    return Dir.cwd().readFileAlloc(io, path, allocator, .limited(largest_state));
+pub fn read(allocator: Allocator, io: std.Io, path: []const u8) ![]u8 {
+    return Dir.cwd().readFileAlloc(io, path, allocator, .limited(largest_file));
 }
 
 /// Replaces the file in one step, so a crash can't leave half of it.

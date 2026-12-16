@@ -2,12 +2,12 @@
 app [main!] { pf: platform "../overlay/platform/main.roc" }
 
 import pf.Overlay
+import Build
 import Gear
 import Item
 import Tooltip
 import Verdict
 import Worn
-import "../profiles/blood-mage.json" as profile_json : Str
 
 Shortcut : [LookAtScreen, JudgeCopy, WearCopy, Quit]
 
@@ -22,10 +22,6 @@ unknown_level = 100
 
 main! : List(Str) => Try({}, _)
 main! = |_args| {
-	profile : Try(Verdict.Profile, [InvalidJson(Str)])
-	profile = Json.parse(profile_json)
-	known_profile = profile?
-
 	Overlay.run!({
 		title: "Nevermore",
 		shortcuts: [
@@ -37,7 +33,7 @@ main! = |_args| {
 			{ keys: "Ctrl+Alt+W", message: WearCopy },
 			{ keys: "Ctrl+Alt+Q", message: Quit },
 		],
-		init!: |{}| { profile: known_profile, saved: load_saved!({}) },
+		init!: load_saved!,
 		update!,
 	})
 }
@@ -58,36 +54,65 @@ load_saved! = |{}| {
 	}
 }
 
-update! : Model, Shortcut => { model : Model, card : Try(Overlay.Card, [NoCard]) }
-update! = |model, shortcut|
+update! : Saved, Shortcut => { model : Saved, card : Try(Overlay.Card, [NoCard]) }
+update! = |saved, shortcut|
 	match shortcut {
 		Quit => {
 			Overlay.close!({})
-			{ model, card: Err(NoCard) }
+			{ model: saved, card: Err(NoCard) }
 		}
 		LookAtScreen =>
 			match Overlay.read_screen!(game_title) {
-				Err(NotInFront) => { model, card: Err(NoCard) }
-				Err(Unreadable) => { model, card: Ok(nothing_card) }
-				Ok({ width, lines }) => look!(model, width, clear_up!(lines))
+				Err(NotInFront) => { model: saved, card: Err(NoCard) }
+				Err(Unreadable) => { model: saved, card: Ok(nothing_card) }
+				Ok({ width, lines }) => follow_build!(saved, |model| look!(model, width, clear_up!(lines)))
 			}
-		JudgeCopy => use_copy!(model, { puts_on: False })
-		WearCopy => use_copy!(model, { puts_on: True })
+		JudgeCopy => use_copy!(saved, { puts_on: False })
+		WearCopy => use_copy!(saved, { puts_on: True })
 	}
 
-use_copy! : Model, { puts_on : Bool } => { model : Model, card : Try(Overlay.Card, [NoCard]) }
-use_copy! = |{ profile, saved }, { puts_on }|
-	match Overlay.copy_from!(game_title) {
-		Err(NotInFront) => { model: { profile, saved }, card: Err(NoCard) }
-		Err(NothingCopied) => { model: { profile, saved }, card: Ok(nothing_card) }
-		Ok(text) => {
-			is_gear = Item.parse(text).map_ok(|item| item.rarity != "Currency" and item.rarity != "Gem").ok_or(False)
-			wears = puts_on and is_gear
-			worn = if (wears) Worn.wear(saved.worn, text, profile) else saved.worn
-			model = remember!({ profile, saved }, { ..saved, worn }, Ok(text))
-			{ model, card: Ok(item_card(model, text, { newly_worn: wears })) }
+## Handles a shortcut with the build picked in the game, read afresh because it can change.
+follow_build! : Saved, (Model => { model : Model, card : Try(Overlay.Card, [NoCard]) }) => { model : Saved, card : Try(Overlay.Card, [NoCard]) }
+follow_build! = |saved, handle!|
+	match read_profile!({}) {
+		Err(NoBuild) => { model: saved, card: Ok(message_card("I don't know your build", "Pick one in the game that has a \"nevermore\" section.")) }
+		Ok(profile) => {
+			handled = handle!({ profile, saved })
+			{ model: handled.model.saved, card: handled.card }
 		}
 	}
+
+read_profile! : {} => Try(Verdict.Profile, [NoBuild])
+read_profile! = |{}| {
+	settings = "${Overlay.documents_folder!({})}/My Games/Path of Exile 2/poe2_production_Config.ini"
+	line = Overlay.last_line_with!({ path: settings, text: "active_builds=" }) ? |_| NoBuild
+	for path in Build.active_files(line) {
+		match Build.profile_in(Overlay.read_file!(path).ok_or("")) {
+			Ok(profile) => {
+				return Ok(profile)
+			}
+			Err(NoSection) => {}
+		}
+	}
+	Err(NoBuild)
+}
+
+use_copy! : Saved, { puts_on : Bool } => { model : Saved, card : Try(Overlay.Card, [NoCard]) }
+use_copy! = |saved, { puts_on }|
+	match Overlay.copy_from!(game_title) {
+		Err(NotInFront) => { model: saved, card: Err(NoCard) }
+		Err(NothingCopied) => { model: saved, card: Ok(nothing_card) }
+		Ok(text) => follow_build!(saved, |model| judge_copy!(model, text, { puts_on: puts_on }))
+	}
+
+judge_copy! : Model, Str, { puts_on : Bool } => { model : Model, card : Try(Overlay.Card, [NoCard]) }
+judge_copy! = |{ profile, saved }, text, { puts_on }| {
+	is_gear = Item.parse(text).map_ok(|item| item.rarity != "Currency" and item.rarity != "Gem").ok_or(False)
+	wears = puts_on and is_gear
+	worn = if (wears) Worn.wear(saved.worn, text, profile) else saved.worn
+	model = remember!({ profile, saved }, { ..saved, worn }, Ok(text))
+	{ model, card: Ok(item_card(model, text, { newly_worn: wears })) }
+}
 
 ## Brings everything remembered up to date with the screen, then judges the item pointed at.
 look! : Model, U32, List(Overlay.ScreenLine) => { model : Model, card : Try(Overlay.Card, [NoCard]) }

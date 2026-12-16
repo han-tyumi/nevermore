@@ -23,13 +23,33 @@ F13 and F14 only read the screen, once per press. The copy shortcuts send the ga
 which doesn't work in the stash on a controller. Your level comes from the game's log. It does
 nothing to the game on its own, and never reads its memory.
 
+## Your build
+
+Nevermore follows the build you picked in the game's build planner. It takes the skills from the
+`.build` file, along with this extra section, which the game ignores. It only reads the file, and
+picks up your changes on the next press.
+
+```json
+"nevermore": {
+  "slots": [
+    { "class": "Sceptres", "needs_energy_shield": false },
+    { "class": "Helmets", "needs_energy_shield": true }
+  ],
+  "granted_skills": [{ "class": "Sceptres", "skill": "Skeletal Warrior" }],
+  "energy_shield_weight": 0.3,
+  "weights": [{ "stat": "#% increased Spell Damage", "weight": 0.5 }]
+}
+```
+
+`slots` lists the kinds of item the build wears, and `granted_skills` the skill one of them has to
+come with. The weights are what a point of each stat is worth.
+
 ## Build
 
 With [mise](https://mise.jdx.dev), run `mise install` and `mise run build`, then open
 `nevermore.exe`. `mise run test` runs the tests.
 
 - `src/` reads an item, scores it and picks the verdict.
-- `profiles/` says which items and skills a build uses, and what each stat is worth.
 - `overlay/` shows the card. It's a Roc platform with a [Zig](https://ziglang.org) host,
   based on [roc-platform-template-zig](https://github.com/lukewilliamboswell/roc-platform-template-zig).
 
