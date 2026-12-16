@@ -22,13 +22,15 @@ mise run setup
 before a push.
 
 `mise run replay --save <folder> <screenshot>...` also saves what it read from each one, so a test can
-use a real screen without the picture. Take out chat and character names before you commit any of it.
+use a real screen without the picture, like the ones in `src/screens/`. Take out chat, character
+names and area names before you commit any of it.
 
 ## How it fits together
 
 - `src/` is the app, in Roc. Only `main.roc` talks to the outside world. Every other module is pure,
   so its tests sit beside it as `expect`s.
   - `Tooltip` finds the item in the text on screen, and `Item` reads that or copied text.
+  - `Judge` decides what to say and what to remember, and `Cards` words it.
   - `Verdict` scores an item and decides what to do with it.
   - `Worn` and `Gear` remember what you're wearing.
   - `Build` reads the game's build file, and `Filter` writes item filter rules from it.
