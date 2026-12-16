@@ -3,11 +3,11 @@ import Verdict
 ## The game's own build files, which can have a "nevermore" section with what items are worth.
 Build := [].{
 
-	## Finds the files of the builds picked in the game, in the line of its settings about them.
+	## Finds the files of the builds picked in the game, in its setting about them.
 	active_files : Str -> List(Str)
-	active_files = |line| {
+	active_files = |setting| {
 		builds : Try(List({ path : Str }), [InvalidJson(Str)])
-		builds = Json.parse(line.drop_prefix("active_builds="))
+		builds = Json.parse(setting)
 		builds.ok_or([]).map(|build| build.path.drop_prefix("file:"))
 	}
 
@@ -23,7 +23,7 @@ Build := [].{
 
 Section : {
 	slots : List({ class : Str, needs_energy_shield : Bool }),
-	granted_skills : List({ class : Str, skill : Str }),
+	granted_skills : List({ class : Str, skill : Str, bases : List(Str) }),
 	energy_shield_weight : Dec,
 	weights : List({ stat : Str, weight : Dec }),
 }
@@ -63,5 +63,5 @@ expect Build.profile_in(test_build) == Ok({
 })
 expect Build.profile_in("{ \"name\": \"Test\" }") == Err(NoSection)
 expect Build.profile_in("") == Err(NoSection)
-expect Build.active_files("active_builds=[{\"character\":\"Someone\",\"path\":\"file:C:/Builds/Test one.build\"}]") == ["C:/Builds/Test one.build"]
-expect Build.active_files("active_builds=") == []
+expect Build.active_files("[{\"character\":\"Someone\",\"path\":\"file:C:/Builds/Test one.build\"}]") == ["C:/Builds/Test one.build"]
+expect Build.active_files("") == []

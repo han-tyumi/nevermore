@@ -152,6 +152,12 @@ fn readFile(path: abi.RocStr) callconv(.c) abi.HostRead_fileResult {
     return result;
 }
 
+fn writeFile(file: abi.HostWrite_fileArgs) callconv(.c) bool {
+    defer file.decref(&roc_host);
+    files.save(currentIo(), file.path.asSlice(), file.text.asSlice()) catch return false;
+    return true;
+}
+
 fn load() callconv(.c) abi.RocStr {
     return handOver(files.read(allocator, currentIo(), state_path) catch return abi.RocStr.empty());
 }
@@ -246,6 +252,7 @@ comptime {
         .{ &registerShortcut, "overlay_register_shortcut" },
         .{ &nextShortcut, "overlay_next_shortcut" },
         .{ &showCard, "overlay_show_card" },
+        .{ &writeFile, "overlay_write_file" },
         .{ &rocAlloc, "roc_alloc" },
         .{ &rocDealloc, "roc_dealloc" },
         .{ &rocRealloc, "roc_realloc" },

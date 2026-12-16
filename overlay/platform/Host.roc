@@ -16,4 +16,5 @@ Host := [].{
 	register_shortcut! : { id : U32, modifiers : U32, key : U32 } => Bool
 	save! : Str => {}
 	show_card! : { lines : List({ text : Str, color : U32, size : U32, bold : Bool }), outlines : List({ area : { left : U32, top : U32, right : U32, bottom : U32 }, color : U32 }), background : U32, border : U32, seconds : U32 } => {}
+	write_file! : { path : Str, text : Str } => Bool
 }

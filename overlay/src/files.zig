@@ -1,4 +1,4 @@
-//! The app's saved state, and reading other programs' files.
+//! The app's saved state, and other programs' files.
 const std = @import("std");
 
 const Allocator = std.mem.Allocator;

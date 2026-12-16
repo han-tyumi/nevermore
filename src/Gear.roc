@@ -55,6 +55,10 @@ Gear := [].{
 		lines.any(is_gold) and !(lines.any(is_other_view))
 	}
 
+	## Whether a kind of item goes in either hand.
+	is_held : Str -> Bool
+	is_held = |class| slots_for(class).any(|name| name == "weapon" or name == "off hand")
+
 	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
 	without_empty : List(SlotPicture) -> List(SlotPicture)
 	without_empty = |seen| seen.drop_if(|entry| is_empty(entry.picture))
@@ -216,4 +220,5 @@ expect !(Gear.is_shown([{ text: "1,087", left: 3987, top: 2827 }, { text: "INSPE
 expect !(Gear.is_shown([{ text: "414", left: 4872, top: 1010 }], 5120))
 expect !(Gear.is_shown([{ text: "414", left: 4006, top: 2827 }, { text: "SKILLS", left: 2470, top: 265 }], 5120))
 expect Gear.without_empty([shown("boots", 90), shown("belt", 20)]) == [shown("boots", 90)]
+expect ["Wands", "Sceptres", "Rings"].map(Gear.is_held) == [True, True, False]
 expect Gear.count_free([0x060606, 0x210f0f, 0x050505]) == 2

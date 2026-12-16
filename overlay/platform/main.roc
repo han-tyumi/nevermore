@@ -22,6 +22,7 @@ platform ""
 		"overlay_register_shortcut": Host.register_shortcut!,
 		"overlay_save": Host.save!,
 		"overlay_show_card": Host.show_card!,
+		"overlay_write_file": Host.write_file!,
 	}
 	targets: {
 		inputs_dir: "targets/",

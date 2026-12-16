@@ -1889,6 +1889,54 @@ comptime {
     }
 }
 
+/// Arguments for Host.write_file!
+/// Roc signature: { path : Str, text : Str } => Bool
+/// Refcounted fields are owned by the hosted function.
+pub const HostWrite_fileArgs = if (@sizeOf(usize) == 4) extern struct {
+    @"path": RocStr,
+    @"text": RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.@"path".decref(roc_host);
+        value.@"text".decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.@"path".incref(amount);
+        value.@"text".incref(amount);
+    }
+} else extern struct {
+    @"path": RocStr,
+    @"text": RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.@"path".decref(roc_host);
+        value.@"text".decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.@"path".incref(amount);
+        value.@"text".incref(amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostWrite_fileArgs) != 48) @compileError("HostWrite_fileArgs size mismatch");
+        if (@alignOf(HostWrite_fileArgs) != 8) @compileError("HostWrite_fileArgs alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostWrite_fileArgs) != 24) @compileError("HostWrite_fileArgs size mismatch");
+        if (@alignOf(HostWrite_fileArgs) != 4) @compileError("HostWrite_fileArgs alignment mismatch");
+    }
+}
+
 // Platform Type Aliases
 
 pub const HostColors_inArg0 = __AnonStruct_4f69fab049a26bb6;
@@ -1907,6 +1955,7 @@ pub const HostShow_cardArg0 = __AnonStruct_49ef13d5a1ba1ed5;
 pub const HostShow_cardArg0Lines = __AnonStruct_96f40cad83fc03f2;
 pub const HostShow_cardArg0Outlines = __AnonStruct_19ea9cb58d6584b;
 pub const HostShow_cardArg0OutlinesArea = __AnonStruct_99d16cc1b71aee2b;
+pub const HostWrite_fileArg0 = __AnonStruct_ce66fec299384ec5;
 
 // Generated Refcount Helpers
 
@@ -2256,6 +2305,13 @@ pub extern fn overlay_save(arg0: RocStr) callconv(.c) void;
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);
 pub extern fn overlay_show_card(arg0: HostShow_cardArgs) callconv(.c) void;
+
+/// Hosted symbol for Host.write_file!
+/// Roc signature: { path : Str, text : Str } => Bool
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn overlay_write_file(arg0: HostWrite_fileArgs) callconv(.c) bool;
 
 
 /// Default memory management functions for Roc platforms.

@@ -10,7 +10,7 @@ run = [
 ]
 
 [tasks.test]
-run = ["roc test src/Build.roc", "roc test src/Gear.roc", "roc test src/Item.roc", "roc test src/Tooltip.roc", "roc test src/Verdict.roc", "roc test src/Worn.roc", "roc test overlay/platform/Overlay.roc", "zig test overlay/src/screen_windows.zig -lgdi32 -luser32 -lcombase -Loverlay/platform/targets/x64win"]
+run = ["roc test src/Build.roc", "roc test src/Filter.roc", "roc test src/Gear.roc", "roc test src/Item.roc", "roc test src/Tooltip.roc", "roc test src/Verdict.roc", "roc test src/Worn.roc", "roc test overlay/platform/Overlay.roc", "zig test overlay/src/screen_windows.zig -lgdi32 -luser32 -lcombase -Loverlay/platform/targets/x64win"]
 
 # Needed after changing overlay/platform/Host.roc.
 [tasks.glue]

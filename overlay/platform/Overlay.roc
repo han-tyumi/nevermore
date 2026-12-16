@@ -91,6 +91,10 @@ Overlay := [].{
 	read_file! : Str => Try(Str, [NotFound])
 	read_file! = |path| Host.read_file!(path)
 
+	## Replaces a file in one step, so it's never left half written.
+	write_file! : { path : Str, text : Str } => Try({}, [NotWritten])
+	write_file! = |file| if (Host.write_file!(file)) Ok({}) else Err(NotWritten)
+
 	## Searches a file from the end, so it's quick in a log that keeps growing.
 	last_line_with! : { path : Str, text : Str } => Try(Str, [NotFound])
 	last_line_with! = |search| Host.last_line_with!(search)

@@ -11,7 +11,9 @@ Verdict := {
 }.{
 	Profile : {
 		slots : List({ class : Str, needs_energy_shield : Bool }),
-		granted_skills : List({ class : Str, skill : Str }),
+
+		## The skill some kinds of item have to come with, and the items that do.
+		granted_skills : List({ class : Str, skill : Str, bases : List(Str) }),
 		energy_shield_weight : Dec,
 		weights : List({ stat : Str, weight : Dec }),
 
@@ -255,7 +257,7 @@ orb_tip = |item, good_stat_count, orbs|
 test_profile : Verdict.Profile
 test_profile = {
 	slots: [{ class: "Wands", needs_energy_shield: False }, { class: "Gloves", needs_energy_shield: True }, { class: "Sceptres", needs_energy_shield: False }],
-	granted_skills: [{ class: "Sceptres", skill: "Skeletal Warrior" }],
+	granted_skills: [{ class: "Sceptres", skill: "Skeletal Warrior", bases: ["Rattling Sceptre"] }],
 	energy_shield_weight: 0.5,
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
 	skills: ["Contagion", "BoneCage"],

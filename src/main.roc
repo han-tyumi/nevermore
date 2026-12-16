@@ -3,13 +3,14 @@ app [main!] { pf: platform "../overlay/platform/main.roc" }
 
 import pf.Overlay
 import Build
+import Filter
 import Gear
 import Item
 import Tooltip
 import Verdict
 import Worn
 
-Shortcut : [LookAtScreen, JudgeCopy, WearCopy, Quit]
+Shortcut : [LookAtScreen, JudgeCopy, WearCopy, UpdateFilter, Quit]
 
 Model : { profile : Verdict.Profile, saved : Saved }
 
@@ -31,6 +32,7 @@ main! = |_args| {
 			{ keys: "F14", message: LookAtScreen },
 			{ keys: "Ctrl+Alt+D", message: JudgeCopy },
 			{ keys: "Ctrl+Alt+W", message: WearCopy },
+			{ keys: "Ctrl+Alt+F", message: UpdateFilter },
 			{ keys: "Ctrl+Alt+Q", message: Quit },
 		],
 		init!: load_saved!,
@@ -69,13 +71,14 @@ update! = |saved, shortcut|
 			}
 		JudgeCopy => use_copy!(saved, { puts_on: False })
 		WearCopy => use_copy!(saved, { puts_on: True })
+		UpdateFilter => { model: saved, card: Ok(update_filter!({})) }
 	}
 
 ## Handles a shortcut with the build picked in the game, read afresh because it can change.
 follow_build! : Saved, (Model => { model : Model, card : Try(Overlay.Card, [NoCard]) }) => { model : Saved, card : Try(Overlay.Card, [NoCard]) }
 follow_build! = |saved, handle!|
 	match read_profile!({}) {
-		Err(NoBuild) => { model: saved, card: Ok(message_card("I don't know your build", "Pick one in the game that has a \"nevermore\" section.")) }
+		Err(NoBuild) => { model: saved, card: Ok(no_build_card) }
 		Ok(profile) => {
 			handled = handle!({ profile, saved })
 			{ model: handled.model.saved, card: handled.card }
@@ -84,9 +87,7 @@ follow_build! = |saved, handle!|
 
 read_profile! : {} => Try(Verdict.Profile, [NoBuild])
 read_profile! = |{}| {
-	settings = "${Overlay.documents_folder!({})}/My Games/Path of Exile 2/poe2_production_Config.ini"
-	line = Overlay.last_line_with!({ path: settings, text: "active_builds=" }) ? |_| NoBuild
-	for path in Build.active_files(line) {
+	for path in Build.active_files(read_setting!("active_builds").ok_or("")) {
 		match Build.profile_in(Overlay.read_file!(path).ok_or("")) {
 			Ok(profile) => {
 				return Ok(profile)
@@ -95,6 +96,37 @@ read_profile! = |{}| {
 		}
 	}
 	Err(NoBuild)
+}
+
+game_files! : {} => Str
+game_files! = |{}| "${Overlay.documents_folder!({})}/My Games/Path of Exile 2"
+
+## The game's settings have lines such as "item_filter=My filter.filter".
+read_setting! : Str => Try(Str, [NotFound])
+read_setting! = |name| {
+	line = Overlay.last_line_with!({ path: "${game_files!({})}/poe2_production_Config.ini", text: "${name}=" })?
+	Ok(line.drop_prefix("${name}="))
+}
+
+## Brings the item filter picked in the game up to date with the build.
+update_filter! : {} => Overlay.Card
+update_filter! = |{}| {
+	name = read_setting!("item_filter").ok_or("")
+	path = "${game_files!({})}/${name}"
+	match (read_profile!({}), Overlay.read_file!(path)) {
+		(Err(NoBuild), _) => no_build_card
+		(_, Err(NotFound)) => message_card("I can't find your item filter", "Pick one in the game's options that's on this computer.")
+		(Ok(profile), Ok(filter)) =>
+			match Filter.update(filter, profile) {
+				Err(NoMarkers) => message_card("I can't change this filter", "It needs lines that mark where my rules go.")
+				Ok(updated) if updated == filter => message_card("Your filter already matches your build", name)
+				Ok(updated) =>
+					match Overlay.write_file!({ path, text: updated }) {
+						Ok({}) => message_card("Your filter now matches your build", "Reload it in the game's options.")
+						Err(NotWritten) => message_card("I couldn't save your filter", name)
+					}
+			}
+	}
 }
 
 use_copy! : Saved, { puts_on : Bool } => { model : Saved, card : Try(Overlay.Card, [NoCard]) }
@@ -250,6 +282,9 @@ crafting_card = |text, orb, profile| {
 		body(advice.reason, plain),
 	])
 }
+
+no_build_card : Overlay.Card
+no_build_card = message_card("I don't know your build", "Pick one in the game that has a \"nevermore\" section.")
 
 nothing_card : Overlay.Card
 nothing_card = message_card("Nothing to judge", "Point at an item first.")
