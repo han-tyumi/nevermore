@@ -14,10 +14,29 @@ Overlay := [].{
 	## The card moves aside when it would cover an outline.
 	Card : { lines : List(Line), outlines : List(Outline), background : U32, border : U32, seconds : U32 }
 
-	## Makes a model, then waits for shortcuts such as "Ctrl+Alt+D", passing each one's
-	## message to `update!`.
+	## A shortcut, with the numbers Windows has for it.
+	Keys : { name : Str, modifiers : U32, key : U32 }
+
+	## Reads a shortcut such as "F9" or "Ctrl+Alt+D". No other program gets the keys of a
+	## shortcut, so a letter or digit needs Ctrl or Alt, and Ctrl+C is left for `copy_from!`.
+	parse_keys : Str -> Try(Keys, [UnknownKeys, NeededElsewhere])
+	parse_keys = |name| {
+		parts = name.with_ascii_lowercased().split_on("+").map(|part| part.trim())
+		held = parts.drop_last(1)
+		if held.any(|part| !(["alt", "ctrl", "shift"].contains(part))) {
+			return Err(UnknownKeys)
+		}
+		{ key, types } = key_named(parts.last().ok_or("")).map_err(|_| UnknownKeys)?
+		modifier = |part, number| if (held.contains(part)) number else 0
+		modifiers = modifier("alt", 1) + modifier("ctrl", 2) + modifier("shift", 4)
+		is_typed = types and (modifiers == 0 or modifiers == 4)
+		is_copy = modifiers == 2 and key == 67
+		if (is_typed or is_copy) Err(NeededElsewhere) else Ok({ name, modifiers, key })
+	}
+
+	## Makes a model, then waits for shortcuts, passing each one's message to `update!`.
 	## Returns once the overlay's window is closed, or right away if one with this title is open.
-	run! : { title : Str, shortcuts : List({ keys : Str, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
+	run! : { title : Str, shortcuts : List({ keys : Keys, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
 	run! = |{ title, shortcuts, init!, update! }| {
 		if !(Host.open!(title)) {
 			return Err(AlreadyRunning)
@@ -25,14 +44,9 @@ Overlay := [].{
 
 		var $id = 0
 		for shortcut in shortcuts {
-			match parse_keys(shortcut.keys) {
-				Ok({ modifiers, key }) =>
-					if !(Host.register_shortcut!({ id: $id, modifiers, key })) {
-						return Err(ShortcutUnavailable(shortcut.keys))
-					}
-				Err(_) => {
-					return Err(ShortcutUnavailable(shortcut.keys))
-				}
+			{ name, modifiers, key } = shortcut.keys
+			if !(Host.register_shortcut!({ id: $id, modifiers, key })) {
+				return Err(ShortcutUnavailable(name))
 			}
 			$id = $id + 1
 		}
@@ -121,10 +135,14 @@ Overlay := [].{
 
 	## Reads the text last given to `save!`, even by an earlier run. It's empty at first.
 	load! : { app_name : Str } => Str
-	load! = |{ app_name }| Host.read_file!(state_file!(app_name)).ok_or("")
+	load! = |{ app_name }| Host.read_file!(app_file!(app_name, "state.json")).ok_or("")
 
 	save! : { app_name : Str, text : Str } => Try({}, [NotWritten])
-	save! = |{ app_name, text }| write_file!({ path: state_file!(app_name), text })
+	save! = |{ app_name, text }| write_file!({ path: app_file!(app_name, "state.json"), text })
+
+	## Reads settings.json, beside what `save!` keeps. Only people write it.
+	read_settings! : { app_name : Str } => Try(Str, [NotFound])
+	read_settings! = |{ app_name }| Host.read_file!(app_file!(app_name, "settings.json"))
 
 	## Makes `run!` return once the current message is handled.
 	close! : {} => {}
@@ -134,50 +152,38 @@ Overlay := [].{
 	log! = |message| Host.log!(message)
 }
 
-state_file! : Str => Str
-state_file! = |app_name| "${Host.app_data_folder!({})}/${app_name}/state.json"
+app_file! : Str, Str => Str
+app_file! = |app_name, file| "${Host.app_data_folder!({})}/${app_name}/${file}"
 
-## The modifier numbers are the ones Windows uses, and letters and digits are their own key codes.
-parse_keys : Str -> Try({ modifiers : U32, key : U32 }, [UnknownKeys])
-parse_keys = |keys| {
-	var $modifiers = 0
-	var $key = 0
-	for part in keys.split_on("+") {
-		match part {
-			"Alt" => {
-				$modifiers = $modifiers + 1
-			}
-			"Ctrl" => {
-				$modifiers = $modifiers + 2
-			}
-			"Shift" => {
-				$modifiers = $modifiers + 4
-			}
-			"F13" => {
-				$key = 0x7C
-			}
-			"F14" => {
-				$key = 0x7D
-			}
-			_ =>
-				match part.to_utf8() {
-					[byte] if (byte >= 'A' and byte <= 'Z') or (byte >= '0' and byte <= '9') => {
-						$key = byte.to_u32()
-					}
-					_ => {
-						return Err(UnknownKeys)
-					}
-				}
-		}
+## Letters and digits have their own character codes, and the function keys are in order.
+key_named : Str -> Try({ key : U32, types : Bool }, [NotFound])
+key_named = |name|
+	match (name.to_utf8(), U32.from_str(name.drop_prefix("f"))) {
+		([byte], _) if byte >= 'a' and byte <= 'z' => Ok({ key: byte.to_u32() - 32, types: True })
+		([byte], _) if byte >= '0' and byte <= '9' => Ok({ key: byte.to_u32(), types: True })
+		(['f', ..], Ok(number)) if number >= 1 and number <= 24 => Ok({ key: 0x6F + number, types: False })
+		_ => other_keys.find_first(|other| other.name == name).map_ok(|other| { key: other.key, types: False })
 	}
-	if $key == 0 {
-		Err(UnknownKeys)
-	} else {
-		Ok({ modifiers: $modifiers, key: $key })
-	}
-}
 
-expect parse_keys("Ctrl+Alt+D") == Ok({ modifiers: 3, key: 68 })
-expect parse_keys("Ctrl+Wheel") == Err(UnknownKeys)
-expect parse_keys("Ctrl") == Err(UnknownKeys)
-expect parse_keys("F13") == Ok({ modifiers: 0, key: 0x7C })
+other_keys : List({ name : Str, key : U32 })
+other_keys = [
+	{ name: "pause", key: 0x13 },
+	{ name: "pageup", key: 0x21 },
+	{ name: "pagedown", key: 0x22 },
+	{ name: "end", key: 0x23 },
+	{ name: "home", key: 0x24 },
+	{ name: "insert", key: 0x2D },
+	{ name: "delete", key: 0x2E },
+	{ name: "scrolllock", key: 0x91 },
+]
+
+numbers_of : Str -> Try((U32, U32), [UnknownKeys, NeededElsewhere])
+numbers_of = |name| Overlay.parse_keys(name).map_ok(|keys| (keys.modifiers, keys.key))
+
+expect numbers_of("Ctrl+Alt+D") == Ok((3, 68))
+expect numbers_of("shift + alt + pageup") == Ok((5, 0x21))
+expect ["F1", "F13", "F24"].map(numbers_of) == [Ok((0, 0x70)), Ok((0, 0x7C)), Ok((0, 0x87))]
+expect ["F0", "F25", "Wheel", "Ctrl", "Ctrl+", "D+Ctrl", "Win+D", ""].all(|name| numbers_of(name) == Err(UnknownKeys))
+
+# These are for typing and copying.
+expect ["D", "7", "Shift+D", "Ctrl+C"].all(|name| numbers_of(name) == Err(NeededElsewhere))

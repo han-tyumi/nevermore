@@ -40,6 +40,7 @@ names and area names before you commit any of it.
   - `Level` and `Trip` read the game's log for your level and when you last left a town.
   - `Kind` lists every kind of item and where it goes.
   - `Build` reads the game's build file, and `Filter` writes item filter rules from it.
+  - `Settings` reads the settings file. `Lenient` finds what's wrong in that or the build file.
 - `overlay/platform/` is the Roc platform: what any overlay app can ask for.
 - `overlay/src/` is its Zig host, the only code that calls Windows. `roc_platform_abi.zig` is
   generated.

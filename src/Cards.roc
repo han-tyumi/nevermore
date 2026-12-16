@@ -3,6 +3,7 @@ import Build
 import Item
 import Kind
 import Next
+import Settings
 import Verdict
 
 ## The wording and colours of the cards.
@@ -24,6 +25,18 @@ Cards := [].{
 
 	already_running : Overlay.Card
 	already_running = message("Nevermore is already running", "To close it, run \"nevermore quit\" in a terminal.")
+
+	## Says what's wrong with settings.json. Nevermore doesn't start until it's right, because a
+	## shortcut that isn't there can't be pressed to find out.
+	settings_failure : Settings.Problem -> Overlay.Card
+	settings_failure = |problem|
+		match problem {
+			NotJson => message("Your settings file isn't valid JSON", "Check settings.json for a missing comma, quote or bracket, then open Nevermore again.")
+			_ => card([heading("Fix settings.json"), body(describe_setting(problem), muted), body("Then open Nevermore again.", muted)])
+		}
+
+	shortcut_taken : Str -> Overlay.Card
+	shortcut_taken = |keys| message("${keys} is taken", "Another program has this shortcut. Choose a different one in settings.json, then open Nevermore again.")
 
 	nothing : Overlay.Card
 	nothing = message("Nothing to judge", "Point at an item first.")
@@ -157,6 +170,18 @@ an_orb = |orb| {
 short_orb : Str -> Str
 short_orb = |orb| orb.drop_prefix("Orb of ").drop_suffix(" Orb")
 
+describe_setting : Settings.Problem -> Str
+describe_setting = |problem|
+	match problem {
+		NotJson => ""
+		Missing(gap) => describe(Missing(gap))
+		WrongType(mismatch) => describe(WrongType(mismatch))
+		UnknownField(field) => describe(UnknownField(field))
+		UnknownKeys({ place, keys }) => "${place}: I don't know the shortcut \"${keys}\". The README lists the keys."
+		NeededElsewhere({ place, keys }) => "${place}: \"${keys}\" is needed for typing or copying. Try it with Ctrl+Alt."
+		KeysUsedTwice({ keys, first, second }) => "shortcuts: \"${keys}\" is used twice, for ${first} and for ${second}"
+	}
+
 card : List(Overlay.Line) -> Overlay.Card
 card = |lines| { lines: lines.drop_if(|line| line.text.is_empty()), outlines: [], background: 0x17060a, border: 0x6b2a38, seconds: 8 }
 
@@ -214,3 +239,21 @@ expect shown_by_build_failure(Unusable({ file: "One.build", problem: WrongType({
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Helmet\" isn't an item class. Did you mean \"Helmets\"?"]
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Hat", meant: Err(NoGuess) }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Hat\" isn't an item class. The README lists them."]
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownField("pure_energy_shield_after") })) == ["Fix the nevermore section of One.build", "I don't know the field \"pure_energy_shield_after\". The README lists them."]
+
+shown_by_settings_failure : Settings.Problem -> List(Str)
+shown_by_settings_failure = |problem| Cards.settings_failure(problem).lines.map(|line| line.text)
+
+expect shown_by_settings_failure(NotJson) == ["Your settings file isn't valid JSON", "Check settings.json for a missing comma, quote or bracket, then open Nevermore again."]
+expect [
+	UnknownField("Look"),
+	WrongType({ place: "shortcuts: look", should_be: "a list" }),
+	UnknownKeys({ place: "shortcuts: look entry 2", keys: "F25" }),
+	NeededElsewhere({ place: "shortcuts: look entry 1", keys: "K" }),
+	KeysUsedTwice({ keys: "F9", first: "look", second: "quit" }),
+].map(shown_by_settings_failure) == [
+	["Fix settings.json", "I don't know the field \"Look\". The README lists them.", "Then open Nevermore again."],
+	["Fix settings.json", "shortcuts: look should be a list", "Then open Nevermore again."],
+	["Fix settings.json", "shortcuts: look entry 2: I don't know the shortcut \"F25\". The README lists the keys.", "Then open Nevermore again."],
+	["Fix settings.json", "shortcuts: look entry 1: \"K\" is needed for typing or copying. Try it with Ctrl+Alt.", "Then open Nevermore again."],
+	["Fix settings.json", "shortcuts: \"F9\" is used twice, for look and for quit", "Then open Nevermore again."],
+]

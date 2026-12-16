@@ -10,12 +10,11 @@ import Gear
 import Judge
 import Level
 import Panel
+import Settings
 import Stash
 import Tooltip
 import Trip
 import Verdict
-
-Shortcut : [LookAtScreen, JudgeCopy, WearCopy]
 
 app_name = "Nevermore"
 
@@ -35,33 +34,23 @@ main! = |arguments|
 		}
 	}
 
-wait_for_shortcuts! : {} => Try({}, [Exit(I32), ShortcutUnavailable(Str)])
-wait_for_shortcuts! = |{}| {
-	ended = Overlay.run!({
-		title: app_name,
-		shortcuts: [
-			# A controller can't use the game's copy shortcut, because any key press in the stash
-			# moves from the item to the search box.
-			{ keys: "F13", message: LookAtScreen },
-			{ keys: "F14", message: LookAtScreen },
-			{ keys: "Ctrl+Alt+D", message: JudgeCopy },
-			{ keys: "Ctrl+Alt+W", message: WearCopy },
-		],
-		init!: load_memory!,
-		update!,
-	})
-	match ended {
-		Err(AlreadyRunning) => fail_to_start!(Cards.already_running)
-		Err(ShortcutUnavailable(keys)) => Err(ShortcutUnavailable(keys))
-		Ok({}) => Ok({})
+wait_for_shortcuts! : {} => Try({}, [Exit(I32)])
+wait_for_shortcuts! = |{}|
+	match Settings.read(Overlay.read_settings!({ app_name: app_name }).ok_or(Settings.without_file)) {
+		Err(problem) => fail_to_start!(Cards.settings_failure(problem))
+		Ok({ shortcuts }) =>
+			match Overlay.run!({ title: app_name, shortcuts, init!: load_memory!, update! }) {
+				Err(AlreadyRunning) => fail_to_start!(Cards.already_running)
+				Err(ShortcutUnavailable(keys)) => fail_to_start!(Cards.shortcut_taken(keys))
+				Ok({}) => Ok({})
+			}
 	}
-}
 
 ## Says why Nevermore can't start on the screen, and in the terminal it was started from.
 fail_to_start! : Overlay.Card => Try({}, [Exit(I32)])
 fail_to_start! = |card| {
 	print_card!(card)
-	Overlay.show_alone!(card)
+	Overlay.show_alone!({ ..card, seconds: 15 })
 	Err(Exit(1))
 }
 
@@ -151,7 +140,7 @@ expect file_name("shots/one") == "one"
 load_memory! : {} => Judge.Memory
 load_memory! = |{}| Judge.from_saved(Overlay.load!({ app_name: app_name }))
 
-update! : Judge.Memory, Shortcut => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
+update! : Judge.Memory, Settings.Action => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
 update! = |memory, shortcut|
 	match shortcut {
 		LookAtScreen =>
@@ -166,6 +155,14 @@ update! = |memory, shortcut|
 			}
 		JudgeCopy => use_copy!(memory, { puts_on: False })
 		WearCopy => use_copy!(memory, { puts_on: True })
+		UpdateFilter =>
+			match update_filter!({}) {
+				Ok(card) | Err(card) => { model: memory, card: Ok(card) }
+			}
+		Quit => {
+			Overlay.close!({})
+			{ model: memory, card: Err(NoCard) }
+		}
 	}
 
 ## Handles a shortcut with the build picked in the game, read afresh because it can change, and

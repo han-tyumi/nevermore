@@ -8,26 +8,22 @@ and says whether to use or save the orb you pick in the crafting menu.
 It's an early test. It only runs on Windows, and it only reads English. Keeping track of your gear and
 bag takes a controller and a 16:10 or 16:9 screen, and finding orbs in the stash a 16:10 one.
 
-| Shortcut   | What it does                                                                           |
-| ---------- | -------------------------------------------------------------------------------------- |
-| F13 or F14 | Look at the screen: judge the item, count a stack of orbs, and catch up with your gear |
-| Ctrl+Alt+D | Judge the item by copying it                                                           |
-| Ctrl+Alt+W | Copy the item and remember it as one you're wearing                                    |
+Press F9 to look at the screen. That judges the item, counts a stack of orbs, and catches up with your
+gear. [Settings](#settings) can change the key and add more shortcuts.
 
-To quit, run `.\nevermore quit` in a terminal opened in Nevermore's folder. The commands are:
+To quit, run `.\nevermore quit` in a terminal opened in Nevermore's folder. These are the commands:
 
 | Command            | What it does                            |
 | ------------------ | --------------------------------------- |
 | `nevermore filter` | Update your item filter from your build |
 | `nevermore quit`   | Close the Nevermore that's running      |
 
-F13 and F14 are for a controller's back buttons, which can usually be set to act as those keys.
-Open your inventory, point at something you're wearing, and press one to have it remembered.
-When your gear looks different from last time, the slots to point at are outlined.
+Open your inventory, point at something you're wearing, and look at it to have it remembered. When
+your gear looks different from last time, the slots to point at are outlined.
 
-Press it with nothing pointed at, and it says what to do next, with the most useful first: gear to
-point at, checked items that are better than yours, bag items to check, and an orb or rune to use on
-what you're wearing. When nothing is left, it shows your level, free bag squares and orbs.
+Look with nothing pointed at, and it says what to do next, with the most useful first: gear to point
+at, checked items that are better than yours, bag items to check, and an orb or rune to use on what
+you're wearing. When nothing is left, it shows your level, free bag squares and orbs.
 
 Items you've checked in your bag are outlined in the colour of what to do with them. That lasts for
 the whole trip, until you next leave a town or hideout, so finding gold and selling things is fine.
@@ -49,12 +45,50 @@ A rune can't be taken back out, so one is only suggested for yellow gear with tw
 socket. It has to be checked in your bag. The screen doesn't say whether a socket is empty, so the
 card leaves that to you, unless you copied the item.
 
-Once you can salvage items, press one near the salvage bench, with its name on screen. From then on
+Once you can salvage items, look once near the salvage bench, with its name on screen. From then on
 the cards say when to salvage something, instead of stashing it for later.
 
-F13 and F14 only read the screen, once per press. The copy shortcuts send the game one Ctrl+C,
-which doesn't work in the stash on a controller. Your level comes from the game's log. It does
-nothing to the game on its own, and never reads its memory.
+Looking only reads the screen, once per press. The copy shortcuts in the settings send the game one
+Ctrl+C. Your level comes from the game's log. It does nothing to the game on its own, and never reads
+its memory.
+
+## Settings
+
+Nevermore reads `%LOCALAPPDATA%/Nevermore/settings.json` when it starts. There's no such file until
+you write one, and anything you leave out keeps its default, so this one changes nothing:
+
+```json
+{
+  "shortcuts": {
+    "look": ["F9"],
+    "judge_copy": [],
+    "wear_copy": [],
+    "update_filter": [],
+    "quit": []
+  }
+}
+```
+
+Each can have any number of shortcuts, such as `["F13", "Ctrl+Alt+L"]`.
+
+| Name            | What it does                                        |
+| --------------- | --------------------------------------------------- |
+| `look`          | Look at the screen                                  |
+| `judge_copy`    | Judge the item by copying it                        |
+| `wear_copy`     | Copy the item and remember it as one you're wearing |
+| `update_filter` | The same as `nevermore filter`                      |
+| `quit`          | The same as `nevermore quit`                        |
+
+The keys are F1 to F24, Insert, Delete, Home, End, PageUp, PageDown, Pause and ScrollLock, with any of
+Ctrl, Alt and Shift. Letters and digits need Ctrl or Alt, and Ctrl+C is taken by copying. While
+Nevermore runs, no other program gets the shortcuts, so avoid ones you use elsewhere.
+
+With a controller, set one of its buttons to act as a key. F13 to F24 are good ones, because few
+keyboards have them. In the stash, copying doesn't work with a controller, and nor do some other keys,
+because they move you from the item to the search box.
+
+When something in the file is wrong, or another program has a shortcut already, Nevermore says so on
+a card and closes. Fix it and open Nevermore again.
 
 ## Your build
 
@@ -91,11 +125,11 @@ Spears, Staves, Talismans, Two Hand Axes, Two Hand Maces, Two Hand Swords or Wan
 in the section is wrong, the card on your next press names it, such as a missing field, a value of
 the wrong kind, or a field or class that's misspelled.
 
-An item filter can't read a build, so `nevermore filter` writes rules into the filter you picked in the game.
-Up to area level 64, they show the blue and yellow weapons, off hands, jewellery and armour the build
-wears in purple, with a green border when there's something to salvage, and outline white jewellery.
-They go between these two lines, which you add where you want them. The rest of the filter is left
-alone.
+An item filter can't read a build, so `nevermore filter` writes rules into the filter you picked in
+the game. Up to area level 64, they show the blue and yellow weapons, off hands, jewellery and armour
+the build wears in purple, with a green border when there's something to salvage, and outline white
+jewellery. They go between these two lines, which you add where you want them. The rest of the filter
+is left alone.
 
 ```
 # NEVERMORE START
@@ -103,9 +137,9 @@ alone.
 ```
 
 The game uses the first rule that fits an item, so put the lines above any rules for the same gear. If
-you wrote your own rules for the build's jewellery and armour, delete them once, then run `nevermore filter`
-and reload the filter in the game's options. Keep the ones for gear the build can't use, below the
-lines.
+you wrote your own rules for the build's jewellery and armour, delete them once, then run
+`nevermore filter` and reload the filter in the game's options. Keep the ones for gear the build can't
+use, below the lines.
 
 ## Build
 
