@@ -41,6 +41,7 @@ picks up your changes on the next press.
   ],
   "granted_skills": [{ "class": "Sceptres", "skill": "Skeletal Warrior", "bases": ["Rattling Sceptre"] }],
   "energy_shield_weight": 0.3,
+  "pure_energy_shield_after_level": 16,
   "weights": [{ "stat": "#% increased Spell Damage", "weight": 0.5 }]
 }
 ```
@@ -48,21 +49,34 @@ picks up your changes on the next press.
 `slots` lists the kinds of item the build wears, and `granted_skills` the skill one of them has to
 come with, plus the items that do. The weights are what a point of each stat is worth.
 
-Every field is needed. A `class` is one of Amulets, Belts, Body Armours, Boots, Bows, Bucklers,
+`pure_energy_shield_after_level` is for a build that moves to energy shield. After that level, a body
+armour, helmet, gloves or boots are only worth a look if their base has energy shield and no armour
+or evasion, whatever their slot says. The filter goes by the area's level. The cards go by yours, and
+still judge mixed armour you've identified by its stats. Leave it out if mixed armour is always worth
+a look.
+
+Every other field is needed. A `class` is one of Amulets, Belts, Body Armours, Boots, Bows, Bucklers,
 Charms, Claws, Crossbows, Daggers, Flails, Foci, Gloves, Helmets, Jewels, Life Flasks, Mana Flasks,
 One Hand Axes, One Hand Maces, One Hand Swords, Quarterstaves, Quivers, Rings, Sceptres, Shields,
 Spears, Staves, Talismans, Two Hand Axes, Two Hand Maces, Two Hand Swords or Wands. When something
 in the section is wrong, the card on your next press names it, such as a missing field, a value of
-the wrong kind, or a class that's misspelled.
+the wrong kind, or a field or class that's misspelled.
 
-An item filter can't read a build, so Ctrl+Alt+F writes rules for the build's weapons into the
-filter you picked in the game. They go between these two lines, which you add where you want them.
-The rest of the filter is left alone.
+An item filter can't read a build, so Ctrl+Alt+F writes rules into the filter you picked in the game.
+Up to area level 64, they show the blue and yellow weapons, off hands, jewellery and armour the build
+wears in purple, with a green border when there's something to salvage, and outline white jewellery.
+They go between these two lines, which you add where you want them. The rest of the filter is left
+alone.
 
 ```
 # NEVERMORE START
 # NEVERMORE END
 ```
+
+The game uses the first rule that fits an item, so put the lines above any rules for the same gear. If
+you wrote your own rules for the build's jewellery and armour, delete them once, then press Ctrl+Alt+F
+and reload the filter in the game's options. Keep the ones for gear the build can't use, below the
+lines.
 
 ## Build
 

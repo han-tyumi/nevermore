@@ -51,7 +51,7 @@ Judge := [].{
 			(Ok(known), _, _) => known
 			(_, Ok(known), _) => { level: known.level, orbs: known.orbs, worn: known.worn, pictures: known.pictures, bag: nothing_checked }
 			(_, _, Ok(known)) => { level: known.level, orbs: known.orbs, worn: known.worn, pictures: [], bag: nothing_checked }
-			_ => { level: unknown_level, orbs: { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }, worn: [], pictures: [], bag: nothing_checked }
+			_ => { level: Verdict.unknown_level, orbs: { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }, worn: [], pictures: [], bag: nothing_checked }
 		}
 		checked = bag.checked.map(|entry| Item.parse(entry.text).map_ok(|item| { item, place: entry.place, picture: entry.picture, lookalikes: entry.lookalikes })).keep_oks(|entry| entry)
 		{ level, orbs, worn: worn.keep_oks(Item.parse), pictures, bag: { gold: bag.gold, checked } }
@@ -102,10 +102,6 @@ Judge := [].{
 
 Saved : { level : U64, orbs : Verdict.Orbs, worn : List(Str), pictures : List(Gear.SlotPicture), bag : { gold : Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) } }
 
-## Nothing needs more than level 100, so an unknown level never rules an item out.
-unknown_level : U64
-unknown_level = 100
-
 item_in : Try(Str, Tooltip.Problem) -> Try(Item, Tooltip.Problem)
 item_in = |tooltip|
 	match tooltip {
@@ -136,6 +132,7 @@ test_profile = {
 	slots: [{ class: "Wands", needs_energy_shield: False }, { class: "Belts", needs_energy_shield: False }],
 	granted_skills: [],
 	energy_shield_weight: 0,
+	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "#% more Spell Damage", weight: 1 }, { stat: "#% increased Mana Regeneration Rate", weight: 0.5 }, { stat: "#% increased Mana Recovery from Flasks", weight: 0.1 }],
 	skills: [],
 }

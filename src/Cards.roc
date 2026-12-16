@@ -99,6 +99,7 @@ describe = |problem|
 		WrongType({ place, should_be }) => "${place} should be ${should_be}"
 		UnknownClass({ place, class, meant: Ok(meant) }) => "${place}: \"${class}\" isn't an item class. Did you mean \"${meant}\"?"
 		UnknownClass({ place, class, .. }) => "${place}: \"${class}\" isn't an item class. The README lists them."
+		UnknownField(field) => "I don't know the field \"${field}\". The README lists them."
 		_ => ""
 	}
 
@@ -158,3 +159,4 @@ expect shown_by_build_failure(Unusable({ file: "One.build", problem: Missing({ p
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: WrongType({ place: "weights entry 1: weight", should_be: "a number" }) })) == ["Fix the nevermore section of One.build", "weights entry 1: weight should be a number"]
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Helmet\" isn't an item class. Did you mean \"Helmets\"?"]
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Hat", meant: Err(NoGuess) }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Hat\" isn't an item class. The README lists them."]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownField("pure_energy_shield_after") })) == ["Fix the nevermore section of One.build", "I don't know the field \"pure_energy_shield_after\". The README lists them."]

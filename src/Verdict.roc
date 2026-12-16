@@ -16,6 +16,9 @@ Verdict := {
 		## The skill some kinds of item have to come with, and the items that do.
 		granted_skills : List({ class : Str, skill : Str, bases : List(Str) }),
 		energy_shield_weight : Dec,
+
+		## From then on, armour is only worth a look when energy shield is all it has.
+		pure_energy_shield_after_level : Try(U64, [NotSet]),
 		weights : List({ stat : Str, weight : Dec }),
 
 		## Written without spaces, such as "BoneCage".
@@ -25,6 +28,10 @@ Verdict := {
 	Orbs : { transmutation : U64, augmentation : U64, regal : U64, exalted : U64 }
 
 	Player : { level : U64, can_salvage : Bool, orbs : Orbs }
+
+	## Nothing needs more than level 100, so an unknown level never rules an item out.
+	unknown_level : U64
+	unknown_level = 100
 
 	score : Item, Profile -> Dec
 	score = |item, profile| {
@@ -117,6 +124,8 @@ choose = |{ item, item_score, worn_score, profile, player }|
 		{ action: "Keep", reason: "I can't judge this kind of item yet." }
 	} else if !(suits(item, profile)) {
 		recycle(item, player, missing_skill(item, profile).map_ok(|skill| "This build wants one with ${skill}.").ok_or("This build doesn't use it."))
+	} else if !(item.is_identified) and is_outgrown(item, profile, player.level) {
+		recycle(item, player, "This build only wants pure energy shield armour by now.")
 	} else if !(item.is_identified) {
 		{ action: "Identify", reason: "It could suit this build." }
 	} else if item_score <= worn_score {
@@ -184,6 +193,14 @@ suits : Item, Verdict.Profile -> Bool
 suits = |item, profile|
 	profile.slots.any(|slot| slot.class == item.class and (!(slot.needs_energy_shield) or item.energy_shield > 0)) and missing_skill(item, profile).is_err()
 
+## Whether it's a kind of armour that has stopped being worth a look. The filter goes by the area's
+## level and this by the player's, which are close.
+is_outgrown : Item, Verdict.Profile, U64 -> Bool
+is_outgrown = |item, profile, level| {
+	is_pure = item.energy_shield > 0 and !(item.has_armour_or_evasion)
+	Kind.is_armour(item.class) and !(is_pure) and profile.pure_energy_shield_after_level.map_ok(|last_level| level > last_level and level != Verdict.unknown_level).ok_or(False)
+}
+
 ## The skill this build wants from this kind of item, when the item grants a different one.
 missing_skill : Item, Verdict.Profile -> Try(Str, [NoneMissing])
 missing_skill = |item, profile| {
@@ -223,6 +240,7 @@ test_profile = {
 	slots: [{ class: "Wands", needs_energy_shield: False }, { class: "Gloves", needs_energy_shield: True }, { class: "Sceptres", needs_energy_shield: False }],
 	granted_skills: [{ class: "Sceptres", skill: "Skeletal Warrior", bases: ["Rattling Sceptre"] }],
 	energy_shield_weight: 0.5,
+	pure_energy_shield_after_level: Ok(16),
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
 	skills: ["Contagion", "BoneCage"],
 }
@@ -247,6 +265,17 @@ expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequi
 expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArmour: 20").action == "Disenchant"
 expect verdict_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nSockets: S").action == "Stash"
 expect verdict_for("Item Class: Bows\nRarity: Normal\nCrude Bow").action == "Sell"
+
+action_at_level : U64, Str -> Str
+action_at_level = |level, text| Item.parse(text).map_ok(|item| Verdict.decide(item, 0, test_profile, { ..test_player, level }).action).ok_or("")
+
+# Mixed armour is worth a look until the build outgrows it, unless it's known to be better. It isn't
+# thrown away when the level isn't known.
+expect [16, 17, Verdict.unknown_level].map(|level| action_at_level(level, "Item Class: Gloves\nRarity: Rare\nThing\n--------\nEvasion Rating: 20\nEnergy Shield: 9\nUnidentified")) == ["Identify", "Disenchant", "Identify"]
+expect action_at_level(17, "Item Class: Gloves\nRarity: Rare\nThing\n--------\nArmour: 20\nEnergy Shield: 9\nUnidentified") == "Disenchant"
+expect action_at_level(17, "Item Class: Gloves\nRarity: Rare\nThing\n--------\nArmour: 20\nEnergy Shield: 9\n+10% to Fire Resistance") == "Wear"
+expect action_at_level(17, "Item Class: Gloves\nRarity: Rare\nThing\n--------\nEnergy Shield: 18\nUnidentified") == "Identify"
+expect action_at_level(17, "Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified") == "Identify"
 
 expect verdict_for("Item Class: Sceptres\nRarity: Magic\nSuperior Stoic Sceptre\n--------\nQuality: +5%\nSpirit: 100\n[O Grants Skill: Level 3 Discipline\nUnidentified").reason == "This build wants one with Skeletal Warrior. Salvage it once that's unlocked."
 expect verdict_for("Item Class: Sceptres\nRarity: Magic\nRattling Sceptre\n--------\nGrants Skill: Level 2 Skeletal Warrior Minion\nUnidentified").action == "Identify"

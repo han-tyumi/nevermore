@@ -15,6 +15,7 @@ Build := [].{
 		Missing({ place : Str, found_instead : Try(Str, [NothingElse]) }),
 		WrongType({ place : Str, should_be : Str }),
 		UnknownClass({ place : Str, class : Str, meant : Try(Str, [NoGuess]) }),
+		UnknownField(Str),
 	]
 
 	## Why no build could be used.
@@ -57,7 +58,8 @@ Build := [].{
 
 	## The JSON parser only says "Invalid JSON" or which field is missing, so this reads the text in
 	## steps, to tell where a mistake is. Adding a field to the section means adding it here, to
-	## RawSection and to section_fields.
+	## RawSection and to needed_fields. One that can be left out goes in optional_fields instead, and
+	## is read like pure_energy_shield_after_level.
 	profile_in : Str -> Try(Verdict.Profile, Problem)
 	profile_in = |text| {
 		sections : Try({ nevermore : Anything }, [InvalidJson(Str)])
@@ -77,7 +79,15 @@ Build := [].{
 		granted_skills = read_list(nevermore.granted_skills, { list: "granted_skills", each_is: "an object", read_entry: read_granted_skill })?
 		energy_shield_weight = usable(nevermore.energy_shield_weight, { place: "energy_shield_weight", should_be: "a number" })?
 		weights = read_list(nevermore.weights, { list: "weights", each_is: "an object", read_entry: read_weight })?
-		Ok({ slots, granted_skills, energy_shield_weight, weights, skills: skills_in(text) })
+
+		numbers : Try({ nevermore : Dict(Str, Lenient(U64)) }, [InvalidJson(Str)])
+		numbers = Json.parse(text)
+		{ nevermore: whole_numbers } = numbers ? |_| not_an_object
+		pure_energy_shield_after_level = match whole_numbers.get("pure_energy_shield_after_level") {
+			Ok(level) => Ok(usable(level, { place: "pure_energy_shield_after_level", should_be: "a whole number" })?)
+			Err(_) => Err(NotSet)
+		}
+		Ok({ slots, granted_skills, energy_shield_weight, pure_energy_shield_after_level, weights, skills: skills_in(text) })
 	}
 }
 
@@ -89,8 +99,11 @@ RawSection : {
 	weights : Lenient(List(Lenient({ stat : Lenient(Str), weight : Lenient(Dec) }))),
 }
 
-section_fields : List(Str)
-section_fields = ["slots", "granted_skills", "energy_shield_weight", "weights"]
+needed_fields : List(Str)
+needed_fields = ["slots", "granted_skills", "energy_shield_weight", "weights"]
+
+optional_fields : List(Str)
+optional_fields = ["pure_energy_shield_after_level"]
 
 profile_from_file : Try(Str, [NotFound]) -> Try(Verdict.Profile, Build.Problem)
 profile_from_file = |file|
@@ -124,11 +137,12 @@ file_name = |path| path.split_last("/").map_ok(|parts| parts.after).ok_or(path)
 
 check_field_names : List(Str) -> Try({}, Build.Problem)
 check_field_names = |names| {
-	missing = section_fields.drop_if(|field| names.contains(field))
-	extra = names.drop_if(|name| section_fields.contains(name))
-	match missing {
-		[field, ..] => Err(Missing({ place: field, found_instead: extra.first().map_err(|_| NothingElse) }))
-		[] => Ok({})
+	missing = needed_fields.drop_if(|field| names.contains(field))
+	extra = names.drop_if(|name| needed_fields.contains(name) or optional_fields.contains(name))
+	match (missing, extra) {
+		([field, ..], _) => Err(Missing({ place: field, found_instead: extra.first().map_err(|_| NothingElse) }))
+		([], [name, ..]) => Err(UnknownField(name))
+		([], []) => Ok({})
 	}
 }
 
@@ -215,6 +229,7 @@ expect Build.profile_in(test_build) == Ok({
 	slots: [{ class: "Helmets", needs_energy_shield: True }, { class: "Boots", needs_energy_shield: False }],
 	granted_skills: [],
 	energy_shield_weight: 0.3,
+	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 0.3 }],
 	skills: ["Contagion", "BoneCage"],
 })
@@ -233,6 +248,14 @@ expect Build.profile_in("{ \"nevermore\": [] }") == Err(WrongType({ place: "neve
 expect Build.profile_in(test_build.replace_each("\"granted_skills\": [],", "")) == Err(Missing({ place: "granted_skills", found_instead: Err(NothingElse) }))
 expect Build.profile_in(test_build.replace_each("\"weights\"", "\"weight\"")) == Err(Missing({ place: "weights", found_instead: Ok("weight") }))
 expect Build.profile_in(test_build.replace_each(", \"needs_energy_shield\": false", "")) == Err(Missing({ place: "slots entry 2: needs_energy_shield", found_instead: Err(NothingElse) }))
+
+# An optional field is read when it's there, and a typo in its name doesn't pass for leaving it out.
+with_optional : Str -> Str
+with_optional = |field| test_build.replace_each("\"granted_skills\": [],", "\"granted_skills\": [], ${field},")
+
+expect Build.profile_in(with_optional("\"pure_energy_shield_after_level\": 16")).map_ok(|profile| profile.pure_energy_shield_after_level) == Ok(Ok(16))
+expect Build.profile_in(with_optional("\"pure_energy_shield_after\": 16")) == Err(UnknownField("pure_energy_shield_after"))
+expect ["\"16\"", "16.5", "-1", "null"].map(|level| Build.profile_in(with_optional("\"pure_energy_shield_after_level\": ${level}"))).all(|read| read == Err(WrongType({ place: "pure_energy_shield_after_level", should_be: "a whole number" })))
 
 # A value is the wrong kind.
 expect Build.profile_in(test_build.replace_each("\"energy_shield_weight\": 0.3", "\"energy_shield_weight\": \"0.3\"")) == Err(WrongType({ place: "energy_shield_weight", should_be: "a number" }))

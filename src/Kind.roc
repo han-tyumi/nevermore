@@ -22,7 +22,8 @@ Kind := [].{
 		match use_of(class) {
 			Martial(_) | Caster(_) => ["weapon"]
 			OffHand => ["off hand"]
-			Worn(slots) => slots
+			Armour(slot) | Flask(slot) => [slot]
+			Jewellery(slots) => slots
 			NotGear => []
 		}
 
@@ -33,7 +34,21 @@ Kind := [].{
 	is_held = |class|
 		match use_of(class) {
 			Martial(_) | Caster(_) | OffHand => True
-			Worn(_) | NotGear => False
+			_ => False
+		}
+
+	is_armour : Str -> Bool
+	is_armour = |class|
+		match use_of(class) {
+			Armour(_) => True
+			_ => False
+		}
+
+	is_jewellery : Str -> Bool
+	is_jewellery = |class|
+		match use_of(class) {
+			Jewellery(_) => True
+			_ => False
 		}
 
 	is_martial : Str -> Bool
@@ -66,14 +81,14 @@ Kind := [].{
 
 Hands : [OneHand, BothHands]
 
-Use : [Martial(Hands), Caster(Hands), OffHand, Worn(List(Str)), NotGear]
+Use : [Martial(Hands), Caster(Hands), OffHand, Armour(Str), Jewellery(List(Str)), Flask(Str), NotGear]
 
 kinds : List({ class : Str, shown : Str, use : Use })
 kinds = [
-	{ class: "Amulets", shown: "AMULET", use: Worn(["amulet"]) },
-	{ class: "Belts", shown: "BELT", use: Worn(["belt"]) },
-	{ class: "Body Armours", shown: "BODY ARMOUR", use: Worn(["body armour"]) },
-	{ class: "Boots", shown: "BOOTS", use: Worn(["boots"]) },
+	{ class: "Amulets", shown: "AMULET", use: Jewellery(["amulet"]) },
+	{ class: "Belts", shown: "BELT", use: Jewellery(["belt"]) },
+	{ class: "Body Armours", shown: "BODY ARMOUR", use: Armour("body armour") },
+	{ class: "Boots", shown: "BOOTS", use: Armour("boots") },
 	{ class: "Bows", shown: "BOW", use: Martial(BothHands) },
 	{ class: "Bucklers", shown: "BUCKLER", use: OffHand },
 	{ class: "Charms", shown: "CHARM", use: NotGear },
@@ -82,17 +97,17 @@ kinds = [
 	{ class: "Daggers", shown: "DAGGER", use: Martial(OneHand) },
 	{ class: "Flails", shown: "FLAIL", use: Martial(OneHand) },
 	{ class: "Foci", shown: "FOCUS", use: OffHand },
-	{ class: "Gloves", shown: "GLOVES", use: Worn(["gloves"]) },
-	{ class: "Helmets", shown: "HELMET", use: Worn(["helmet"]) },
+	{ class: "Gloves", shown: "GLOVES", use: Armour("gloves") },
+	{ class: "Helmets", shown: "HELMET", use: Armour("helmet") },
 	{ class: "Jewels", shown: "JEWEL", use: NotGear },
-	{ class: "Life Flasks", shown: "LIFE FLASK", use: Worn(["life flask"]) },
-	{ class: "Mana Flasks", shown: "MANA FLASK", use: Worn(["mana flask"]) },
+	{ class: "Life Flasks", shown: "LIFE FLASK", use: Flask("life flask") },
+	{ class: "Mana Flasks", shown: "MANA FLASK", use: Flask("mana flask") },
 	{ class: "One Hand Axes", shown: "ONE HAND AXE", use: Martial(OneHand) },
 	{ class: "One Hand Maces", shown: "ONE HAND MACE", use: Martial(OneHand) },
 	{ class: "One Hand Swords", shown: "ONE HAND SWORD", use: Martial(OneHand) },
 	{ class: "Quarterstaves", shown: "QUARTERSTAFF", use: Martial(BothHands) },
 	{ class: "Quivers", shown: "QUIVER", use: OffHand },
-	{ class: "Rings", shown: "RING", use: Worn(["left ring", "right ring"]) },
+	{ class: "Rings", shown: "RING", use: Jewellery(["left ring", "right ring"]) },
 	{ class: "Sceptres", shown: "SCEPTRE", use: OffHand },
 	{ class: "Shields", shown: "SHIELD", use: OffHand },
 	{ class: "Spears", shown: "SPEAR", use: Martial(OneHand) },
