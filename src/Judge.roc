@@ -31,7 +31,7 @@ Judge := [].{
 	to_saved : Memory -> Str
 	to_saved = |{ level, orbs, worn, pictures, bag, can_salvage }| {
 		saved : Saved
-		saved = { level, orbs, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, town_visit: bag.town_visit, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, can_salvage }
+		saved = { level, orbs, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, can_salvage }
 		Json.to_str(saved)
 	}
 
@@ -51,7 +51,7 @@ Judge := [].{
 
 		{ level, orbs, worn } = gear.ok_or({ level: Verdict.unknown_level, orbs: { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }, worn: [] })
 		bag = match with_bag {
-			Ok({ bag: { gold, town_visit, checked } }) => { gold, town_visit, checked: checked.map(|entry| Item.parse(entry.text).map_ok(|item| { item, place: entry.place, picture: entry.picture, lookalikes: entry.lookalikes })).keep_oks(|entry| entry) }
+			Ok({ bag: { gold, trip, checked } }) => { gold, trip, checked: checked.map(|entry| Item.parse(entry.text).map_ok(|item| { item, place: entry.place, picture: entry.picture, lookalikes: entry.lookalikes })).keep_oks(|entry| entry) }
 			Err(_) => Bag.nothing
 		}
 		{ level, orbs, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False) }
@@ -71,15 +71,15 @@ Judge := [].{
 		}
 
 	## Brings everything remembered up to date with the screen, then judges the item pointed at.
-	screen : Memory, Screen, { profile : Verdict.Profile, town_visit : Str } -> Judged
-	screen = |before, { width, lines, slots, bag, stash }, { profile, town_visit }| {
+	screen : Memory, Screen, { profile : Verdict.Profile, trip : Str } -> Judged
+	screen = |before, { width, lines, slots, bag, stash }, { profile, trip }| {
 		panel_side = Panel.side(width)
 		tooltips = Tooltip.read(lines)
 		pointed_at = item_in(tooltips.pointed_at)
 		worn = item_in(tooltips.worn)
 		seen = if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
 		synced = Gear.sync({ worn: before.worn, pictures: before.pictures }, { read: worn.map_err(|_| NothingRead), seen }, profile)
-		checked = Bag.sync(before.bag, { seen: bag, moment: { gold: Gear.gold(lines, panel_side), town_visit }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
+		checked = Bag.sync(before.bag, { seen: bag, moment: { gold: Gear.gold(lines, panel_side), trip }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
 		orbs = pointed_at.map_ok(|item| Verdict.count_orbs(before.orbs, item)).ok_or(before.orbs)
 		memory = { ..before, orbs, worn: synced.remembered.worn, pictures: synced.remembered.pictures, bag: checked.remembered, can_salvage: before.can_salvage or lines.any(is_salvage_bench) }
 		shown = match (pointed_at, Tooltip.picked_orb(lines)) {
@@ -119,7 +119,7 @@ Judge := [].{
 
 Saved : { level : U64, orbs : Verdict.Orbs, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, can_salvage : Bool }
 
-SavedBag : { gold : Str, town_visit : Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) }
+SavedBag : { gold : Str, trip : Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) }
 
 ## The name over the bench. It's taken to show only once the bench can be used.
 is_salvage_bench : Tooltip.Line -> Bool
@@ -178,7 +178,7 @@ screen_from = |text| {
 }
 
 look : Judge.Memory, Str -> Judge.Judged
-look = |memory, text| Judge.screen(memory, screen_from(text), { profile: test_profile, town_visit: "" })
+look = |memory, text| Judge.screen(memory, screen_from(text), { profile: test_profile, trip: "" })
 
 texts : Judge.Judged -> List(Str)
 texts = |judged| judged.card.lines.map(|line| line.text)
@@ -245,7 +245,7 @@ expect {
 	screen = screen_from(linen_belt_text)
 	further_right = |area| { ..area, left: area.left + 348, right: area.right + 348 }
 	wide_screen = { ..screen, width: 5688, lines: screen.lines.map(further_right) }
-	outlines = |shown| Judge.screen(after_wand, shown, { profile: test_profile, town_visit: "" }).card.outlines
+	outlines = |shown| Judge.screen(after_wand, shown, { profile: test_profile, trip: "" }).card.outlines
 	outlines(wide_screen) == outlines(screen).map(|outline| { ..outline, area: further_right(outline.area) })
 }
 
@@ -255,12 +255,12 @@ after_orb = {
 	orb = Item.parse("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 1/40").map_err(|_| NothingRead)
 	bag = screen_from(full_bag_text).bag
 	edges = bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
-	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, moment: { gold: "523", town_visit: "" }, read: orb })
+	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, moment: { gold: "523", trip: "" }, read: orb })
 	{ ..after_belt, orbs: { ..after_belt.orbs, transmutation: 1 }, bag: checked.remembered }
 }
 
 look_at_belt : Judge.Memory, { bag : Bag.Seen, stash : List(Bag.Picture) } -> Judge.Judged
-look_at_belt = |memory, { bag, stash }| Judge.screen(memory, { ..screen_from(linen_belt_text), bag, stash }, { profile: test_profile, town_visit: "" })
+look_at_belt = |memory, { bag, stash }| Judge.screen(memory, { ..screen_from(linen_belt_text), bag, stash }, { profile: test_profile, trip: "" })
 
 tooltip_over_orb = screen_from(linen_belt_text).bag
 
@@ -293,7 +293,7 @@ look_with : Judge.Memory, Str, { line : Str } -> Judge.Judged
 look_with = |memory, text, { line }| {
 	screen = screen_from(text)
 	lines = screen.lines.append({ text: line, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })
-	Judge.screen(memory, { ..screen, lines }, { profile: test_profile, town_visit: "" })
+	Judge.screen(memory, { ..screen, lines }, { profile: test_profile, trip: "" })
 }
 
 after_bench : Judge.Memory
@@ -310,7 +310,7 @@ expect !(look_with(after_belt, full_bag_text, { line: "Salvage it at the Salvage
 # A checked item's outline follows, as well as the card.
 expect {
 	superior_belt = Item.parse("Item Class: Belts\nRarity: Normal\nSuperior Belt\n--------\nQuality: +5%").map_err(|_| NothingRead)
-	checked = Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, moment: { gold: "523", town_visit: "" }, read: superior_belt }).remembered
+	checked = Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, moment: { gold: "523", trip: "" }, read: superior_belt }).remembered
 	colors = |can_salvage| bag_outlines(look({ ..after_wand, bag: checked, can_salvage }, full_bag_text)).map(|outline| outline.color)
 	colors(False) == [0x14f0f0] and colors(True) == [0x46dc5f]
 }
@@ -329,13 +329,15 @@ expect texts(wear(new_memory, "hello")) == ["That isn't an item", "Point at an i
 
 expect Judge.from_saved(Judge.to_saved(after_belt)) == after_belt
 
-# Files from before the bag was remembered, and from before the visit to a town was.
+# Files from before the bag was remembered, from before the visit to a town was, and from before the
+# trip was.
 expect {
 	text = Judge.to_saved(after_belt)
 	after_bag = text.split_first(",\"level\":").map_ok(|parts| parts.after).ok_or("")
 	without_bag = "{\"level\":${after_bag}"
-	without_visit = text.replace_first(",\"town_visit\":\"\"", "")
-	[without_bag, without_visit].all(|older| older != text and Judge.from_saved(older) == { ..after_belt, bag: Bag.nothing })
+	without_visit = text.replace_first(",\"trip\":\"\"", "")
+	without_trip = text.replace_first("\"trip\":\"\"", "\"town_visit\":\"2026/12/15 21:06:10 30892781 2caa05ff\"")
+	[without_bag, without_visit, without_trip].all(|older| older != text and Judge.from_saved(older) == { ..after_belt, bag: Bag.nothing })
 }
 
 # A file from before salvaging was remembered.

@@ -1,4 +1,5 @@
 import Item
+import Trip
 import "screens/full_bag.json" as full_bag_text : Str
 import "screens/linen_belt.json" as linen_belt_text : Str
 
@@ -24,15 +25,15 @@ Bag := [].{
 	## An item that was read, and the most items that were seen to look like it, counting itself.
 	Checked : { item : Item, place : Place, picture : Picture, lookalikes : U64 }
 
-	## When the bag was seen: how much gold there was, and the visit to a town, which is empty
-	## anywhere else.
-	Moment : { gold : Str, town_visit : Str }
+	## When the bag was seen: how much gold there was, and which trip it was, which is empty if
+	## there's no telling.
+	Moment : { gold : Str, trip : Str }
 
 	## The checked items, and when they were last seen.
-	Remembered : { gold : Str, town_visit : Str, checked : List(Checked) }
+	Remembered : { gold : Str, trip : Str, checked : List(Checked) }
 
 	nothing : Remembered
-	nothing = { gold: "", town_visit: "", checked: [] }
+	nothing = { gold: "", trip: "", checked: [] }
 
 	hidden : Seen
 	hidden = { squares: [], edges: [] }
@@ -95,9 +96,8 @@ Bag := [].{
 			return { remembered: before, in_sight: [], has_unchecked: False }
 		}
 
-		# New items go in the squares that old ones left, and can look the same. Looting changes the
-		# gold, so nothing is sure after that.
-		known = if (moment.gold == before.gold or has_only_sold(before, moment)) before.checked else []
+		# New items go in the squares that old ones left, and can look the same.
+		known = if (is_same_trip(before, moment)) before.checked else []
 
 		now_read = match (read, Bag.pointed_at(seen)) {
 			(Ok(item), Ok(place)) => {
@@ -119,7 +119,7 @@ Bag := [].{
 		is_checked_too = |entry| checked.count_if(|other| Bag.is_alike(other.picture, entry.picture)) >= entry.lookalikes
 		in_sight = checked.keep_if(|entry| is_in_place(squares, entry) and is_checked_too(entry))
 		{
-			remembered: { gold: moment.gold, town_visit: moment.town_visit, checked },
+			remembered: { gold: moment.gold, trip: moment.trip, checked },
 			in_sight,
 			has_unchecked: places_like({ columns: 1, rows: 1 }).any(|place| is_filled(squares, place) and !(in_sight.any(|entry| overlap(entry.place, place)))),
 		}
@@ -130,15 +130,16 @@ Bag := [].{
 	is_alike = |one, other| matches(one, other, 24)
 }
 
-## There's nothing to loot in a town, so more gold means something was sold. Less gold means
-## something was bought.
-has_only_sold : Bag.Remembered, Bag.Moment -> Bool
-has_only_sold = |before, now| {
+## Whether this is the same trip, with nothing bought. Squares are mostly emptied by selling and
+## stashing, and filled again by buying something or on the next trip. More gold was found, or came
+## from a sale. Without knowing the trip, any change in gold could mean another one.
+is_same_trip : Bag.Remembered, Bag.Moment -> Bool
+is_same_trip = |before, now| {
 	has_more = match (U64.from_str(before.gold), U64.from_str(now.gold)) {
 		(Ok(old), Ok(new)) => new > old
 		_ => False
 	}
-	has_more and !(now.town_visit.is_empty()) and now.town_visit == before.town_visit
+	now.trip == before.trip and (now.gold == before.gold or (has_more and !(now.trip.is_empty())))
 }
 
 bag_columns : U64
@@ -289,7 +290,7 @@ second_gem = { column: 4, row: 3, columns: 1, rows: 1 }
 empty_square = { column: 8, row: 4, columns: 1, rows: 1 }
 
 in_field : Bag.Moment
-in_field = { gold: "523", town_visit: "" }
+in_field = { gold: "523", trip: "" }
 
 test_item : Str -> Item
 test_item = |name|
@@ -365,8 +366,9 @@ expect marked(after_gems, copied({ from: { ..first_gem, column: 1 }, to: first_g
 # The tooltip over the gems doesn't mean they've left.
 expect marked(Bag.sync(after_gems, { seen: belt_bag, moment: in_field, read: Err(NothingRead) }).remembered, full_bag) == ["belt", "first gem", "second gem"]
 
-# Items could have been swapped for ones that look the same once the gold is different.
-expect Bag.sync(after_gems, { seen: full_bag, moment: { ..in_field, gold: "530" }, read: Err(NothingRead) }).remembered == { gold: "530", town_visit: "", checked: [] }
+# Without knowing the trip, items could have been swapped for ones that look the same once the gold
+# is different.
+expect Bag.sync(after_gems, { seen: full_bag, moment: { ..in_field, gold: "530" }, read: Err(NothingRead) }).remembered == { gold: "530", trip: "", checked: [] }
 expect Bag.sync(after_gems, { seen: Bag.hidden, moment: { ..in_field, gold: "" }, read: Err(NothingRead) }).remembered == after_gems
 
 # Using some of a stack changes its number, but another item in its square is still noticed.
@@ -381,20 +383,55 @@ expect {
 	marked(after_stack, with_number({ rows: 2 })) == ["Orb of Transmutation"] and marked(after_stack, with_number({ rows: 3 })) == []
 }
 
-# The marks outlast a sale, but only in the same visit to a town.
+## The marks on the full bag at one moment, after everything was checked at another.
+marked_later : Bag.Moment, Bag.Moment -> List(Str)
+marked_later = |moment, later| {
+	before = { ..after_gems, gold: moment.gold, trip: moment.trip }
+	Bag.sync(before, { seen: full_bag, moment: later, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
+}
+
+# They outlast finding and selling things, but not buying, or going out again even if the gold is the
+# same. Without knowing the trip, any change in gold could mean another one.
 expect {
-	names_at = |moment, later| {
-		before = Bag.sync(after_gems, { seen: full_bag, moment, read: Err(NothingRead) }).remembered
-		Bag.sync(before, { seen: copied({ from: empty_square, to: first_gem }), moment: later, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
-	}
-	in_town = { gold: "523", town_visit: "first" }
+	on_trip = { gold: "523", trip: "first" }
+	all = ["belt", "first gem", "second gem"]
 	[
-		names_at(in_town, { ..in_town, gold: "1030" }),
-		names_at(in_town, { ..in_town, gold: "99" }),
-		names_at(in_town, { gold: "1030", town_visit: "second" }),
-		names_at(in_field, { ..in_town, gold: "1030" }),
-		names_at(in_field, { ..in_field, gold: "1030" }),
-	] == [["belt"], [], [], [], []]
+		marked_later(on_trip, { ..on_trip, gold: "1030" }),
+		marked_later(on_trip, { ..on_trip, gold: "99" }),
+		marked_later(on_trip, { ..on_trip, trip: "second" }),
+		marked_later(on_trip, { gold: "1030", trip: "second" }),
+		marked_later(on_trip, { ..on_trip, trip: "" }),
+		marked_later(in_field, { ..in_field, gold: "1030" }),
+		marked_later(in_field, in_field),
+	] == [all, [], [], [], [], [], all]
+}
+
+# An ordinary trip: check some items, find more gold, go home, and sell them one by one.
+expect {
+	entering = |code| "2026/12/15 21:06:10 ${code} 2caa05ff [DEBUG Client 18028] Generating level 4 area \"${code}\" with seed 1"
+	trip_after = |codes| Trip.current(codes.map(entering)).ok_or("")
+	without = |sold| {
+		square_at = |index| { column: index % 96 // cells, row: index // 96 // cells, columns: 1, rows: 1 }
+		{ ..full_bag, squares: full_bag.squares.map_with_index(|color, index| if (sold.any(|place| overlap(place, square_at(index)))) 0x050505 else color) }
+	}
+	other_place = { ..first_gem, column: 1 }
+	checked = { ..read_each(after_gems, [{ name: "other", place: other_place }]), trip: trip_after(["G9_town", "G9_4"]) }
+	presses = [
+		{ codes: ["G9_town", "G9_4"], gold: "2000", sold: [] },
+		{ codes: ["G9_town", "G9_4", "G9_5", "G9_town"], gold: "2600", sold: [] },
+		{ codes: ["G9_town", "G9_4", "G9_5", "G9_town"], gold: "2700", sold: [belt_place] },
+		{ codes: ["G9_town", "G9_4", "G9_5", "G9_town"], gold: "2900", sold: [belt_place, other_place] },
+		{ codes: ["G9_town", "G9_4", "G9_5", "G9_town", "G9_5"], gold: "2900", sold: [belt_place, other_place] },
+	]
+	var $remembered = checked
+	var $marked = []
+	for { codes, gold, sold } in presses {
+		synced = Bag.sync($remembered, { seen: without(sold), moment: { gold, trip: trip_after(codes) }, read: Err(NothingRead) })
+		$remembered = synced.remembered
+		$marked = $marked.append(synced.in_sight.map(|entry| entry.item.name))
+	}
+	all = ["belt", "first gem", "second gem", "other"]
+	$marked == [all, all, all.drop_first(1), ["first gem", "second gem"], []]
 }
 
 # A hint such as "Compare" hangs over the top right of the item that's being read.

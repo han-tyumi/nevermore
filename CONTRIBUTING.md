@@ -36,7 +36,7 @@ names and area names before you commit any of it.
   - `Bag` remembers which items in your bag you've checked.
   - `Panel` says where the gear and bag are on each shape of screen.
   - `Stash` finds orbs in the stash's currency tab.
-  - `Level` and `Visit` read the game's log for your level and whether you're in a town.
+  - `Level` and `Trip` read the game's log for your level and when you last left a town.
   - `Kind` lists every kind of item and where it goes.
   - `Build` reads the game's build file, and `Filter` writes item filter rules from it.
 - `overlay/platform/` is the Roc platform: what any overlay app can ask for.

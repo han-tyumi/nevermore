@@ -21,9 +21,17 @@ Open your inventory, point at something you're wearing, and press one to have it
 When your gear looks different from last time, the slots to point at are outlined. With nothing
 pointed at, it shows your level, free bag squares and orbs.
 
-Items you've checked in your bag are outlined in the colour of what to do with them. If one moves,
-might be another that looks the same, or your gold changes, it has to be checked again. Selling
-during one visit to a town is fine.
+Items you've checked in your bag are outlined in the colour of what to do with them. That lasts for
+the whole trip, until you next leave a town or hideout, so finding gold and selling things is fine.
+An item has to be checked again when:
+
+- it moves, or might be another that looks the same
+- you buy something, or anything else leaves you with less gold
+- you log back in, or leave an area where Nevermore can't tell if there's a stash
+
+Check an item again yourself after changing it, or when something that looks the same took its place
+since the last press. That can happen when you drop, use or sell one, or buy something with gold you
+only just got.
 
 When a card says to use an orb, only its stack is outlined, so it stands out. That works for checked
 stacks in your bag, and for transmutation, augmentation and regal orbs in the stash's currency tab.

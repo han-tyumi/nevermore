@@ -12,8 +12,8 @@ import Level
 import Panel
 import Stash
 import Tooltip
+import Trip
 import Verdict
-import Visit
 
 Shortcut : [LookAtScreen, JudgeCopy, WearCopy, UpdateFilter, Quit]
 
@@ -53,9 +53,9 @@ wait_for_shortcuts! = |{}| {
 }
 
 ## Prints the card each screenshot gives, as if a shortcut had been pressed on one after another.
-## What's remembered carries on from one to the next, but only in here. A picture doesn't say when it
-## was in a town, so no sale is recognised. It can also save what it read, so a test can use a real
-## screen without the picture.
+## What's remembered carries on from one to the next, but only in here. A picture doesn't say which
+## trip it's from, so the bag marks don't outlast a change of gold. It can also save what it read, so
+## a test can use a real screen without the picture.
 replay! : List(Str), { save_to : Try(Str, [NotSaving]) } => Try({}, [Exit(I32)])
 replay! = |screenshots, { save_to }| {
 	var $memory = load_memory!({})
@@ -82,7 +82,7 @@ replay! = |screenshots, { save_to }| {
 				}
 				judged = match read_profile!({}) {
 					Err(failure) => { memory: $memory, card: Cards.build_failure(failure) }
-					Ok(profile) => Judge.screen($memory, screen, { profile, town_visit: "" })
+					Ok(profile) => Judge.screen($memory, screen, { profile, trip: "" })
 				}
 				$memory = judged.memory
 				for line in judged.card.lines {
@@ -124,8 +124,8 @@ update! = |memory, shortcut|
 				Err(Unreadable) => { model: memory, card: Ok(Cards.nothing) }
 				Ok(read) => {
 					screen = look_closer!(read)
-					town_visit = logged!([Visit.line_part]).last().ok_or("") |> Visit.in_town
-					follow_build!(memory, |before, profile| Judge.screen(before, screen, { profile, town_visit: town_visit.ok_or("") }))
+					trip = Trip.current(logged!(Trip.line_parts)).ok_or("")
+					follow_build!(memory, |before, profile| Judge.screen(before, screen, { profile, trip }))
 				}
 			}
 		JudgeCopy => use_copy!(memory, { puts_on: False })
