@@ -17,7 +17,7 @@ import "screens/worn_wand.json" as worn_wand_text : Str
 ## Decides what to say about an item, from what was read and what's remembered.
 Judge := [].{
 
-	Memory : { level : U64, orbs : Verdict.Orbs, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered }
+	Memory : { level : U64, orbs : Verdict.Orbs, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, can_salvage : Bool }
 
 	## Everything read from the screen for one press. The gear, bag and stash are empty if they
 	## weren't showing.
@@ -28,9 +28,9 @@ Judge := [].{
 
 	## Items are saved as the text they were read from, so they're read afresh each time.
 	to_saved : Memory -> Str
-	to_saved = |{ level, orbs, worn, pictures, bag }| {
+	to_saved = |{ level, orbs, worn, pictures, bag, can_salvage }| {
 		saved : Saved
-		saved = { level, orbs, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, town_visit: bag.town_visit, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) } }
+		saved = { level, orbs, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, town_visit: bag.town_visit, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, can_salvage }
 		Json.to_str(saved)
 	}
 
@@ -45,13 +45,15 @@ Judge := [].{
 		with_pictures = Json.parse(text)
 		with_bag : Try({ bag : SavedBag }, [InvalidJson(Str)])
 		with_bag = Json.parse(text)
+		with_salvaging : Try({ can_salvage : Bool }, [InvalidJson(Str)])
+		with_salvaging = Json.parse(text)
 
 		{ level, orbs, worn } = gear.ok_or({ level: Verdict.unknown_level, orbs: { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }, worn: [] })
 		bag = match with_bag {
 			Ok({ bag: { gold, town_visit, checked } }) => { gold, town_visit, checked: checked.map(|entry| Item.parse(entry.text).map_ok(|item| { item, place: entry.place, picture: entry.picture, lookalikes: entry.lookalikes })).keep_oks(|entry| entry) }
 			Err(_) => Bag.nothing
 		}
-		{ level, orbs, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag }
+		{ level, orbs, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False) }
 	}
 
 	## Judges an item the game copied, which may be one that's being put on.
@@ -77,7 +79,7 @@ Judge := [].{
 		synced = Gear.sync({ worn: before.worn, pictures: before.pictures }, { read: worn.map_err(|_| NothingRead), seen }, profile)
 		checked = Bag.sync(before.bag, { seen: bag, moment: { gold: Gear.gold(lines, width), town_visit }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
 		orbs = pointed_at.map_ok(|item| Verdict.count_orbs(before.orbs, item)).ok_or(before.orbs)
-		memory = { ..before, orbs, worn: synced.remembered.worn, pictures: synced.remembered.pictures, bag: checked.remembered }
+		memory = { ..before, orbs, worn: synced.remembered.worn, pictures: synced.remembered.pictures, bag: checked.remembered, can_salvage: before.can_salvage or lines.any(is_salvage_bench) }
 		shown = match (pointed_at, Tooltip.picked_orb(lines)) {
 			(Err(NoTooltip), _) if Gear.is_shown(lines, width) => Cards.status({ level: memory.level, orbs: memory.orbs, free_squares: Bag.count_free(bag), is_up_to_date: synced.unsure_of.is_empty() })
 			(Err(NoTooltip), _) => Cards.nothing
@@ -101,7 +103,8 @@ Judge := [].{
 			Ok({ place, .. }) => Ok(Bag.frame(place, width))
 			Err(_) => Stash.find(stash, orb)
 		}
-		with_gear = Cards.point_out(shown, unsure_frames)
+		with_news = if (memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(shown) else shown
+		with_gear = Cards.point_out(with_news, unsure_frames)
 
 		# The stack to use stands out when nothing else in the bag is outlined.
 		card = match orb_frame {
@@ -112,9 +115,13 @@ Judge := [].{
 	}
 }
 
-Saved : { level : U64, orbs : Verdict.Orbs, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag }
+Saved : { level : U64, orbs : Verdict.Orbs, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, can_salvage : Bool }
 
 SavedBag : { gold : Str, town_visit : Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) }
+
+## The name over the bench. It's taken to show only once the bench can be used.
+is_salvage_bench : Tooltip.Line -> Bool
+is_salvage_bench = |line| line.text.caseless_ascii_equals("Salvage Bench")
 
 item_in : Try(Str, Tooltip.Problem) -> Try(Item, Tooltip.Problem)
 item_in = |tooltip|
@@ -139,7 +146,7 @@ suggested_orb = |memory, item, profile| {
 }
 
 decide : Judge.Memory, Item, Verdict.Profile -> Verdict
-decide = |{ level, orbs, worn, .. }, item, profile| Verdict.decide(item, Worn.score_to_beat(worn, item, profile), profile, { level, can_salvage: False, orbs })
+decide = |{ level, orbs, worn, can_salvage, .. }, item, profile| Verdict.decide(item, Worn.score_to_beat(worn, item, profile), profile, { level, can_salvage, orbs })
 
 ## The game already says when an orb can't be used at all.
 crafting_card : Item, { name : Str, refusal : Str }, Verdict.Profile -> Overlay.Card
@@ -269,6 +276,37 @@ expect bag_outlines(look(wear(after_belt, worn_linen_belt).memory, full_bag_text
 # There was less gold here, and the belt is gone.
 expect look(after_belt, character_text).memory.bag.checked == []
 
+## What's read when a line of text is on screen, besides what's in the fixture.
+look_with : Judge.Memory, Str, { line : Str } -> Judge.Judged
+look_with = |memory, text, { line }| {
+	screen = screen_from(text)
+	lines = screen.lines.append({ text: line, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })
+	Judge.screen(memory, { ..screen, lines }, { profile: test_profile, town_visit: "" })
+}
+
+after_bench : Judge.Memory
+after_bench = look_with(after_belt, full_bag_text, { line: "SALVAGE BENCH" }).memory
+
+expect after_bench == { ..after_belt, can_salvage: True }
+expect Judge.from_saved(Judge.to_saved(after_bench)) == after_bench
+expect look(after_bench, full_bag_text).memory.can_salvage
+
+# It's only news the first time, and other text about salvaging isn't it.
+expect [after_belt, after_bench].map(|memory| texts(look_with(memory, full_bag_text, { line: "Salvage Bench" })).contains("You can salvage, so I'll say when to.")) == [True, False]
+expect !(look_with(after_belt, full_bag_text, { line: "Salvage it at the Salvage Bench" }).memory.can_salvage)
+
+# A checked item's outline follows, as well as the card.
+expect {
+	superior_belt = Item.parse("Item Class: Belts\nRarity: Normal\nSuperior Belt\n--------\nQuality: +5%").map_err(|_| NothingRead)
+	checked = Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, moment: { gold: "523", town_visit: "" }, read: superior_belt }).remembered
+	colors = |can_salvage| bag_outlines(look({ ..after_wand, bag: checked, can_salvage }, full_bag_text)).map(|outline| outline.color)
+	colors(False) == [0x14f0f0] and colors(True) == [0x46dc5f]
+}
+expect {
+	advice = |memory| texts(Judge.copy(memory, "Item Class: Bows\nRarity: Normal\nCrude Bow\n--------\nSockets: S", { profile: test_profile, puts_on: False })).first()
+	[after_belt, after_bench].map(advice) == [Ok("Stash"), Ok("Salvage")]
+}
+
 expect texts(look(after_wand, regal_orb_text)) == ["Use it", "Regal Orb on Apprentice's Bone Wand of Excitement", "Both stats are good, and it adds a third."]
 
 expect texts(wear(new_memory, copied_belt)).first() == Ok("Remembered as worn")
@@ -288,6 +326,13 @@ expect {
 	[without_bag, without_visit].all(|older| older != text and Judge.from_saved(older) == { ..after_belt, bag: Bag.nothing })
 }
 
+# A file from before salvaging was remembered.
+expect {
+	text = Judge.to_saved(after_belt)
+	older = text.replace_first("\"can_salvage\":false,", "")
+	older != text and Judge.from_saved(older) == after_belt
+}
+
 # A file from before gear pictures were kept.
 expect Judge.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":0,\"regal\":0,\"transmutation\":2},\"worn\":[\"${copied_belt.replace_each("\n", "\\n")}\"]}") == {
 	level: 8,
@@ -295,4 +340,5 @@ expect Judge.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":0
 	worn: wear(new_memory, copied_belt).memory.worn,
 	pictures: [],
 	bag: Bag.nothing,
+	can_salvage: False,
 }

@@ -27,6 +27,9 @@ during one visit to a town is fine.
 When a card says to use an orb, only its stack is outlined, so it stands out. That works for checked
 stacks in your bag, and for transmutation, augmentation and regal orbs in the stash's currency tab.
 
+Once you can salvage items, press one near the salvage bench, with its name on screen. From then on
+the cards say when to salvage something, instead of stashing it for later.
+
 F13 and F14 only read the screen, once per press. The copy shortcuts send the game one Ctrl+C,
 which doesn't work in the stash on a controller. Your level comes from the game's log. It does
 nothing to the game on its own, and never reads its memory.

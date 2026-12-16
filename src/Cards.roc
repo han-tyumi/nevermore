@@ -69,6 +69,9 @@ Cards := [].{
 			body(advice.reason, plain),
 		])
 
+	note_salvaging : Overlay.Card -> Overlay.Card
+	note_salvaging = |shown| { ..shown, lines: shown.lines.append(tip("You can salvage, so I'll say when to.")) }
+
 	## Outlines the gear that needs to be pointed at.
 	point_out : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
 	point_out = |shown, frames|
