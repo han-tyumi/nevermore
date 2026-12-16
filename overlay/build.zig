@@ -45,7 +45,9 @@ pub fn build(b: *std.Build) void {
     });
     host.bundle_compiler_rt = true;
     const win32 = b.dependency("win32", .{}).module("win32");
+    const zigimg = b.dependency("zigimg", .{}).module("zigimg");
     host.root_module.addImport("win32", win32);
+    host.root_module.addImport("zigimg", zigimg);
 
     const copy = b.addUpdateSourceFiles();
     copy.addCopyFileToSource(host.getEmittedBin(), target_folder ++ "/host.lib");
@@ -72,6 +74,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     tested.addImport("win32", win32);
+    tested.addImport("zigimg", zigimg);
     for (extra_library_files) |file| tested.addLibraryPath(file.dirname());
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = tested })).step);
 }

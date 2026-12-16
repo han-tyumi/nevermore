@@ -80,13 +80,11 @@ pub fn documentsFolder(allocator: Allocator) ![]u8 {
     return std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.sliceTo(&buffer, 0));
 }
 
-pub fn statePath(allocator: Allocator, app_name: []const u8) ![]u8 {
+pub fn appDataFolder(allocator: Allocator) ![]u8 {
     var buffer: [std.os.windows.PATH_MAX_WIDE:0]u16 = undefined;
     const length = win32.GetEnvironmentVariableW(std.unicode.utf8ToUtf16LeStringLiteral("LOCALAPPDATA"), &buffer, buffer.len);
     if (length == 0 or length >= buffer.len) return error.NoAppDataFolder;
-    const folder = try std.unicode.utf16LeToUtf8Alloc(allocator, buffer[0..length]);
-    defer allocator.free(folder);
-    return std.fs.path.join(allocator, &.{ folder, app_name, "state.json" });
+    return std.unicode.utf16LeToUtf8Alloc(allocator, buffer[0..length]);
 }
 
 fn findWindow(allocator: Allocator, title: []const u8) !?win32.HWND {

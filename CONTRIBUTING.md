@@ -15,10 +15,14 @@ mise run setup
 | `mise run check`  | Runs every check CI does: formatting, spelling, types and tests          |
 | `mise run format` | Formats everything                                                       |
 | `mise run build`  | Builds `nevermore.exe`. Quit the running one first                       |
+| `mise run replay` | Prints the card each screenshot you name gives                           |
 | `mise run glue`   | Regenerates the Zig bindings, after changing `overlay/platform/Host.roc` |
 
 `mise run setup` adds Git hooks that format what you commit, check its message, and run the checks
 before a push.
+
+`mise run replay --save <folder> <screenshot>...` also saves what it read from each one, so a test can
+use a real screen without the picture. Take out chat and character names before you commit any of it.
 
 ## How it fits together
 

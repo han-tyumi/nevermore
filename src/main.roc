@@ -14,7 +14,12 @@ Shortcut : [LookAtScreen, JudgeCopy, WearCopy, UpdateFilter, Quit]
 
 Model : { profile : Verdict.Profile, saved : Saved }
 
+## Everything read from the screen for one press.
+Screen : { width : U32, lines : List(Overlay.ScreenLine), slots : List(Gear.SlotPicture), bag : Gear.Picture }
+
 Saved : { level : U64, orbs : Verdict.Orbs, worn : List(Str), pictures : List(Gear.SlotPicture) }
+
+app_name = "Nevermore"
 
 game_title = "Path of Exile 2"
 
@@ -22,9 +27,21 @@ game_title = "Path of Exile 2"
 unknown_level = 100
 
 main! : List(Str) => Try({}, _)
-main! = |_args| {
+main! = |arguments|
+	match arguments.drop_first(1) {
+		[] => wait_for_shortcuts!({})
+		["replay", "--save", folder, .. as screenshots] if !(screenshots.is_empty()) => replay!(screenshots, { save_to: Ok(folder) })
+		["replay", .. as screenshots] if !(screenshots.is_empty()) and screenshots.first() != Ok("--save") => replay!(screenshots, { save_to: Err(NotSaving) })
+		_ => {
+			Overlay.log!("Usage: nevermore [replay [--save <folder>] <screenshot>...]")
+			Err(Exit(2))
+		}
+	}
+
+wait_for_shortcuts! : {} => Try({}, [ShortcutUnavailable(Str)])
+wait_for_shortcuts! = |{}| {
 	Overlay.run!({
-		title: "Nevermore",
+		title: app_name,
 		shortcuts: [
 			# A controller can't use the game's copy shortcut, because any key press in the stash
 			# moves from the item to the search box.
@@ -40,9 +57,67 @@ main! = |_args| {
 	})
 }
 
+## Prints the card each screenshot gives, as if a shortcut had been pressed on one after another.
+## What's remembered carries on from one to the next, but only in here. It can also save what it
+## read, so a test can use a real screen without the picture.
+replay! : List(Str), { save_to : Try(Str, [NotSaving]) } => Try({}, [Exit(I32)])
+replay! = |screenshots, { save_to }| {
+	var $saved = load_saved!({})
+	var $all_read = True
+	for path in screenshots {
+		Overlay.log!(path)
+		match Overlay.read_picture!(path) {
+			Err(Unreadable) => {
+				Overlay.log!("  I can't read this picture")
+				$all_read = False
+			}
+			Ok(read) => {
+				screen = look_closer!(read)
+				match save_to {
+					Ok(folder) =>
+						match Overlay.write_file!({ path: "${folder}/${file_name(path)}.json", text: Json.to_str(screen) }) {
+							Ok({}) => {}
+							Err(NotWritten) => {
+								Overlay.log!("  I can't save to ${folder}")
+								$all_read = False
+							}
+						}
+					Err(NotSaving) => {}
+				}
+				judged = match read_profile!({}) {
+					Err(NoBuild) => { saved: $saved, card: no_build_card }
+					Ok(profile) => {
+						looked = look({ profile, saved: $saved }, screen)
+						{ saved: looked.model.saved, card: looked.card }
+					}
+				}
+				$saved = judged.saved
+				for line in judged.card.lines {
+					Overlay.log!("  ${line.text}")
+				}
+				if !(judged.card.outlines.is_empty()) {
+					Overlay.log!("  outlines: ${judged.card.outlines.len().to_str()}")
+				}
+			}
+		}
+	}
+	if ($all_read) Ok({}) else Err(Exit(1))
+}
+
+## The name of a file without its folder or ending.
+file_name : Str -> Str
+file_name = |path| {
+	after_last = |text, separator| text.split_last(separator).map_ok(|parts| parts.after).ok_or(text)
+	name = path |> after_last("/") |> after_last("\\")
+	name.split_last(".").map_ok(|parts| parts.before).ok_or(name)
+}
+
+expect file_name("C:\\Pictures\\one.two.png") == "one.two"
+expect file_name("shots/one") == "one"
+
 load_saved! : {} => Saved
 load_saved! = |{}| {
-	text = Overlay.load!({})
+	text = Overlay.load!({ app_name: app_name })
 	saved : Try(Saved, [InvalidJson(Str)])
 	saved = Json.parse(text)
 
@@ -67,21 +142,31 @@ update! = |saved, shortcut|
 			match Overlay.read_screen!(game_title) {
 				Err(NotInFront) => { model: saved, card: Err(NoCard) }
 				Err(Unreadable) => { model: saved, card: Ok(nothing_card) }
-				Ok({ width, lines }) => follow_build!(saved, |model| look!(model, width, clear_up!(lines)))
+				Ok(read) => {
+					screen = look_closer!(read)
+					follow_build!(saved, |model| look(model, screen))
+				}
 			}
 		JudgeCopy => use_copy!(saved, { puts_on: False })
 		WearCopy => use_copy!(saved, { puts_on: True })
 		UpdateFilter => { model: saved, card: Ok(update_filter!({})) }
 	}
 
-## Handles a shortcut with the build picked in the game, read afresh because it can change.
-follow_build! : Saved, (Model => { model : Model, card : Try(Overlay.Card, [NoCard]) }) => { model : Saved, card : Try(Overlay.Card, [NoCard]) }
-follow_build! = |saved, handle!|
+## Handles a shortcut with the build picked in the game, read afresh because it can change, and
+## saves what it changed.
+follow_build! : Saved, (Model -> { model : Model, card : Overlay.Card }) => { model : Saved, card : Try(Overlay.Card, [NoCard]) }
+follow_build! = |saved, handle|
 	match read_profile!({}) {
 		Err(NoBuild) => { model: saved, card: Ok(no_build_card) }
 		Ok(profile) => {
-			handled = handle!({ profile, saved })
-			{ model: handled.model.saved, card: handled.card }
+			handled = handle({ profile, saved: { ..saved, level: current_level!(saved.level) } })
+			if handled.model.saved != saved {
+				match Overlay.save!({ app_name: app_name, text: Json.to_str(handled.model.saved) }) {
+					Ok({}) => {}
+					Err(NotWritten) => Overlay.log!("What I remember couldn't be saved")
+				}
+			}
+			{ model: handled.model.saved, card: Ok(handled.card) }
 		}
 	}
 
@@ -134,52 +219,60 @@ use_copy! = |saved, { puts_on }|
 	match Overlay.copy_from!(game_title) {
 		Err(NotInFront) => { model: saved, card: Err(NoCard) }
 		Err(NothingCopied) => { model: saved, card: Ok(nothing_card) }
-		Ok(text) => follow_build!(saved, |model| judge_copy!(model, text, { puts_on: puts_on }))
+		Ok(text) => follow_build!(saved, |model| judge_copy(model, text, { puts_on: puts_on }))
 	}
 
-judge_copy! : Model, Str, { puts_on : Bool } => { model : Model, card : Try(Overlay.Card, [NoCard]) }
-judge_copy! = |{ profile, saved }, text, { puts_on }| {
+judge_copy : Model, Str, { puts_on : Bool } -> { model : Model, card : Overlay.Card }
+judge_copy = |{ profile, saved }, text, { puts_on }| {
 	is_gear = Item.parse(text).map_ok(|item| item.rarity != "Currency" and item.rarity != "Gem").ok_or(False)
 	wears = puts_on and is_gear
 	worn = if (wears) Worn.wear(saved.worn, text, profile) else saved.worn
-	model = remember!({ profile, saved }, { ..saved, worn }, Ok(text))
-	{ model, card: Ok(item_card(model, text, { newly_worn: wears })) }
+	model = { profile, saved: { ..saved, worn, orbs: count_orbs(saved.orbs, Ok(text)) } }
+	{ model, card: item_card(model, text, { newly_worn: wears }) }
 }
 
 ## Brings everything remembered up to date with the screen, then judges the item pointed at.
-look! : Model, U32, List(Overlay.ScreenLine) => { model : Model, card : Try(Overlay.Card, [NoCard]) }
-look! = |{ profile, saved }, width, lines| {
+look : Model, Screen -> { model : Model, card : Overlay.Card }
+look = |{ profile, saved }, { width, lines, slots, bag }| {
 	tooltips = Tooltip.read(lines)
-	shows_gear = Gear.is_shown(lines, width)
-	slots = if (shows_gear) Gear.visible_slots(width, Tooltip.covered_areas(lines)) else []
-	var $seen = []
-	for { slot, area, .. } in slots {
-		$seen = $seen.append({ slot, picture: Overlay.colors_in!(area, Gear.grid) })
-	}
-	seen = if (tooltips.pointed_at == Err(NoTooltip)) $seen else Gear.without_empty($seen)
+	seen = if (tooltips.pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
 	synced = Gear.sync({ worn: saved.worn, pictures: saved.pictures }, { read: tooltips.worn.map_err(|_| NothingRead), seen }, profile)
-	model = remember!({ profile, saved }, { ..saved, worn: synced.remembered.worn, pictures: synced.remembered.pictures }, tooltips.pointed_at.map_err(|_| NothingRead))
+	orbs = count_orbs(saved.orbs, tooltips.pointed_at)
+	model = { profile, saved: { ..saved, orbs, worn: synced.remembered.worn, pictures: synced.remembered.pictures } }
 	shown = match (tooltips.pointed_at, Tooltip.picked_orb(lines)) {
-		(Err(NoTooltip), _) if shows_gear => status_card(model.saved, Gear.count_free(Overlay.colors_in!(Gear.bag_area(width), Gear.bag_grid)), synced.unsure_of.is_empty())
+		(Err(NoTooltip), _) if Gear.is_shown(lines, width) => status_card(model.saved, Gear.count_free(bag), synced.unsure_of.is_empty())
 		(Err(NoTooltip), _) => nothing_card
 		(Err(ShowsRanges), _) => message_card("I can't read roll ranges", "Hide those first.")
 		(Err(Unclear), _) => message_card("I can't read all of it", "Move off it and back, then try again.")
 		(Ok(text), Ok(orb)) => crafting_card(text, orb, profile)
 		(Ok(text), Err(NotCrafting)) => item_card(model, text, { newly_worn: model.saved.worn != saved.worn and tooltips.worn == tooltips.pointed_at })
 	}
-	unsure_frames = slots.keep_if(|{ slot, .. }| synced.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
-	{ model, card: Ok(point_out(shown, unsure_frames)) }
+	unsure_frames = Gear.visible_slots(width, Tooltip.covered_areas(lines)).keep_if(|{ slot, .. }| synced.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
+	{ model, card: point_out(shown, unsure_frames) }
 }
 
-## Saves what changed, along with the level and any stack of orbs that was just read.
-remember! : Model, Saved, Try(Str, _) => Model
-remember! = |{ profile, saved }, updated, read| {
-	orbs = read.map_ok(|text| Item.parse(text).map_ok(|item| Verdict.count_orbs(saved.orbs, item)).ok_or(saved.orbs)).ok_or(saved.orbs)
-	next = { ..updated, level: current_level!(saved.level), orbs }
-	if next != saved {
-		Overlay.save!(Json.to_str(next))
+## Counts a stack of orbs if that's what was just read.
+count_orbs : Verdict.Orbs, Try(Str, _) -> Verdict.Orbs
+count_orbs = |orbs, read|
+	match read {
+		Ok(text) => Item.parse(text).map_ok(|item| Verdict.count_orbs(orbs, item)).ok_or(orbs)
+		Err(_) => orbs
 	}
-	{ profile, saved: next }
+
+## Looks again at what the first read can miss, and at the gear if it's showing.
+look_closer! : { width : U32, lines : List(Overlay.ScreenLine) } => Screen
+look_closer! = |read| {
+	width = read.width
+	lines = clear_up!(read.lines)
+	if Gear.is_shown(lines, width) {
+		var $slots = []
+		for { slot, area, .. } in Gear.visible_slots(width, Tooltip.covered_areas(lines)) {
+			$slots = $slots.append({ slot, picture: Overlay.colors_in!(area, Gear.grid) })
+		}
+		{ width, lines, slots: $slots, bag: Overlay.colors_in!(Gear.bag_area(width), Gear.bag_grid) }
+	} else {
+		{ width, lines, slots: [], bag: [] }
+	}
 }
 
 ## Reads the parts of a tooltip with missing text again.

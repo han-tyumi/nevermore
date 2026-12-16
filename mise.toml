@@ -28,6 +28,12 @@ description = "Build the Zig part of the overlay"
 dir = "overlay"
 run = "zig build -Doptimize=ReleaseSafe"
 
+[tasks.replay]
+description = "Print the card each screenshot gives: mise run replay [--save <folder>] <screenshot>..."
+depends = ["host"]
+dir = "{{cwd}}"
+run = "roc \"{{config_root}}/src/main.roc\" replay"
+
 [tasks.glue]
 description = "Regenerate the Zig bindings, after changing overlay/platform/Host.roc"
 tools.roc-source = { version = "0.1.0", matching = "roc-source", strip_components = 1 }

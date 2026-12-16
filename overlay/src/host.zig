@@ -16,7 +16,6 @@ const allocator = if (checks_for_leaks) debug_allocator.allocator() else std.hea
 
 var roc_env: abi.RocEnv = undefined;
 var roc_host: abi.RocHost = undefined;
-var state_path: []u8 = &.{};
 var last_picture: ?screen.Picture = null;
 
 fn currentIo() std.Io {
@@ -65,14 +64,25 @@ fn readScreen(title: abi.RocStr) callconv(.c) abi.HostRead_screenResult {
     return result;
 }
 
-/// Reads part of the picture `readScreen` took.
+fn readPicture(path: abi.RocStr) callconv(.c) abi.HostRead_pictureResult {
+    defer path.decref(&roc_host);
+    var result = std.mem.zeroes(abi.HostRead_pictureResult);
+    result.tag = .Err;
+    if (linesInFile(path.asSlice())) |lines| {
+        result.payload = .{ .ok = .{ .lines = handOverLines(lines), .width = @intCast(last_picture.?.width) } };
+        result.tag = .Ok;
+    } else |_| {}
+    return result;
+}
+
+/// Reads part of the last picture.
 fn readArea(area: abi.HostRead_areaArgs) callconv(.c) abi.RocList(abi.HostRead_screenOkLines) {
     const picture = last_picture orelse return handOverLines(&.{});
     const lines = picture.readArea(allocator, .{ .left = area.left, .top = area.top, .right = area.right, .bottom = area.bottom }) catch return handOverLines(&.{});
     return handOverLines(lines);
 }
 
-/// Averages colours in the picture `readScreen` took.
+/// Averages colours in the last picture.
 fn colorsIn(grid: abi.HostColors_inArgs) callconv(.c) abi.RocListWith(u32, false) {
     const Colors = abi.RocListWith(u32, false);
     const picture = last_picture orelse return Colors.allocate(0, &roc_host);
@@ -110,6 +120,12 @@ fn linesOnScreen(title: []const u8) ![]screen.Line {
     return last_picture.?.read(allocator);
 }
 
+fn linesInFile(path: []const u8) ![]screen.Line {
+    forgetPicture();
+    last_picture = try screen.Picture.fromFile(allocator, currentIo(), path);
+    return last_picture.?.read(allocator);
+}
+
 fn forgetPicture() void {
     if (last_picture) |picture| picture.free();
     last_picture = null;
@@ -137,6 +153,10 @@ fn lastLineWith(search: abi.HostLast_line_withArgs) callconv(.c) abi.HostLast_li
     return result;
 }
 
+fn appDataFolder() callconv(.c) abi.RocStr {
+    return handOver(programs.appDataFolder(allocator) catch return abi.RocStr.empty());
+}
+
 fn documentsFolder() callconv(.c) abi.RocStr {
     return handOver(programs.documentsFolder(allocator) catch return abi.RocStr.empty());
 }
@@ -158,19 +178,9 @@ fn writeFile(file: abi.HostWrite_fileArgs) callconv(.c) bool {
     return true;
 }
 
-fn load() callconv(.c) abi.RocStr {
-    return handOver(files.read(allocator, currentIo(), state_path) catch return abi.RocStr.empty());
-}
-
-fn save(text: abi.RocStr) callconv(.c) void {
-    defer text.decref(&roc_host);
-    files.save(currentIo(), state_path, text.asSlice()) catch |problem| std.log.warn("The state couldn't be saved: {t}", .{problem});
-}
-
 fn open(title: abi.RocStr) callconv(.c) void {
     defer title.decref(&roc_host);
     window.open(allocator, title.asSlice()) catch |problem| std.debug.panic("The overlay window couldn't open: {t}", .{problem});
-    state_path = programs.statePath(allocator, title.asSlice()) catch &.{};
 }
 
 fn close() callconv(.c) void {
@@ -238,16 +248,16 @@ comptime {
     for (.{
         .{ &close, "overlay_close" },
         .{ &log, "overlay_log" },
+        .{ &appDataFolder, "overlay_app_data_folder" },
         .{ &colorsIn, "overlay_colors_in" },
         .{ &copyFrom, "overlay_copy_from" },
         .{ &programFolder, "overlay_program_folder" },
         .{ &documentsFolder, "overlay_documents_folder" },
         .{ &lastLineWith, "overlay_last_line_with" },
-        .{ &load, "overlay_load" },
-        .{ &save, "overlay_save" },
         .{ &open, "overlay_open" },
         .{ &readArea, "overlay_read_area" },
         .{ &readFile, "overlay_read_file" },
+        .{ &readPicture, "overlay_read_picture" },
         .{ &readScreen, "overlay_read_screen" },
         .{ &registerShortcut, "overlay_register_shortcut" },
         .{ &nextShortcut, "overlay_next_shortcut" },
@@ -276,7 +286,6 @@ fn main(argument_count: c_int, arguments: [*][*:0]u8) callconv(.c) c_int {
 
     const exit_code = abi.roc_main(roc_arguments);
     window.close();
-    allocator.free(state_path);
     if (checks_for_leaks and debug_allocator.deinit() == .leak) return 2;
     return exit_code;
 }

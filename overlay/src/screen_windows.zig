@@ -1,6 +1,7 @@
 //! Reads the text shown in a window, with the text recognition built into Windows.
 const std = @import("std");
 const win32 = @import("win32").everything;
+const zigimg = @import("zigimg");
 const Rect = @import("window_windows.zig").Rect;
 
 const Allocator = std.mem.Allocator;
@@ -25,7 +26,7 @@ pub const Picture = struct {
     canvas: win32.HDC,
     bitmap: win32.HGDIOBJ,
     previous: ?win32.HGDIOBJ,
-    pixels: []const [4]u8,
+    pixels: [][4]u8,
     width: usize,
 
     /// Where it was on the screen.
@@ -40,6 +41,19 @@ pub const Picture = struct {
         return copy(screen, .{ .left = corner.x, .top = corner.y, .right = corner.x + area.right, .bottom = corner.y + area.bottom });
     }
 
+    /// Loads a screenshot, as if a window in the corner of the screen had shown it.
+    pub fn fromFile(allocator: Allocator, io: std.Io, path: []const u8) !Picture {
+        var buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
+        var image = try zigimg.Image.fromFilePath(allocator, io, path, &buffer);
+        defer image.deinit(allocator);
+        try image.convert(allocator, .bgra32);
+
+        const original: Picture = try .blank(null, @intCast(image.width), @intCast(image.height));
+        defer original.free();
+        @memcpy(std.mem.sliceAsBytes(original.pixels), image.rawBytes());
+        return copy(original.canvas, original.source);
+    }
+
     fn copy(source: ?win32.HDC, area: Rect) !Picture {
         const source_width = area.right - area.left;
         const source_height = area.bottom - area.top;
@@ -47,7 +61,17 @@ pub const Picture = struct {
         const width: i32 = @min(largest_width, @divTrunc(source_width * read_height, source_height));
         const height: i32 = @divTrunc(source_height * width, source_width);
 
-        const canvas = win32.CreateCompatibleDC(source);
+        var picture: Picture = try .blank(source, width, height);
+        errdefer picture.free();
+        picture.source = area;
+        _ = win32.SetStretchBltMode(picture.canvas, win32.HALFTONE);
+        if (win32.StretchBlt(picture.canvas, 0, 0, width, height, source, area.left, area.top, source_width, source_height, win32.SRCCOPY) == 0) return error.CaptureFailed;
+        _ = win32.GdiFlush();
+        return picture;
+    }
+
+    fn blank(like: ?win32.HDC, width: i32, height: i32) !Picture {
+        const canvas = win32.CreateCompatibleDC(like);
         errdefer _ = win32.DeleteDC(canvas);
         var info = std.mem.zeroes(win32.BITMAPINFO);
         info.bmiHeader.biSize = @sizeOf(win32.BITMAPINFOHEADER);
@@ -61,13 +85,15 @@ pub const Picture = struct {
         const bitmap = win32.CreateDIBSection(canvas, &info, win32.DIB_RGB_COLORS, &memory, null, 0) orelse return error.OutOfMemory;
         errdefer _ = win32.DeleteObject(bitmap);
         const previous = win32.SelectObject(canvas, bitmap);
-        errdefer _ = win32.SelectObject(canvas, previous);
-
-        _ = win32.SetStretchBltMode(canvas, win32.HALFTONE);
-        if (win32.StretchBlt(canvas, 0, 0, width, height, source, area.left, area.top, source_width, source_height, win32.SRCCOPY) == 0) return error.CaptureFailed;
-        _ = win32.GdiFlush();
-        const pixels: [*]const [4]u8 = @ptrCast(memory.?);
-        return .{ .canvas = canvas, .bitmap = bitmap, .previous = previous, .pixels = pixels[0..@intCast(width * height)], .width = @intCast(width), .source = area };
+        const pixels: [*][4]u8 = @ptrCast(memory.?);
+        return .{
+            .canvas = canvas,
+            .bitmap = bitmap,
+            .previous = previous,
+            .pixels = pixels[0..@intCast(width * height)],
+            .width = @intCast(width),
+            .source = .{ .left = 0, .top = 0, .right = width, .bottom = height },
+        };
     }
 
     /// Finds part of the picture on the screen it was taken from.

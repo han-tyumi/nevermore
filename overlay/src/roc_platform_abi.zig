@@ -1487,6 +1487,65 @@ comptime {
 }
 
 /// Tag discriminant for Try.
+pub const HostRead_pictureResultTag = enum(u8) {
+    Err = 0,
+    Ok = 1,
+};
+
+/// Payload union for Try.
+pub const HostRead_pictureResultPayload = extern union {
+    err: [0]u8,
+    ok: __AnonStruct_1de34dab2b5562c5,
+};
+
+/// Tag union: Try
+pub const HostRead_pictureResult = if (@sizeOf(usize) == 4) extern struct {
+    payload: [16]u8 align(4),
+    tag: HostRead_pictureResultTag,
+    pub fn payload_ok(self: *const @This()) __AnonStruct_1de34dab2b5562c5 {
+        const ptr: *const __AnonStruct_1de34dab2b5562c5 = @ptrCast(@alignCast(&self.payload));
+        return ptr.*;
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefHostRead_pictureResult(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfHostRead_pictureResult(self, amount);
+    }
+} else extern struct {
+    payload: HostRead_pictureResultPayload,
+    tag: HostRead_pictureResultTag,
+    pub fn payload_ok(self: *const @This()) __AnonStruct_1de34dab2b5562c5 {
+        return self.payload.ok;
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefHostRead_pictureResult(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfHostRead_pictureResult(self, amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostRead_pictureResult) != 40) @compileError("HostRead_pictureResult size mismatch");
+        if (@alignOf(HostRead_pictureResult) != 8) @compileError("HostRead_pictureResult alignment mismatch");
+        if (@offsetOf(HostRead_pictureResult, "tag") != 32) @compileError("HostRead_pictureResult tag offset mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostRead_pictureResult) != 20) @compileError("HostRead_pictureResult size mismatch");
+        if (@alignOf(HostRead_pictureResult) != 4) @compileError("HostRead_pictureResult alignment mismatch");
+        if (@offsetOf(HostRead_pictureResult, "tag") != 16) @compileError("HostRead_pictureResult tag offset mismatch");
+    }
+}
+
+/// Tag discriminant for Try.
 pub const HostRead_screenResultTag = enum(u8) {
     Err = 0,
     Ok = 1,
@@ -1771,6 +1830,13 @@ pub const HostRead_fileArgs = extern struct {
     arg0: RocStr,
 };
 
+/// Arguments for Host.read_picture!
+/// Roc signature: Str => Try({ lines : List({ bottom : U32, color : U32, left : U32, right : U32, text : Str, top : U32 }), width : U32 }, [Unreadable])
+/// Refcounted fields are owned by the hosted function.
+pub const HostRead_pictureArgs = extern struct {
+    arg0: RocStr,
+};
+
 /// Arguments for Host.read_screen!
 /// Roc signature: Str => Try({ lines : List({ bottom : U32, color : U32, left : U32, right : U32, text : Str, top : U32 }), width : U32 }, [NotInFront, Unreadable])
 /// Refcounted fields are owned by the hosted function.
@@ -1827,13 +1893,6 @@ comptime {
         if (@alignOf(HostRegister_shortcutArgs) != 4) @compileError("HostRegister_shortcutArgs alignment mismatch");
     }
 }
-
-/// Arguments for Host.save!
-/// Roc signature: Str => {}
-/// Refcounted fields are owned by the hosted function.
-pub const HostSaveArgs = extern struct {
-    arg0: RocStr,
-};
 
 /// Arguments for Host.show_card!
 /// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32 }), seconds : U32 } => {}
@@ -1947,6 +2006,8 @@ pub const HostRead_area = __AnonStruct_ca941c367eb60afd;
 pub const HostRead_fileResult = HostLast_line_withResult;
 pub const HostRead_fileResultPayload = HostLast_line_withResultPayload;
 pub const HostRead_fileResultTag = HostLast_line_withResultTag;
+pub const HostRead_pictureOk = __AnonStruct_1de34dab2b5562c5;
+pub const HostRead_pictureOkLines = __AnonStruct_ca941c367eb60afd;
 pub const HostRead_screenErr = NotInFrontOrUnreadable;
 pub const HostRead_screenOk = __AnonStruct_1de34dab2b5562c5;
 pub const HostRead_screenOkLines = __AnonStruct_ca941c367eb60afd;
@@ -2081,6 +2142,36 @@ pub const __AnonStruct_99d16cc1b71aee2bRelease = struct {
     }
 };
 
+fn decrefHostRead_pictureResult(value: HostRead_pictureResult, roc_host: *RocHost) void {
+    switch (value.tag) {
+        .Err => {},
+        .Ok => {
+            value.payload_ok().decref(roc_host);
+        },
+    }
+}
+
+fn increfHostRead_pictureResult(value: HostRead_pictureResult, amount: isize) void {
+    switch (value.tag) {
+        .Err => {},
+        .Ok => {
+            value.payload_ok().incref(amount);
+        },
+    }
+}
+
+pub const HostRead_pictureResultRelease = struct {
+    pub fn release(value: HostRead_pictureResult, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
+pub const __AnonStruct_1de34dab2b5562c5Release = struct {
+    pub fn release(value: __AnonStruct_1de34dab2b5562c5, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
 fn decrefHostRead_screenResult(value: HostRead_screenResult, roc_host: *RocHost) void {
     switch (value.tag) {
         .Err => {
@@ -2105,12 +2196,6 @@ fn increfHostRead_screenResult(value: HostRead_screenResult, amount: isize) void
 
 pub const HostRead_screenResultRelease = struct {
     pub fn release(value: HostRead_screenResult, roc_host: *RocHost) void {
-        value.decref(roc_host);
-    }
-};
-
-pub const __AnonStruct_1de34dab2b5562c5Release = struct {
-    pub fn release(value: __AnonStruct_1de34dab2b5562c5, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
@@ -2172,8 +2257,9 @@ fn rocReleasePolicy(comptime T: type) type {
     if (T == HostProgram_folderResult) return HostProgram_folderResultRelease;
     if (T == RocList(__AnonStruct_ca941c367eb60afd)) return RocListRelease(RocList(__AnonStruct_ca941c367eb60afd), __AnonStruct_ca941c367eb60afdRelease);
     if (T == __AnonStruct_ca941c367eb60afd) return __AnonStruct_ca941c367eb60afdRelease;
-    if (T == HostRead_screenResult) return HostRead_screenResultRelease;
+    if (T == HostRead_pictureResult) return HostRead_pictureResultRelease;
     if (T == __AnonStruct_1de34dab2b5562c5) return __AnonStruct_1de34dab2b5562c5Release;
+    if (T == HostRead_screenResult) return HostRead_screenResultRelease;
     if (T == __AnonStruct_49ef13d5a1ba1ed5) return __AnonStruct_49ef13d5a1ba1ed5Release;
     if (T == RocList(__AnonStruct_96f40cad83fc03f2)) return RocListRelease(RocList(__AnonStruct_96f40cad83fc03f2), __AnonStruct_96f40cad83fc03f2Release);
     if (T == __AnonStruct_96f40cad83fc03f2) return __AnonStruct_96f40cad83fc03f2Release;
@@ -2204,6 +2290,11 @@ pub extern fn roc_crashed(bytes: [*]const u8, len: usize) callconv(.c) void;
 // The platform host must export these symbols with the exact direct C ABI signatures.
 // Refcounted arguments are owned by the hosted function.
 
+/// Hosted symbol for Host.app_data_folder!
+/// Roc signature: {} => Str
+/// The result is owned by Roc: return exactly one owned reference.
+pub extern fn overlay_app_data_folder() callconv(.c) RocStr;
+
 /// Hosted symbol for Host.close!
 /// Roc signature: {} => {}
 pub extern fn overlay_close() callconv(.c) void;
@@ -2233,11 +2324,6 @@ pub extern fn overlay_documents_folder() callconv(.c) RocStr;
 ///     arg0.decref(roc_host);
 /// The result is owned by Roc: return exactly one owned reference.
 pub extern fn overlay_last_line_with(arg0: HostLast_line_withArgs) callconv(.c) HostLast_line_withResult;
-
-/// Hosted symbol for Host.load!
-/// Roc signature: {} => Str
-/// The result is owned by Roc: return exactly one owned reference.
-pub extern fn overlay_load() callconv(.c) RocStr;
 
 /// Hosted symbol for Host.log!
 /// Roc signature: Str => {}
@@ -2278,6 +2364,14 @@ pub extern fn overlay_read_area(arg0: HostRead_areaArgs) callconv(.c) RocList(__
 /// The result is owned by Roc: return exactly one owned reference.
 pub extern fn overlay_read_file(arg0: RocStr) callconv(.c) HostLast_line_withResult;
 
+/// Hosted symbol for Host.read_picture!
+/// Roc signature: Str => Try({ lines : List({ bottom : U32, color : U32, left : U32, right : U32, text : Str, top : U32 }), width : U32 }, [Unreadable])
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+/// The result is owned by Roc: return exactly one owned reference.
+pub extern fn overlay_read_picture(arg0: RocStr) callconv(.c) HostRead_pictureResult;
+
 /// Hosted symbol for Host.read_screen!
 /// Roc signature: Str => Try({ lines : List({ bottom : U32, color : U32, left : U32, right : U32, text : Str, top : U32 }), width : U32 }, [NotInFront, Unreadable])
 /// Owned arguments. Release each exactly once before returning, unless it is
@@ -2289,13 +2383,6 @@ pub extern fn overlay_read_screen(arg0: RocStr) callconv(.c) HostRead_screenResu
 /// Hosted symbol for Host.register_shortcut!
 /// Roc signature: { id : U32, key : U32, modifiers : U32 } => Bool
 pub extern fn overlay_register_shortcut(arg0: HostRegister_shortcutArgs) callconv(.c) bool;
-
-/// Hosted symbol for Host.save!
-/// Roc signature: Str => {}
-/// Owned arguments. Release each exactly once before returning, unless it is
-/// moved into storage or into the result:
-///     arg0.decref(roc_host);
-pub extern fn overlay_save(arg0: RocStr) callconv(.c) void;
 
 /// Hosted symbol for Host.show_card!
 /// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32 }), seconds : U32 } => {}

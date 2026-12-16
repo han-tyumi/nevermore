@@ -6,21 +6,21 @@ platform ""
 	packages {}
 	provides { "roc_main": main_for_host! }
 	hosted {
+		"overlay_app_data_folder": Host.app_data_folder!,
 		"overlay_close": Host.close!,
 		"overlay_colors_in": Host.colors_in!,
 		"overlay_copy_from": Host.copy_from!,
 		"overlay_documents_folder": Host.documents_folder!,
 		"overlay_last_line_with": Host.last_line_with!,
-		"overlay_load": Host.load!,
 		"overlay_log": Host.log!,
 		"overlay_next_shortcut": Host.next_shortcut!,
 		"overlay_open": Host.open!,
 		"overlay_program_folder": Host.program_folder!,
 		"overlay_read_area": Host.read_area!,
 		"overlay_read_file": Host.read_file!,
+		"overlay_read_picture": Host.read_picture!,
 		"overlay_read_screen": Host.read_screen!,
 		"overlay_register_shortcut": Host.register_shortcut!,
-		"overlay_save": Host.save!,
 		"overlay_show_card": Host.show_card!,
 		"overlay_write_file": Host.write_file!,
 	}

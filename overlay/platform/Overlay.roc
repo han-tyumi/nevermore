@@ -69,6 +69,10 @@ Overlay := [].{
 	read_screen! : Str => Try({ width : U32, lines : List(ScreenLine) }, [NotInFront, Unreadable])
 	read_screen! = |window_title| Host.read_screen!(window_title)
 
+	## Reads a screenshot from a file, as if `read_screen!` had just seen it.
+	read_picture! : Str => Try({ width : U32, lines : List(ScreenLine) }, [Unreadable])
+	read_picture! = |path| Host.read_picture!(path)
+
 	ScreenArea : { left : U32, top : U32, right : U32, bottom : U32 }
 
 	## Looks again at part of what `read_screen!` just saw, which finds short words it missed.
@@ -100,11 +104,11 @@ Overlay := [].{
 	last_line_with! = |search| Host.last_line_with!(search)
 
 	## Reads the text last given to `save!`, even by an earlier run. It's empty at first.
-	load! : {} => Str
-	load! = |{}| Host.load!({})
+	load! : { app_name : Str } => Str
+	load! = |{ app_name }| Host.read_file!(state_file!(app_name)).ok_or("")
 
-	save! : Str => {}
-	save! = |text| Host.save!(text)
+	save! : { app_name : Str, text : Str } => Try({}, [NotWritten])
+	save! = |{ app_name, text }| write_file!({ path: state_file!(app_name), text })
 
 	## Makes `run!` return once the current message is handled.
 	close! : {} => {}
@@ -113,6 +117,9 @@ Overlay := [].{
 	log! : Str => {}
 	log! = |message| Host.log!(message)
 }
+
+state_file! : Str => Str
+state_file! = |app_name| "${Host.app_data_folder!({})}/${app_name}/state.json"
 
 ## The modifier numbers are the ones Windows uses, and letters and digits are their own key codes.
 parse_keys : Str -> Try({ modifiers : U32, key : U32 }, [UnknownKeys])

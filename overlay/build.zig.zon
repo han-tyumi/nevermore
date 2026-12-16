@@ -11,6 +11,10 @@
             .url = "git+https://github.com/marlersoft/zigwin32#e7573f0fe81d730bd54dd29af369fa393b372b76",
             .hash = "win32-42.0.39-preview-mX5pFbT94wOrQ1prMoIqaoW_wWazM7T14XVLnrvyafKS",
         },
+        .zigimg = .{
+            .url = "git+https://github.com/zigimg/zigimg#f5fe07487dc17ab40e5daa38211e5782a23f4776",
+            .hash = "zigimg-0.1.0-8_eo2r1LGACI-MYWvYRGp6ZRgQFnecakzOrMZkkwbT42",
+        },
     },
     .fingerprint = 0x205ebae80cb12cff,
     .paths = .{ "build.zig", "build.zig.zon", "platform", "src" },
