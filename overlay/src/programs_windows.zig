@@ -28,9 +28,7 @@ const copy_wait_milliseconds = 500;
 
 /// Presses Ctrl+C in the window with this title, but only if it's in front.
 pub fn copyFrom(allocator: Allocator, title: []const u8) ![]u8 {
-    const front = GetForegroundWindow() orelse return error.NotInFront;
-    if (front != try findWindow(allocator, title)) return error.NotInFront;
-
+    _ = try frontWindow(allocator, title);
     const sequence_before = GetClipboardSequenceNumber();
     pressCopy();
     var waited: u32 = 0;
@@ -41,8 +39,14 @@ pub fn copyFrom(allocator: Allocator, title: []const u8) ![]u8 {
     return window.clipboardText(allocator);
 }
 
-/// A keyboard shortcut's own keys are still held, so Alt is lifted around the press and put
-/// back. From a controller nothing is held, so the keys stay down long enough to be noticed.
+pub fn frontWindow(allocator: Allocator, title: []const u8) !Handle {
+    const front = GetForegroundWindow() orelse return error.NotInFront;
+    if (front != try findWindow(allocator, title)) return error.NotInFront;
+    return front;
+}
+
+/// The shortcut's own keys are usually still held, so Alt is lifted around the press and put
+/// back. Without them the keys stay down long enough to be noticed.
 fn pressCopy() void {
     if (isHeld(control_key)) {
         if (isHeld(alt_key)) {

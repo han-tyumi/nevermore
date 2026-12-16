@@ -2,16 +2,18 @@
 app [main!] { pf: platform "../overlay/platform/main.roc" }
 
 import pf.Overlay
+import Gear
 import Item
+import Tooltip
 import Verdict
 import Worn
 import "../profiles/blood-mage.json" as profile_json : Str
 
-Shortcut : [Judge, RememberAsWorn, Quit]
+Shortcut : [LookAtScreen, JudgeCopy, WearCopy, Quit]
 
 Model : { profile : Verdict.Profile, saved : Saved }
 
-Saved : { level : U64, orbs : Verdict.Orbs, worn : List(Str) }
+Saved : { level : U64, orbs : Verdict.Orbs, worn : List(Str), pictures : List(Gear.SlotPicture) }
 
 game_title = "Path of Exile 2"
 
@@ -27,12 +29,12 @@ main! = |_args| {
 	Overlay.run!({
 		title: "Nevermore",
 		shortcuts: [
-			{ keys: "Ctrl+Alt+D", message: Judge },
-			{ keys: "F13", message: Judge },
-			{ keys: "R2+R3", message: Judge },
-			{ keys: "Ctrl+Alt+W", message: RememberAsWorn },
-			{ keys: "F14", message: RememberAsWorn },
-			{ keys: "Hold R2+R3", message: RememberAsWorn },
+			# A controller can't use the game's copy shortcut, because any key press in the stash
+			# moves from the item to the search box.
+			{ keys: "F13", message: LookAtScreen },
+			{ keys: "F14", message: LookAtScreen },
+			{ keys: "Ctrl+Alt+D", message: JudgeCopy },
+			{ keys: "Ctrl+Alt+W", message: WearCopy },
 			{ keys: "Ctrl+Alt+Q", message: Quit },
 		],
 		init!: |{}| { profile: known_profile, saved: load_saved!({}) },
@@ -42,47 +44,132 @@ main! = |_args| {
 
 load_saved! : {} => Saved
 load_saved! = |{}| {
+	text = Overlay.load!({})
 	saved : Try(Saved, [InvalidJson(Str)])
-	saved = Json.parse(Overlay.load!({}))
-	saved.ok_or({ level: unknown_level, orbs: { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }, worn: [] })
+	saved = Json.parse(text)
+
+	# Files from before gear pictures were kept don't have any.
+	without_pictures : Try({ level : U64, orbs : Verdict.Orbs, worn : List(Str) }, [InvalidJson(Str)])
+	without_pictures = Json.parse(text)
+	match (saved, without_pictures) {
+		(Ok(known), _) => known
+		(_, Ok({ level, orbs, worn })) => { level, orbs, worn, pictures: [] }
+		_ => { level: unknown_level, orbs: { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }, worn: [], pictures: [] }
+	}
 }
 
 update! : Model, Shortcut => { model : Model, card : Try(Overlay.Card, [NoCard]) }
 update! = |model, shortcut|
-	if shortcut == Quit {
-		Overlay.close!({})
-		{ model, card: Err(NoCard) }
-	} else {
-		match Overlay.copy_from!(game_title) {
-			Err(NotInFront) => { model, card: Err(NoCard) }
-			Err(NothingCopied) => { model, card: Ok(message_card("Nothing to judge", "Point at an item first.")) }
-			Ok(text) =>
-				match Item.parse(text) {
-					Err(NotAnItem) => { model, card: Ok(message_card("That isn't an item", "Point at an item first.")) }
-					Ok(item) => respond!(model, shortcut, { text, item })
-				}
+	match shortcut {
+		Quit => {
+			Overlay.close!({})
+			{ model, card: Err(NoCard) }
+		}
+		LookAtScreen =>
+			match Overlay.read_screen!(game_title) {
+				Err(NotInFront) => { model, card: Err(NoCard) }
+				Err(Unreadable) => { model, card: Ok(nothing_card) }
+				Ok({ width, lines }) => look!(model, width, clear_up!(lines))
+			}
+		JudgeCopy => use_copy!(model, { puts_on: False })
+		WearCopy => use_copy!(model, { puts_on: True })
+	}
+
+use_copy! : Model, { puts_on : Bool } => { model : Model, card : Try(Overlay.Card, [NoCard]) }
+use_copy! = |{ profile, saved }, { puts_on }|
+	match Overlay.copy_from!(game_title) {
+		Err(NotInFront) => { model: { profile, saved }, card: Err(NoCard) }
+		Err(NothingCopied) => { model: { profile, saved }, card: Ok(nothing_card) }
+		Ok(text) => {
+			is_gear = Item.parse(text).map_ok(|item| item.rarity != "Currency" and item.rarity != "Gem").ok_or(False)
+			wears = puts_on and is_gear
+			worn = if (wears) Worn.wear(saved.worn, text, profile) else saved.worn
+			model = remember!({ profile, saved }, { ..saved, worn }, Ok(text))
+			{ model, card: Ok(item_card(model, text, { newly_worn: wears })) }
 		}
 	}
 
-respond! : Model, Shortcut, { text : Str, item : Item } => { model : Model, card : Try(Overlay.Card, [NoCard]) }
-respond! = |{ profile, saved }, shortcut, { text, item }| {
-	level = current_level!(saved.level)
-	orbs = Verdict.count_orbs(saved.orbs, item)
-	puts_on = shortcut == RememberAsWorn and item.rarity != "Currency"
-	worn = if (puts_on) Worn.wear(saved.worn, text, profile) else saved.worn
-	next = { level, orbs, worn }
+## Brings everything remembered up to date with the screen, then judges the item pointed at.
+look! : Model, U32, List(Overlay.ScreenLine) => { model : Model, card : Try(Overlay.Card, [NoCard]) }
+look! = |{ profile, saved }, width, lines| {
+	tooltips = Tooltip.read(lines)
+	shows_gear = Gear.is_shown(lines, width)
+	slots = if (shows_gear) Gear.visible_slots(width, Tooltip.covered_areas(lines)) else []
+	var $seen = []
+	for { slot, area } in slots {
+		$seen = $seen.append({ slot, picture: Overlay.colors_in!(area, Gear.grid) })
+	}
+	seen = if (tooltips.pointed_at == Err(NoTooltip)) $seen else Gear.without_empty($seen)
+	synced = Gear.sync({ worn: saved.worn, pictures: saved.pictures }, { read: tooltips.worn.map_err(|_| NothingRead), seen }, profile)
+	model = remember!({ profile, saved }, { ..saved, worn: synced.remembered.worn, pictures: synced.remembered.pictures }, tooltips.pointed_at.map_err(|_| NothingRead))
+	shown = match (tooltips.pointed_at, Tooltip.picked_orb(lines)) {
+		(Err(NoTooltip), _) if shows_gear => status_card(model.saved, Gear.count_free(Overlay.colors_in!(Gear.bag_area(width), Gear.bag_grid)), synced.unsure_of.is_empty())
+		(Err(NoTooltip), _) => nothing_card
+		(Err(ShowsRanges), _) => message_card("I can't read roll ranges", "Hide those first.")
+		(Err(Unclear), _) => message_card("I can't read all of it", "Move off it and back, then try again.")
+		(Ok(text), Ok(orb)) => crafting_card(text, orb, profile)
+		(Ok(text), Err(NotCrafting)) => item_card(model, text, { newly_worn: model.saved.worn != saved.worn and tooltips.worn == tooltips.pointed_at })
+	}
+	{ model, card: Ok(add_line(shown, reminder(synced.unsure_of))) }
+}
+
+## Saves what changed, along with the level and any stack of orbs that was just read.
+remember! : Model, Saved, Try(Str, _) => Model
+remember! = |{ profile, saved }, updated, read| {
+	orbs = read.map_ok(|text| Item.parse(text).map_ok(|item| Verdict.count_orbs(saved.orbs, item)).ok_or(saved.orbs)).ok_or(saved.orbs)
+	next = { ..updated, level: current_level!(saved.level), orbs }
 	if next != saved {
 		Overlay.save!(Json.to_str(next))
 	}
-	next_card = if puts_on {
-		message_card("Wearing", item.name)
-	} else if worn.contains(text) {
-		message_card("You're wearing this", item.name)
-	} else {
-		player = { level, can_salvage: False, orbs }
-		verdict_card(item, Verdict.decide(item, Worn.score_to_beat(worn, item, profile), profile, player))
+	{ profile, saved: next }
+}
+
+## Reads the parts of a tooltip with missing text again.
+clear_up! : List(Overlay.ScreenLine) => List(Overlay.ScreenLine)
+clear_up! = |lines| {
+	var $lines = lines
+	for area in Tooltip.unclear_areas(lines) {
+		$lines = Tooltip.replace_area($lines, area, Overlay.read_area!(area))
 	}
-	{ model: { profile, saved: next }, card: Ok(next_card) }
+	$lines
+}
+
+item_card : Model, Str, { newly_worn : Bool } -> Overlay.Card
+item_card = |{ profile, saved }, text, { newly_worn }|
+	match Item.parse(text) {
+		Err(NotAnItem) => message_card("That isn't an item", "Point at an item first.")
+		Ok(item) =>
+			if Worn.holds(saved.worn, item, profile) {
+				card([
+					{ text: if (newly_worn) "Remembered as worn" else "You're wearing this", color: plain, size: 18, bold: True },
+					body(item.name, muted),
+					tip(Verdict.improve(item, profile, saved.orbs)),
+				])
+			} else {
+				player = { level: saved.level, can_salvage: False, orbs: saved.orbs }
+				verdict_card(item, Verdict.decide(item, Worn.score_to_beat(saved.worn, item, profile), profile, player))
+			}
+	}
+
+status_card : Saved, U64, Bool -> Overlay.Card
+status_card = |{ level, orbs, .. }, free_squares, is_up_to_date| {
+	count = |amount, name| if (amount > 0) ["${amount.to_str()} ${name}"] else []
+	owned = count(orbs.transmutation, "Transmutation")
+		.concat(count(orbs.augmentation, "Augmentation"))
+		.concat(count(orbs.regal, "Regal"))
+		.concat(count(orbs.exalted, "Exalted"))
+	card([
+		{ text: if (is_up_to_date) "Your gear is up to date" else "Your gear has changed", color: plain, size: 18, bold: True },
+		body("Level ${level.to_str()}, ${free_squares.to_str()} of 60 bag squares free", muted),
+		body(if (owned.is_empty()) "Point at your orbs to count them." else "Orbs last counted: ${owned->Str.join_with(", ")}", muted),
+	])
+}
+
+reminder : List(Str) -> Overlay.Line
+reminder = |unsure_of| {
+	names = unsure_of->Str.join_with(", ")
+	text = if (unsure_of.is_empty()) "" else "Point at these so I can update them: ${names}."
+	{ text, color: warning_color, size: 14, bold: True }
 }
 
 ## The game logs lines such as ": Someone (Witch) is now level 8".
@@ -112,9 +199,28 @@ verdict_card = |item, verdict|
 			body(verdict.reason, plain),
 		]
 			.concat(verdict.good_stats.map(|stat| body(stat, stat_color)))
-			.append(body("Score ${short(verdict.score)}, yours ${short(verdict.worn_score)}", muted))
-			.append({ text: verdict.orb_tip, color: tip_color, size: 14, bold: True }),
+			.append(body(if (verdict.score > 0 or verdict.worn_score > 0) "Score ${short(verdict.score)}, yours ${short(verdict.worn_score)}" else "", muted))
+			.append(tip(verdict.orb_tip)),
 	)
+
+## The game already says when an orb can't be used at all.
+crafting_card : Str, { name : Str, refusal : Str }, Verdict.Profile -> Overlay.Card
+crafting_card = |text, orb, profile| {
+	item = Item.parse(text)
+	name = item.map_ok(|known| known.name).ok_or("this")
+	advice = match item {
+		Ok(known) if orb.refusal.is_empty() => Verdict.craft(known, orb.name, profile)
+		_ => { action: "Can't use it", reason: orb.refusal }
+	}
+	card([
+		{ text: advice.action, color: action_color(advice.action), size: 26, bold: True },
+		body("${orb.name} on ${name}", muted),
+		body(advice.reason, plain),
+	])
+}
+
+nothing_card : Overlay.Card
+nothing_card = message_card("Nothing to judge", "Point at an item first.")
 
 message_card : Str, Str -> Overlay.Card
 message_card = |title, detail| card([{ text: title, color: plain, size: 18, bold: True }, body(detail, muted)])
@@ -122,8 +228,14 @@ message_card = |title, detail| card([{ text: title, color: plain, size: 18, bold
 card : List(Overlay.Line) -> Overlay.Card
 card = |lines| { lines: lines.drop_if(|line| line.text.is_empty()), background: 0x17060a, border: 0x6b2a38, seconds: 8 }
 
+add_line : Overlay.Card, Overlay.Line -> Overlay.Card
+add_line = |shown, line| if (line.text.is_empty()) shown else { ..shown, lines: shown.lines.append(line) }
+
 body : Str, U32 -> Overlay.Line
 body = |text, color| { text, color, size: 14, bold: False }
+
+tip : Str -> Overlay.Line
+tip = |text| { text, color: tip_color, size: 14, bold: True }
 
 short : Dec -> Str
 short = |number| number.to_str().drop_suffix(".0")
@@ -140,13 +252,16 @@ stat_color = 0xe39a63
 tip_color : U32
 tip_color = 0x78b4ff
 
+warning_color : U32
+warning_color = 0xffb400
+
 action_color : Str -> U32
 action_color = |action|
 	match action {
 		"Wear" | "Keep" => 0xcd5aff
 		"Salvage" => 0x46dc5f
 		"Disenchant" => 0xffb400
-		"Identify" => 0x78b4ff
-		"Stash" => 0x14f0f0
+		"Identify" | "Use" | "Use it" => 0x78b4ff
+		"Stash" | "Save it" => 0x14f0f0
 		_ => muted
 	}

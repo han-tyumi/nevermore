@@ -14,6 +14,7 @@ Verdict := {
 		slots : List({ class : Str, needs_energy_shield : Bool }),
 		energy_shield_weight : Dec,
 		weights : List({ stat : Str, weight : Dec }),
+		skills : List(Str),
 	}
 
 	Orbs : { transmutation : U64, augmentation : U64, regal : U64, exalted : U64 }
@@ -23,7 +24,7 @@ Verdict := {
 	score : Item, Profile -> Dec
 	score = |item, profile| {
 		# An armour piece's own energy shield already includes this modifier.
-		counted = item.stats.drop_if(|stat| item.energy_shield > 0 and stat.pattern == "+# to maximum Energy Shield")
+		counted = item.stats.drop_if(|stat| item.energy_shield > 0 and is_same_stat(stat.pattern, "+# to maximum Energy Shield"))
 		from_stats = counted.map(|stat| stat.value * weight_of(stat.pattern, profile)).sum()
 		from_stats + item.energy_shield * profile.energy_shield_weight + item.flask_strength
 	}
@@ -42,7 +43,7 @@ Verdict := {
 	decide : Item, Dec, Profile, Player -> Verdict
 	decide = |item, worn_score, profile, player| {
 		item_score = score(item, profile)
-		good_stats = item.stats.keep_if(|stat| weight_of(stat.pattern, profile) > 0)
+		good_stats = item.stats.keep_if(|stat| is_good(stat.pattern, profile))
 		{ action, reason } = choose({ item, item_score, worn_score, profile, player })
 
 		{
@@ -51,25 +52,61 @@ Verdict := {
 			score: item_score,
 			worn_score,
 			good_stats: good_stats.map(|stat| stat.pattern.replace_first("#", stat.value.to_str().drop_suffix(".0"))),
-			orb_tip: if action == "Wear" {
-				orb_tip(item, good_stats.len(), player.orbs)
-			} else {
-				""
-			},
+			orb_tip: if (action == "Wear") improve(item, profile, player.orbs) else "",
+		}
+	}
+
+	## Which orb to use on an item that's worth wearing, or nothing.
+	improve : Item, Profile, Orbs -> Str
+	improve = |item, profile, orbs| orb_tip(item, count_good_stats(item, profile), orbs)
+
+	## Whether to use an orb on an item in the crafting menu.
+	craft : Item, Str, Profile -> { action : Str, reason : Str }
+	craft = |item, orb, profile| {
+		good_stat_count = count_good_stats(item, profile)
+		if !(suits(item, profile)) {
+			{ action: "Save it", reason: "This build doesn't use the item." }
+		} else {
+			match orb {
+				"Orb of Transmutation" => { action: "Use it", reason: "It adds a first stat." }
+				"Orb of Augmentation" if good_stat_count > 0 => { action: "Use it", reason: "It adds a second stat." }
+				"Regal Orb" if good_stat_count >= 2 => { action: "Use it", reason: "Both stats are good, and it adds a third." }
+				"Exalted Orb" if good_stat_count >= 3 => { action: "Use it", reason: "It has ${good_stat_count.to_str()} good stats, and this adds another." }
+				"Artificer's Orb" if item.rarity == "Rare" and good_stat_count >= 2 => { action: "Use it", reason: "It adds a socket for a rune." }
+				"Artificer's Orb" => { action: "Save it", reason: "Use it on a yellow item you'll keep for a while." }
+				"Orb of Augmentation" | "Regal Orb" | "Exalted Orb" => { action: "Save it", reason: "The item has too few good stats." }
+				_ => { action: "Your call", reason: "I don't know this one yet." }
+			}
 		}
 	}
 }
 
+count_good_stats : Item, Verdict.Profile -> U64
+count_good_stats = |item, profile| item.stats.count_if(|stat| is_good(stat.pattern, profile))
+
+is_good : Str, Verdict.Profile -> Bool
+is_good = |pattern, profile| weight_of(pattern, profile) > 0
+
 weight_of : Str, Verdict.Profile -> Dec
 weight_of = |pattern, profile|
-	profile.weights.find_first(|entry| entry.stat == pattern).map_ok(|entry| entry.weight).ok_or(0)
+	profile.weights.find_first(|entry| is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.weight).ok_or(0)
+
+## Text read off the screen has different capitals, and can lose a plus sign.
+is_same_stat : Str, Str -> Bool
+is_same_stat = |one, other| one.drop_prefix("+").caseless_ascii_equals(other.drop_prefix("+"))
 
 choose : { item : Item, item_score : Dec, worn_score : Dec, profile : Verdict.Profile, player : Verdict.Player } -> { action : Str, reason : Str }
 choose = |{ item, item_score, worn_score, profile, player }|
 	if item.rarity == "Unique" {
-		{ action: "Keep", reason: "Uniques are worth reading yourself." }
+		unique_advice(item, profile)
 	} else if item.rarity == "Currency" {
-		{ action: "Keep", reason: "You have ${item.stack_size.to_str()} in this stack." }
+		currency_advice(item, profile)
+	} else if item.class == "Skill Gems" {
+		if profile.skills.any(|skill| skill.caseless_ascii_equals(item.name)) {
+			{ action: "Keep", reason: "This build uses it." }
+		} else {
+			{ action: "Stash", reason: "This build doesn't use it." }
+		}
 	} else if !(gear_classes.contains(item.class)) {
 		{ action: "Keep", reason: "I can't judge this kind of item yet." }
 	} else if !(suits(item, profile)) {
@@ -83,6 +120,62 @@ choose = |{ item, item_score, worn_score, profile, player }|
 	} else {
 		{ action: "Wear", reason: "It's better than what you're wearing." }
 	}
+
+## A unique's special effects can't be scored, so this never says to wear or recycle one.
+unique_advice : Item, Verdict.Profile -> { action : Str, reason : Str }
+unique_advice = |item, profile|
+	if !(item.is_identified) {
+		{ action: "Identify", reason: "Uniques are always worth a look." }
+	} else if count_good_stats(item, profile) > 0 {
+		{ action: "Keep", reason: "It's unique and has stats this build wants. Read its other effects before you wear it." }
+	} else {
+		{ action: "Stash", reason: "It's unique, but has no stats this build wants. Keep it for another character." }
+	}
+
+currency_advice : Item, Verdict.Profile -> { action : Str, reason : Str }
+currency_advice = |item, profile| {
+	count = "You have ${item.stack_size.to_str()}."
+	useful = item.rune_effects.keep_if(|effect| fits_gear(effect.gear, profile) and is_good(Item.stat_of(effect.stat).pattern, profile))
+	if item.class == "Uncut Gems" {
+		{ action: "Use", reason: "Make or level up a skill from your build." }
+	} else if item.name.ends_with(" Shard") {
+		{ action: "Keep", reason: "${count} A full stack turns into an orb." }
+	} else if item.rune_effects.is_empty() {
+		use = currency_uses.find_first(|known| known.name == item.name).map_ok(|known| known.use).ok_or("")
+		{ action: "Keep", reason: "${count} ${use}".trim() }
+	} else if useful.is_empty() {
+		{ action: "Stash", reason: "It doesn't help this build." }
+	} else {
+		effects = useful.map(|effect| "${effect.gear}: ${effect.stat}.")->Str.join_with(" ")
+		{ action: "Keep", reason: "${effects} It can't be taken back out, so use it on gear you'll keep." }
+	}
+}
+
+fits_gear : Str, Verdict.Profile -> Bool
+fits_gear = |gear, profile| {
+	uses = |class| profile.slots.any(|slot| slot.class == class)
+	match gear.with_ascii_lowercased() {
+		"martial weapon" => martial_weapons.any(uses)
+		"wand or staff" => uses("Wands") or uses("Staves")
+		_ => True
+	}
+}
+
+martial_weapons : List(Str)
+martial_weapons = ["Bows", "Claws", "Crossbows", "Daggers", "Flails", "One Hand Axes", "One Hand Maces", "One Hand Swords", "Quarterstaves", "Spears", "Talismans", "Two Hand Axes", "Two Hand Maces", "Two Hand Swords"]
+
+currency_uses : List({ name : Str, use : Str })
+currency_uses = [
+	{ name: "Orb of Transmutation", use: "Use them on white gear you'd wear." },
+	{ name: "Orb of Augmentation", use: "Use them on blue gear with one good stat." },
+	{ name: "Regal Orb", use: "Use them on blue gear with two good stats." },
+	{ name: "Exalted Orb", use: "Save them for yellow gear with three good stats." },
+	{ name: "Artificer's Orb", use: "Save them for yellow gear you'll keep." },
+	{ name: "Blacksmith's Whetstone", use: "They only improve martial weapons." },
+	{ name: "Armourer's Scrap", use: "They improve armour." },
+	{ name: "Arcanist's Etcher", use: "They improve a wand, staff or sceptre." },
+	{ name: "Scroll of Wisdom", use: "They identify items." },
+]
 
 ## Only these are ever recommended for recycling, so a jewel or a quest item is safe.
 gear_classes : List(Str)
@@ -112,6 +205,7 @@ gear_classes = [
 	"Shields",
 	"Spears",
 	"Staves",
+	"Talismans",
 	"Two Hand Axes",
 	"Two Hand Maces",
 	"Two Hand Swords",
@@ -151,7 +245,8 @@ test_profile = {
 	name: "Test",
 	slots: [{ class: "Wands", needs_energy_shield: False }, { class: "Gloves", needs_energy_shield: True }],
 	energy_shield_weight: 0.5,
-	weights: [{ stat: "#% increased Spell Damage", weight: 1 }],
+	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
+	skills: ["Contagion"],
 }
 
 test_player : Verdict.Player
@@ -168,6 +263,7 @@ verdict_for = |text|
 
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").action == "Wear"
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").orb_tip == "Use an Augmentation. You have 6."
+expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% Increased Spell Damage").action == "Wear"
 expect verdict_for("Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified").action == "Identify"
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: Level 20, 30 Int\n--------\n20% increased Spell Damage").action == "Stash"
 expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArmour: 20").action == "Disenchant"
@@ -185,5 +281,17 @@ expect {
 	robe = Item.parse("Item Class: Body Armours\nRarity: Magic\nRobe\n--------\nEnergy Shield: 26\n--------\n+5 to maximum Energy Shield")
 	profile = { ..test_profile, weights: [{ stat: "+# to maximum Energy Shield", weight: 1 }] }
 	robe.map_ok(|item| Verdict.score(item, profile)) == Ok(13)
+}
+expect verdict_for("Item Class: Gloves\nRarity: Unique\nFacebreaker\nStocky Mitts\n--------\n50% increased Stun Buildup").action == "Stash"
+expect verdict_for("Item Class: Wands\nRarity: Unique\nThing\nBone Wand\n--------\n20% increased Spell Damage").action == "Keep"
+expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nContagion").action == "Keep"
+expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper").action == "Stash"
+expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)").action == "Use"
+expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 10/40").reason == "You have 10. Use them on white gear you'd wear."
+expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Desert Rune\n--------\nMartial Weapon: Adds 4 to 6 Fire Damage\nArmour: +10% to Fire Resistance").reason == "Armour: +10% to Fire Resistance. It can't be taken back out, so use it on gear you'll keep."
+expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Robust Rune\n--------\nAll Equipment: +6 to Strength").action == "Stash"
+expect {
+	magic_wand = Item.parse("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage")
+	magic_wand.map_ok(|item| ["Orb of Augmentation", "Regal Orb"].map(|orb| Verdict.craft(item, orb, test_profile).action)) == Ok(["Use it", "Save it"])
 }
 expect verdict_for("Item Class: Jewels\nRarity: Magic\nEmerald").action == "Keep"

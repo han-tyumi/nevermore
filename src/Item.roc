@@ -12,7 +12,12 @@ Item := {
 	has_socket : Bool,
 	is_identified : Bool,
 	stats : List({ pattern : Str, value : Dec }),
+	rune_effects : List({ gear : Str, stat : Str }),
 }.{
+	## Splits a line such as "+12% to Fire Resistance" into its pattern and number.
+	stat_of : Str -> { pattern : Str, value : Dec }
+	stat_of = |line| to_stat(line)
+
 	parse : Str -> Try(Item, [NotAnItem])
 	parse = |text| {
 		sections = split_sections(text)
@@ -36,9 +41,30 @@ Item := {
 			has_socket: property(lines, "Sockets").is_ok(),
 			is_identified: !(lines.contains("Unidentified")),
 			stats: lines.drop_if(|line| is_property(line) or is_note(line)).map(to_stat),
+			rune_effects: if (name.ends_with(" Rune")) sections.join_map(rune_effects) else [],
 		})
 	}
 }
+
+## Finds what a rune does to each kind of gear, such as "Armour: +10% to Fire Resistance".
+## A long effect carries on over the next line.
+rune_effects : List(Str) -> List({ gear : Str, stat : Str })
+rune_effects = |lines|
+	lines.fold(
+		[],
+		|effects, line|
+			match line.split_first(": ") {
+				Ok({ before, after }) if rune_gear.any(|gear| gear.caseless_ascii_equals(before)) => effects.append({ gear: before, stat: after })
+				_ =>
+					match effects.last() {
+						Ok(effect) => effects.drop_last(1).append({ ..effect, stat: "${effect.stat} ${line}" })
+						Err(_) => effects
+					}
+			},
+	)
+
+rune_gear : List(Str)
+rune_gear = ["All Equipment", "Armour", "Martial Weapon", "Wand or Staff"]
 
 split_sections : Str -> List(List(Str))
 split_sections = |text|
@@ -160,6 +186,7 @@ expect Item.parse(wand).map_ok(|item| item.level_needed) == Ok(12)
 expect Item.parse(wand).map_ok(|item| item.quality) == Ok(8)
 expect Item.parse(wand).map_ok(|item| item.has_socket) == Ok(True)
 expect Item.parse("hello").is_err()
+expect rune_effects(["Stack Size: 2/10", "Wand Or Staff: Gain 12% of Damage As Extra Lightning", "Damage", "All Equipment: +6 to Strength"]) == [{ gear: "Wand Or Staff", stat: "Gain 12% of Damage As Extra Lightning Damage" }, { gear: "All Equipment", stat: "+6 to Strength" }]
 expect to_stat("35(25-40)% increased Spell Damage") == { pattern: "#% increased Spell Damage", value: 35 }
 expect to_stat("Adds 2 to 6 Physical Damage") == { pattern: "Adds # to # Physical Damage", value: 4 }
 expect to_stat("+12.5% to Fire Resistance (implicit)") == { pattern: "+#% to Fire Resistance", value: 12.5 }

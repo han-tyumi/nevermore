@@ -1,6 +1,7 @@
 ## The calls the Zig host provides. Apps use `Overlay` instead.
 Host := [].{
 	close! : {} => {}
+	colors_in! : { left : U32, top : U32, right : U32, bottom : U32, columns : U32, rows : U32 } => List(U32)
 	copy_from! : Str => Try(Str, [NotInFront, NothingCopied])
 	last_line_with! : { path : Str, text : Str } => Try(Str, [NotFound])
 	load! : {} => Str
@@ -8,8 +9,9 @@ Host := [].{
 	next_shortcut! : {} => Try(U32, [Closed])
 	open! : Str => {}
 	program_folder! : Str => Try(Str, [NotRunning])
+	read_area! : { left : U32, top : U32, right : U32, bottom : U32 } => List({ text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32 })
+	read_screen! : Str => Try({ width : U32, lines : List({ text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32 }) }, [NotInFront, Unreadable])
 	register_shortcut! : { id : U32, modifiers : U32, key : U32 } => Bool
 	save! : Str => {}
 	show_card! : { lines : List({ text : Str, color : U32, size : U32, bold : Bool }), background : U32, border : U32, seconds : U32 } => {}
-	watch_buttons! : { id : U32, buttons : U32, hold : Bool } => {}
 }

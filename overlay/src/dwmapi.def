@@ -1,3 +1,4 @@
 LIBRARY dwmapi.dll
 EXPORTS
+    DwmFlush
     DwmSetWindowAttribute

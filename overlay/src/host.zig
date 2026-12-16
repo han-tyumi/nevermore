@@ -2,9 +2,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const abi = @import("roc_platform_abi.zig");
-const controller = @import("controller_windows.zig");
 const files = @import("files.zig");
 const programs = @import("programs_windows.zig");
+const screen = @import("screen_windows.zig");
 const window = @import("window_windows.zig");
 
 pub const std_options: std.Options = .{ .allow_stack_tracing = false };
@@ -17,6 +17,7 @@ const allocator = if (checks_for_leaks) debug_allocator.allocator() else std.hea
 var roc_env: abi.RocEnv = undefined;
 var roc_host: abi.RocHost = undefined;
 var state_path: []u8 = &.{};
+var last_picture: ?screen.Picture = null;
 
 fn currentIo() std.Io {
     return std.Io.Threaded.global_single_threaded.io();
@@ -49,6 +50,69 @@ fn copyFrom(title: abi.RocStr) callconv(.c) abi.HostCopy_fromResult {
         result.tag = .Err;
     }
     return result;
+}
+
+fn readScreen(title: abi.RocStr) callconv(.c) abi.HostRead_screenResult {
+    defer title.decref(&roc_host);
+    var result = std.mem.zeroes(abi.HostRead_screenResult);
+    if (linesOnScreen(title.asSlice())) |lines| {
+        result.payload = .{ .ok = .{ .lines = handOverLines(lines), .width = @intCast(last_picture.?.width) } };
+        result.tag = .Ok;
+    } else |problem| {
+        result.payload = .{ .err = if (problem == error.NotInFront) .not_in_front else .unreadable };
+        result.tag = .Err;
+    }
+    return result;
+}
+
+/// Reads part of the picture `readScreen` took.
+fn readArea(area: abi.HostRead_areaArgs) callconv(.c) abi.RocList(abi.HostRead_screenOkLines) {
+    const picture = last_picture orelse return handOverLines(&.{});
+    const lines = picture.readArea(allocator, .{ .left = area.left, .top = area.top, .right = area.right, .bottom = area.bottom }) catch return handOverLines(&.{});
+    return handOverLines(lines);
+}
+
+/// Averages colours in the picture `readScreen` took.
+fn colorsIn(grid: abi.HostColors_inArgs) callconv(.c) abi.RocListWith(u32, false) {
+    const Colors = abi.RocListWith(u32, false);
+    const picture = last_picture orelse return Colors.allocate(0, &roc_host);
+    const area: screen.Area = .{ .left = grid.left, .top = grid.top, .right = grid.right, .bottom = grid.bottom };
+    const colors = picture.colorsIn(allocator, area, grid.columns, grid.rows) catch return Colors.allocate(0, &roc_host);
+    defer allocator.free(colors);
+    const roc_colors = Colors.allocate(colors.len, &roc_host);
+    if (roc_colors.elements_ptr) |elements| @memcpy(elements[0..colors.len], colors);
+    return roc_colors;
+}
+
+/// Gives Roc its own copy of some lines, and frees the originals.
+fn handOverLines(lines: []screen.Line) abi.RocList(abi.HostRead_screenOkLines) {
+    defer screen.freeLines(allocator, lines);
+    const roc_lines = abi.RocList(abi.HostRead_screenOkLines).allocate(lines.len, &roc_host);
+    const elements = roc_lines.elements_ptr orelse return roc_lines;
+    for (elements[0..lines.len], lines) |*element, line| {
+        element.* = .{
+            .text = abi.RocStr.fromSlice(line.text, &roc_host),
+            .left = line.left,
+            .top = line.top,
+            .right = line.right,
+            .bottom = line.bottom,
+            .color = line.color,
+        };
+    }
+    return roc_lines;
+}
+
+fn linesOnScreen(title: []const u8) ![]screen.Line {
+    const front = try programs.frontWindow(allocator, title);
+    window.hide();
+    forgetPicture();
+    last_picture = try screen.Picture.of(front);
+    return last_picture.?.read(allocator);
+}
+
+fn forgetPicture() void {
+    if (last_picture) |picture| picture.free();
+    last_picture = null;
 }
 
 fn programFolder(title: abi.RocStr) callconv(.c) abi.HostProgram_folderResult {
@@ -96,12 +160,9 @@ fn registerShortcut(shortcut: abi.HostRegister_shortcutArgs) callconv(.c) bool {
     return window.registerShortcut(shortcut.id, shortcut.modifiers, shortcut.key);
 }
 
-fn watchButtons(combination: abi.HostWatch_buttonsArgs) callconv(.c) void {
-    controller.add(.{ .id = combination.id, .buttons = combination.buttons, .hold = combination.hold });
-    window.startPolling();
-}
-
 fn nextShortcut() callconv(.c) abi.HostNext_shortcutResult {
+    // The picture is large, and only needed while handling the shortcut that took it.
+    forgetPicture();
     var result = std.mem.zeroes(abi.HostNext_shortcutResult);
     if (window.nextShortcut()) |id| {
         result.payload = .{ .ok = id };
@@ -150,16 +211,18 @@ comptime {
     for (.{
         .{ &close, "overlay_close" },
         .{ &log, "overlay_log" },
+        .{ &colorsIn, "overlay_colors_in" },
         .{ &copyFrom, "overlay_copy_from" },
         .{ &programFolder, "overlay_program_folder" },
         .{ &lastLineWith, "overlay_last_line_with" },
         .{ &load, "overlay_load" },
         .{ &save, "overlay_save" },
         .{ &open, "overlay_open" },
+        .{ &readArea, "overlay_read_area" },
+        .{ &readScreen, "overlay_read_screen" },
         .{ &registerShortcut, "overlay_register_shortcut" },
         .{ &nextShortcut, "overlay_next_shortcut" },
         .{ &showCard, "overlay_show_card" },
-        .{ &watchButtons, "overlay_watch_buttons" },
         .{ &rocAlloc, "roc_alloc" },
         .{ &rocDealloc, "roc_dealloc" },
         .{ &rocRealloc, "roc_realloc" },

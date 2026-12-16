@@ -26,8 +26,8 @@ const shared_windows_libraries = [_][]const u8{
     "user32",
 };
 
-/// Windows libraries the overlay draws with, which the shared link inputs don't include.
-const extra_windows_libraries = [_][]const u8{ "gdi32", "dwmapi", "xinput1_4" };
+/// Windows libraries the overlay uses to draw and to read text, which the shared link inputs don't include.
+const extra_windows_libraries = [_][]const u8{ "gdi32", "dwmapi", "combase" };
 
 pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});

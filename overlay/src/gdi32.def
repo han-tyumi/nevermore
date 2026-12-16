@@ -1,8 +1,14 @@
 LIBRARY gdi32.dll
 EXPORTS
-    CreateSolidBrush
+    CreateCompatibleDC
+    CreateDIBSection
     CreateFontW
-    SelectObject
+    CreateSolidBrush
+    DeleteDC
     DeleteObject
-    SetTextColor
+    GdiFlush
+    SelectObject
     SetBkMode
+    SetStretchBltMode
+    SetTextColor
+    StretchBlt

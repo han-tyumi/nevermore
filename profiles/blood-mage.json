@@ -22,6 +22,11 @@
     { "stat": "#% more Spell Damage", "weight": 0.8 },
     { "stat": "#% increased Spell Damage", "weight": 0.5 },
     { "stat": "#% increased Spell Physical Damage", "weight": 0.5 },
+    { "stat": "Gain #% of Damage as Extra Physical Damage", "weight": 0.8 },
+    { "stat": "Gain #% of Damage as Extra Fire Damage", "weight": 0.8 },
+    { "stat": "Gain #% of Damage as Extra Cold Damage", "weight": 0.8 },
+    { "stat": "Gain #% of Damage as Extra Lightning Damage", "weight": 0.8 },
+    { "stat": "Gain #% of Damage as Extra Chaos Damage", "weight": 0.8 },
     { "stat": "#% increased Critical Hit Chance for Spells", "weight": 0.3 },
     { "stat": "#% increased Critical Hit Chance", "weight": 0.3 },
     { "stat": "#% increased Cast Speed", "weight": 1 },
@@ -38,5 +43,19 @@
     { "stat": "+#% to Chaos Resistance", "weight": 0.5 },
     { "stat": "+#% to all Elemental Resistances", "weight": 2 },
     { "stat": "+# to Spirit", "weight": 0.7 }
+  ],
+  "skills": [
+    "Bone Blast",
+    "Unearth",
+    "Contagion",
+    "Bone Cage",
+    "Ravenous Swarm",
+    "Bonestorm",
+    "Skeletal Warrior",
+    "Exsanguinate",
+    "Wolf Pack",
+    "Blasphemy",
+    "Temporal Chains",
+    "Sigil of Power"
   ]
 }

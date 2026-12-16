@@ -4,13 +4,17 @@ import Verdict
 ## The worn items, kept as the text the game copied.
 Worn := [].{
 
+	## Whether an item is one of the worn ones, however each was read.
+	holds : List(Str), Item, Verdict.Profile -> Bool
+	holds = |worn, item, profile| worn.any(|text| is_same_item(text, item, profile))
+
 	## Adds an item, taking off whatever it replaces.
 	wear : List(Str), Str, Verdict.Profile -> List(Str)
 	wear = |worn, text, profile|
 		match Item.parse(text) {
 			Err(NotAnItem) => worn
 			Ok(item) => {
-				others = worn.drop_if(|worn_text| worn_text == text)
+				others = worn.drop_if(|worn_text| is_same_item(worn_text, item, profile))
 				replaced = replaced_by(others, item, profile)
 				others.drop_if(|worn_text| replaced.contains(worn_text)).append(text)
 			}
@@ -20,6 +24,14 @@ Worn := [].{
 	score_to_beat : List(Str), Item, Verdict.Profile -> Dec
 	score_to_beat = |worn, item, profile| replaced_by(worn, item, profile).map(|text| score_of(text, profile)).sum()
 }
+
+## Copied text has more detail than the screen, so this compares what both have.
+is_same_item : Str, Item, Verdict.Profile -> Bool
+is_same_item = |text, item, profile|
+	match Item.parse(text) {
+		Ok(other) => other.class == item.class and other.name.caseless_ascii_equals(item.name) and Verdict.score(other, profile) == Verdict.score(item, profile)
+		Err(NotAnItem) => False
+	}
 
 ## A staff takes both hands. Rings have two slots, so a new one replaces the weaker.
 replaced_by : List(Str), Item, Verdict.Profile -> List(Str)
@@ -54,6 +66,7 @@ test_profile = {
 	slots: [],
 	energy_shield_weight: 0,
 	weights: [{ stat: "+# to maximum Life", weight: 1 }],
+	skills: [],
 }
 
 test_item : Str, Str -> Str
@@ -77,6 +90,7 @@ expect Worn.wear([ring("5"), ring("9")], ring("5"), test_profile) == [ring("9"),
 expect Worn.wear([wand], "hello", test_profile) == [wand]
 expect Worn.wear([wand, focus, ring("5")], staff, test_profile) == [ring("5"), staff]
 expect Worn.wear([staff], wand, test_profile) == [wand]
+expect Worn.wear([ring("5"), wand], "Item Class: Rings\nRarity: Magic\nThing\n--------\n5 to Maximum Life", test_profile).len() == 2
 expect to_beat([ring("9"), ring("5"), wand], ring("50")) == Ok(5)
 expect to_beat([ring("9"), wand], ring("50")) == Ok(0)
 expect to_beat([wand, focus, ring("5")], staff) == Ok(7)

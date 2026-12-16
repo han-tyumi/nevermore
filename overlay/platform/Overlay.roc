@@ -10,8 +10,8 @@ Overlay := [].{
 
 	Card : { lines : List(Line), background : U32, border : U32, seconds : U32 }
 
-	## Makes a model, then waits for shortcuts such as "Ctrl+Alt+D" or, on a controller, "R2+R3" and
-	## "Hold R2+R3", passing each one's message to `update!`.
+	## Makes a model, then waits for shortcuts such as "Ctrl+Alt+D", passing each one's
+	## message to `update!`.
 	## Returns once the overlay's window is closed.
 	run! : { title : Str, shortcuts : List({ keys : Str, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [ShortcutUnavailable(Str)])
 	run! = |{ title, shortcuts, init!, update! }| {
@@ -19,12 +19,11 @@ Overlay := [].{
 
 		var $id = 0
 		for shortcut in shortcuts {
-			match parse_shortcut(shortcut.keys) {
-				Ok(Keys({ modifiers, key })) =>
+			match parse_keys(shortcut.keys) {
+				Ok({ modifiers, key }) =>
 					if !(Host.register_shortcut!({ id: $id, modifiers, key })) {
 						return Err(ShortcutUnavailable(shortcut.keys))
 					}
-				Ok(Buttons({ buttons, hold })) => Host.watch_buttons!({ id: $id, buttons, hold })
 				Err(_) => {
 					return Err(ShortcutUnavailable(shortcut.keys))
 				}
@@ -58,6 +57,25 @@ Overlay := [].{
 	copy_from! : Str => Try(Str, [NotInFront, NothingCopied])
 	copy_from! = |window_title| Host.copy_from!(window_title)
 
+	## Text found on screen. Positions are measured as if the window were 3200 pixels tall, and the
+	## colour is written as 0xRRGGBB.
+	ScreenLine : { text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32 }
+
+	## Reads the text showing in the window with this title, without touching it.
+	read_screen! : Str => Try({ width : U32, lines : List(ScreenLine) }, [NotInFront, Unreadable])
+	read_screen! = |window_title| Host.read_screen!(window_title)
+
+	ScreenArea : { left : U32, top : U32, right : U32, bottom : U32 }
+
+	## Looks again at part of what `read_screen!` just saw, which finds short words it missed.
+	read_area! : ScreenArea => List(ScreenLine)
+	read_area! = |area| Host.read_area!(area)
+
+	## Splits part of what `read_screen!` just saw into a grid, and averages the colour of each
+	## cell. It goes along each row in turn.
+	colors_in! : ScreenArea, { columns : U32, rows : U32 } => List(U32)
+	colors_in! = |{ left, top, right, bottom }, { columns, rows }| Host.colors_in!({ left, top, right, bottom, columns, rows })
+
 	## The folder of the program that owns the window with this title.
 	program_folder! : Str => Try(Str, [NotRunning])
 	program_folder! = |window_title| Host.program_folder!(window_title)
@@ -79,36 +97,6 @@ Overlay := [].{
 
 	log! : Str => {}
 	log! = |message| Host.log!(message)
-}
-
-parse_shortcut : Str -> Try([Keys({ modifiers : U32, key : U32 }), Buttons({ buttons : U32, hold : Bool })], [UnknownKeys])
-parse_shortcut = |keys|
-	match parse_buttons(keys.drop_prefix("Hold ")) {
-		Ok(buttons) => Ok(Buttons({ buttons, hold: keys.starts_with("Hold ") }))
-		Err(_) => parse_keys(keys).map_ok(|parsed| Keys(parsed))
-	}
-
-## The button numbers are the ones XInput uses, plus two for the triggers.
-parse_buttons : Str -> Try(U32, [UnknownKeys])
-parse_buttons = |keys| {
-	var $buttons = 0
-	for part in keys.split_on("+") {
-		number = match part {
-			"Menu" => 0x10
-			"View" => 0x20
-			"L3" => 0x40
-			"R3" => 0x80
-			"L1" => 0x100
-			"R1" => 0x200
-			"L2" => 0x10000
-			"R2" => 0x20000
-			_ => {
-				return Err(UnknownKeys)
-			}
-		}
-		$buttons = $buttons + number
-	}
-	Ok($buttons)
 }
 
 ## The modifier numbers are the ones Windows uses, and letters and digits are their own key codes.
@@ -154,7 +142,4 @@ parse_keys = |keys| {
 expect parse_keys("Ctrl+Alt+D") == Ok({ modifiers: 3, key: 68 })
 expect parse_keys("Ctrl+Wheel") == Err(UnknownKeys)
 expect parse_keys("Ctrl") == Err(UnknownKeys)
-expect parse_shortcut("Hold R2+R3") == Ok(Buttons({ buttons: 0x20080, hold: True }))
-expect parse_shortcut("L3+R3") == Ok(Buttons({ buttons: 0xC0, hold: False }))
-expect parse_shortcut("Ctrl+Alt+D") == Ok(Keys({ modifiers: 3, key: 68 }))
-expect parse_shortcut("F13") == Ok(Keys({ modifiers: 0, key: 0x7C }))
+expect parse_keys("F13") == Ok({ modifiers: 0, key: 0x7C })

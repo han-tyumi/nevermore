@@ -1,6 +1,5 @@
 //! The card's window on Windows: on top, see-through to clicks, and never focused.
 const std = @import("std");
-const controller = @import("controller_windows.zig");
 
 const Handle = ?*anyopaque;
 const Point = extern struct { x: i32, y: i32 };
@@ -61,6 +60,7 @@ extern "gdi32" fn SelectObject(Handle, Handle) callconv(.winapi) Handle;
 extern "gdi32" fn DeleteObject(Handle) callconv(.winapi) i32;
 extern "gdi32" fn SetTextColor(Handle, u32) callconv(.winapi) u32;
 extern "gdi32" fn SetBkMode(Handle, i32) callconv(.winapi) i32;
+extern "dwmapi" fn DwmFlush() callconv(.winapi) i32;
 extern "dwmapi" fn DwmSetWindowAttribute(Handle, u32, *const anyopaque, u32) callconv(.winapi) i32;
 
 const layered = 0x80000;
@@ -80,8 +80,6 @@ const draw_wrapped = 0x10 | 0x800;
 const draw_measure_only = 0x400;
 
 const hide_timer = 1;
-const controller_timer = 2;
-const controller_poll_milliseconds = 30;
 const opacity = 238;
 const width = 340;
 const margin = 24;
@@ -134,8 +132,11 @@ pub fn registerShortcut(id: u32, modifiers: u32, key: u32) bool {
     return RegisterHotKey(handle, @intCast(id), modifiers | no_repeat, key) != 0;
 }
 
-pub fn startPolling() void {
-    _ = SetTimer(handle, controller_timer, controller_poll_milliseconds, null);
+/// Takes the card off the screen at once, so it can't cover what's being read.
+pub fn hide() void {
+    _ = KillTimer(handle, hide_timer);
+    _ = ShowWindow(handle, 0);
+    _ = DwmFlush();
 }
 
 /// Waits for a shortcut, keeping the card drawn and hiding it on time. Null means the window closed.
@@ -143,10 +144,6 @@ pub fn nextShortcut() ?u32 {
     var message: Message = undefined;
     while (GetMessageW(&message, null, 0, 0) > 0) {
         if (message.id == wm_hotkey) return @intCast(message.w);
-        if (message.id == wm_timer and message.w == controller_timer) {
-            if (controller.poll()) |id| return id;
-            continue;
-        }
         _ = DispatchMessageW(&message);
     }
     return null;
@@ -215,8 +212,7 @@ fn handleMessage(window: Handle, message: u32, w: usize, l: isize) callconv(.win
         },
         wm_erase_background => return 1,
         wm_timer => {
-            _ = KillTimer(window, hide_timer);
-            _ = ShowWindow(window, 0);
+            hide();
             return 0;
         },
         wm_close => {

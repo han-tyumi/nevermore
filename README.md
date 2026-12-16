@@ -2,18 +2,26 @@
 
 A small overlay for Path of Exile 2, written in [Roc](https://www.roc-lang.org). Point
 at an item, press a shortcut, and it tells you what to do with it: wear, keep,
-identify, stash, salvage, disenchant or sell.
+identify, stash, salvage, disenchant or sell. It also knows common orbs, runes and gems,
+and says whether to use or save the orb you pick in the crafting menu.
 
 It's an early test, and it only runs on Windows.
 
-| Keyboard | Controller | What it does |
-| --- | --- | --- |
-| Ctrl+Alt+D | R2 + click R3 | Judge the item, or count a stack of orbs |
-| Ctrl+Alt+W | R2 + hold R3 | Remember the item as one you're wearing |
-| Ctrl+Alt+Q | | Quit |
+| Shortcut | What it does |
+| --- | --- |
+| F13 or F14 | Look at the screen: judge the item, count a stack of orbs, and catch up with your gear |
+| Ctrl+Alt+D | Judge the item by copying it |
+| Ctrl+Alt+W | Copy the item and remember it as one you're wearing |
+| Ctrl+Alt+Q | Quit |
 
-Each press sends the game one Ctrl+C to copy the item, and reads your level from the game's
-log. It does nothing to the game on its own, and never reads its memory.
+F13 and F14 are for a controller's back buttons, which can usually be set to act as those keys.
+Open your inventory, point at something you're wearing, and press one to have it remembered.
+When your gear looks different from last time, the card lists what to point at. With nothing
+pointed at, it shows your level, free bag squares and orbs.
+
+F13 and F14 only read the screen, once per press. The copy shortcuts send the game one Ctrl+C,
+which doesn't work in the stash on a controller. Your level comes from the game's log. It does
+nothing to the game on its own, and never reads its memory.
 
 ## Build
 
@@ -21,7 +29,7 @@ With [mise](https://mise.jdx.dev), run `mise install` and `mise run build`, then
 `nevermore.exe`. `mise run test` runs the tests.
 
 - `src/` reads an item, scores it and picks the verdict.
-- `profiles/` says which items a build can use and what each stat is worth.
+- `profiles/` says which items and skills a build uses, and what each stat is worth.
 - `overlay/` shows the card. It's a Roc platform with a [Zig](https://ziglang.org) host,
   based on [roc-platform-template-zig](https://github.com/lukewilliamboswell/roc-platform-template-zig).
 
