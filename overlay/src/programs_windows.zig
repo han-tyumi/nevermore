@@ -25,17 +25,22 @@ pub fn frontWindow(allocator: Allocator, title: []const u8) !win32.HWND {
     return front;
 }
 
-/// The shortcut's own keys are usually still held, so Alt is lifted around the press and put
-/// back. Without them the keys stay down long enough to be noticed.
+/// The shortcut's own keys are usually still held. Alt and Shift would change what's copied, so
+/// they're lifted, and put back if Ctrl is held too. Without Ctrl, the keys stay down long enough to
+/// be noticed, and whatever was lifted could be let go in that time, so it stays up.
 fn pressCopy() void {
+    const in_the_way = [_]win32.VIRTUAL_KEY{ win32.VK_MENU, win32.VK_SHIFT };
+    const are_held = [_]bool{ isHeld(win32.VK_MENU), isHeld(win32.VK_SHIFT) };
+    var buffer: [6]win32.INPUT = undefined;
+    var inputs: std.ArrayList(win32.INPUT) = .initBuffer(&buffer);
+    for (in_the_way, are_held) |key, is_held| if (is_held) inputs.appendAssumeCapacity(keyInput(key, .up));
     if (isHeld(win32.VK_CONTROL)) {
-        if (isHeld(win32.VK_MENU)) {
-            send(&.{ keyInput(win32.VK_MENU, .up), keyInput(win32.VK_C, .down), keyInput(win32.VK_C, .up), keyInput(win32.VK_MENU, .down) });
-        } else {
-            send(&.{ keyInput(win32.VK_C, .down), keyInput(win32.VK_C, .up) });
-        }
+        inputs.appendSliceAssumeCapacity(&.{ keyInput(win32.VK_C, .down), keyInput(win32.VK_C, .up) });
+        for (in_the_way, are_held) |key, is_held| if (is_held) inputs.appendAssumeCapacity(keyInput(key, .down));
+        send(inputs.items);
     } else {
-        send(&.{ keyInput(win32.VK_CONTROL, .down), keyInput(win32.VK_C, .down) });
+        inputs.appendSliceAssumeCapacity(&.{ keyInput(win32.VK_CONTROL, .down), keyInput(win32.VK_C, .down) });
+        send(inputs.items);
         win32.Sleep(50);
         send(&.{ keyInput(win32.VK_C, .up), keyInput(win32.VK_CONTROL, .up) });
     }
