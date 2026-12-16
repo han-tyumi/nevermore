@@ -1,42 +1,11 @@
 //! Reads the text shown in a window, with the text recognition built into Windows.
 const std = @import("std");
+const win32 = @import("win32").everything;
 const Rect = @import("window_windows.zig").Rect;
 
 const Allocator = std.mem.Allocator;
-const Handle = ?*anyopaque;
 const Object = *anyopaque;
-const Point = extern struct { x: i32, y: i32 };
 const Box = extern struct { left: f32, top: f32, width: f32, height: f32 };
-const Guid = extern struct { first: u32, second: u16, third: u16, rest: [8]u8 };
-
-/// Negative heights store the picture from top to bottom.
-const BitmapInfo = extern struct {
-    size: u32 = 40,
-    width: i32,
-    height: i32,
-    planes: u16 = 1,
-    bits: u16 = 32,
-    unused: [7]u32 = @splat(0),
-};
-
-extern "user32" fn ClientToScreen(Handle, *Point) callconv(.winapi) i32;
-extern "user32" fn GetClientRect(Handle, *Rect) callconv(.winapi) i32;
-extern "user32" fn GetDC(Handle) callconv(.winapi) Handle;
-extern "user32" fn ReleaseDC(Handle, Handle) callconv(.winapi) i32;
-extern "gdi32" fn CreateCompatibleDC(Handle) callconv(.winapi) Handle;
-extern "gdi32" fn CreateDIBSection(Handle, *const BitmapInfo, u32, *?[*]const [4]u8, Handle, u32) callconv(.winapi) Handle;
-extern "gdi32" fn DeleteDC(Handle) callconv(.winapi) i32;
-extern "gdi32" fn DeleteObject(Handle) callconv(.winapi) i32;
-extern "gdi32" fn GdiFlush() callconv(.winapi) i32;
-extern "gdi32" fn SelectObject(Handle, Handle) callconv(.winapi) Handle;
-extern "gdi32" fn SetStretchBltMode(Handle, i32) callconv(.winapi) i32;
-extern "gdi32" fn StretchBlt(Handle, i32, i32, i32, i32, Handle, i32, i32, i32, i32, u32) callconv(.winapi) i32;
-extern "kernel32" fn Sleep(u32) callconv(.winapi) void;
-extern "combase" fn RoInitialize(u32) callconv(.winapi) i32;
-extern "combase" fn RoGetActivationFactory(Handle, *const Guid, *Handle) callconv(.winapi) i32;
-extern "combase" fn WindowsCreateString([*]const u16, u32, *Handle) callconv(.winapi) i32;
-extern "combase" fn WindowsDeleteString(Handle) callconv(.winapi) i32;
-extern "combase" fn WindowsGetStringRawBuffer(Handle, *u32) callconv(.winapi) ?[*]const u16;
 
 pub const Area = struct { left: u32, top: u32, right: u32, bottom: u32 };
 pub const Line = struct { text: []u8, left: u32, top: u32, right: u32, bottom: u32, color: u32 };
@@ -53,45 +22,52 @@ const longest_wait_milliseconds = 5000;
 
 /// A copy of what a window showed, enlarged for reading.
 pub const Picture = struct {
-    canvas: Handle,
-    bitmap: Handle,
-    previous: Handle,
+    canvas: win32.HDC,
+    bitmap: win32.HGDIOBJ,
+    previous: ?win32.HGDIOBJ,
     pixels: []const [4]u8,
     width: usize,
 
     /// Where it was on the screen.
     source: Rect,
 
-    pub fn of(window: Handle) !Picture {
+    pub fn of(window: win32.HWND) !Picture {
         var area: Rect = undefined;
-        var corner: Point = .{ .x = 0, .y = 0 };
-        if (GetClientRect(window, &area) == 0 or ClientToScreen(window, &corner) == 0) return error.WindowGone;
-        const screen = GetDC(null);
-        defer _ = ReleaseDC(null, screen);
+        var corner: win32.POINT = .{ .x = 0, .y = 0 };
+        if (win32.GetClientRect(window, &area) == 0 or win32.ClientToScreen(window, &corner) == 0) return error.WindowGone;
+        const screen = win32.GetDC(null);
+        defer _ = win32.ReleaseDC(null, screen);
         return copy(screen, .{ .left = corner.x, .top = corner.y, .right = corner.x + area.right, .bottom = corner.y + area.bottom });
     }
 
-    fn copy(source: Handle, area: Rect) !Picture {
+    fn copy(source: ?win32.HDC, area: Rect) !Picture {
         const source_width = area.right - area.left;
         const source_height = area.bottom - area.top;
         if (source_width <= 0 or source_height <= 0) return error.NothingToRead;
         const width: i32 = @min(largest_width, @divTrunc(source_width * read_height, source_height));
         const height: i32 = @divTrunc(source_height * width, source_width);
 
-        const canvas = CreateCompatibleDC(source) orelse return error.OutOfMemory;
-        errdefer _ = DeleteDC(canvas);
-        var pixels: ?[*]const [4]u8 = null;
-        const bitmap = CreateDIBSection(canvas, &.{ .width = width, .height = -height }, 0, &pixels, null, 0) orelse return error.OutOfMemory;
-        errdefer _ = DeleteObject(bitmap);
-        const previous = SelectObject(canvas, bitmap);
-        errdefer _ = SelectObject(canvas, previous);
+        const canvas = win32.CreateCompatibleDC(source);
+        errdefer _ = win32.DeleteDC(canvas);
+        var info = std.mem.zeroes(win32.BITMAPINFO);
+        info.bmiHeader.biSize = @sizeOf(win32.BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = width;
 
-        const smooth = 4;
-        const copy_pixels = 0x00CC0020;
-        _ = SetStretchBltMode(canvas, smooth);
-        if (StretchBlt(canvas, 0, 0, width, height, source, area.left, area.top, source_width, source_height, copy_pixels) == 0) return error.CaptureFailed;
-        _ = GdiFlush();
-        return .{ .canvas = canvas, .bitmap = bitmap, .previous = previous, .pixels = pixels.?[0..@intCast(width * height)], .width = @intCast(width), .source = area };
+        // A negative height stores the picture from top to bottom.
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        var memory: ?*anyopaque = null;
+        const bitmap = win32.CreateDIBSection(canvas, &info, win32.DIB_RGB_COLORS, &memory, null, 0) orelse return error.OutOfMemory;
+        errdefer _ = win32.DeleteObject(bitmap);
+        const previous = win32.SelectObject(canvas, bitmap);
+        errdefer _ = win32.SelectObject(canvas, previous);
+
+        _ = win32.SetStretchBltMode(canvas, win32.HALFTONE);
+        if (win32.StretchBlt(canvas, 0, 0, width, height, source, area.left, area.top, source_width, source_height, win32.SRCCOPY) == 0) return error.CaptureFailed;
+        _ = win32.GdiFlush();
+        const pixels: [*]const [4]u8 = @ptrCast(memory.?);
+        return .{ .canvas = canvas, .bitmap = bitmap, .previous = previous, .pixels = pixels[0..@intCast(width * height)], .width = @intCast(width), .source = area };
     }
 
     /// Finds part of the picture on the screen it was taken from.
@@ -108,9 +84,9 @@ pub const Picture = struct {
     }
 
     pub fn free(picture: Picture) void {
-        _ = SelectObject(picture.canvas, picture.previous);
-        _ = DeleteObject(picture.bitmap);
-        _ = DeleteDC(picture.canvas);
+        _ = win32.SelectObject(picture.canvas, picture.previous);
+        _ = win32.DeleteObject(picture.bitmap);
+        _ = win32.DeleteDC(picture.canvas);
     }
 
     pub fn read(picture: Picture, allocator: Allocator) ![]Line {
@@ -205,14 +181,16 @@ fn darkOnLight(pixel: [4]u8) u8 {
     return @intCast(255 - @min(255, @as(u32, brightness(pixel) -| dimmest_text) * 255 / range));
 }
 
-const OneObject = *const fn (Object, *Handle) callconv(.winapi) i32;
-const ObjectToObject = *const fn (Object, Object, *Handle) callconv(.winapi) i32;
-const OneNumber = *const fn (Object, *u32) callconv(.winapi) i32;
-const NumberToObject = *const fn (Object, u32, *Handle) callconv(.winapi) i32;
-const OneBox = *const fn (Object, *Box) callconv(.winapi) i32;
-const BytesToObject = *const fn (Object, u32, [*]const u8, *Handle) callconv(.winapi) i32;
-const BufferToBitmap = *const fn (Object, Object, i32, i32, i32, *Handle) callconv(.winapi) i32;
-const QueryObject = *const fn (Object, *const Guid, *Handle) callconv(.winapi) i32;
+const HRESULT = @import("win32").zig.HRESULT;
+const OneObject = *const fn (Object, *?Object) callconv(.winapi) HRESULT;
+const OneString = *const fn (Object, *?win32.HSTRING) callconv(.winapi) HRESULT;
+const ObjectToObject = *const fn (Object, Object, *?Object) callconv(.winapi) HRESULT;
+const OneNumber = *const fn (Object, *u32) callconv(.winapi) HRESULT;
+const NumberToObject = *const fn (Object, u32, *?Object) callconv(.winapi) HRESULT;
+const OneBox = *const fn (Object, *Box) callconv(.winapi) HRESULT;
+const BytesToObject = *const fn (Object, u32, [*]const u8, *?Object) callconv(.winapi) HRESULT;
+const BufferToBitmap = *const fn (Object, Object, i32, i32, i32, *?Object) callconv(.winapi) HRESULT;
+const QueryObject = *const fn (Object, *const win32.Guid, *?Object) callconv(.winapi) HRESULT;
 const Release = *const fn (Object) callconv(.winapi) u32;
 
 /// Where each method sits in its interface's table, as Windows' metadata lists them.
@@ -234,17 +212,16 @@ const slot = struct {
 };
 
 fn recognize(allocator: Allocator, shades: []const u8, picture: Picture, area: Area) ![]Line {
-    const many_threads = 1;
-    _ = RoInitialize(many_threads);
+    _ = win32.RoInitialize(win32.RO_INIT_MULTITHREADED);
 
-    const buffers = try factory("Windows.Security.Cryptography.CryptographicBuffer", guid("320b7e22-3cb0-4cdf-8663-1d28910065eb"));
+    const buffers = try factory("Windows.Security.Cryptography.CryptographicBuffer", .initString("320b7e22-3cb0-4cdf-8663-1d28910065eb"));
     defer release(buffers);
-    const bitmaps = try factory("Windows.Graphics.Imaging.SoftwareBitmap", guid("df0385db-672f-4a9d-806e-c2442f343e86"));
+    const bitmaps = try factory("Windows.Graphics.Imaging.SoftwareBitmap", .initString("df0385db-672f-4a9d-806e-c2442f343e86"));
     defer release(bitmaps);
-    const engines = try factory("Windows.Media.Ocr.OcrEngine", guid("5bffa85a-3384-3540-9940-699120d428a8"));
+    const engines = try factory("Windows.Media.Ocr.OcrEngine", .initString("5bffa85a-3384-3540-9940-699120d428a8"));
     defer release(engines);
 
-    var made: Handle = null;
+    var made: ?Object = null;
     const buffer = try given(method(buffers, slot.buffer_from_bytes, BytesToObject)(buffers, @intCast(shades.len), shades.ptr, &made), made);
     defer release(buffer);
 
@@ -317,17 +294,17 @@ fn outline(found_line: Object, area: Area) !Line {
 }
 
 fn textOf(allocator: Allocator, found_line: Object) ![]u8 {
-    var text: Handle = null;
-    try check(method(found_line, slot.line_text, OneObject)(found_line, &text));
-    defer _ = WindowsDeleteString(text);
+    var text: ?win32.HSTRING = null;
+    try check(method(found_line, slot.line_text, OneString)(found_line, &text));
+    defer _ = win32.WindowsDeleteString(text);
     var length: u32 = 0;
-    const characters = WindowsGetStringRawBuffer(text, &length) orelse return allocator.alloc(u8, 0);
+    const characters = win32.WindowsGetStringRawBuffer(text, &length) orelse return allocator.alloc(u8, 0);
     return std.unicode.utf16LeToUtf8Alloc(allocator, characters[0..length]);
 }
 
 fn waitFor(operation: Object) !void {
-    var made: Handle = null;
-    const async_info = guid("00000036-0000-0000-c000-000000000046");
+    var made: ?Object = null;
+    const async_info: win32.Guid = .initString("00000036-0000-0000-c000-000000000046");
     const progress = try given(method(operation, slot.query, QueryObject)(operation, &async_info, &made), made);
     defer release(progress);
     const started = 0;
@@ -338,22 +315,23 @@ fn waitFor(operation: Object) !void {
         try check(method(progress, slot.operation_status, OneNumber)(progress, &status));
         if (status == completed) return;
         if (status != started) return error.RecognitionFailed;
-        Sleep(5);
+        win32.Sleep(5);
     }
     return error.RecognitionFailed;
 }
 
-fn factory(comptime name: []const u8, id: Guid) !Object {
+fn factory(comptime name: []const u8, id: win32.Guid) !Object {
     const wide_name = std.unicode.utf8ToUtf16LeStringLiteral(name);
-    var class_name: Handle = null;
-    try check(WindowsCreateString(wide_name, wide_name.len, &class_name));
-    defer _ = WindowsDeleteString(class_name);
-    var made: Handle = null;
-    return given(RoGetActivationFactory(class_name, &id, &made), made);
+    var class_name: ?win32.HSTRING = null;
+    try check(win32.WindowsCreateString(wide_name, wide_name.len, &class_name));
+    defer _ = win32.WindowsDeleteString(class_name);
+    var made: Object = undefined;
+    try check(win32.RoGetActivationFactory(class_name, &id, &made));
+    return made;
 }
 
 fn child(parent: Object, comptime index: usize) !Object {
-    var found: Handle = null;
+    var found: ?Object = null;
     return given(method(parent, index, OneObject)(parent, &found), found);
 }
 
@@ -364,7 +342,7 @@ fn lengthOf(list: Object) !u32 {
 }
 
 fn itemOf(list: Object, index: usize) !Object {
-    var found: Handle = null;
+    var found: ?Object = null;
     return given(method(list, slot.list_item, NumberToObject)(list, @intCast(index), &found), found);
 }
 
@@ -377,34 +355,20 @@ fn method(object: Object, comptime index: usize, comptime Function: type) Functi
     return @ptrCast(@alignCast(table.*[index]));
 }
 
-fn given(result: i32, object: Handle) !Object {
+fn given(result: HRESULT, object: ?Object) !Object {
     try check(result);
     return object orelse error.WindowsRefused;
 }
 
-fn check(result: i32) !void {
-    if (result < 0) return error.WindowsRefused;
-}
-
-fn guid(comptime text: *const [36]u8) Guid {
-    const parts = comptime parsed: {
-        var rest: [8]u8 = undefined;
-        _ = std.fmt.hexToBytes(&rest, text[19..23] ++ text[24..36]) catch unreachable;
-        break :parsed Guid{
-            .first = std.fmt.parseInt(u32, text[0..8], 16) catch unreachable,
-            .second = std.fmt.parseInt(u16, text[9..13], 16) catch unreachable,
-            .third = std.fmt.parseInt(u16, text[14..18], 16) catch unreachable,
-            .rest = rest,
-        };
-    };
-    return parts;
+fn check(result: HRESULT) !void {
+    if (result.failed) return error.WindowsRefused;
 }
 
 test "reads nothing from an empty picture" {
-    const screen = GetDC(null);
-    defer _ = ReleaseDC(null, screen);
-    const canvas = CreateCompatibleDC(screen);
-    defer _ = DeleteDC(canvas);
+    const screen = win32.GetDC(null);
+    defer _ = win32.ReleaseDC(null, screen);
+    const canvas = win32.CreateCompatibleDC(screen);
+    defer _ = win32.DeleteDC(canvas);
     const picture: Picture = try .copy(canvas, .{ .left = 0, .top = 0, .right = 160, .bottom = 100 });
     defer picture.free();
     const lines = try picture.read(std.testing.allocator);
@@ -413,7 +377,7 @@ test "reads nothing from an empty picture" {
 }
 
 test "finds part of a picture on the screen it came from" {
-    const picture: Picture = .{ .canvas = null, .bitmap = null, .previous = null, .pixels = &.{}, .width = 5120, .source = .{ .left = 100, .top = 50, .right = 2660, .bottom = 1650 } };
+    const picture: Picture = .{ .canvas = undefined, .bitmap = undefined, .previous = null, .pixels = &.{}, .width = 5120, .source = .{ .left = 100, .top = 50, .right = 2660, .bottom = 1650 } };
     const expected: Rect = .{ .left = 2028, .top = 711, .right = 2190, .bottom = 803 };
     try std.testing.expectEqual(expected, picture.onScreen(.{ .left = 3856, .top = 1323, .right = 4180, .bottom = 1507 }));
 }

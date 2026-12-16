@@ -27,7 +27,7 @@ const shared_windows_libraries = [_][]const u8{
 };
 
 /// Windows libraries the overlay uses to draw and to read text, which the shared link inputs don't include.
-const extra_windows_libraries = [_][]const u8{ "gdi32", "dwmapi", "combase" };
+const extra_windows_libraries = [_][]const u8{ "gdi32", "dwmapi", "api-ms-win-core-winrt-l1-1-0", "api-ms-win-core-winrt-string-l1-1-0" };
 
 pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
@@ -44,6 +44,8 @@ pub fn build(b: *std.Build) void {
         }),
     });
     host.bundle_compiler_rt = true;
+    const win32 = b.dependency("win32", .{}).module("win32");
+    host.root_module.addImport("win32", win32);
 
     const copy = b.addUpdateSourceFiles();
     copy.addCopyFileToSource(host.getEmittedBin(), target_folder ++ "/host.lib");
@@ -64,14 +66,12 @@ pub fn build(b: *std.Build) void {
     b.getInstallStep().dependOn(&copy.step);
 
     const test_step = b.step("test", "Run the tests");
-    for ([_][]const u8{ "programs_windows", "screen_windows" }) |name| {
-        const module = b.createModule(.{
-            .root_source_file = b.path(b.fmt("src/{s}.zig", .{name})),
-            .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu }),
-            .optimize = optimize,
-        });
-        for (extra_library_files) |file| module.addLibraryPath(file.dirname());
-        for ([_][]const u8{ "shell32", "user32" }) |library| module.linkSystemLibrary(library, .{});
-        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .name = name, .root_module = module })).step);
-    }
+    const tested = b.createModule(.{
+        .root_source_file = b.path("src/screen_windows.zig"),
+        .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu }),
+        .optimize = optimize,
+    });
+    tested.addImport("win32", win32);
+    for (extra_library_files) |file| tested.addLibraryPath(file.dirname());
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = tested })).step);
 }

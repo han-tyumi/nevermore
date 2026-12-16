@@ -7,6 +7,10 @@
             .url = "https://github.com/lukewilliamboswell/roc-platform-template-zig/releases/download/link-inputs-sha256-f9f8f03f88bd43957c2da73772c9a47363b48494acfbeab561972aaf9947883a/link-inputs-all.tar",
             .hash = "N-V-__8AAMptfQBGuBOpuI7vdjE6P64jGCvEwVs7FXagaP_h",
         },
+        .win32 = .{
+            .url = "git+https://github.com/marlersoft/zigwin32#e7573f0fe81d730bd54dd29af369fa393b372b76",
+            .hash = "win32-42.0.39-preview-mX5pFbT94wOrQ1prMoIqaoW_wWazM7T14XVLnrvyafKS",
+        },
     },
     .fingerprint = 0x205ebae80cb12cff,
     .paths = .{ "build.zig", "build.zig.zon", "platform", "src" },

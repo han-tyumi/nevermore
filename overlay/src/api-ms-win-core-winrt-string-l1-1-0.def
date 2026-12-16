@@ -1,7 +1,5 @@
-LIBRARY combase.dll
+LIBRARY api-ms-win-core-winrt-string-l1-1-0.dll
 EXPORTS
-    RoGetActivationFactory
-    RoInitialize
     WindowsCreateString
     WindowsDeleteString
     WindowsGetStringRawBuffer
