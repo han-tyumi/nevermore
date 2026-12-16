@@ -21,7 +21,8 @@ pub fn save(io: std.Io, path: []const u8, text: []const u8) !void {
     try file.replace(io);
 }
 
-pub fn lastLineWith(allocator: Allocator, io: std.Io, path: []const u8, text: []const u8) ![]u8 {
+/// The lines with any of these texts in them, in order.
+pub fn linesWith(allocator: Allocator, io: std.Io, path: []const u8, texts: []const []const u8) ![][]u8 {
     const file = try Dir.cwd().openFile(io, path, .{});
     defer file.close(io);
     const length = try file.length(io);
@@ -29,9 +30,18 @@ pub fn lastLineWith(allocator: Allocator, io: std.Io, path: []const u8, text: []
     const buffer = try allocator.alloc(u8, @intCast(length - start));
     defer allocator.free(buffer);
 
-    const contents = buffer[0..try file.readPositionalAll(io, buffer, start)];
-    const found = std.mem.lastIndexOf(u8, contents, text) orelse return error.NotFound;
-    const line_start = if (std.mem.lastIndexOfScalar(u8, contents[0..found], '\n')) |newline| newline + 1 else 0;
-    const line_end = std.mem.indexOfScalarPos(u8, contents, found, '\n') orelse contents.len;
-    return allocator.dupe(u8, std.mem.trimEnd(u8, contents[line_start..line_end], "\r"));
+    var found: std.ArrayList([]u8) = .empty;
+    errdefer {
+        for (found.items) |line| allocator.free(line);
+        found.deinit(allocator);
+    }
+    var lines = std.mem.splitScalar(u8, buffer[0..try file.readPositionalAll(io, buffer, start)], '\n');
+    while (lines.next()) |line| {
+        for (texts) |text| {
+            if (std.mem.indexOf(u8, line, text) == null) continue;
+            try found.append(allocator, try allocator.dupe(u8, std.mem.trimEnd(u8, line, "\r")));
+            break;
+        }
+    }
+    return found.toOwnedSlice(allocator);
 }

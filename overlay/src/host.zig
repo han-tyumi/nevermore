@@ -142,15 +142,23 @@ fn programFolder(title: abi.RocStr) callconv(.c) abi.HostProgram_folderResult {
     return result;
 }
 
-fn lastLineWith(search: abi.HostLast_line_withArgs) callconv(.c) abi.HostLast_line_withResult {
+fn linesWith(search: abi.HostLines_withArgs) callconv(.c) abi.RocList(abi.RocStr) {
     defer search.decref(&roc_host);
-    var result = std.mem.zeroes(abi.HostLast_line_withResult);
-    result.tag = .Err;
-    if (files.lastLineWith(allocator, currentIo(), search.path.asSlice(), search.text.asSlice())) |line| {
-        result.payload = .{ .ok = handOver(line) };
-        result.tag = .Ok;
-    } else |_| {}
-    return result;
+    return findLines(search.path.asSlice(), search.texts.items()) catch abi.RocList(abi.RocStr).allocate(0, &roc_host);
+}
+
+fn findLines(path: []const u8, roc_texts: []const abi.RocStr) !abi.RocList(abi.RocStr) {
+    const texts = try allocator.alloc([]const u8, roc_texts.len);
+    defer allocator.free(texts);
+    for (texts, roc_texts) |*text, *roc_text| text.* = roc_text.asSlice();
+
+    const lines = try files.linesWith(allocator, currentIo(), path, texts);
+    defer allocator.free(lines);
+    const roc_lines = abi.RocList(abi.RocStr).allocate(lines.len, &roc_host);
+    if (roc_lines.elements_ptr) |elements| {
+        for (elements[0..lines.len], lines) |*element, line| element.* = handOver(line);
+    }
+    return roc_lines;
 }
 
 fn appDataFolder() callconv(.c) abi.RocStr {
@@ -253,7 +261,7 @@ comptime {
         .{ &copyFrom, "overlay_copy_from" },
         .{ &programFolder, "overlay_program_folder" },
         .{ &documentsFolder, "overlay_documents_folder" },
-        .{ &lastLineWith, "overlay_last_line_with" },
+        .{ &linesWith, "overlay_lines_with" },
         .{ &open, "overlay_open" },
         .{ &readArea, "overlay_read_area" },
         .{ &readFile, "overlay_read_file" },

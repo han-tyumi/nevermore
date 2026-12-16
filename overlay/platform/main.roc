@@ -11,7 +11,7 @@ platform ""
 		"overlay_colors_in": Host.colors_in!,
 		"overlay_copy_from": Host.copy_from!,
 		"overlay_documents_folder": Host.documents_folder!,
-		"overlay_last_line_with": Host.last_line_with!,
+		"overlay_lines_with": Host.lines_with!,
 		"overlay_log": Host.log!,
 		"overlay_next_shortcut": Host.next_shortcut!,
 		"overlay_open": Host.open!,

@@ -124,7 +124,7 @@ update! = |memory, shortcut|
 				Err(Unreadable) => { model: memory, card: Ok(Cards.nothing) }
 				Ok(read) => {
 					screen = look_closer!(read)
-					town_visit = last_logged!(Visit.line_part).ok_or("") |> Visit.in_town
+					town_visit = logged!([Visit.line_part]).last().ok_or("") |> Visit.in_town
 					follow_build!(memory, |before, profile| Judge.screen(before, screen, { profile, town_visit: town_visit.ok_or("") }))
 				}
 			}
@@ -170,8 +170,8 @@ game_files! = |{}| "${Overlay.documents_folder!({})}/My Games/Path of Exile 2"
 ## The game's settings have lines such as "item_filter=My filter.filter".
 read_setting! : Str => Try(Str, [NotFound])
 read_setting! = |name| {
-	line = Overlay.last_line_with!({ path: "${game_files!({})}/poe2_production_Config.ini", text: "${name}=" })?
-	Ok(line.drop_prefix("${name}="))
+	lines = Overlay.lines_with!({ path: "${game_files!({})}/poe2_production_Config.ini", texts: ["${name}="] })
+	lines.last().map_ok(|line| line.drop_prefix("${name}=")).map_err(|_| NotFound)
 }
 
 ## Brings the item filter picked in the game up to date with the build.
@@ -244,16 +244,17 @@ current_level! : Try(Str, [Unnamed]), U64 => U64
 current_level! = |played, saved_level|
 	match played {
 		Ok(character) =>
-			match last_logged!(Level.line_start(character)) {
+			match logged!([Level.line_start(character)]).last() {
 				Ok(line) => Level.from_line(line, character).ok_or(saved_level)
 				Err(_) => saved_level
 			}
 		Err(Unnamed) => saved_level
 	}
 
-## The last line in the game's log with this text in it.
-last_logged! : Str => Try(Str, [NotRunning, NotFound])
-last_logged! = |text| {
-	game_folder = Overlay.program_folder!(game_title).map_err(|NotRunning| NotRunning)?
-	Overlay.last_line_with!({ path: "${game_folder}/logs/Client.txt", text }).map_err(|NotFound| NotFound)
-}
+## The lines in the game's log with any of these texts in them.
+logged! : List(Str) => List(Str)
+logged! = |texts|
+	match Overlay.program_folder!(game_title) {
+		Ok(game_folder) => Overlay.lines_with!({ path: "${game_folder}/logs/Client.txt", texts })
+		Err(NotRunning) => []
+	}

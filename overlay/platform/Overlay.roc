@@ -99,9 +99,10 @@ Overlay := [].{
 	write_file! : { path : Str, text : Str } => Try({}, [NotWritten])
 	write_file! = |file| if (Host.write_file!(file)) Ok({}) else Err(NotWritten)
 
-	## Searches a file from the end, so it's quick in a log that keeps growing.
-	last_line_with! : { path : Str, text : Str } => Try(Str, [NotFound])
-	last_line_with! = |search| Host.last_line_with!(search)
+	## The lines in a file with any of these texts in them, in order. Only the last 16 MB are
+	## searched, so it's quick in a log that keeps growing. Without the file, there are none.
+	lines_with! : { path : Str, texts : List(Str) } => List(Str)
+	lines_with! = |search| Host.lines_with!(search)
 
 	## Reads the text last given to `save!`, even by an earlier run. It's empty at first.
 	load! : { app_name : Str } => Str
