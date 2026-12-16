@@ -1,4 +1,5 @@
 import Item
+import Kind
 
 ## What to do with an item, given a build profile and what's worn in that slot.
 Verdict := {
@@ -111,7 +112,8 @@ choose = |{ item, item_score, worn_score, profile, player }|
 		} else {
 			{ action: "Stash", reason: "This build doesn't use it." }
 		}
-	} else if !(gear_classes.contains(item.class)) {
+	} else if !(Kind.is_gear(item.class)) {
+		# Nothing else is ever recommended for recycling, so a jewel or a quest item is safe.
 		{ action: "Keep", reason: "I can't judge this kind of item yet." }
 	} else if !(suits(item, profile)) {
 		recycle(item, player, missing_skill(item, profile).map_ok(|skill| "This build wants one with ${skill}.").ok_or("This build doesn't use it."))
@@ -157,16 +159,13 @@ currency_advice = |item, profile| {
 
 fits_gear : Str, Verdict.Profile -> Bool
 fits_gear = |gear, profile| {
-	uses = |class| profile.slots.any(|slot| slot.class == class)
+	uses = |is_kind| profile.slots.any(|slot| is_kind(slot.class))
 	match gear.with_ascii_lowercased() {
-		"martial weapon" => martial_weapons.any(uses)
-		"wand or staff" => uses("Wands") or uses("Staves")
+		"martial weapon" => uses(Kind.is_martial)
+		"wand or staff" => uses(Kind.is_caster)
 		_ => True
 	}
 }
-
-martial_weapons : List(Str)
-martial_weapons = ["Bows", "Claws", "Crossbows", "Daggers", "Flails", "One Hand Axes", "One Hand Maces", "One Hand Swords", "Quarterstaves", "Spears", "Talismans", "Two Hand Axes", "Two Hand Maces", "Two Hand Swords"]
 
 currency_uses : List({ name : Str, use : Str })
 currency_uses = [
@@ -179,41 +178,6 @@ currency_uses = [
 	{ name: "Armourer's Scrap", use: "They improve armour." },
 	{ name: "Arcanist's Etcher", use: "They improve a wand, staff or sceptre." },
 	{ name: "Scroll of Wisdom", use: "They identify items." },
-]
-
-## Only these are ever recommended for recycling, so a jewel or a quest item is safe.
-gear_classes : List(Str)
-gear_classes = [
-	"Amulets",
-	"Belts",
-	"Body Armours",
-	"Boots",
-	"Bows",
-	"Bucklers",
-	"Claws",
-	"Crossbows",
-	"Daggers",
-	"Flails",
-	"Foci",
-	"Gloves",
-	"Helmets",
-	"Life Flasks",
-	"Mana Flasks",
-	"One Hand Axes",
-	"One Hand Maces",
-	"One Hand Swords",
-	"Quarterstaves",
-	"Quivers",
-	"Rings",
-	"Sceptres",
-	"Shields",
-	"Spears",
-	"Staves",
-	"Talismans",
-	"Two Hand Axes",
-	"Two Hand Maces",
-	"Two Hand Swords",
-	"Wands",
 ]
 
 suits : Item, Verdict.Profile -> Bool

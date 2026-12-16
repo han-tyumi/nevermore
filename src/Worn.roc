@@ -1,4 +1,5 @@
 import Item
+import Kind
 import Verdict
 
 ## The worn items, kept as the text the game copied.
@@ -33,26 +34,17 @@ is_same_item = |text, item, profile|
 		Err(NotAnItem) => False
 	}
 
-## A staff takes both hands. Rings have two slots, so a new one replaces the weaker.
+## Rings have two slots, so a new one replaces the weaker.
 replaced_by : List(Str), Item, Verdict.Profile -> List(Str)
 replaced_by = |worn, item, profile| {
-	same_class = worn.keep_if(|text| class_of(text) == item.class)
-	if item.class == "Staves" {
-		worn.keep_if(|text| class_of(text) == "Staves" or one_handed.contains(class_of(text)))
-	} else if one_handed.contains(item.class) {
-		worn.keep_if(|text| class_of(text) == "Staves" or class_of(text) == item.class)
-	} else if item.class == "Rings" {
-		match same_class {
-			[first, second, ..] => if (score_of(second, profile) < score_of(first, profile)) [second] else [first]
-			_ => []
-		}
-	} else {
-		same_class
+	rivals = worn.keep_if(|text| Kind.compete(item.class, class_of(text)))
+	has_two_slots = Kind.slots_for(item.class).len() == 2
+	match rivals {
+		[_] if has_two_slots => []
+		[first, second, ..] if has_two_slots => if (score_of(second, profile) < score_of(first, profile)) [second] else [first]
+		_ => rivals
 	}
 }
-
-one_handed : List(Str)
-one_handed = ["Wands", "Sceptres", "Foci", "Shields"]
 
 class_of : Str -> Str
 class_of = |text| Item.parse(text).map_ok(|item| item.class).ok_or("")
@@ -90,6 +82,7 @@ expect Worn.wear([ring("5"), ring("9")], ring("5"), test_profile) == [ring("9"),
 expect Worn.wear([wand], "hello", test_profile) == [wand]
 expect Worn.wear([wand, focus, ring("5")], staff, test_profile) == [ring("5"), staff]
 expect Worn.wear([staff], wand, test_profile) == [wand]
+expect Worn.wear([wand, focus], test_item("Shields", "2"), test_profile) == [wand, test_item("Shields", "2")]
 expect Worn.wear([ring("5"), wand], "Item Class: Rings\nRarity: Magic\nThing\n--------\n5 to Maximum Life", test_profile).len() == 2
 expect to_beat([ring("9"), ring("5"), wand], ring("50")) == Ok(5)
 expect to_beat([ring("9"), wand], ring("50")) == Ok(0)

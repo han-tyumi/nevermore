@@ -1,4 +1,4 @@
-import Gear
+import Kind
 import Verdict
 
 ## Rules for the game's item filter, so what it shows matches the build.
@@ -23,7 +23,7 @@ end_marker = "# NEVERMORE END"
 ## skill an item grants, so those are picked out by name.
 weapon_rules : Verdict.Profile -> List(Str)
 weapon_rules = |profile| {
-	held = profile.slots.map(|slot| slot.class).keep_if(Gear.is_held)
+	held = profile.slots.map(|slot| slot.class).keep_if(Kind.is_held)
 	granting = profile.granted_skills.keep_if(|granted| held.contains(granted.class))
 	others = held.drop_if(|class| granting.any(|granted| granted.class == class))
 	any_kind = if (others.is_empty()) [] else [{ name: "weapons", conditions: ["Class == ${quoted(others)}"] }]

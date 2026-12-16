@@ -1,0 +1,114 @@
+## The kinds of item. Classes are named the way the game copies them, such as "Wands".
+Kind := [].{
+
+	## Finds the class that a tooltip names its own way, such as "WAND".
+	find_shown : (Str -> Bool) -> Try(Str, [NotFound])
+	find_shown = |is_shown| kinds.find_first(|kind| is_shown(kind.shown)).map_ok(|kind| kind.class)
+
+	## The slots it can go in. A weapon that needs both hands is only shown in the first.
+	slots_for : Str -> List(Str)
+	slots_for = |class|
+		match use_of(class) {
+			Martial(_) | Caster(_) => ["weapon"]
+			OffHand => ["off hand"]
+			Worn(slots) => slots
+			NotGear => []
+		}
+
+	is_gear : Str -> Bool
+	is_gear = |class| use_of(class) != NotGear
+
+	is_held : Str -> Bool
+	is_held = |class|
+		match use_of(class) {
+			Martial(_) | Caster(_) | OffHand => True
+			Worn(_) | NotGear => False
+		}
+
+	is_martial : Str -> Bool
+	is_martial = |class|
+		match use_of(class) {
+			Martial(_) => True
+			_ => False
+		}
+
+	is_caster : Str -> Bool
+	is_caster = |class|
+		match use_of(class) {
+			Caster(_) => True
+			_ => False
+		}
+
+	## Whether two kinds compete for the same slots. A bow needs both hands, but leaves room for
+	## a quiver.
+	compete : Str, Str -> Bool
+	compete = |one, other| {
+		shares_slot = slots_for(one).any(|slot| slots_for(other).contains(slot))
+		fills_hands = (needs_both_hands(one) and is_held(other)) or (needs_both_hands(other) and is_held(one))
+		is_bow_and_quiver = (one == "Bows" and other == "Quivers") or (one == "Quivers" and other == "Bows")
+		shares_slot or (fills_hands and !(is_bow_and_quiver))
+	}
+
+	all_slots : List(Str)
+	all_slots = kinds.join_map(|kind| slots_for(kind.class))
+}
+
+Hands : [OneHand, BothHands]
+
+Use : [Martial(Hands), Caster(Hands), OffHand, Worn(List(Str)), NotGear]
+
+kinds : List({ class : Str, shown : Str, use : Use })
+kinds = [
+	{ class: "Amulets", shown: "AMULET", use: Worn(["amulet"]) },
+	{ class: "Belts", shown: "BELT", use: Worn(["belt"]) },
+	{ class: "Body Armours", shown: "BODY ARMOUR", use: Worn(["body armour"]) },
+	{ class: "Boots", shown: "BOOTS", use: Worn(["boots"]) },
+	{ class: "Bows", shown: "BOW", use: Martial(BothHands) },
+	{ class: "Bucklers", shown: "BUCKLER", use: OffHand },
+	{ class: "Charms", shown: "CHARM", use: NotGear },
+	{ class: "Claws", shown: "CLAW", use: Martial(OneHand) },
+	{ class: "Crossbows", shown: "CROSSBOW", use: Martial(BothHands) },
+	{ class: "Daggers", shown: "DAGGER", use: Martial(OneHand) },
+	{ class: "Flails", shown: "FLAIL", use: Martial(OneHand) },
+	{ class: "Foci", shown: "FOCUS", use: OffHand },
+	{ class: "Gloves", shown: "GLOVES", use: Worn(["gloves"]) },
+	{ class: "Helmets", shown: "HELMET", use: Worn(["helmet"]) },
+	{ class: "Jewels", shown: "JEWEL", use: NotGear },
+	{ class: "Life Flasks", shown: "LIFE FLASK", use: Worn(["life flask"]) },
+	{ class: "Mana Flasks", shown: "MANA FLASK", use: Worn(["mana flask"]) },
+	{ class: "One Hand Axes", shown: "ONE HAND AXE", use: Martial(OneHand) },
+	{ class: "One Hand Maces", shown: "ONE HAND MACE", use: Martial(OneHand) },
+	{ class: "One Hand Swords", shown: "ONE HAND SWORD", use: Martial(OneHand) },
+	{ class: "Quarterstaves", shown: "QUARTERSTAFF", use: Martial(BothHands) },
+	{ class: "Quivers", shown: "QUIVER", use: OffHand },
+	{ class: "Rings", shown: "RING", use: Worn(["left ring", "right ring"]) },
+	{ class: "Sceptres", shown: "SCEPTRE", use: OffHand },
+	{ class: "Shields", shown: "SHIELD", use: OffHand },
+	{ class: "Spears", shown: "SPEAR", use: Martial(OneHand) },
+	{ class: "Staves", shown: "STAFF", use: Caster(BothHands) },
+	{ class: "Talismans", shown: "TALISMAN", use: Martial(BothHands) },
+	{ class: "Two Hand Axes", shown: "TWO HAND AXE", use: Martial(BothHands) },
+	{ class: "Two Hand Maces", shown: "TWO HAND MACE", use: Martial(BothHands) },
+	{ class: "Two Hand Swords", shown: "TWO HAND SWORD", use: Martial(BothHands) },
+	{ class: "Wands", shown: "WAND", use: Caster(OneHand) },
+]
+
+use_of : Str -> Use
+use_of = |class| kinds.find_first(|kind| kind.class == class).map_ok(|kind| kind.use).ok_or(NotGear)
+
+needs_both_hands : Str -> Bool
+needs_both_hands = |class|
+	match use_of(class) {
+		Martial(BothHands) | Caster(BothHands) => True
+		_ => False
+	}
+
+expect ["Wands", "Sceptres", "Rings"].map(Kind.is_held) == [True, True, False]
+expect Kind.compete("Staves", "Bucklers")
+expect Kind.compete("Shields", "Two Hand Maces")
+expect Kind.compete("Foci", "Sceptres")
+expect !(Kind.compete("Wands", "Sceptres"))
+expect !(Kind.compete("Bows", "Quivers"))
+expect Kind.compete("Quarterstaves", "Quivers")
+expect !(Kind.compete("Staves", "Rings"))
+expect !(Kind.compete("Jewels", "Jewels"))

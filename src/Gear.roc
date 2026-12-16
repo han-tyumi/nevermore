@@ -1,4 +1,5 @@
 import Item
+import Kind
 import Verdict
 import Worn
 
@@ -55,10 +56,6 @@ Gear := [].{
 		lines.any(is_gold) and !(lines.any(is_other_view))
 	}
 
-	## Whether a kind of item goes in either hand.
-	is_held : Str -> Bool
-	is_held = |class| slots_for(class).any(|name| name == "weapon" or name == "off hand")
-
 	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
 	without_empty : List(SlotPicture) -> List(SlotPicture)
 	without_empty = |seen| seen.drop_if(|entry| is_empty(entry.picture))
@@ -77,13 +74,13 @@ Gear := [].{
 		# With more items than slots left for them, something came off. When one of two rings is
 		# gone there's no telling which, so both are forgotten.
 		came_off = |class| {
-			possible = slots_for(class)
+			possible = Kind.slots_for(class)
 			left = possible.drop_if(|name| empty.any(|entry| entry.slot == name))
 			!(possible.is_empty()) and after_reading.worn.count_if(|text| class_of(text) == class) > left.len()
 		}
 		missing = after_reading.worn.map(class_of).keep_if(came_off)
 		worn = after_reading.worn.drop_if(|text| missing.contains(class_of(text)))
-		kept = after_reading.pictures.drop_if(|known| empty.any(|entry| entry.slot == known.slot) or missing.any(|class| slots_for(class).contains(known.slot)))
+		kept = after_reading.pictures.drop_if(|known| empty.any(|entry| entry.slot == known.slot) or missing.any(|class| Kind.slots_for(class).contains(known.slot)))
 
 		# A slot seen for the first time is taken to hold the item remembered for it.
 		pictures = filled.fold(
@@ -101,27 +98,21 @@ Gear := [].{
 ## The sides are measured from the right edge of the screen, where the game puts this panel.
 ## Each area leaves out the slot's border and the glow inside it when it's pointed at, and the
 ## margin reaches from there to the border.
-slots : List({ name : Str, holds : List(Str), area : Gear.Area, margin : Margin })
+slots : List({ name : Str, area : Gear.Area, margin : Margin })
 slots = [
-	{ name: "weapon", holds: weapons, area: { left: 1796, top: 598, right: 1551, bottom: 1064 }, margin: { across: 39, down: 74 } },
-	{ name: "off hand", holds: ["Sceptres", "Foci", "Shields", "Bucklers", "Quivers"], area: { left: 651, top: 598, right: 404, bottom: 1064 }, margin: { across: 39, down: 74 } },
-	{ name: "helmet", holds: ["Helmets"], area: { left: 1215, top: 519, right: 987, bottom: 747 }, margin: { across: 36, down: 36 } },
-	{ name: "amulet", holds: ["Amulets"], area: { left: 885, top: 732, right: 741, bottom: 881 }, margin: { across: 23, down: 24 } },
-	{ name: "left ring", holds: ["Rings"], area: { left: 1457, top: 965, right: 1312, bottom: 1114 }, margin: { across: 23, down: 24 } },
-	{ name: "right ring", holds: ["Rings"], area: { left: 885, top: 965, right: 741, bottom: 1114 }, margin: { across: 23, down: 24 } },
-	{ name: "body armour", holds: ["Body Armours"], area: { left: 1225, top: 887, right: 981, bottom: 1236 }, margin: { across: 39, down: 55 } },
-	{ name: "gloves", holds: ["Gloves"], area: { left: 1578, top: 1218, right: 1333, bottom: 1468 }, margin: { across: 39, down: 39 } },
-	{ name: "belt", holds: ["Belts"], area: { left: 1225, top: 1345, right: 979, bottom: 1485 }, margin: { across: 39, down: 22 } },
-	{ name: "boots", holds: ["Boots"], area: { left: 869, top: 1218, right: 624, bottom: 1468 }, margin: { across: 39, down: 39 } },
-	{ name: "life flask", holds: ["Life Flasks"], area: { left: 1573, top: 1618, right: 1497, bottom: 1802 }, margin: { across: 36, down: 56 } },
-	{ name: "mana flask", holds: ["Mana Flasks"], area: { left: 703, top: 1618, right: 632, bottom: 1802 }, margin: { across: 36, down: 56 } },
+	{ name: "weapon", area: { left: 1796, top: 598, right: 1551, bottom: 1064 }, margin: { across: 39, down: 74 } },
+	{ name: "off hand", area: { left: 651, top: 598, right: 404, bottom: 1064 }, margin: { across: 39, down: 74 } },
+	{ name: "helmet", area: { left: 1215, top: 519, right: 987, bottom: 747 }, margin: { across: 36, down: 36 } },
+	{ name: "amulet", area: { left: 885, top: 732, right: 741, bottom: 881 }, margin: { across: 23, down: 24 } },
+	{ name: "left ring", area: { left: 1457, top: 965, right: 1312, bottom: 1114 }, margin: { across: 23, down: 24 } },
+	{ name: "right ring", area: { left: 885, top: 965, right: 741, bottom: 1114 }, margin: { across: 23, down: 24 } },
+	{ name: "body armour", area: { left: 1225, top: 887, right: 981, bottom: 1236 }, margin: { across: 39, down: 55 } },
+	{ name: "gloves", area: { left: 1578, top: 1218, right: 1333, bottom: 1468 }, margin: { across: 39, down: 39 } },
+	{ name: "belt", area: { left: 1225, top: 1345, right: 979, bottom: 1485 }, margin: { across: 39, down: 22 } },
+	{ name: "boots", area: { left: 869, top: 1218, right: 624, bottom: 1468 }, margin: { across: 39, down: 39 } },
+	{ name: "life flask", area: { left: 1573, top: 1618, right: 1497, bottom: 1802 }, margin: { across: 36, down: 56 } },
+	{ name: "mana flask", area: { left: 703, top: 1618, right: 632, bottom: 1802 }, margin: { across: 36, down: 56 } },
 ]
-
-weapons : List(Str)
-weapons = ["Bows", "Claws", "Crossbows", "Daggers", "Flails", "One Hand Axes", "One Hand Maces", "One Hand Swords", "Quarterstaves", "Spears", "Staves", "Talismans", "Two Hand Axes", "Two Hand Maces", "Two Hand Swords", "Wands"]
-
-slots_for : Str -> List(Str)
-slots_for = |class| slots.keep_if(|slot| slot.holds.contains(class)).map(|slot| slot.name)
 
 from_right_edge : Gear.Area, U32 -> Gear.Area
 from_right_edge = |area, screen_width| { ..area, left: screen_width.minus_saturated(area.left), right: screen_width.minus_saturated(area.right) }
@@ -142,7 +133,7 @@ remember : Gear.Remembered, Str, List(Gear.SlotPicture), Verdict.Profile -> Gear
 remember = |before, text, seen, profile| {
 	already_worn = Item.parse(text).map_ok(|item| Worn.holds(before.worn, item, profile)).ok_or(True)
 	worn = if (already_worn) before.worn else Worn.wear(before.worn, text, profile)
-	possible = slots_for(class_of(text))
+	possible = Kind.slots_for(class_of(text))
 	is_settled = |entry| before.pictures.any(|known| known.slot == entry.slot and looks_same(known.picture, entry.picture))
 	found = seen.find_first(|entry| possible.contains(entry.slot) and !(is_empty(entry.picture)) and !(is_settled(entry)))
 	pictures = match found {
@@ -156,9 +147,8 @@ remember = |before, text, seen, profile| {
 
 has_spare_item : Str, List(Str), List(Gear.SlotPicture) -> Bool
 has_spare_item = |name, worn, pictures| {
-	shares_items = |other| slots.any(|slot| slot.name == name and slot.holds.any(|class| slots_for(class).contains(other)))
-	items = worn.count_if(|text| slots_for(class_of(text)).contains(name))
-	items > pictures.count_if(|known| shares_items(known.slot))
+	fitting = worn.map(|text| Kind.slots_for(class_of(text))).keep_if(|possible| possible.contains(name))
+	fitting.len() > pictures.count_if(|known| fitting.any(|possible| possible.contains(known.slot)))
 }
 
 is_empty : Gear.Picture -> Bool
@@ -214,11 +204,11 @@ expect look(one_ring, [shown("left ring", 90), shown("right ring", 20)]) == { re
 expect look(one_ring, [shown("left ring", 90), shown("right ring", 99)]).unsure_of == ["right ring"]
 expect look({ worn: [test_item("Rings", "5"), test_item("Rings", "7")], pictures: [shown("left ring", 90), shown("right ring", 99)] }, [shown("left ring", 90), shown("right ring", 20)]) == { remembered: { worn: [], pictures: [] }, unsure_of: ["left ring"] }
 expect Gear.visible_slots(5120, [{ left: 0, top: 0, right: 4000, bottom: 3200 }]).map(|entry| entry.slot) == ["off hand", "amulet", "right ring", "boots", "mana flask"]
+expect slots.all(|slot| Kind.all_slots.contains(slot.name)) and Kind.all_slots.all(|name| slots.any(|slot| slot.name == name))
 expect Gear.visible_slots(5120, []).find_first(|entry| entry.slot == "belt").map_ok(|entry| entry.frame) == Ok({ left: 3856, top: 1323, right: 4180, bottom: 1507 })
 expect Gear.is_shown([{ text: "1,087", left: 3987, top: 2827 }], 5120)
 expect !(Gear.is_shown([{ text: "1,087", left: 3987, top: 2827 }, { text: "INSPECT MODE", left: 2322, top: 2906 }], 5120))
 expect !(Gear.is_shown([{ text: "414", left: 4872, top: 1010 }], 5120))
 expect !(Gear.is_shown([{ text: "414", left: 4006, top: 2827 }, { text: "SKILLS", left: 2470, top: 265 }], 5120))
 expect Gear.without_empty([shown("boots", 90), shown("belt", 20)]) == [shown("boots", 90)]
-expect ["Wands", "Sceptres", "Rings"].map(Gear.is_held) == [True, True, False]
 expect Gear.count_free([0x060606, 0x210f0f, 0x050505]) == 2

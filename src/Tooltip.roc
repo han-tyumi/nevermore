@@ -1,3 +1,5 @@
+import Kind
+
 ## The item a tooltip on screen describes, written the way the game would copy it.
 Tooltip := [].{
 
@@ -258,46 +260,10 @@ class_named = |row, name| {
 	} else {
 		# Some gear names its makers too, as in "Ezomyte Gloves". Item names end the same way, but
 		# only a plain one is grey, and that has no other name above it.
-		is_class = |known| known.shown == class or (class.ends_with(" ${known.shown}") and !(is_button_hint(row.text)) and rarity_of(row.color) == "Normal")
-		classes.find_first(is_class).map_ok(|known| known.copied)
+		is_class = |shown| shown == class or (class.ends_with(" ${shown}") and !(is_button_hint(row.text)) and rarity_of(row.color) == "Normal")
+		Kind.find_shown(is_class)
 	}
 }
-
-classes : List({ shown : Str, copied : Str })
-classes = [
-	{ shown: "AMULET", copied: "Amulets" },
-	{ shown: "BELT", copied: "Belts" },
-	{ shown: "BODY ARMOUR", copied: "Body Armours" },
-	{ shown: "BOOTS", copied: "Boots" },
-	{ shown: "BOW", copied: "Bows" },
-	{ shown: "BUCKLER", copied: "Bucklers" },
-	{ shown: "CHARM", copied: "Charms" },
-	{ shown: "CLAW", copied: "Claws" },
-	{ shown: "CROSSBOW", copied: "Crossbows" },
-	{ shown: "DAGGER", copied: "Daggers" },
-	{ shown: "FLAIL", copied: "Flails" },
-	{ shown: "FOCUS", copied: "Foci" },
-	{ shown: "GLOVES", copied: "Gloves" },
-	{ shown: "HELMET", copied: "Helmets" },
-	{ shown: "JEWEL", copied: "Jewels" },
-	{ shown: "LIFE FLASK", copied: "Life Flasks" },
-	{ shown: "MANA FLASK", copied: "Mana Flasks" },
-	{ shown: "ONE HAND AXE", copied: "One Hand Axes" },
-	{ shown: "ONE HAND MACE", copied: "One Hand Maces" },
-	{ shown: "ONE HAND SWORD", copied: "One Hand Swords" },
-	{ shown: "QUARTERSTAFF", copied: "Quarterstaves" },
-	{ shown: "QUIVER", copied: "Quivers" },
-	{ shown: "RING", copied: "Rings" },
-	{ shown: "SCEPTRE", copied: "Sceptres" },
-	{ shown: "SHIELD", copied: "Shields" },
-	{ shown: "SPEAR", copied: "Spears" },
-	{ shown: "STAFF", copied: "Staves" },
-	{ shown: "TALISMAN", copied: "Talismans" },
-	{ shown: "TWO HAND AXE", copied: "Two Hand Axes" },
-	{ shown: "TWO HAND MACE", copied: "Two Hand Maces" },
-	{ shown: "TWO HAND SWORD", copied: "Two Hand Swords" },
-	{ shown: "WAND", copied: "Wands" },
-]
 
 ## Inspecting an item draws a box around one term, which can hide its first and last letters.
 mend_property : Str -> Str

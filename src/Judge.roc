@@ -2,6 +2,7 @@ import pf.Overlay
 import Cards
 import Gear
 import Item
+import Kind
 import Tooltip
 import Verdict
 import Worn
@@ -41,8 +42,7 @@ Judge := [].{
 	## Judges an item the game copied, which may be one that's being put on.
 	copy : Memory, Str, { profile : Verdict.Profile, puts_on : Bool } -> Judged
 	copy = |before, text, { profile, puts_on }| {
-		is_gear = Item.parse(text).map_ok(|item| item.rarity != "Currency" and item.rarity != "Gem").ok_or(False)
-		wears = puts_on and is_gear
+		wears = puts_on and Item.parse(text).map_ok(|item| Kind.is_gear(item.class)).ok_or(False)
 		worn = if (wears) Worn.wear(before.worn, text, profile) else before.worn
 		memory = { ..before, worn, orbs: count_orbs(before.orbs, Ok(text)) }
 		{ memory, card: item_card(memory, text, { profile, newly_worn: wears }) }
@@ -169,6 +169,7 @@ expect texts(look(after_wand, regal_orb_text)) == ["Use it", "Regal Orb on Appre
 expect texts(wear(new_memory, copied_belt)).first() == Ok("Remembered as worn")
 expect Judge.copy(new_memory, copied_belt, { profile: test_profile, puts_on: False }).memory == new_memory
 expect wear(new_memory, copied_orbs).memory == { ..new_memory, orbs: { ..new_memory.orbs, regal: 3 } }
+expect wear(new_memory, "Item Class: Jewels\nRarity: Magic\nEmerald").memory == new_memory
 expect texts(wear(new_memory, "hello")) == ["That isn't an item", "Point at an item first."]
 
 expect Judge.memory_from(Json.to_str(after_wand)) == after_wand
