@@ -1,12 +1,24 @@
 import pf.Overlay
+import Build
 import Item
 import Verdict
 
 ## The wording and colours of the cards.
 Cards := [].{
 
-	no_build : Overlay.Card
-	no_build = message("I don't know your build", "Pick one in the game that has a \"nevermore\" section.")
+	## Says why no build can be used, in a way that shows how to fix it.
+	build_failure : Build.Failure -> Overlay.Card
+	build_failure = |failure|
+		match failure {
+			NoBuildPicked => message("No build picked", "Pick one in the game's build planner.")
+			Unusable({ file, problem }) =>
+				match problem {
+					NoFile => message("I can't find your build file", file)
+					NoSection => message("I don't know your build", "Pick one in the game that has a \"nevermore\" section.")
+					NotJson => message("Your build file isn't valid JSON", "Check ${file} for a missing comma, quote or bracket.")
+					_ => message("Fix the nevermore section of ${file}", describe(problem))
+				}
+		}
 
 	nothing : Overlay.Card
 	nothing = message("Nothing to judge", "Point at an item first.")
@@ -71,6 +83,17 @@ Cards := [].{
 		}
 }
 
+describe : Build.Problem -> Str
+describe = |problem|
+	match problem {
+		Missing({ place, found_instead: Ok(found) }) => "${place} is missing. Is \"${found}\" a typo?"
+		Missing({ place, .. }) => "${place} is missing"
+		WrongType({ place, should_be }) => "${place} should be ${should_be}"
+		UnknownClass({ place, class, meant: Ok(meant) }) => "${place}: \"${class}\" isn't an item class. Did you mean \"${meant}\"?"
+		UnknownClass({ place, class, .. }) => "${place}: \"${class}\" isn't an item class. The README lists them."
+		_ => ""
+	}
+
 card : List(Overlay.Line) -> Overlay.Card
 card = |lines| { lines: lines.drop_if(|line| line.text.is_empty()), outlines: [], background: 0x17060a, border: 0x6b2a38, seconds: 8 }
 
@@ -114,3 +137,16 @@ action_color = |action|
 		"Stash" | "Save it" => 0x14f0f0
 		_ => muted
 	}
+
+shown_by_build_failure : Build.Failure -> List(Str)
+shown_by_build_failure = |failure| Cards.build_failure(failure).lines.map(|line| line.text)
+
+expect shown_by_build_failure(NoBuildPicked) == ["No build picked", "Pick one in the game's build planner."]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: NoFile })) == ["I can't find your build file", "One.build"]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: NoSection })) == ["I don't know your build", "Pick one in the game that has a \"nevermore\" section."]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: NotJson })) == ["Your build file isn't valid JSON", "Check One.build for a missing comma, quote or bracket."]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: Missing({ place: "weights", found_instead: Ok("weight") }) })) == ["Fix the nevermore section of One.build", "weights is missing. Is \"weight\" a typo?"]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: Missing({ place: "slots entry 2: needs_energy_shield", found_instead: Err(NothingElse) }) })) == ["Fix the nevermore section of One.build", "slots entry 2: needs_energy_shield is missing"]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: WrongType({ place: "weights entry 1: weight", should_be: "a number" }) })) == ["Fix the nevermore section of One.build", "weights entry 1: weight should be a number"]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Helmet\" isn't an item class. Did you mean \"Helmets\"?"]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Hat", meant: Err(NoGuess) }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Hat\" isn't an item class. The README lists them."]

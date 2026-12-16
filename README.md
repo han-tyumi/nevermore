@@ -45,6 +45,13 @@ picks up your changes on the next press.
 `slots` lists the kinds of item the build wears, and `granted_skills` the skill one of them has to
 come with, plus the items that do. The weights are what a point of each stat is worth.
 
+Every field is needed. A `class` is one of Amulets, Belts, Body Armours, Boots, Bows, Bucklers,
+Charms, Claws, Crossbows, Daggers, Flails, Foci, Gloves, Helmets, Jewels, Life Flasks, Mana Flasks,
+One Hand Axes, One Hand Maces, One Hand Swords, Quarterstaves, Quivers, Rings, Sceptres, Shields,
+Spears, Staves, Talismans, Two Hand Axes, Two Hand Maces, Two Hand Swords or Wands. When something
+in the section is wrong, the card on your next press names it, such as a missing field, a value of
+the wrong kind, or a class that's misspelled.
+
 An item filter can't read a build, so Ctrl+Alt+F writes rules for the build's weapons into the
 filter you picked in the game. They go between these two lines, which you add where you want them.
 The rest of the filter is left alone.

@@ -5,6 +5,17 @@ Kind := [].{
 	find_shown : (Str -> Bool) -> Try(Str, [NotFound])
 	find_shown = |is_shown| kinds.find_first(|kind| is_shown(kind.shown)).map_ok(|kind| kind.class)
 
+	is_class : Str -> Bool
+	is_class = |name| kinds.any(|kind| kind.class == name)
+
+	## Finds the class that a name probably means but doesn't spell the way the game copies it,
+	## such as "Helmet", "body armours" or "WAND".
+	find_meant : Str -> Try(Str, [NotFound])
+	find_meant = |name| {
+		plain = |text| text.with_ascii_lowercased().drop_suffix("s")
+		kinds.find_first(|kind| plain(kind.class) == plain(name) or plain(kind.shown) == plain(name)).map_ok(|kind| kind.class)
+	}
+
 	## The slots it can go in. A weapon that needs both hands is only shown in the first.
 	slots_for : Str -> List(Str)
 	slots_for = |class|
@@ -112,3 +123,7 @@ expect !(Kind.compete("Bows", "Quivers"))
 expect Kind.compete("Quarterstaves", "Quivers")
 expect !(Kind.compete("Staves", "Rings"))
 expect !(Kind.compete("Jewels", "Jewels"))
+expect Kind.is_class("Body Armours")
+expect !(Kind.is_class("Body Armour"))
+expect ["Helmet", "wands", "BODY ARMOUR", "Quarterstaff", "One Hand Sword"].map(Kind.find_meant) == [Ok("Helmets"), Ok("Wands"), Ok("Body Armours"), Ok("Quarterstaves"), Ok("One Hand Swords")]
+expect Kind.find_meant("Hat") == Err(NotFound)

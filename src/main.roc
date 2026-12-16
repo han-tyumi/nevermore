@@ -75,7 +75,7 @@ replay! = |screenshots, { save_to }| {
 					Err(NotSaving) => {}
 				}
 				judged = match read_profile!({}) {
-					Err(NoBuild) => { memory: $memory, card: Cards.no_build }
+					Err(failure) => { memory: $memory, card: Cards.build_failure(failure) }
 					Ok(profile) => Judge.screen($memory, screen, profile)
 				}
 				$memory = judged.memory
@@ -131,7 +131,7 @@ update! = |memory, shortcut|
 follow_build! : Judge.Memory, (Judge.Memory, Verdict.Profile -> Judge.Judged) => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
 follow_build! = |memory, judge|
 	match read_profile!({}) {
-		Err(NoBuild) => { model: memory, card: Ok(Cards.no_build) }
+		Err(failure) => { model: memory, card: Ok(Cards.build_failure(failure)) }
 		Ok(profile) => {
 			judged = judge({ ..memory, level: current_level!(memory.level) }, profile)
 			if judged.memory != memory {
@@ -144,17 +144,13 @@ follow_build! = |memory, judge|
 		}
 	}
 
-read_profile! : {} => Try(Verdict.Profile, [NoBuild])
+read_profile! : {} => Try(Verdict.Profile, Build.Failure)
 read_profile! = |{}| {
+	var $builds = []
 	for path in Build.active_files(read_setting!("active_builds").ok_or("")) {
-		match Build.profile_in(Overlay.read_file!(path).ok_or("")) {
-			Ok(profile) => {
-				return Ok(profile)
-			}
-			Err(NoSection) => {}
-		}
+		$builds = $builds.append({ path, text: Overlay.read_file!(path) })
 	}
-	Err(NoBuild)
+	Build.profile_of($builds)
 }
 
 game_files! : {} => Str
@@ -173,7 +169,7 @@ update_filter! = |{}| {
 	name = read_setting!("item_filter").ok_or("")
 	path = "${game_files!({})}/${name}"
 	match (read_profile!({}), Overlay.read_file!(path)) {
-		(Err(NoBuild), _) => Cards.no_build
+		(Err(failure), _) => Cards.build_failure(failure)
 		(_, Err(NotFound)) => Cards.message("I can't find your item filter", "Pick one in the game's options that's on this computer.")
 		(Ok(profile), Ok(filter)) =>
 			match Filter.update(filter, profile) {
