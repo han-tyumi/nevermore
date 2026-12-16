@@ -22,6 +22,9 @@ Cards := [].{
 				}
 		}
 
+	already_running : Overlay.Card
+	already_running = message("Nevermore is already running", "To close it, run \"nevermore quit\" in a terminal.")
+
 	nothing : Overlay.Card
 	nothing = message("Nothing to judge", "Point at an item first.")
 

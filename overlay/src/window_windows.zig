@@ -4,7 +4,9 @@ const win32 = @import("win32").everything;
 
 pub const Rect = win32.RECT;
 
+const class_name = std.unicode.utf8ToUtf16LeStringLiteral("RocOverlay");
 const hide_timer = 1;
+const longest_close_milliseconds = 10000;
 const opacity = 238;
 const width = 340;
 const margin = 24;
@@ -24,7 +26,13 @@ var lines: std.ArrayList(Line) = .empty;
 var outlines: std.ArrayList(Outline) = .empty;
 var card_background: u32 = 0;
 
+/// Replaces the one this program has open. Without a title, it isn't counted as open by others.
 pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
+    const wide_title = try std.unicode.utf8ToUtf16LeAllocZ(allocator, title);
+    defer allocator.free(wide_title);
+    if (title.len > 0 and win32.FindWindowW(class_name, wide_title) != null) return error.AlreadyOpen;
+
+    close();
     card_memory = .init(allocator);
 
     // Before Windows 11 24H2, opening it outside a terminal gives it a console of its own.
@@ -34,7 +42,6 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
     _ = win32.SetProcessDpiAwarenessContext(win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     const instance = win32.GetModuleHandleW(null);
-    const class_name = std.unicode.utf8ToUtf16LeStringLiteral("RocOverlay");
     var class = std.mem.zeroes(win32.WNDCLASSEXW);
     class.cbSize = @sizeOf(win32.WNDCLASSEXW);
     class.lpfnWndProc = &handleMessage;
@@ -42,8 +49,6 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
     class.lpszClassName = class_name;
     if (win32.RegisterClassExW(&class) == 0) return error.ClassNotRegistered;
 
-    const wide_title = try std.unicode.utf8ToUtf16LeAllocZ(allocator, title);
-    defer allocator.free(wide_title);
     for ([_]*?win32.HWND{ &handle, &outline_handle }) |created| {
         const see_through_to_clicks: win32.WINDOW_EX_STYLE = .{ .LAYERED = 1, .TRANSPARENT = 1, .TOPMOST = 1, .TOOLWINDOW = 1, .NOACTIVATE = 1 };
         created.* = win32.CreateWindowExW(see_through_to_clicks, class_name, wide_title, win32.WS_POPUP, 0, 0, width, width, null, null, instance, null) orelse return error.WindowNotCreated;
@@ -58,8 +63,22 @@ pub fn close() void {
     if (handle == null) return;
     _ = win32.DestroyWindow(handle);
     _ = win32.DestroyWindow(outline_handle);
+    _ = win32.UnregisterClassW(class_name, win32.GetModuleHandleW(null));
     handle = null;
     card_memory.deinit();
+}
+
+/// Asks the overlay with this title in another program to close, and waits until it's gone.
+pub fn closeOther(allocator: std.mem.Allocator, title: []const u8) !void {
+    const wide_title = try std.unicode.utf8ToUtf16LeAllocZ(allocator, title);
+    defer allocator.free(wide_title);
+    const other = win32.FindWindowW(class_name, wide_title) orelse return error.NotRunning;
+    var process_id: u32 = 0;
+    _ = win32.GetWindowThreadProcessId(other, &process_id);
+    const process = win32.OpenProcess(.{ .SYNCHRONIZE = 1 }, 0, process_id) orelse return error.StillRunning;
+    defer _ = win32.CloseHandle(process);
+    if (win32.PostMessageW(other, win32.WM_CLOSE, 0, 0) == 0) return error.StillRunning;
+    if (win32.WaitForSingleObject(process, longest_close_milliseconds) != win32.WAIT_OBJECT_0) return error.StillRunning;
 }
 
 pub fn requestClose() void {
@@ -88,6 +107,12 @@ pub fn nextShortcut() ?u32 {
         _ = win32.DispatchMessageW(&message);
     }
     return null;
+}
+
+/// Keeps the card drawn until its time is up.
+pub fn waitUntilHidden() void {
+    var message: win32.MSG = undefined;
+    while (win32.IsWindowVisible(handle) != 0 and win32.GetMessageW(&message, null, 0, 0) > 0) _ = win32.DispatchMessageW(&message);
 }
 
 pub fn clipboardText(allocator: std.mem.Allocator) ![]u8 {

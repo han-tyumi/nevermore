@@ -16,10 +16,12 @@ Overlay := [].{
 
 	## Makes a model, then waits for shortcuts such as "Ctrl+Alt+D", passing each one's
 	## message to `update!`.
-	## Returns once the overlay's window is closed.
-	run! : { title : Str, shortcuts : List({ keys : Str, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [ShortcutUnavailable(Str)])
+	## Returns once the overlay's window is closed, or right away if one with this title is open.
+	run! : { title : Str, shortcuts : List({ keys : Str, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
 	run! = |{ title, shortcuts, init!, update! }| {
-		Host.open!(title)
+		if !(Host.open!(title)) {
+			return Err(AlreadyRunning)
+		}
 
 		var $id = 0
 		for shortcut in shortcuts {
@@ -56,6 +58,19 @@ Overlay := [].{
 			}
 		}
 	}
+
+	## Shows a card for its time without waiting for shortcuts, and ends this program's overlay if it
+	## had one.
+	show_alone! : Card => {}
+	show_alone! = |card| {
+		_ = Host.open!("")
+		Host.show_card!(card)
+		Host.wait_until_hidden!({})
+	}
+
+	## Closes the overlay with this title that another program is running, and waits until it has.
+	close_other! : { title : Str } => Try({}, [NotRunning, StillRunning])
+	close_other! = |{ title }| Host.close_other!(title)
 
 	## Presses Ctrl+C in the window with this title, and returns what it copied.
 	copy_from! : Str => Try(Str, [NotInFront, NothingCopied])

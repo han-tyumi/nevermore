@@ -8,6 +8,7 @@ platform ""
 	hosted {
 		"overlay_app_data_folder": Host.app_data_folder!,
 		"overlay_close": Host.close!,
+		"overlay_close_other": Host.close_other!,
 		"overlay_colors_in": Host.colors_in!,
 		"overlay_copy_from": Host.copy_from!,
 		"overlay_documents_folder": Host.documents_folder!,
@@ -22,6 +23,7 @@ platform ""
 		"overlay_read_screen": Host.read_screen!,
 		"overlay_register_shortcut": Host.register_shortcut!,
 		"overlay_show_card": Host.show_card!,
+		"overlay_wait_until_hidden": Host.wait_until_hidden!,
 		"overlay_write_file": Host.write_file!,
 	}
 	targets: {

@@ -1262,6 +1262,93 @@ comptime {
 }
 
 /// Tag discriminant for Try.
+pub const HostClose_otherResultTag = enum(u8) {
+    Err = 0,
+    Ok = 1,
+};
+
+/// Payload union for Try.
+pub const HostClose_otherResultPayload = extern union {
+    err: NotRunningOrStillRunning,
+    ok: [0]u8,
+};
+
+/// Tag union: Try
+pub const HostClose_otherResult = if (@sizeOf(usize) == 4) extern struct {
+    payload: [1]u8 align(1),
+    tag: HostClose_otherResultTag,
+    pub fn payload_err(self: *const @This()) NotRunningOrStillRunning {
+        const ptr: *const NotRunningOrStillRunning = @ptrCast(@alignCast(&self.payload));
+        return ptr.*;
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefHostClose_otherResult(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfHostClose_otherResult(self, amount);
+    }
+} else extern struct {
+    payload: HostClose_otherResultPayload,
+    tag: HostClose_otherResultTag,
+    pub fn payload_err(self: *const @This()) NotRunningOrStillRunning {
+        return self.payload.err;
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefHostClose_otherResult(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfHostClose_otherResult(self, amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostClose_otherResult) != 2) @compileError("HostClose_otherResult size mismatch");
+        if (@alignOf(HostClose_otherResult) != 1) @compileError("HostClose_otherResult alignment mismatch");
+        if (@offsetOf(HostClose_otherResult, "tag") != 1) @compileError("HostClose_otherResult tag offset mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostClose_otherResult) != 2) @compileError("HostClose_otherResult size mismatch");
+        if (@alignOf(HostClose_otherResult) != 1) @compileError("HostClose_otherResult alignment mismatch");
+        if (@offsetOf(HostClose_otherResult, "tag") != 1) @compileError("HostClose_otherResult tag offset mismatch");
+    }
+}
+
+/// Tag union: NotRunningOrStillRunning
+pub const NotRunningOrStillRunning = enum(u8) {
+    not_running = 0,
+    still_running = 1,
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        _ = self;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        _ = self;
+        _ = amount;
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(NotRunningOrStillRunning) != 1) @compileError("NotRunningOrStillRunning size mismatch");
+        if (@alignOf(NotRunningOrStillRunning) != 1) @compileError("NotRunningOrStillRunning alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(NotRunningOrStillRunning) != 1) @compileError("NotRunningOrStillRunning size mismatch");
+        if (@alignOf(NotRunningOrStillRunning) != 1) @compileError("NotRunningOrStillRunning alignment mismatch");
+    }
+}
+
+/// Tag discriminant for Try.
 pub const HostCopy_fromResultTag = enum(u8) {
     Err = 0,
     Ok = 1,
@@ -1685,6 +1772,13 @@ comptime {
     }
 }
 
+/// Arguments for Host.close_other!
+/// Roc signature: Str => Try({}, [NotRunning, StillRunning])
+/// Refcounted fields are owned by the hosted function.
+pub const HostClose_otherArgs = extern struct {
+    arg0: RocStr,
+};
+
 /// Arguments for Host.colors_in!
 /// Roc signature: { bottom : U32, columns : U32, left : U32, right : U32, rows : U32, top : U32 } => List(U32)
 /// Refcounted fields are owned by the hosted function.
@@ -1804,7 +1898,7 @@ pub const HostLogArgs = extern struct {
 };
 
 /// Arguments for Host.open!
-/// Roc signature: Str => {}
+/// Roc signature: Str => Bool
 /// Refcounted fields are owned by the hosted function.
 pub const HostOpenArgs = extern struct {
     arg0: RocStr,
@@ -2044,6 +2138,7 @@ comptime {
 
 // Platform Type Aliases
 
+pub const HostClose_otherErr = NotRunningOrStillRunning;
 pub const HostColors_inArg0 = __AnonStruct_4f69fab049a26bb6;
 pub const HostCopy_fromErr = NotInFrontOrNothingCopied;
 pub const HostLines_withArg0 = __AnonStruct_b48dc60e7ed613aa;
@@ -2062,6 +2157,30 @@ pub const HostShow_cardArg0OutlinesArea = __AnonStruct_99d16cc1b71aee2b;
 pub const HostWrite_fileArg0 = __AnonStruct_ce66fec299384ec5;
 
 // Generated Refcount Helpers
+
+fn decrefHostClose_otherResult(value: HostClose_otherResult, roc_host: *RocHost) void {
+    switch (value.tag) {
+        .Err => {
+            value.payload_err().decref(roc_host);
+        },
+        .Ok => {},
+    }
+}
+
+fn increfHostClose_otherResult(value: HostClose_otherResult, amount: isize) void {
+    switch (value.tag) {
+        .Err => {
+            value.payload_err().incref(amount);
+        },
+        .Ok => {},
+    }
+}
+
+pub const HostClose_otherResultRelease = struct {
+    pub fn release(value: HostClose_otherResult, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
 
 pub const __AnonStruct_4f69fab049a26bb6Release = struct {
     pub fn release(value: __AnonStruct_4f69fab049a26bb6, roc_host: *RocHost) void {
@@ -2349,6 +2468,13 @@ pub extern fn overlay_app_data_folder() callconv(.c) RocStr;
 /// Roc signature: {} => {}
 pub extern fn overlay_close() callconv(.c) void;
 
+/// Hosted symbol for Host.close_other!
+/// Roc signature: Str => Try({}, [NotRunning, StillRunning])
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn overlay_close_other(arg0: RocStr) callconv(.c) HostClose_otherResult;
+
 /// Hosted symbol for Host.colors_in!
 /// Roc signature: { bottom : U32, columns : U32, left : U32, right : U32, rows : U32, top : U32 } => List(U32)
 /// The result is owned by Roc: return exactly one owned reference.
@@ -2387,11 +2513,11 @@ pub extern fn overlay_log(arg0: RocStr) callconv(.c) void;
 pub extern fn overlay_next_shortcut() callconv(.c) HostNext_shortcutResult;
 
 /// Hosted symbol for Host.open!
-/// Roc signature: Str => {}
+/// Roc signature: Str => Bool
 /// Owned arguments. Release each exactly once before returning, unless it is
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);
-pub extern fn overlay_open(arg0: RocStr) callconv(.c) void;
+pub extern fn overlay_open(arg0: RocStr) callconv(.c) bool;
 
 /// Hosted symbol for Host.program_folder!
 /// Roc signature: Str => Try(Str, [NotRunning])
@@ -2440,6 +2566,10 @@ pub extern fn overlay_register_shortcut(arg0: HostRegister_shortcutArgs) callcon
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);
 pub extern fn overlay_show_card(arg0: HostShow_cardArgs) callconv(.c) void;
+
+/// Hosted symbol for Host.wait_until_hidden!
+/// Roc signature: {} => {}
+pub extern fn overlay_wait_until_hidden() callconv(.c) void;
 
 /// Hosted symbol for Host.write_file!
 /// Roc signature: { path : Str, text : Str } => Bool

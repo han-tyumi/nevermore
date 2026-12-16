@@ -186,13 +186,29 @@ fn writeFile(file: abi.HostWrite_fileArgs) callconv(.c) bool {
     return true;
 }
 
-fn open(title: abi.RocStr) callconv(.c) void {
+fn open(title: abi.RocStr) callconv(.c) bool {
     defer title.decref(&roc_host);
-    window.open(allocator, title.asSlice()) catch |problem| std.debug.panic("The overlay window couldn't open: {t}", .{problem});
+    window.open(allocator, title.asSlice()) catch |problem| {
+        if (problem == error.AlreadyOpen) return false;
+        std.debug.panic("The overlay window couldn't open: {t}", .{problem});
+    };
+    return true;
 }
 
 fn close() callconv(.c) void {
     window.requestClose();
+}
+
+fn closeOther(title: abi.RocStr) callconv(.c) abi.HostClose_otherResult {
+    defer title.decref(&roc_host);
+    var result = std.mem.zeroes(abi.HostClose_otherResult);
+    if (window.closeOther(allocator, title.asSlice())) {
+        result.tag = .Ok;
+    } else |problem| {
+        result.payload = .{ .err = if (problem == error.NotRunning) .not_running else .still_running };
+        result.tag = .Err;
+    }
+    return result;
 }
 
 fn registerShortcut(shortcut: abi.HostRegister_shortcutArgs) callconv(.c) bool {
@@ -227,6 +243,10 @@ fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
     window.show(.{ .background = card.background, .border = card.border, .seconds = card.seconds });
 }
 
+fn waitUntilHidden() callconv(.c) void {
+    window.waitUntilHidden();
+}
+
 fn rocAlloc(length: usize, alignment: usize) callconv(.c) ?*anyopaque {
     return abi.DefaultAllocators.rocAlloc(&roc_host, length, alignment);
 }
@@ -255,6 +275,7 @@ comptime {
     @export(&main, .{ .name = "main" });
     for (.{
         .{ &close, "overlay_close" },
+        .{ &closeOther, "overlay_close_other" },
         .{ &log, "overlay_log" },
         .{ &appDataFolder, "overlay_app_data_folder" },
         .{ &colorsIn, "overlay_colors_in" },
@@ -270,6 +291,7 @@ comptime {
         .{ &registerShortcut, "overlay_register_shortcut" },
         .{ &nextShortcut, "overlay_next_shortcut" },
         .{ &showCard, "overlay_show_card" },
+        .{ &waitUntilHidden, "overlay_wait_until_hidden" },
         .{ &writeFile, "overlay_write_file" },
         .{ &rocAlloc, "roc_alloc" },
         .{ &rocDealloc, "roc_dealloc" },

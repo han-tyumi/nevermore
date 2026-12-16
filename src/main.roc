@@ -15,7 +15,7 @@ import Tooltip
 import Trip
 import Verdict
 
-Shortcut : [LookAtScreen, JudgeCopy, WearCopy, UpdateFilter, Quit]
+Shortcut : [LookAtScreen, JudgeCopy, WearCopy]
 
 app_name = "Nevermore"
 
@@ -25,17 +25,19 @@ main! : List(Str) => Try({}, _)
 main! = |arguments|
 	match arguments.drop_first(1) {
 		[] => wait_for_shortcuts!({})
+		["filter"] => print_outcome!(update_filter!({}))
+		["quit"] => quit!({})
 		["replay", "--save", folder, .. as screenshots] if !(screenshots.is_empty()) => replay!(screenshots, { save_to: Ok(folder) })
 		["replay", .. as screenshots] if !(screenshots.is_empty()) and screenshots.first() != Ok("--save") => replay!(screenshots, { save_to: Err(NotSaving) })
 		_ => {
-			Overlay.log!("Usage: nevermore [replay [--save <folder>] <screenshot>...]")
+			Overlay.log!("Usage: nevermore [filter | quit | replay [--save <folder>] <screenshot>...]")
 			Err(Exit(2))
 		}
 	}
 
-wait_for_shortcuts! : {} => Try({}, [ShortcutUnavailable(Str)])
+wait_for_shortcuts! : {} => Try({}, [Exit(I32), ShortcutUnavailable(Str)])
 wait_for_shortcuts! = |{}| {
-	Overlay.run!({
+	ended = Overlay.run!({
 		title: app_name,
 		shortcuts: [
 			# A controller can't use the game's copy shortcut, because any key press in the stash
@@ -44,13 +46,51 @@ wait_for_shortcuts! = |{}| {
 			{ keys: "F14", message: LookAtScreen },
 			{ keys: "Ctrl+Alt+D", message: JudgeCopy },
 			{ keys: "Ctrl+Alt+W", message: WearCopy },
-			{ keys: "Ctrl+Alt+F", message: UpdateFilter },
-			{ keys: "Ctrl+Alt+Q", message: Quit },
 		],
 		init!: load_memory!,
 		update!,
 	})
+	match ended {
+		Err(AlreadyRunning) => fail_to_start!(Cards.already_running)
+		Err(ShortcutUnavailable(keys)) => Err(ShortcutUnavailable(keys))
+		Ok({}) => Ok({})
+	}
 }
+
+## Says why Nevermore can't start on the screen, and in the terminal it was started from.
+fail_to_start! : Overlay.Card => Try({}, [Exit(I32)])
+fail_to_start! = |card| {
+	print_card!(card)
+	Overlay.show_alone!(card)
+	Err(Exit(1))
+}
+
+print_card! : Overlay.Card => {}
+print_card! = |card|
+	for line in card.lines {
+		Overlay.log!(line.text)
+	}
+
+print_outcome! : Try(Overlay.Card, Overlay.Card) => Try({}, [Exit(I32)])
+print_outcome! = |outcome|
+	match outcome {
+		Ok(card) => Ok(print_card!(card))
+		Err(card) => {
+			print_card!(card)
+			Err(Exit(1))
+		}
+	}
+
+quit! : {} => Try({}, [Exit(I32)])
+quit! = |{}|
+	match Overlay.close_other!({ title: app_name }) {
+		Ok({}) => Ok(Overlay.log!("Nevermore has closed"))
+		Err(NotRunning) => Ok(Overlay.log!("Nevermore isn't running"))
+		Err(StillRunning) => {
+			Overlay.log!("Nevermore is still running")
+			Err(Exit(1))
+		}
+	}
 
 ## Prints the card each screenshot gives, as if a shortcut had been pressed on one after another.
 ## What's remembered carries on from one to the next, but only in here. A picture doesn't say which
@@ -114,10 +154,6 @@ load_memory! = |{}| Judge.from_saved(Overlay.load!({ app_name: app_name }))
 update! : Judge.Memory, Shortcut => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
 update! = |memory, shortcut|
 	match shortcut {
-		Quit => {
-			Overlay.close!({})
-			{ model: memory, card: Err(NoCard) }
-		}
 		LookAtScreen =>
 			match Overlay.read_screen!(game_title) {
 				Err(NotInFront) => { model: memory, card: Err(NoCard) }
@@ -130,7 +166,6 @@ update! = |memory, shortcut|
 			}
 		JudgeCopy => use_copy!(memory, { puts_on: False })
 		WearCopy => use_copy!(memory, { puts_on: True })
-		UpdateFilter => { model: memory, card: Ok(update_filter!({})) }
 	}
 
 ## Handles a shortcut with the build picked in the game, read afresh because it can change, and
@@ -174,22 +209,22 @@ read_setting! = |name| {
 	lines.last().map_ok(|line| line.drop_prefix("${name}=")).map_err(|_| NotFound)
 }
 
-## Brings the item filter picked in the game up to date with the build.
-update_filter! : {} => Overlay.Card
+## Brings the item filter picked in the game up to date with the build, and says how it went.
+update_filter! : {} => Try(Overlay.Card, Overlay.Card)
 update_filter! = |{}| {
 	name = read_setting!("item_filter").ok_or("")
 	path = "${game_files!({})}/${name}"
 	match (read_profile!({}), Overlay.read_file!(path)) {
-		(Err(failure), _) => Cards.build_failure(failure)
-		(_, Err(NotFound)) => Cards.message("I can't find your item filter", "Pick one in the game's options that's on this computer.")
+		(Err(failure), _) => Err(Cards.build_failure(failure))
+		(_, Err(NotFound)) => Err(Cards.message("I can't find your item filter", "Pick one in the game's options that's on this computer."))
 		(Ok(profile), Ok(filter)) =>
 			match Filter.update(filter, profile) {
-				Err(NoMarkers) => Cards.message("I can't change this filter", "It needs lines that mark where my rules go.")
-				Ok(updated) if updated == filter => Cards.message("Your filter already matches your build", name)
+				Err(NoMarkers) => Err(Cards.message("I can't change this filter", "It needs lines that mark where my rules go."))
+				Ok(updated) if updated == filter => Ok(Cards.message("Your filter already matches your build", name))
 				Ok(updated) =>
 					match Overlay.write_file!({ path, text: updated }) {
-						Ok({}) => Cards.message("Your filter now matches your build", "Reload it in the game's options.")
-						Err(NotWritten) => Cards.message("I couldn't save your filter", name)
+						Ok({}) => Ok(Cards.message("Your filter now matches your build", "Reload it in the game's options."))
+						Err(NotWritten) => Err(Cards.message("I couldn't save your filter", name))
 					}
 			}
 	}

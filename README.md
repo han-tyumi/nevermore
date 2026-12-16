@@ -13,8 +13,13 @@ bag takes a controller and a 16:10 or 16:9 screen, and finding orbs in the stash
 | F13 or F14 | Look at the screen: judge the item, count a stack of orbs, and catch up with your gear |
 | Ctrl+Alt+D | Judge the item by copying it                                                           |
 | Ctrl+Alt+W | Copy the item and remember it as one you're wearing                                    |
-| Ctrl+Alt+F | Update your item filter from your build                                                |
-| Ctrl+Alt+Q | Quit                                                                                   |
+
+To quit, run `.\nevermore quit` in a terminal opened in Nevermore's folder. The commands are:
+
+| Command            | What it does                            |
+| ------------------ | --------------------------------------- |
+| `nevermore filter` | Update your item filter from your build |
+| `nevermore quit`   | Close the Nevermore that's running      |
 
 F13 and F14 are for a controller's back buttons, which can usually be set to act as those keys.
 Open your inventory, point at something you're wearing, and press one to have it remembered.
@@ -86,7 +91,7 @@ Spears, Staves, Talismans, Two Hand Axes, Two Hand Maces, Two Hand Swords or Wan
 in the section is wrong, the card on your next press names it, such as a missing field, a value of
 the wrong kind, or a field or class that's misspelled.
 
-An item filter can't read a build, so Ctrl+Alt+F writes rules into the filter you picked in the game.
+An item filter can't read a build, so `nevermore filter` writes rules into the filter you picked in the game.
 Up to area level 64, they show the blue and yellow weapons, off hands, jewellery and armour the build
 wears in purple, with a green border when there's something to salvage, and outline white jewellery.
 They go between these two lines, which you add where you want them. The rest of the filter is left
@@ -98,7 +103,7 @@ alone.
 ```
 
 The game uses the first rule that fits an item, so put the lines above any rules for the same gear. If
-you wrote your own rules for the build's jewellery and armour, delete them once, then press Ctrl+Alt+F
+you wrote your own rules for the build's jewellery and armour, delete them once, then run `nevermore filter`
 and reload the filter in the game's options. Keep the ones for gear the build can't use, below the
 lines.
 
