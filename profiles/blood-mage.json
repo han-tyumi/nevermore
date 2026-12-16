@@ -11,12 +11,15 @@
     { "class": "Boots", "needs_energy_shield": false },
     { "class": "Helmets", "needs_energy_shield": true },
     { "class": "Gloves", "needs_energy_shield": true },
-    { "class": "Body Armours", "needs_energy_shield": true }
+    { "class": "Body Armours", "needs_energy_shield": true },
+    { "class": "Life Flasks", "needs_energy_shield": false },
+    { "class": "Mana Flasks", "needs_energy_shield": false }
   ],
   "energy_shield_weight": 0.3,
   "weights": [
     { "stat": "+# to Level of all Physical Spell Skills", "weight": 20 },
     { "stat": "+# to Level of all Spell Skills", "weight": 20 },
+    { "stat": "#% more Spell Damage", "weight": 0.8 },
     { "stat": "#% increased Spell Damage", "weight": 0.5 },
     { "stat": "#% increased Spell Physical Damage", "weight": 0.5 },
     { "stat": "#% increased Critical Hit Chance for Spells", "weight": 0.3 },
@@ -26,6 +29,8 @@
     { "stat": "+# to maximum Life", "weight": 0.3 },
     { "stat": "# Life Regeneration per second", "weight": 1.5 },
     { "stat": "+# to maximum Mana", "weight": 0.15 },
+    { "stat": "#% increased Mana Regeneration Rate", "weight": 0.1 },
+    { "stat": "#% increased Life Recovery from Flasks", "weight": 0.1 },
     { "stat": "+# to maximum Energy Shield", "weight": 0.3 },
     { "stat": "+#% to Fire Resistance", "weight": 0.7 },
     { "stat": "+#% to Cold Resistance", "weight": 0.7 },

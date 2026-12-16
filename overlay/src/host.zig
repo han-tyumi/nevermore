@@ -97,7 +97,7 @@ fn registerShortcut(shortcut: abi.HostRegister_shortcutArgs) callconv(.c) bool {
 }
 
 fn watchButtons(combination: abi.HostWatch_buttonsArgs) callconv(.c) void {
-    controller.add(.{ .id = combination.id, .buttons = @intCast(combination.buttons), .hold = combination.hold });
+    controller.add(.{ .id = combination.id, .buttons = combination.buttons, .hold = combination.hold });
     window.startPolling();
 }
 

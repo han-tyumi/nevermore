@@ -7,6 +7,10 @@ const PadState = extern struct { packet: u32, gamepad: Gamepad };
 extern "kernel32" fn GetTickCount64() callconv(.winapi) u64;
 extern "xinput1_4" fn XInputGetState(u32, *PadState) callconv(.winapi) u32;
 
+/// XInput reports the triggers separately, so they get numbers above its own buttons.
+const trigger_buttons = [2]u32{ 0x10000, 0x20000 };
+const trigger_threshold = 128;
+
 pub const hold_milliseconds = 600;
 
 /// Asking about an empty port is slow, so those are only checked now and then.
@@ -14,13 +18,13 @@ const empty_port_wait_milliseconds = 2000;
 
 pub const Watch = struct {
     id: u32,
-    buttons: u16,
+    buttons: u32,
     hold: bool,
     pressed_at: ?u64 = null,
     has_fired: bool = false,
 
     /// Holds fire once they've lasted long enough, and presses fire on a quick release.
-    fn update(watch: *Watch, buttons: u16, now: u64) bool {
+    fn update(watch: *Watch, buttons: u32, now: u64) bool {
         if (buttons & watch.buttons == watch.buttons) {
             const pressed_at = watch.pressed_at orelse now;
             watch.pressed_at = pressed_at;
@@ -55,13 +59,16 @@ pub fn poll() ?u32 {
     return null;
 }
 
-fn pressedButtons(now: u64) u16 {
-    var buttons: u16 = 0;
+fn pressedButtons(now: u64) u32 {
+    var buttons: u32 = 0;
     for (&next_check, 0..) |*check_at, port| {
         if (now < check_at.*) continue;
         var state: PadState = undefined;
         if (XInputGetState(@intCast(port), &state) == 0) {
             buttons |= state.gamepad.buttons;
+            for (state.gamepad.triggers, trigger_buttons) |pull, button| {
+                if (pull >= trigger_threshold) buttons |= button;
+            }
         } else {
             check_at.* = now + empty_port_wait_milliseconds;
         }

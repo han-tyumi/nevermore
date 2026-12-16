@@ -8,8 +8,8 @@ It's an early test, and it only runs on Windows.
 
 | Keyboard | Controller | What it does |
 | --- | --- | --- |
-| Ctrl+Alt+D | Click both sticks | Judge the item, or count a stack of orbs |
-| Ctrl+Alt+W | Hold both sticks | Remember the item as one you're wearing |
+| Ctrl+Alt+D | R2 + click R3 | Judge the item, or count a stack of orbs |
+| Ctrl+Alt+W | R2 + hold R3 | Remember the item as one you're wearing |
 | Ctrl+Alt+Q | | Quit |
 
 Each press sends the game one Ctrl+C to copy the item, and reads your level from the game's

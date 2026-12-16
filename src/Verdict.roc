@@ -25,7 +25,7 @@ Verdict := {
 		# An armour piece's own energy shield already includes this modifier.
 		counted = item.stats.drop_if(|stat| item.energy_shield > 0 and stat.pattern == "+# to maximum Energy Shield")
 		from_stats = counted.map(|stat| stat.value * weight_of(stat.pattern, profile)).sum()
-		from_stats + item.energy_shield * profile.energy_shield_weight
+		from_stats + item.energy_shield * profile.energy_shield_weight + item.flask_strength
 	}
 
 	## Updates the counts when the item is a stack of orbs.
@@ -70,6 +70,8 @@ choose = |{ item, item_score, worn_score, profile, player }|
 		{ action: "Keep", reason: "Uniques are worth reading yourself." }
 	} else if item.rarity == "Currency" {
 		{ action: "Keep", reason: "You have ${item.stack_size.to_str()} in this stack." }
+	} else if !(gear_classes.contains(item.class)) {
+		{ action: "Keep", reason: "I can't judge this kind of item yet." }
 	} else if !(suits(item, profile)) {
 		recycle(item, player, "This build doesn't use it.")
 	} else if !(item.is_identified) {
@@ -81,6 +83,40 @@ choose = |{ item, item_score, worn_score, profile, player }|
 	} else {
 		{ action: "Wear", reason: "It's better than what you're wearing." }
 	}
+
+## Only these are ever recommended for recycling, so a jewel or a quest item is safe.
+gear_classes : List(Str)
+gear_classes = [
+	"Amulets",
+	"Belts",
+	"Body Armours",
+	"Boots",
+	"Bows",
+	"Bucklers",
+	"Claws",
+	"Crossbows",
+	"Daggers",
+	"Flails",
+	"Foci",
+	"Gloves",
+	"Helmets",
+	"Life Flasks",
+	"Mana Flasks",
+	"One Hand Axes",
+	"One Hand Maces",
+	"One Hand Swords",
+	"Quarterstaves",
+	"Quivers",
+	"Rings",
+	"Sceptres",
+	"Shields",
+	"Spears",
+	"Staves",
+	"Two Hand Axes",
+	"Two Hand Maces",
+	"Two Hand Swords",
+	"Wands",
+]
 
 suits : Item, Verdict.Profile -> Bool
 suits = |item, profile|
@@ -150,3 +186,4 @@ expect {
 	profile = { ..test_profile, weights: [{ stat: "+# to maximum Energy Shield", weight: 1 }] }
 	robe.map_ok(|item| Verdict.score(item, profile)) == Ok(13)
 }
+expect verdict_for("Item Class: Jewels\nRarity: Magic\nEmerald").action == "Keep"

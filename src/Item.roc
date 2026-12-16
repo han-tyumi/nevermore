@@ -7,6 +7,7 @@ Item := {
 	level_needed : U64,
 	stack_size : U64,
 	energy_shield : Dec,
+	flask_strength : Dec,
 	quality : Dec,
 	has_socket : Bool,
 	is_identified : Bool,
@@ -30,6 +31,7 @@ Item := {
 			level_needed: property(lines, "Requires").map_ok(required_level).ok_or(0),
 			stack_size: property(lines, "Stack Size").map_ok(stack_count).ok_or(1),
 			energy_shield: property(lines, "Energy Shield").map_ok(first_number).ok_or(0),
+			flask_strength: lines.find_first(|line| line.starts_with("Recovers ")).map_ok(recovery_strength).ok_or(0),
 			quality: property(lines, "Quality").map_ok(first_number).ok_or(0),
 			has_socket: property(lines, "Sockets").is_ok(),
 			is_identified: !(lines.contains("Unidentified")),
@@ -59,6 +61,19 @@ is_property = |line| line.contains(": ") or line.ends_with(":")
 ## Detailed copies describe each modifier in braces on the line above it.
 is_note : Str -> Bool
 is_note = |line| line.starts_with("{") or line == "Unidentified" or line == "Corrupted"
+
+## Scores "Recovers 90 Life over 5 Seconds" as the amount plus the amount per second, so a
+## faster flask beats a slower one of the same size.
+recovery_strength : Str -> Dec
+recovery_strength = |line|
+	match line.split_first(" over ") {
+		Ok({ before, after }) => {
+			amount = first_number(before)
+			seconds = first_number(after)
+			if (seconds > 0) amount + amount / seconds else amount
+		}
+		Err(_) => first_number(line)
+	}
 
 ## Finds 3 in "3/40".
 stack_count : Str -> U64
@@ -170,3 +185,5 @@ expect Item.parse(robe).map_ok(|item| item.energy_shield) == Ok(35)
 expect Item.parse(robe).map_ok(|item| item.stats) == Ok([{ pattern: "# to # Physical Thorns damage", value: 2 }])
 expect required_level("11 Int") == 0
 expect stack_count("3/40") == 3
+expect recovery_strength("Recovers 90 Life over 5 Seconds") == 108
+expect recovery_strength("Recovers 70 Mana over 2.50 (augmented) Seconds") == 98

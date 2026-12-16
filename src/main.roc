@@ -28,9 +28,11 @@ main! = |_args| {
 		title: "Nevermore",
 		shortcuts: [
 			{ keys: "Ctrl+Alt+D", message: Judge },
-			{ keys: "L3+R3", message: Judge },
+			{ keys: "F13", message: Judge },
+			{ keys: "R2+R3", message: Judge },
 			{ keys: "Ctrl+Alt+W", message: RememberAsWorn },
-			{ keys: "Hold L3+R3", message: RememberAsWorn },
+			{ keys: "F14", message: RememberAsWorn },
+			{ keys: "Hold R2+R3", message: RememberAsWorn },
 			{ keys: "Ctrl+Alt+Q", message: Quit },
 		],
 		init!: |{}| { profile: known_profile, saved: load_saved!({}) },

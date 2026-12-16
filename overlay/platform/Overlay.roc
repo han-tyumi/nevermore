@@ -10,8 +10,8 @@ Overlay := [].{
 
 	Card : { lines : List(Line), background : U32, border : U32, seconds : U32 }
 
-	## Makes a model, then waits for shortcuts such as "Ctrl+Alt+D" or, on a controller, "L3+R3" and
-	## "Hold L3+R3", passing each one's message to `update!`.
+	## Makes a model, then waits for shortcuts such as "Ctrl+Alt+D" or, on a controller, "R2+R3" and
+	## "Hold R2+R3", passing each one's message to `update!`.
 	## Returns once the overlay's window is closed.
 	run! : { title : Str, shortcuts : List({ keys : Str, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [ShortcutUnavailable(Str)])
 	run! = |{ title, shortcuts, init!, update! }| {
@@ -88,7 +88,7 @@ parse_shortcut = |keys|
 		Err(_) => parse_keys(keys).map_ok(|parsed| Keys(parsed))
 	}
 
-## The button numbers are the ones XInput uses.
+## The button numbers are the ones XInput uses, plus two for the triggers.
 parse_buttons : Str -> Try(U32, [UnknownKeys])
 parse_buttons = |keys| {
 	var $buttons = 0
@@ -98,8 +98,10 @@ parse_buttons = |keys| {
 			"View" => 0x20
 			"L3" => 0x40
 			"R3" => 0x80
-			"LB" => 0x100
-			"RB" => 0x200
+			"L1" => 0x100
+			"R1" => 0x200
+			"L2" => 0x10000
+			"R2" => 0x20000
 			_ => {
 				return Err(UnknownKeys)
 			}
@@ -125,6 +127,12 @@ parse_keys = |keys| {
 			"Shift" => {
 				$modifiers = $modifiers + 4
 			}
+			"F13" => {
+				$key = 0x7C
+			}
+			"F14" => {
+				$key = 0x7D
+			}
 			_ =>
 				match part.to_utf8() {
 					[byte] if (byte >= 'A' and byte <= 'Z') or (byte >= '0' and byte <= '9') => {
@@ -146,6 +154,7 @@ parse_keys = |keys| {
 expect parse_keys("Ctrl+Alt+D") == Ok({ modifiers: 3, key: 68 })
 expect parse_keys("Ctrl+Wheel") == Err(UnknownKeys)
 expect parse_keys("Ctrl") == Err(UnknownKeys)
-expect parse_shortcut("Hold L3+R3") == Ok(Buttons({ buttons: 0xC0, hold: True }))
+expect parse_shortcut("Hold R2+R3") == Ok(Buttons({ buttons: 0x20080, hold: True }))
 expect parse_shortcut("L3+R3") == Ok(Buttons({ buttons: 0xC0, hold: False }))
 expect parse_shortcut("Ctrl+Alt+D") == Ok(Keys({ modifiers: 3, key: 68 }))
+expect parse_shortcut("F13") == Ok(Keys({ modifiers: 0, key: 0x7C }))
