@@ -21,7 +21,8 @@ When your gear looks different from last time, the slots to point at are outline
 pointed at, it shows your level, free bag squares and orbs.
 
 Items you've checked in your bag are outlined in the colour of what to do with them. If one moves,
-might be another that looks the same, or your gold changes, it has to be checked again.
+might be another that looks the same, or your gold changes, it has to be checked again. Selling
+during one visit to a town is fine.
 
 F13 and F14 only read the screen, once per press. The copy shortcuts send the game one Ctrl+C,
 which doesn't work in the stash on a controller. Your level comes from the game's log. It does

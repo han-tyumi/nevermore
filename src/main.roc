@@ -11,6 +11,7 @@ import Judge
 import Level
 import Tooltip
 import Verdict
+import Visit
 
 Shortcut : [LookAtScreen, JudgeCopy, WearCopy, UpdateFilter, Quit]
 
@@ -50,8 +51,9 @@ wait_for_shortcuts! = |{}| {
 }
 
 ## Prints the card each screenshot gives, as if a shortcut had been pressed on one after another.
-## What's remembered carries on from one to the next, but only in here. It can also save what it
-## read, so a test can use a real screen without the picture.
+## What's remembered carries on from one to the next, but only in here. A picture doesn't say when it
+## was in a town, so no sale is recognised. It can also save what it read, so a test can use a real
+## screen without the picture.
 replay! : List(Str), { save_to : Try(Str, [NotSaving]) } => Try({}, [Exit(I32)])
 replay! = |screenshots, { save_to }| {
 	var $memory = load_memory!({})
@@ -78,7 +80,7 @@ replay! = |screenshots, { save_to }| {
 				}
 				judged = match read_profile!({}) {
 					Err(failure) => { memory: $memory, card: Cards.build_failure(failure) }
-					Ok(profile) => Judge.screen($memory, screen, profile)
+					Ok(profile) => Judge.screen($memory, screen, { profile, town_visit: "" })
 				}
 				$memory = judged.memory
 				for line in judged.card.lines {
@@ -120,7 +122,8 @@ update! = |memory, shortcut|
 				Err(Unreadable) => { model: memory, card: Ok(Cards.nothing) }
 				Ok(read) => {
 					screen = look_closer!(read)
-					follow_build!(memory, |before, profile| Judge.screen(before, screen, profile))
+					town_visit = last_logged!(Visit.line_part).ok_or("") |> Visit.in_town
+					follow_build!(memory, |before, profile| Judge.screen(before, screen, { profile, town_visit: town_visit.ok_or("") }))
 				}
 			}
 		JudgeCopy => use_copy!(memory, { puts_on: False })
@@ -232,11 +235,18 @@ clear_up! = |lines| {
 ## reaches. Without one for the character of the build, the saved level stays.
 current_level! : Try(Str, [Unnamed]), U64 => U64
 current_level! = |played, saved_level|
-	match (played, Overlay.program_folder!(game_title)) {
-		(Ok(character), Ok(game_folder)) =>
-			match Overlay.last_line_with!({ path: "${game_folder}/logs/Client.txt", text: Level.line_start(character) }) {
+	match played {
+		Ok(character) =>
+			match last_logged!(Level.line_start(character)) {
 				Ok(line) => Level.from_line(line, character).ok_or(saved_level)
-				Err(NotFound) => saved_level
+				Err(_) => saved_level
 			}
-		_ => saved_level
+		Err(Unnamed) => saved_level
 	}
+
+## The last line in the game's log with this text in it.
+last_logged! : Str => Try(Str, [NotRunning, NotFound])
+last_logged! = |text| {
+	game_folder = Overlay.program_folder!(game_title).map_err(|NotRunning| NotRunning)?
+	Overlay.last_line_with!({ path: "${game_folder}/logs/Client.txt", text }).map_err(|NotFound| NotFound)
+}

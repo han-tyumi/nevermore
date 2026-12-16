@@ -24,11 +24,15 @@ Bag := [].{
 	## An item that was read, and the most items that were seen to look like it, counting itself.
 	Checked : { item : Item, place : Place, picture : Picture, lookalikes : U64 }
 
-	## The gold is how much there was when the items were last seen.
-	Remembered : { gold : Str, checked : List(Checked) }
+	## When the bag was seen: how much gold there was, and the visit to a town, which is empty
+	## anywhere else.
+	Moment : { gold : Str, town_visit : Str }
+
+	## The checked items, and when they were last seen.
+	Remembered : { gold : Str, town_visit : Str, checked : List(Checked) }
 
 	nothing : Remembered
-	nothing = { gold: "", checked: [] }
+	nothing = { gold: "", town_visit: "", checked: [] }
 
 	hidden : Seen
 	hidden = { squares: [], edges: [] }
@@ -84,16 +88,16 @@ Bag := [].{
 
 	## Brings what's remembered up to date with the bag on screen, and the item that was just read
 	## if there is one. Returns the checked items that can be seen, and whether there are others.
-	sync : Remembered, { seen : Seen, gold : Str, read : Try(Item, [NothingRead]) } -> { remembered : Remembered, in_sight : List(Checked), has_unchecked : Bool }
-	sync = |before, { seen, gold, read }| {
+	sync : Remembered, { seen : Seen, moment : Moment, read : Try(Item, [NothingRead]) } -> { remembered : Remembered, in_sight : List(Checked), has_unchecked : Bool }
+	sync = |before, { seen, moment, read }| {
 		{ squares, .. } = seen
 		if squares.is_empty() {
 			return { remembered: before, in_sight: [], has_unchecked: False }
 		}
 
-		# New items go in the squares that old ones left, and can look the same. Selling or looting
-		# changes the gold, so nothing is sure after that.
-		known = if (gold == before.gold) before.checked else []
+		# New items go in the squares that old ones left, and can look the same. Looting changes the
+		# gold, so nothing is sure after that.
+		known = if (moment.gold == before.gold or has_only_sold(before, moment)) before.checked else []
 
 		now_read = match (read, Bag.pointed_at(seen)) {
 			(Ok(item), Ok(place)) => [{ item, place, picture: without_hint(picture_of(squares, place), squares, place), lookalikes: 0 }]
@@ -112,11 +116,22 @@ Bag := [].{
 		is_checked_too = |entry| checked.count_if(|other| is_alike(other.picture, entry.picture)) >= entry.lookalikes
 		in_sight = checked.keep_if(|entry| is_in_place(squares, entry) and is_checked_too(entry))
 		{
-			remembered: { gold, checked },
+			remembered: { gold: moment.gold, town_visit: moment.town_visit, checked },
 			in_sight,
 			has_unchecked: places_like({ columns: 1, rows: 1 }).any(|place| is_filled(squares, place) and !(in_sight.any(|entry| overlap(entry.place, place)))),
 		}
 	}
+}
+
+## There's nothing to loot in a town, so more gold means something was sold. Less gold means
+## something was bought.
+has_only_sold : Bag.Remembered, Bag.Moment -> Bool
+has_only_sold = |before, now| {
+	has_more = match (U64.from_str(before.gold), U64.from_str(now.gold)) {
+		(Ok(old), Ok(new)) => new > old
+		_ => False
+	}
+	has_more and !(now.town_visit.is_empty()) and now.town_visit == before.town_visit
 }
 
 bag_columns : U64
@@ -265,6 +280,9 @@ second_gem = { column: 4, row: 3, columns: 1, rows: 1 }
 
 empty_square = { column: 8, row: 4, columns: 1, rows: 1 }
 
+in_field : Bag.Moment
+in_field = { gold: "523", town_visit: "" }
+
 test_item : Str -> Item
 test_item = |name|
 	match Item.parse("Item Class: Belts\nRarity: Normal\n${name}") {
@@ -294,14 +312,14 @@ read_each = |before, reads|
 			is_edge = |edge| edge == place.column * 2 or edge == (place.column + place.columns) * 2 - 1
 			is_beside = |index| is_edge(index // 20) and index % 20 // 4 >= place.row and index % 20 // 4 < place.row + place.rows
 			edges = full_bag.edges.map_with_index(|color, index| if (is_beside(index)) 0xebd37f else color)
-			Bag.sync(remembered, { seen: { ..full_bag, edges }, gold: "523", read: Ok(test_item(name)) }).remembered
+			Bag.sync(remembered, { seen: { ..full_bag, edges }, moment: in_field, read: Ok(test_item(name)) }).remembered
 		},
 	)
 
 marked : Bag.Remembered, Bag.Seen -> List(Str)
-marked = |remembered, seen| Bag.sync(remembered, { seen, gold: "523", read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
+marked = |remembered, seen| Bag.sync(remembered, { seen, moment: in_field, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
 
-after_belt = Bag.sync(Bag.nothing, { seen: belt_bag, gold: "523", read: Ok(test_item("belt")) })
+after_belt = Bag.sync(Bag.nothing, { seen: belt_bag, moment: in_field, read: Ok(test_item("belt")) })
 
 after_first_gem = read_each(after_belt.remembered, [{ name: "first gem", place: first_gem }])
 
@@ -316,19 +334,19 @@ expect Bag.count_free(full_bag) == 27
 expect after_belt.in_sight.map(|entry| entry.place) == [belt_place]
 expect marked(after_belt.remembered, full_bag) == ["belt"]
 expect after_belt.has_unchecked
-expect !(Bag.sync(Bag.nothing, { seen: { ..full_bag, squares: full_bag.squares.map(|_| 0x050505) }, gold: "523", read: Err(NothingRead) }).has_unchecked)
+expect !(Bag.sync(Bag.nothing, { seen: { ..full_bag, squares: full_bag.squares.map(|_| 0x050505) }, moment: in_field, read: Err(NothingRead) }).has_unchecked)
 
 # Neither gem is marked until both are checked, because either could be in the other's square.
 expect marked(after_first_gem, full_bag) == ["belt"]
 expect marked(after_gems, full_bag) == ["belt", "first gem", "second gem"]
 
 # One of them left, then one that looks the same is back in its square.
-one_gem_left = Bag.sync(after_gems, { seen: copied({ from: empty_square, to: first_gem }), gold: "523", read: Err(NothingRead) })
+one_gem_left = Bag.sync(after_gems, { seen: copied({ from: empty_square, to: first_gem }), moment: in_field, read: Err(NothingRead) })
 expect one_gem_left.in_sight.map(|entry| entry.item.name) == ["belt"]
 expect marked(one_gem_left.remembered, full_bag) == ["belt"]
 
 # An unchecked one that looks the same takes the place of the checked one.
-expect marked(Bag.sync(after_first_gem, { seen: full_bag, gold: "523", read: Err(NothingRead) }).remembered, copied({ from: empty_square, to: second_gem })) == ["belt"]
+expect marked(Bag.sync(after_first_gem, { seen: full_bag, moment: in_field, read: Err(NothingRead) }).remembered, copied({ from: empty_square, to: second_gem })) == ["belt"]
 
 # Another item that looks the same is in a checked one's square, so the other could have moved too.
 expect marked(read_each(after_gems, [{ name: "new gem", place: first_gem }]), full_bag) == ["belt"]
@@ -337,15 +355,31 @@ expect marked(read_each(after_gems, [{ name: "new gem", place: first_gem }]), fu
 expect marked(after_gems, copied({ from: { ..first_gem, column: 1 }, to: first_gem })) == ["belt"]
 
 # The tooltip over the gems doesn't mean they've left.
-expect marked(Bag.sync(after_gems, { seen: belt_bag, gold: "523", read: Err(NothingRead) }).remembered, full_bag) == ["belt", "first gem", "second gem"]
+expect marked(Bag.sync(after_gems, { seen: belt_bag, moment: in_field, read: Err(NothingRead) }).remembered, full_bag) == ["belt", "first gem", "second gem"]
 
 # Items could have been swapped for ones that look the same once the gold is different.
-expect Bag.sync(after_gems, { seen: full_bag, gold: "530", read: Err(NothingRead) }).remembered == { gold: "530", checked: [] }
-expect Bag.sync(after_gems, { seen: Bag.hidden, gold: "", read: Err(NothingRead) }).remembered == after_gems
+expect Bag.sync(after_gems, { seen: full_bag, moment: { ..in_field, gold: "530" }, read: Err(NothingRead) }).remembered == { gold: "530", town_visit: "", checked: [] }
+expect Bag.sync(after_gems, { seen: Bag.hidden, moment: { ..in_field, gold: "" }, read: Err(NothingRead) }).remembered == after_gems
+
+# The marks outlast a sale, but only in the same visit to a town.
+expect {
+	names_at = |moment, later| {
+		before = Bag.sync(after_gems, { seen: full_bag, moment, read: Err(NothingRead) }).remembered
+		Bag.sync(before, { seen: copied({ from: empty_square, to: first_gem }), moment: later, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
+	}
+	in_town = { gold: "523", town_visit: "first" }
+	[
+		names_at(in_town, { ..in_town, gold: "1030" }),
+		names_at(in_town, { ..in_town, gold: "99" }),
+		names_at(in_town, { gold: "1030", town_visit: "second" }),
+		names_at(in_field, { ..in_town, gold: "1030" }),
+		names_at(in_field, { ..in_field, gold: "1030" }),
+	] == [["belt"], [], [], [], []]
+}
 
 # A hint such as "Compare" hangs over the top right of the item that's being read.
 expect {
 	covered = belt_bag.squares.map_with_index(|color, index| if (index // 96 >= 24 and index // 96 < 29 and index % 96 >= 12) 0x050505 else color)
-	read = Bag.sync(Bag.nothing, { seen: { ..belt_bag, squares: covered }, gold: "523", read: Ok(test_item("belt")) })
+	read = Bag.sync(Bag.nothing, { seen: { ..belt_bag, squares: covered }, moment: in_field, read: Ok(test_item("belt")) })
 	marked(read.remembered, full_bag) == ["belt"]
 }
