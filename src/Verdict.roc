@@ -59,6 +59,18 @@ Verdict := {
 			_ => orbs
 		}
 
+	## Takes off the orb that turned one of some known items into this one. The last orb of a stack
+	## leaves nothing to count, so this is the only sign that it was used.
+	spend_orb : Orbs, { known : List(Item), now : Item } -> Orbs
+	spend_orb = |orbs, { known, now }|
+		match known.map(|before| orb_between(before, now)).find_first(|orb| !(orb.is_empty())) {
+			Ok("Orb of Transmutation") => { ..orbs, transmutation: orbs.transmutation.minus_saturated(1) }
+			Ok("Orb of Augmentation") => { ..orbs, augmentation: orbs.augmentation.minus_saturated(1) }
+			Ok("Regal Orb") => { ..orbs, regal: orbs.regal.minus_saturated(1) }
+			Ok("Exalted Orb") => { ..orbs, exalted: orbs.exalted.minus_saturated(1) }
+			_ => orbs
+		}
+
 	decide : Item, Dec, Profile, Player -> Verdict
 	decide = |item, worn_score, profile, player| {
 		item_score = score(item, profile)
@@ -272,6 +284,27 @@ recycle = |item, player, reason|
 		{ action: "Sell", reason }
 	}
 
+## The orb that makes one item into another, or nothing. Orbs keep every stat and add one or more. A
+## rune adds a stat too, so an item with a socket could have had either.
+orb_between : Item, Item -> Str
+orb_between = |before, now| {
+	keeps_stats = before.stats.all(|stat| now.stats.any(|other| is_same_stat(stat.pattern, other.pattern) and stat.value == other.value))
+	has_more = now.stats.len() > before.stats.len() and before.socket == NoSocket
+	if before.class != now.class or !(keeps_stats) or !(before.is_identified and now.is_identified) {
+		return ""
+	}
+	match (before.rarity, now.rarity) {
+		("Normal", "Magic") if contains_name(now.name, before.name.drop_prefix("Superior ")) => "Orb of Transmutation"
+		("Magic", "Magic") if has_more and contains_name(now.name, before.name) => "Orb of Augmentation"
+		("Magic", "Rare") if contains_name(before.name, now.base) => "Regal Orb"
+		("Rare", "Rare") if has_more and before.name.caseless_ascii_equals(now.name) => "Exalted Orb"
+		_ => ""
+	}
+}
+
+contains_name : Str, Str -> Bool
+contains_name = |longer, name| longer.with_ascii_lowercased().contains(name.with_ascii_lowercased())
+
 ## A flask can't be yellow.
 orb_tip : Item, U64, Verdict.Orbs -> Verdict.OrbTip
 orb_tip = |item, good_stat_count, orbs|
@@ -386,3 +419,21 @@ expect rune_for([rare_gloves.replace_first("\nSockets: S", "")]) == Err(NoneFits
 expect rune_for(["${rare_gloves}\n+10% to Cold Resistance (rune)"]) == Err(NoneFits)
 expect rune_for([rare_gloves.replace_first("Rare", "Magic")]) == Err(NoneFits)
 expect rune_for([rare_gloves.replace_first("\n6% increased Spell Damage", "")]) == Err(NoneFits)
+
+spent_between : Str, Str -> Str
+spent_between = |before, now|
+	match (Item.parse("Item Class: ${before}"), Item.parse("Item Class: ${now}")) {
+		(Ok(known), Ok(item)) => orb_between(known, item)
+		_ => "not an item"
+	}
+
+# Each orb leaves its own mark. The name changes with the rarity, and can be read in other capitals.
+expect spent_between("Belts\nRarity: Normal\nSuperior Rawhide Belt\n--------\n+5 to Life", "Belts\nRarity: Magic\nStout Rawhide Belt\n--------\n+5 to Life\n+3 to Strength") == "Orb of Transmutation"
+expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Magic\nHexing Bone Wand of Skill\n--------\n20% Increased Spell Damage\n9% Increased Cast Speed") == "Orb of Augmentation"
+expect spent_between("Wands\nRarity: Magic\nHexing Bone Wand of Skill\n--------\n20% increased Spell Damage", "Wands\nRarity: Rare\nDoom Song\nBONE WAND\n--------\n20% increased Spell Damage\n+9 to maximum Mana") == "Regal Orb"
+expect spent_between("Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana", "Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana\n+5 to Strength") == "Exalted Orb"
+
+# Another item, the same one again, or one that may have had a rune put in, says nothing.
+expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n8% increased Cast Speed\n+9 to maximum Mana") == ""
+expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed") == ""
+expect spent_between("Boots\nRarity: Rare\nDoom Pace\nBoots\n--------\nSockets: S\n--------\n+9 to maximum Life", "Boots\nRarity: Rare\nDoom Pace\nBoots\n--------\nSockets: S\n--------\n+9 to maximum Life\n+6 to Strength") == ""

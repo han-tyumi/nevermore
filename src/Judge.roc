@@ -67,7 +67,7 @@ Judge := [].{
 			Ok(item) => {
 				wears = puts_on and Kind.is_gear(item.class)
 				worn = if (wears) Worn.wear(before.worn, item, profile) else before.worn
-				memory = { ..before, worn, orbs: Verdict.count_orbs(before.orbs, item) }
+				memory = { ..before, worn, orbs: Verdict.count_orbs(before.orbs, item) |> Verdict.spend_orb({ known: if (wears) before.worn else [], now: item }) }
 				{ memory, card: item_card(memory, item, { profile, look, newly_worn: wears }) }
 			}
 		}
@@ -82,7 +82,12 @@ Judge := [].{
 		seen = if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
 		synced = Gear.sync({ worn: before.worn, pictures: before.pictures }, { read: worn.map_err(|_| NothingRead), seen }, profile)
 		checked = Bag.sync(before.bag, { seen: bag, moment: { gold: Gear.gold(lines, panel_side), trip }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
-		orbs = pointed_at.map_ok(|item| Verdict.count_orbs(before.orbs, item)).ok_or(before.orbs)
+		counted = pointed_at.map_ok(|item| Verdict.count_orbs(before.orbs, item)).ok_or(before.orbs)
+		orbs = match (worn, pointed_at) {
+			(Ok(item), _) if !(Worn.holds(before.worn, item, profile)) => Verdict.spend_orb(counted, { known: before.worn, now: item })
+			(Err(_), Ok(item)) => Verdict.spend_orb(counted, { known: before.bag.checked.map(|entry| entry.item), now: item })
+			_ => counted
+		}
 		memory = { ..before, orbs, worn: synced.remembered.worn, pictures: synced.remembered.pictures, bag: checked.remembered, can_salvage: before.can_salvage or lines.any(is_salvage_bench) }
 		visible_slots = Gear.visible_slots(panel_side, Tooltip.covered_areas(lines))
 		unsure_frames = visible_slots.keep_if(|{ slot, .. }| synced.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
@@ -424,6 +429,12 @@ expect wear(new_memory, "Item Class: Jewels\nRarity: Magic\nEmerald").memory == 
 expect texts(wear(new_memory, "hello")) == ["That isn't an item", "Point at an item first."]
 
 expect Judge.from_saved(Judge.to_saved(after_belt)) == after_belt
+
+# The last orb went into the wand, so there's no stack left to point at and count.
+expect {
+	one_orb = { ..after_wand, worn: wear(new_memory, "Item Class: Wands\nRarity: Normal\nBone Wand\n--------\nGrants Skill: Level 2 Bone Blast").memory.worn, orbs: { ..after_wand.orbs, transmutation: 1 } }
+	look(one_orb, worn_wand_text).memory.orbs.transmutation == 0 and look(look(one_orb, worn_wand_text).memory, worn_wand_text).memory.orbs == look(one_orb, worn_wand_text).memory.orbs
+}
 
 # Files from before the bag was remembered, from before the visit to a town was, and from before the
 # trip was.
