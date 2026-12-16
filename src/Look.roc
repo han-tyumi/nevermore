@@ -89,10 +89,20 @@ Look := [].{
 		Ok($color)
 	}
 
+	## Writes a colour like "#CD5AFF".
+	color_text : U32 -> Str
+	color_text = |color| {
+		digit = |place| hex_digits.get((color // place % 16).to_u64()).ok_or("")
+		"#${[0x100000, 0x10000, 0x1000, 0x100, 0x10, 1].map(digit) |> Str.join_with("")}"
+	}
+
 	## A colour the way the filter writes it, as red, green and blue from 0 to 255.
 	in_filter : U32 -> Str
 	in_filter = |color| "${(color // 0x10000).to_str()} ${(color // 0x100 % 0x100).to_str()} ${(color % 0x100).to_str()}"
 }
+
+hex_digits : List(Str)
+hex_digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
 
 digit_value : U8 -> Try(U32, [NotAColor])
 digit_value = |digit|
@@ -112,6 +122,8 @@ expect Look.color_from("#000000") == Ok(0)
 
 # Colours as the game's own filters write them, or with a letter that isn't a digit, are no good.
 expect ["205 90 255", "CD5AFF", "#CD5AF", "#CD5AFFF", "#CD5AFG", "#", "", "purple"].all(|text| Look.color_from(text) == Err(NotAColor))
+
+expect [0xcd5aff, 0x012345, 0x6789ab, 0].map(Look.color_text) == ["#CD5AFF", "#012345", "#6789AB", "#000000"]
 
 expect Look.in_filter(Look.defaults.try_color) == "205 90 255"
 expect Look.in_filter(Look.defaults.salvage_color) == "70 220 95"

@@ -1,6 +1,7 @@
 //! The card and the outlines on Windows: on top, see-through to clicks, and never focused.
 const std = @import("std");
 const win32 = @import("win32").everything;
+const menu = @import("menu_windows.zig");
 
 pub const Rect = win32.RECT;
 
@@ -24,6 +25,8 @@ const LineStyle = struct { color: u32, size: u32, bold: bool };
 const Line = struct { text: [:0]const u16, style: LineStyle };
 const Outline = struct { area: Rect, color: u32 };
 const CardStyle = struct { background: u32, border: u32, seconds: u32 };
+const Shortcut = struct { modifiers: u32, key: u32 };
+const Choice = union(enum) { shortcut: Shortcut, menu_entry: u32 };
 
 var handle: ?win32.HWND = null;
 var outline_handle: ?win32.HWND = null;
@@ -73,6 +76,7 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
 
 pub fn close() void {
     if (handle == null) return;
+    menu.close();
     _ = win32.DestroyWindow(handle);
     _ = win32.DestroyWindow(outline_handle);
     _ = win32.UnregisterClassW(class_name, win32.GetModuleHandleW(null));
@@ -97,10 +101,23 @@ pub fn requestClose() void {
     win32.PostQuitMessage(0);
 }
 
-pub fn registerShortcut(id: u32, modifiers: u32, key: u32) bool {
-    var held: win32.HOT_KEY_MODIFIERS = @bitCast(modifiers);
+pub fn registerShortcut(shortcut: Shortcut) bool {
+    var held: win32.HOT_KEY_MODIFIERS = @bitCast(shortcut.modifiers);
     held.NOREPEAT = 1;
-    return win32.RegisterHotKey(handle, @intCast(id), held, key) != 0;
+    return win32.RegisterHotKey(handle, shortcutId(shortcut), held, shortcut.key) != 0;
+}
+
+pub fn unregisterShortcut(shortcut: Shortcut) void {
+    _ = win32.UnregisterHotKey(handle, shortcutId(shortcut));
+}
+
+/// The modifiers and the key each fit in a byte.
+fn shortcutId(shortcut: Shortcut) i32 {
+    return @intCast(shortcut.modifiers << 8 | shortcut.key);
+}
+
+pub fn showIcon(allocator: std.mem.Allocator, tooltip: []const u8) !void {
+    try menu.showIcon(allocator, handle, tooltip);
 }
 
 /// Takes everything off the screen at once, so it can't cover what's being read.
@@ -112,15 +129,17 @@ pub fn hide() void {
     _ = win32.DwmFlush();
 }
 
-/// Waits for a shortcut, keeping the card drawn and hiding it once its time is up or its
-/// key is let go. Null means the window closed.
-pub fn nextShortcut() ?u32 {
+/// Waits for a shortcut or a menu entry, keeping the card drawn and hiding it once its time is up or
+/// its key is let go. Null means the window closed.
+pub fn nextChoice() ?Choice {
+    menu.leaveFront();
     var message: win32.MSG = undefined;
     while (win32.GetMessageW(&message, null, 0, 0) > 0) {
         if (message.message == win32.WM_HOTKEY) {
             pressed_key = @truncate(@as(usize, @bitCast(message.lParam)) >> 16);
-            return @intCast(message.wParam);
+            return .{ .shortcut = .{ .modifiers = @intCast(message.wParam >> 8), .key = pressed_key } };
         }
+        if (message.message == menu.entry_picked) return .{ .menu_entry = @intCast(message.wParam) };
         _ = win32.DispatchMessageW(&message);
     }
     return null;
@@ -286,10 +305,15 @@ fn handleMessage(window: win32.HWND, message: u32, w: win32.WPARAM, l: win32.LPA
             return 0;
         },
         win32.WM_CLOSE => {
+            // An open menu would keep waiting for a choice.
+            _ = win32.EndMenu();
             win32.PostQuitMessage(0);
             return 0;
         },
-        else => return win32.DefWindowProcW(window, message, w, l),
+        else => {
+            if (window == handle and menu.handleMessage(message, w, l)) return 0;
+            return win32.DefWindowProcW(window, message, w, l);
+        },
     }
 }
 

@@ -12,7 +12,11 @@ Press F9 to look at the screen. That judges the item, counts a stack of orbs, an
 gear. Hold it to keep the card and outlines up until you let go, or tap it to see them for a few
 seconds. [Settings](#settings) can change the key and add more shortcuts.
 
-To quit, run `.\nevermore quit` in a terminal opened in Nevermore's folder. These are the commands:
+While Nevermore runs, its icon is in the notification area, near the clock: a dark N on an amber tile.
+Windows may tuck it behind the arrow there, and you can drag it out to keep it in sight. Click it to
+update your item filter, open or use your [settings](#settings), or quit.
+
+There are commands for a terminal opened in Nevermore's folder too, such as `.\nevermore quit`:
 
 | Command            | What it does                            |
 | ------------------ | --------------------------------------- |
@@ -55,8 +59,9 @@ its memory.
 
 ## Settings
 
-Nevermore reads `%LOCALAPPDATA%/Nevermore/settings.json` when it starts. There's no such file until
-you write one, and anything you leave out keeps its default, so this one changes nothing:
+Nevermore reads `%LOCALAPPDATA%/Nevermore/settings.json` when it starts. To open it, click the icon
+and choose "Open settings file". If there's no file yet, that makes this one, with every default in it.
+Nevermore never changes a file that's there. Anything you leave out keeps its default.
 
 ```json
 {
@@ -124,13 +129,14 @@ them. Colours are written like `#CD5AFF`.
 The game refuses a whole filter over one value it doesn't accept, so these are checked before
 anything is written.
 
-Shortcuts and the colours of the cards are read when Nevermore starts, so open it again after
-changing them. The filter's look is read each time the filter is updated, by `nevermore filter` or the
-`update_filter` shortcut. Reload the filter in the game's options after that.
+After changing the file, choose "Use changed settings" from the icon's menu to switch to the new
+shortcuts and colours of the cards. The filter's look is read each time the filter is updated, from
+the menu, by `nevermore filter` or by the `update_filter` shortcut. Reload the filter in the game's
+options after that.
 
 When something in the file is wrong, or another program has a shortcut already, Nevermore says so on
-a card and closes. Fix it and open Nevermore again. Updating the filter says so too, and leaves your
-filter alone.
+a card. It carries on with the settings from before, or closes if it was only starting. Updating the
+filter says so too, and leaves your filter alone.
 
 ## Your build
 

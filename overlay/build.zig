@@ -79,13 +79,15 @@ pub fn build(b: *std.Build) void {
     b.getInstallStep().dependOn(&copy.step);
 
     const test_step = b.step("test", "Run the tests");
-    const tested = b.createModule(.{
-        .root_source_file = b.path("src/screen_windows.zig"),
-        .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu }),
-        .optimize = optimize,
-    });
-    tested.addImport("win32", win32);
-    tested.addImport("zigimg", zigimg);
-    for (extra_library_files) |file| tested.addLibraryPath(file.dirname());
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = tested })).step);
+    for ([_][]const u8{ "src/screen_windows.zig", "src/files.zig" }) |source| {
+        const tested = b.createModule(.{
+            .root_source_file = b.path(source),
+            .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu }),
+            .optimize = optimize,
+        });
+        tested.addImport("win32", win32);
+        tested.addImport("zigimg", zigimg);
+        for (extra_library_files) |file| tested.addLibraryPath(file.dirname());
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = tested })).step);
+    }
 }

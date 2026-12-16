@@ -1,8 +1,9 @@
-//! Runs a Roc overlay app: gives it memory, a log, the clipboard, shortcuts, and a card and outlines to draw.
+//! Runs a Roc overlay app: gives it memory, a log, the clipboard, shortcuts, a menu, and a card and outlines to draw.
 const std = @import("std");
 const builtin = @import("builtin");
 const abi = @import("roc_platform_abi.zig");
 const files = @import("files.zig");
+const menu = @import("menu_windows.zig");
 const programs = @import("programs_windows.zig");
 const screen = @import("screen_windows.zig");
 const window = @import("window_windows.zig");
@@ -186,6 +187,18 @@ fn writeFile(file: abi.HostWrite_fileArgs) callconv(.c) bool {
     return true;
 }
 
+fn createFile(file: abi.HostCreate_fileArgs) callconv(.c) bool {
+    defer file.decref(&roc_host);
+    files.create(currentIo(), file.path.asSlice(), file.text.asSlice()) catch return false;
+    return true;
+}
+
+fn openFile(path: abi.RocStr) callconv(.c) bool {
+    defer path.decref(&roc_host);
+    programs.openFile(allocator, path.asSlice()) catch return false;
+    return true;
+}
+
 fn open(title: abi.RocStr) callconv(.c) bool {
     defer title.decref(&roc_host);
     window.open(allocator, title.asSlice()) catch |problem| {
@@ -212,15 +225,29 @@ fn closeOther(title: abi.RocStr) callconv(.c) abi.HostClose_otherResult {
 }
 
 fn registerShortcut(shortcut: abi.HostRegister_shortcutArgs) callconv(.c) bool {
-    return window.registerShortcut(shortcut.id, shortcut.modifiers, shortcut.key);
+    return window.registerShortcut(.{ .modifiers = shortcut.modifiers, .key = shortcut.key });
 }
 
-fn nextShortcut() callconv(.c) abi.HostNext_shortcutResult {
+fn unregisterShortcut(shortcut: abi.HostUnregister_shortcutArgs) callconv(.c) void {
+    window.unregisterShortcut(.{ .modifiers = shortcut.modifiers, .key = shortcut.key });
+}
+
+/// Without an icon, everything but its menu still works.
+fn showIcon(icon: abi.HostShow_iconArgs) callconv(.c) void {
+    defer icon.decref(&roc_host);
+    for (icon.menu.items()) |label| menu.addEntry(allocator, label.asSlice()) catch return;
+    window.showIcon(allocator, icon.tooltip.asSlice()) catch return;
+}
+
+fn nextChoice() callconv(.c) abi.HostNext_choiceResult {
     // The picture is large, and only needed while handling the shortcut that took it.
     forgetPicture();
-    var result = std.mem.zeroes(abi.HostNext_shortcutResult);
-    if (window.nextShortcut()) |id| {
-        result.payload = .{ .ok = id };
+    var result = std.mem.zeroes(abi.HostNext_choiceResult);
+    if (window.nextChoice()) |choice| {
+        result.payload = .{ .ok = switch (choice) {
+            .shortcut => |shortcut| .{ .payload = .{ .shortcut = .{ .modifiers = shortcut.modifiers, .key = shortcut.key } }, .tag = .Shortcut },
+            .menu_entry => |index| .{ .payload = .{ .menu_entry = index }, .tag = .MenuEntry },
+        } };
         result.tag = .Ok;
     } else {
         result.tag = .Err;
@@ -280,17 +307,21 @@ comptime {
         .{ &appDataFolder, "overlay_app_data_folder" },
         .{ &colorsIn, "overlay_colors_in" },
         .{ &copyFrom, "overlay_copy_from" },
+        .{ &createFile, "overlay_create_file" },
         .{ &programFolder, "overlay_program_folder" },
         .{ &documentsFolder, "overlay_documents_folder" },
         .{ &linesWith, "overlay_lines_with" },
         .{ &open, "overlay_open" },
+        .{ &openFile, "overlay_open_file" },
         .{ &readArea, "overlay_read_area" },
         .{ &readFile, "overlay_read_file" },
         .{ &readPicture, "overlay_read_picture" },
         .{ &readScreen, "overlay_read_screen" },
         .{ &registerShortcut, "overlay_register_shortcut" },
-        .{ &nextShortcut, "overlay_next_shortcut" },
+        .{ &nextChoice, "overlay_next_choice" },
         .{ &showCard, "overlay_show_card" },
+        .{ &showIcon, "overlay_show_icon" },
+        .{ &unregisterShortcut, "overlay_unregister_shortcut" },
         .{ &waitUntilHidden, "overlay_wait_until_hidden" },
         .{ &writeFile, "overlay_write_file" },
         .{ &rocAlloc, "roc_alloc" },

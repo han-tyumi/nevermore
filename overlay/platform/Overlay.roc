@@ -1,8 +1,8 @@
 import Host
 
-## A card shown over other windows when a keyboard shortcut is pressed.
+## A card shown over other windows when a keyboard shortcut is pressed, and an icon with a menu.
 ##
-## It never takes the keyboard or mouse, and hides itself after a few seconds. Holding the
+## The card never takes the keyboard or mouse, and hides itself after a few seconds. Holding the
 ## shortcut keeps it up until it's let go instead.
 Overlay := [].{
 
@@ -35,43 +35,59 @@ Overlay := [].{
 		if (is_typed or is_copy) Err(NeededElsewhere) else Ok({ name, modifiers, key })
 	}
 
-	## Makes a model, then waits for shortcuts, passing each one's message to `update!`.
-	## Returns once the overlay's window is closed, or right away if one with this title is open.
-	run! : { title : Str, shortcuts : List({ keys : Keys, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
-	run! = |{ title, shortcuts, init!, update! }| {
+	## Makes a model, then waits for shortcuts, and for choices from the menu of an icon in the
+	## notification area. Each one's message goes to `update!`. Returns once the overlay's window is
+	## closed, or right away if one with this title is open.
+	run! : { title : Str, menu : List({ label : Str, message : message }), shortcuts : model -> List({ keys : Keys, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
+	run! = |{ title, menu, shortcuts, init!, update! }| {
 		if !(Host.open!(title)) {
 			return Err(AlreadyRunning)
 		}
 
-		var $id = 0
-		for shortcut in shortcuts {
-			{ name, modifiers, key } = shortcut.keys
-			if !(Host.register_shortcut!({ id: $id, modifiers, key })) {
-				return Err(ShortcutUnavailable(name))
-			}
-			$id = $id + 1
-		}
-
 		var $model = init!({})
+		change_shortcuts!({ from: [], to: shortcuts($model).map(|shortcut| shortcut.keys) })?
+		Host.show_icon!({ tooltip: title, menu: menu.map(|entry| entry.label) })
 		while True {
-			match Host.next_shortcut!({}) {
+			chosen = match Host.next_choice!({}) {
 				Err(Closed) => {
 					return Ok({})
 				}
-				Ok(id) =>
-					match shortcuts.get(id.to_u64()) {
-						Ok({ message, .. }) => {
-							next = update!($model, message)
-							$model = next.model
-							match next.card {
-								Ok(card) => Host.show_card!(card)
-								Err(NoCard) => {}
-							}
-						}
-						Err(_) => {}
+				Ok(Shortcut(pressed)) => shortcuts($model).find_first(|{ keys, .. }| numbers_in(keys) == pressed).map_ok(|shortcut| shortcut.message)
+				Ok(MenuEntry(index)) => menu.get(index.to_u64()).map_ok(|entry| entry.message).map_err(|_| NotFound)
+			}
+			match chosen {
+				Ok(message) => {
+					next = update!($model, message)
+					$model = next.model
+					match next.card {
+						Ok(card) => Host.show_card!(card)
+						Err(NoCard) => {}
 					}
+				}
+				Err(NotFound) => {}
 			}
 		}
+	}
+
+	## Switches to other shortcuts while `run!` waits, which is for `update!` to do before it changes
+	## what the model's shortcuts are. If another program has a new one, the old ones all stay.
+	change_shortcuts! : { from : List(Keys), to : List(Keys) } => Try({}, [ShortcutUnavailable(Str)])
+	change_shortcuts! = |{ from, to }| {
+		var $added = []
+		for keys in missing_from(from, to) {
+			if Host.register_shortcut!(numbers_in(keys)) {
+				$added = $added.append(keys)
+			} else {
+				for added in $added {
+					Host.unregister_shortcut!(numbers_in(added))
+				}
+				return Err(ShortcutUnavailable(keys.name))
+			}
+		}
+		for dropped in missing_from(to, from) {
+			Host.unregister_shortcut!(numbers_in(dropped))
+		}
+		Ok({})
 	}
 
 	## Shows a card for its time without waiting for shortcuts, and ends this program's overlay if it
@@ -141,9 +157,18 @@ Overlay := [].{
 	save! : { app_name : Str, text : Str } => Try({}, [NotWritten])
 	save! = |{ app_name, text }| write_file!({ path: app_file!(app_name, "state.json"), text })
 
-	## Reads settings.json, beside what `save!` keeps. Only people write it.
+	## Reads settings.json, beside what `save!` keeps.
 	read_settings! : { app_name : Str } => Try(Str, [NotFound])
 	read_settings! = |{ app_name }| Host.read_file!(app_file!(app_name, "settings.json"))
+
+	## Opens settings.json in whatever program this person uses for it. If there's none yet, it's
+	## made first, with the text to start from.
+	open_settings! : { app_name : Str, to_start_from : Str } => Try({}, [NotOpened])
+	open_settings! = |{ app_name, to_start_from }| {
+		path = app_file!(app_name, "settings.json")
+		_ = Host.create_file!({ path, text: to_start_from })
+		if (Host.open_file!(path)) Ok({}) else Err(NotOpened)
+	}
 
 	## Makes `run!` return once the current message is handled.
 	close! : {} => {}
@@ -155,6 +180,13 @@ Overlay := [].{
 
 app_file! : Str, Str => Str
 app_file! = |app_name, file| "${Host.app_data_folder!({})}/${app_name}/${file}"
+
+numbers_in : Overlay.Keys -> { modifiers : U32, key : U32 }
+numbers_in = |{ modifiers, key, .. }| { modifiers, key }
+
+## The shortcuts in the second list that aren't in the first, however they're written.
+missing_from : List(Overlay.Keys), List(Overlay.Keys) -> List(Overlay.Keys)
+missing_from = |known, others| others.drop_if(|other| known.any(|keys| numbers_in(keys) == numbers_in(other)))
 
 ## Letters and digits have their own character codes, and the function keys are in order.
 key_named : Str -> Try({ key : U32, types : Bool }, [NotFound])
@@ -188,3 +220,12 @@ expect ["F0", "F25", "Wheel", "Ctrl", "Ctrl+", "D+Ctrl", "Win+D", ""].all(|name|
 
 # These are for typing and copying.
 expect ["D", "7", "Shift+D", "Ctrl+C"].all(|name| numbers_of(name) == Err(NeededElsewhere))
+
+# Only what changed is let go of or asked for, so a shortcut that stays can't be lost on the way.
+expect {
+	keys_named = |names| names.map(Overlay.parse_keys).keep_oks(|keys| keys)
+	missing = |known, others| missing_from(keys_named(known), keys_named(others)).map(|keys| keys.name)
+	before = ["F9", "Ctrl+Alt+Q"]
+	after = ["F13", "alt+ctrl+q", "Shift+F9"]
+	missing(before, after) == ["F13", "Shift+F9"] and missing(after, before) == ["F9"]
+}

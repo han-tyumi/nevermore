@@ -3,7 +3,8 @@ import Anything
 import Lenient
 import Look
 
-## What someone chose in settings.json, which is theirs alone to write.
+## What someone chose in settings.json, which is theirs to write. Nevermore only writes it when they
+## ask to open it and there's none yet, and then with every default in it.
 Settings := [].{
 
 	Action : [LookAtScreen, JudgeCopy, WearCopy, UpdateFilter, Quit]
@@ -26,6 +27,14 @@ Settings := [].{
 
 	without_file : Str
 	without_file = "{}"
+
+	## A file with every default in it, which shows what can be changed.
+	with_defaults : Str
+	with_defaults = {
+		section = |name, fields| "  \"${name}\": {\n${fields.map(|field| "    \"${field.name}\": ${field.value}") |> Str.join_with(",\n")}\n  }"
+		shortcuts = actions.map(|{ name, default_keys, .. }| { name, value: "[${default_keys.map(quoted) |> Str.join_with(", ")}]" })
+		"{\n${[section("shortcuts", shortcuts), section("filter", default_look)] |> Str.join_with(",\n")}\n}\n"
+	}
 
 	## Anything left out keeps its default. Each section is read by itself, so adding one means
 	## adding it here, to Chosen and to section_names.
@@ -94,8 +103,31 @@ read_keys = |keys, place|
 			},
 	)
 
-look_fields : List(Str)
-look_fields = ["try_color", "salvage_color", "white_jewellery_color", "background_color", "marker_color", "beams", "map_icons", "sound", "volume", "high_tier_size", "yellow_size", "blue_size", "last_area_level"]
+## The fields of the filter section, with their defaults the way they're written in the file.
+default_look : List({ name : Str, value : Str })
+default_look = {
+	look = Look.defaults
+	color = |chosen| quoted(Look.color_text(chosen))
+	on_or_off = |flag| if (flag) "true" else "false"
+	[
+		{ name: "try_color", value: color(look.try_color) },
+		{ name: "salvage_color", value: color(look.salvage_color) },
+		{ name: "white_jewellery_color", value: color(look.white_jewellery_color) },
+		{ name: "background_color", value: color(look.background_color) },
+		{ name: "marker_color", value: quoted(look.marker_color) },
+		{ name: "beams", value: on_or_off(look.beams) },
+		{ name: "map_icons", value: on_or_off(look.map_icons) },
+		{ name: "sound", value: look.sound.to_str() },
+		{ name: "volume", value: look.volume.to_str() },
+		{ name: "high_tier_size", value: look.high_tier_size.to_str() },
+		{ name: "yellow_size", value: look.yellow_size.to_str() },
+		{ name: "blue_size", value: look.blue_size.to_str() },
+		{ name: "last_area_level", value: look.last_area_level.to_str() },
+	]
+}
+
+quoted : Str -> Str
+quoted = |text| "\"${text}\""
 
 ## The filter section has text, numbers and true or false in it, so it's read once for each kind, to
 ## tell which value is the wrong kind.
@@ -110,7 +142,7 @@ read_look = |text| {
 	flags : Try(Dict(Str, Lenient(Dict(Str, Lenient(Bool)))), [InvalidJson(Str)])
 	flags = Json.parse(text)
 
-	Lenient.check_field_names(filter_section(anything)?.keys(), { needed: [], optional: look_fields })?
+	Lenient.check_field_names(filter_section(anything)?.keys(), { needed: [], optional: default_look.map(|field| field.name) })?
 	named = filter_section(texts)?
 	whole = filter_section(numbers)?
 	true_or_false = filter_section(flags)?
@@ -170,6 +202,15 @@ shortcuts_in = |text| Settings.read(text).map_ok(|chosen| chosen.shortcuts.map(|
 # Without a file, or without a word on looking in it, only looking is on.
 expect shortcuts_in(Settings.without_file) == Ok([{ keys: "F9", message: LookAtScreen }])
 expect shortcuts_in("{ \"shortcuts\": { \"quit\": [\"Ctrl+Alt+Q\"] } }") == Ok([{ keys: "F9", message: LookAtScreen }, { keys: "Ctrl+Alt+Q", message: Quit }])
+
+# The file to start from has every setting in it, and reads back as the defaults.
+expect shortcuts_in(Settings.with_defaults) == shortcuts_in(Settings.without_file)
+expect look_in(Settings.with_defaults) == Ok(Look.defaults)
+expect {
+	lines = Settings.with_defaults.split_on("\n")
+	lines.take_first(4) == ["{", "  \"shortcuts\": {", "    \"look\": [\"F9\"],", "    \"judge_copy\": [],"]
+		and actions.map(|action| action.name).concat(default_look.map(|field| field.name)).all(|name| lines.any(|line| line.starts_with("    \"${name}\": ")))
+}
 
 # An action can have several shortcuts, or none.
 expect shortcuts_in("{ \"shortcuts\": { \"look\": [\"F13\", \"F14\"] } }") == Ok([{ keys: "F13", message: LookAtScreen }, { keys: "F14", message: LookAtScreen }])

@@ -25,10 +25,11 @@ Cards := [].{
 		}
 
 	already_running : Overlay.Card
-	already_running = message("Nevermore is already running", "To close it, run \"nevermore quit\" in a terminal.")
+	already_running = message("Nevermore is already running", "To close it, use its icon near the clock. It may be behind the arrow there.")
 
 	## Says what's wrong with settings.json, and what to do once it's fixed. Nevermore doesn't start
-	## until it's right, because a shortcut that isn't there can't be pressed to find out.
+	## until it's right, because a shortcut that isn't there can't be pressed to find out. Once it's
+	## running, it carries on with the settings from before.
 	settings_failure : Settings.Problem, Str -> Overlay.Card
 	settings_failure = |problem, then_do|
 		match problem {
@@ -36,8 +37,15 @@ Cards := [].{
 			_ => card([heading("Fix settings.json"), body(describe_setting(problem), muted), body("Then ${then_do}.", muted)])
 		}
 
-	shortcut_taken : Str -> Overlay.Card
-	shortcut_taken = |keys| message("${keys} is taken", "Another program has this shortcut. Choose a different one in settings.json, then open Nevermore again.")
+	shortcut_taken : Str, Str -> Overlay.Card
+	shortcut_taken = |keys, then_do| message("${keys} is taken", "Another program has this shortcut. Choose a different one in settings.json, then ${then_do}.")
+
+	settings_not_opened : Overlay.Card
+	settings_not_opened = message("I couldn't open your settings file", "It belongs at %LOCALAPPDATA%/Nevermore/settings.json.")
+
+	## The item filter only changes when it's updated, so a new look isn't in it yet.
+	settings_used : { look_changed : Bool } -> Overlay.Card
+	settings_used = |{ look_changed }| message("Your settings are in use", if (look_changed) "Update your item filter too, so it matches." else "")
 
 	nothing : Overlay.Card
 	nothing = message("Nothing to judge", "Point at an item first.")

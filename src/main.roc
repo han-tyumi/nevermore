@@ -21,6 +21,20 @@ app_name = "Nevermore"
 
 game_title = "Path of Exile 2"
 
+## What the icon's menu adds to the actions that shortcuts have.
+MenuAction : [Act(Settings.Action), OpenSettings, UseSettings]
+
+## The game isn't in front when the menu is used, so nothing here may read the screen or copy.
+menu : List({ label : Str, message : MenuAction })
+menu = [
+	{ label: "Update item filter", message: Act(UpdateFilter) },
+	{ label: "Open settings file", message: OpenSettings },
+	{ label: use_settings_label, message: UseSettings },
+	{ label: "Quit", message: Act(Quit) },
+]
+
+use_settings_label = "Use changed settings"
+
 main! : List(Str) => Try({}, _)
 main! = |arguments|
 	match arguments.drop_first(1) {
@@ -39,13 +53,47 @@ wait_for_shortcuts! : {} => Try({}, [Exit(I32)])
 wait_for_shortcuts! = |{}|
 	match read_settings!({}) {
 		Err(problem) => fail_to_start!(Cards.settings_failure(problem, "open Nevermore again"))
-		Ok({ shortcuts, look }) =>
-			match Overlay.run!({ title: app_name, shortcuts, init!: load_memory!, update!: |memory, shortcut| update!(memory, { shortcut, look }) }) {
+		Ok(settings) =>
+			match Overlay.run!({ title: app_name, menu, shortcuts: |running| running.settings.shortcuts.map(|{ keys, message }| { keys, message: Act(message) }), init!: |{}| { memory: load_memory!({}), settings }, update!: act! }) {
 				Err(AlreadyRunning) => fail_to_start!(Cards.already_running)
-				Err(ShortcutUnavailable(keys)) => fail_to_start!(Cards.shortcut_taken(keys))
+				Err(ShortcutUnavailable(keys)) => fail_to_start!(Cards.shortcut_taken(keys, "open Nevermore again"))
 				Ok({}) => Ok({})
 			}
 	}
+
+Running : { memory : Judge.Memory, settings : Settings.Chosen }
+
+act! : Running, MenuAction => { model : Running, card : Try(Overlay.Card, [NoCard]) }
+act! = |running, chosen|
+	match chosen {
+		Act(shortcut) => {
+			{ model, card } = update!(running.memory, { shortcut, look: running.settings.look })
+			{ model: { ..running, memory: model }, card }
+		}
+		OpenSettings =>
+			match Overlay.open_settings!({ app_name: app_name, to_start_from: Settings.with_defaults }) {
+				Ok({}) => { model: running, card: Err(NoCard) }
+				Err(NotOpened) => { model: running, card: Ok(Cards.settings_not_opened) }
+			}
+		UseSettings => {
+			{ settings, card } = use_settings!(running.settings)
+			{ model: { ..running, settings }, card: Ok(card) }
+		}
+	}
+
+## Switches to what the settings file says now, or keeps the settings from before if that can't be used.
+use_settings! : Settings.Chosen => { settings : Settings.Chosen, card : Overlay.Card }
+use_settings! = |before| {
+	then_do = "choose \"${use_settings_label}\" again"
+	match read_settings!({}) {
+		Err(problem) => { settings: before, card: Cards.settings_failure(problem, then_do) }
+		Ok(changed) =>
+			match Overlay.change_shortcuts!({ from: before.shortcuts.map(|shortcut| shortcut.keys), to: changed.shortcuts.map(|shortcut| shortcut.keys) }) {
+				Err(ShortcutUnavailable(keys)) => { settings: before, card: Cards.shortcut_taken(keys, then_do) }
+				Ok({}) => { settings: changed, card: Cards.settings_used({ look_changed: changed.look != before.look }) }
+			}
+	}
+}
 
 read_settings! : {} => Try(Settings.Chosen, Settings.Problem)
 read_settings! = |{}| Settings.read(Overlay.read_settings!({ app_name: app_name }).ok_or(Settings.without_file))

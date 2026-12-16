@@ -839,6 +839,52 @@ comptime {
     }
 }
 
+/// Element type for __AnonStruct_ce66fec299384ec5
+pub const __AnonStruct_ce66fec299384ec5 = if (@sizeOf(usize) == 4) extern struct {
+    path: RocStr,
+    text: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.path.decref(roc_host);
+        value.text.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.path.incref(amount);
+        value.text.incref(amount);
+    }
+} else extern struct {
+    path: RocStr,
+    text: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.path.decref(roc_host);
+        value.text.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.path.incref(amount);
+        value.text.incref(amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(__AnonStruct_ce66fec299384ec5) != 48) @compileError("__AnonStruct_ce66fec299384ec5 size mismatch");
+        if (@alignOf(__AnonStruct_ce66fec299384ec5) != 8) @compileError("__AnonStruct_ce66fec299384ec5 alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(__AnonStruct_ce66fec299384ec5) != 24) @compileError("__AnonStruct_ce66fec299384ec5 size mismatch");
+        if (@alignOf(__AnonStruct_ce66fec299384ec5) != 4) @compileError("__AnonStruct_ce66fec299384ec5 alignment mismatch");
+    }
+}
+
 /// Element type for __AnonStruct_b48dc60e7ed613aa
 pub const __AnonStruct_b48dc60e7ed613aa = if (@sizeOf(usize) == 4) extern struct {
     path: RocStr,
@@ -882,6 +928,52 @@ comptime {
     if (@sizeOf(usize) == 4) {
         if (@sizeOf(__AnonStruct_b48dc60e7ed613aa) != 24) @compileError("__AnonStruct_b48dc60e7ed613aa size mismatch");
         if (@alignOf(__AnonStruct_b48dc60e7ed613aa) != 4) @compileError("__AnonStruct_b48dc60e7ed613aa alignment mismatch");
+    }
+}
+
+/// Element type for __AnonStruct_dffaa93267ee0100
+pub const __AnonStruct_dffaa93267ee0100 = if (@sizeOf(usize) == 4) extern struct {
+    key: u32,
+    modifiers: u32,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        _ = value;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        _ = value;
+        _ = amount;
+    }
+} else extern struct {
+    key: u32,
+    modifiers: u32,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        _ = value;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        _ = value;
+        _ = amount;
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(__AnonStruct_dffaa93267ee0100) != 8) @compileError("__AnonStruct_dffaa93267ee0100 size mismatch");
+        if (@alignOf(__AnonStruct_dffaa93267ee0100) != 4) @compileError("__AnonStruct_dffaa93267ee0100 alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(__AnonStruct_dffaa93267ee0100) != 8) @compileError("__AnonStruct_dffaa93267ee0100 size mismatch");
+        if (@alignOf(__AnonStruct_dffaa93267ee0100) != 4) @compileError("__AnonStruct_dffaa93267ee0100 alignment mismatch");
     }
 }
 
@@ -1027,54 +1119,6 @@ comptime {
     }
 }
 
-/// Element type for __AnonStruct_8b6b7e82e544ef92
-pub const __AnonStruct_8b6b7e82e544ef92 = if (@sizeOf(usize) == 4) extern struct {
-    id: u32,
-    key: u32,
-    modifiers: u32,
-    /// Recursively decrement Roc-owned fields.
-    pub fn decref(self: @This(), roc_host: *RocHost) void {
-        const value = self;
-        _ = value;
-        _ = roc_host;
-    }
-
-    /// Increment Roc-owned fields.
-    pub fn incref(self: @This(), amount: isize) void {
-        const value = self;
-        _ = value;
-        _ = amount;
-    }
-} else extern struct {
-    id: u32,
-    key: u32,
-    modifiers: u32,
-    /// Recursively decrement Roc-owned fields.
-    pub fn decref(self: @This(), roc_host: *RocHost) void {
-        const value = self;
-        _ = value;
-        _ = roc_host;
-    }
-
-    /// Increment Roc-owned fields.
-    pub fn incref(self: @This(), amount: isize) void {
-        const value = self;
-        _ = value;
-        _ = amount;
-    }
-};
-
-comptime {
-    if (@sizeOf(usize) == 8) {
-        if (@sizeOf(__AnonStruct_8b6b7e82e544ef92) != 12) @compileError("__AnonStruct_8b6b7e82e544ef92 size mismatch");
-        if (@alignOf(__AnonStruct_8b6b7e82e544ef92) != 4) @compileError("__AnonStruct_8b6b7e82e544ef92 alignment mismatch");
-    }
-    if (@sizeOf(usize) == 4) {
-        if (@sizeOf(__AnonStruct_8b6b7e82e544ef92) != 12) @compileError("__AnonStruct_8b6b7e82e544ef92 size mismatch");
-        if (@alignOf(__AnonStruct_8b6b7e82e544ef92) != 4) @compileError("__AnonStruct_8b6b7e82e544ef92 alignment mismatch");
-    }
-}
-
 /// Element type for __AnonStruct_49ef13d5a1ba1ed5
 pub const __AnonStruct_49ef13d5a1ba1ed5 = if (@sizeOf(usize) == 4) extern struct {
     lines: RocList(__AnonStruct_96f40cad83fc03f2),
@@ -1215,49 +1259,49 @@ comptime {
     }
 }
 
-/// Element type for __AnonStruct_ce66fec299384ec5
-pub const __AnonStruct_ce66fec299384ec5 = if (@sizeOf(usize) == 4) extern struct {
-    path: RocStr,
-    text: RocStr,
+/// Element type for __AnonStruct_e83cc964b5974c65
+pub const __AnonStruct_e83cc964b5974c65 = if (@sizeOf(usize) == 4) extern struct {
+    menu: RocList(RocStr),
+    tooltip: RocStr,
     /// Recursively decrement Roc-owned fields.
     pub fn decref(self: @This(), roc_host: *RocHost) void {
         const value = self;
-        value.path.decref(roc_host);
-        value.text.decref(roc_host);
+        decrefListOfStr(value.menu, roc_host);
+        value.tooltip.decref(roc_host);
     }
 
     /// Increment Roc-owned fields.
     pub fn incref(self: @This(), amount: isize) void {
         const value = self;
-        value.path.incref(amount);
-        value.text.incref(amount);
+        value.menu.incref(amount);
+        value.tooltip.incref(amount);
     }
 } else extern struct {
-    path: RocStr,
-    text: RocStr,
+    menu: RocList(RocStr),
+    tooltip: RocStr,
     /// Recursively decrement Roc-owned fields.
     pub fn decref(self: @This(), roc_host: *RocHost) void {
         const value = self;
-        value.path.decref(roc_host);
-        value.text.decref(roc_host);
+        decrefListOfStr(value.menu, roc_host);
+        value.tooltip.decref(roc_host);
     }
 
     /// Increment Roc-owned fields.
     pub fn incref(self: @This(), amount: isize) void {
         const value = self;
-        value.path.incref(amount);
-        value.text.incref(amount);
+        value.menu.incref(amount);
+        value.tooltip.incref(amount);
     }
 };
 
 comptime {
     if (@sizeOf(usize) == 8) {
-        if (@sizeOf(__AnonStruct_ce66fec299384ec5) != 48) @compileError("__AnonStruct_ce66fec299384ec5 size mismatch");
-        if (@alignOf(__AnonStruct_ce66fec299384ec5) != 8) @compileError("__AnonStruct_ce66fec299384ec5 alignment mismatch");
+        if (@sizeOf(__AnonStruct_e83cc964b5974c65) != 48) @compileError("__AnonStruct_e83cc964b5974c65 size mismatch");
+        if (@alignOf(__AnonStruct_e83cc964b5974c65) != 8) @compileError("__AnonStruct_e83cc964b5974c65 alignment mismatch");
     }
     if (@sizeOf(usize) == 4) {
-        if (@sizeOf(__AnonStruct_ce66fec299384ec5) != 24) @compileError("__AnonStruct_ce66fec299384ec5 size mismatch");
-        if (@alignOf(__AnonStruct_ce66fec299384ec5) != 4) @compileError("__AnonStruct_ce66fec299384ec5 alignment mismatch");
+        if (@sizeOf(__AnonStruct_e83cc964b5974c65) != 24) @compileError("__AnonStruct_e83cc964b5974c65 size mismatch");
+        if (@alignOf(__AnonStruct_e83cc964b5974c65) != 4) @compileError("__AnonStruct_e83cc964b5974c65 alignment mismatch");
     }
 }
 
@@ -1443,61 +1487,127 @@ comptime {
 }
 
 /// Tag discriminant for Try.
-pub const HostNext_shortcutResultTag = enum(u8) {
+pub const HostNext_choiceResultTag = enum(u8) {
     Err = 0,
     Ok = 1,
 };
 
 /// Payload union for Try.
-pub const HostNext_shortcutResultPayload = extern union {
+pub const HostNext_choiceResultPayload = extern union {
     err: [0]u8,
-    ok: u32,
+    ok: MenuEntryOrShortcut,
 };
 
 /// Tag union: Try
-pub const HostNext_shortcutResult = if (@sizeOf(usize) == 4) extern struct {
-    payload: [4]u8 align(4),
-    tag: HostNext_shortcutResultTag,
-    pub fn payload_ok(self: *const @This()) u32 {
-        const ptr: *const u32 = @ptrCast(@alignCast(&self.payload));
+pub const HostNext_choiceResult = if (@sizeOf(usize) == 4) extern struct {
+    payload: [12]u8 align(4),
+    tag: HostNext_choiceResultTag,
+    pub fn payload_ok(self: *const @This()) MenuEntryOrShortcut {
+        const ptr: *const MenuEntryOrShortcut = @ptrCast(@alignCast(&self.payload));
         return ptr.*;
     }
     /// Recursively decrement Roc-owned payloads.
     pub fn decref(self: @This(), roc_host: *RocHost) void {
-        decrefHostNext_shortcutResult(self, roc_host);
+        decrefHostNext_choiceResult(self, roc_host);
     }
 
     /// Increment Roc-owned payloads.
     pub fn incref(self: @This(), amount: isize) void {
-        increfHostNext_shortcutResult(self, amount);
+        increfHostNext_choiceResult(self, amount);
     }
 } else extern struct {
-    payload: HostNext_shortcutResultPayload,
-    tag: HostNext_shortcutResultTag,
-    pub fn payload_ok(self: *const @This()) u32 {
+    payload: HostNext_choiceResultPayload,
+    tag: HostNext_choiceResultTag,
+    pub fn payload_ok(self: *const @This()) MenuEntryOrShortcut {
         return self.payload.ok;
     }
     /// Recursively decrement Roc-owned payloads.
     pub fn decref(self: @This(), roc_host: *RocHost) void {
-        decrefHostNext_shortcutResult(self, roc_host);
+        decrefHostNext_choiceResult(self, roc_host);
     }
 
     /// Increment Roc-owned payloads.
     pub fn incref(self: @This(), amount: isize) void {
-        increfHostNext_shortcutResult(self, amount);
+        increfHostNext_choiceResult(self, amount);
     }
 };
 
 comptime {
     if (@sizeOf(usize) == 8) {
-        if (@sizeOf(HostNext_shortcutResult) != 8) @compileError("HostNext_shortcutResult size mismatch");
-        if (@alignOf(HostNext_shortcutResult) != 4) @compileError("HostNext_shortcutResult alignment mismatch");
-        if (@offsetOf(HostNext_shortcutResult, "tag") != 4) @compileError("HostNext_shortcutResult tag offset mismatch");
+        if (@sizeOf(HostNext_choiceResult) != 16) @compileError("HostNext_choiceResult size mismatch");
+        if (@alignOf(HostNext_choiceResult) != 4) @compileError("HostNext_choiceResult alignment mismatch");
+        if (@offsetOf(HostNext_choiceResult, "tag") != 12) @compileError("HostNext_choiceResult tag offset mismatch");
     }
     if (@sizeOf(usize) == 4) {
-        if (@sizeOf(HostNext_shortcutResult) != 8) @compileError("HostNext_shortcutResult size mismatch");
-        if (@alignOf(HostNext_shortcutResult) != 4) @compileError("HostNext_shortcutResult alignment mismatch");
-        if (@offsetOf(HostNext_shortcutResult, "tag") != 4) @compileError("HostNext_shortcutResult tag offset mismatch");
+        if (@sizeOf(HostNext_choiceResult) != 16) @compileError("HostNext_choiceResult size mismatch");
+        if (@alignOf(HostNext_choiceResult) != 4) @compileError("HostNext_choiceResult alignment mismatch");
+        if (@offsetOf(HostNext_choiceResult, "tag") != 12) @compileError("HostNext_choiceResult tag offset mismatch");
+    }
+}
+
+/// Tag discriminant for MenuEntryOrShortcut.
+pub const MenuEntryOrShortcutTag = enum(u8) {
+    MenuEntry = 0,
+    Shortcut = 1,
+};
+
+/// Payload union for MenuEntryOrShortcut.
+pub const MenuEntryOrShortcutPayload = extern union {
+    menu_entry: u32,
+    shortcut: __AnonStruct_dffaa93267ee0100,
+};
+
+/// Tag union: MenuEntryOrShortcut
+pub const MenuEntryOrShortcut = if (@sizeOf(usize) == 4) extern struct {
+    payload: [8]u8 align(4),
+    tag: MenuEntryOrShortcutTag,
+    pub fn payload_menu_entry(self: *const @This()) u32 {
+        const ptr: *const u32 = @ptrCast(@alignCast(&self.payload));
+        return ptr.*;
+    }
+    pub fn payload_shortcut(self: *const @This()) __AnonStruct_dffaa93267ee0100 {
+        const ptr: *const __AnonStruct_dffaa93267ee0100 = @ptrCast(@alignCast(&self.payload));
+        return ptr.*;
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefMenuEntryOrShortcut(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfMenuEntryOrShortcut(self, amount);
+    }
+} else extern struct {
+    payload: MenuEntryOrShortcutPayload,
+    tag: MenuEntryOrShortcutTag,
+    pub fn payload_menu_entry(self: *const @This()) u32 {
+        return self.payload.menu_entry;
+    }
+    pub fn payload_shortcut(self: *const @This()) __AnonStruct_dffaa93267ee0100 {
+        return self.payload.shortcut;
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefMenuEntryOrShortcut(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfMenuEntryOrShortcut(self, amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(MenuEntryOrShortcut) != 12) @compileError("MenuEntryOrShortcut size mismatch");
+        if (@alignOf(MenuEntryOrShortcut) != 4) @compileError("MenuEntryOrShortcut alignment mismatch");
+        if (@offsetOf(MenuEntryOrShortcut, "tag") != 8) @compileError("MenuEntryOrShortcut tag offset mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(MenuEntryOrShortcut) != 12) @compileError("MenuEntryOrShortcut size mismatch");
+        if (@alignOf(MenuEntryOrShortcut) != 4) @compileError("MenuEntryOrShortcut alignment mismatch");
+        if (@offsetOf(MenuEntryOrShortcut, "tag") != 8) @compileError("MenuEntryOrShortcut tag offset mismatch");
     }
 }
 
@@ -1842,6 +1952,54 @@ pub const HostCopy_fromArgs = extern struct {
     arg0: RocStr,
 };
 
+/// Arguments for Host.create_file!
+/// Roc signature: { path : Str, text : Str } => Bool
+/// Refcounted fields are owned by the hosted function.
+pub const HostCreate_fileArgs = if (@sizeOf(usize) == 4) extern struct {
+    path: RocStr,
+    text: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.path.decref(roc_host);
+        value.text.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.path.incref(amount);
+        value.text.incref(amount);
+    }
+} else extern struct {
+    path: RocStr,
+    text: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.path.decref(roc_host);
+        value.text.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.path.incref(amount);
+        value.text.incref(amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostCreate_fileArgs) != 48) @compileError("HostCreate_fileArgs size mismatch");
+        if (@alignOf(HostCreate_fileArgs) != 8) @compileError("HostCreate_fileArgs alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostCreate_fileArgs) != 24) @compileError("HostCreate_fileArgs size mismatch");
+        if (@alignOf(HostCreate_fileArgs) != 4) @compileError("HostCreate_fileArgs alignment mismatch");
+    }
+}
+
 /// Arguments for Host.lines_with!
 /// Roc signature: { path : Str, texts : List(Str) } => List(Str)
 /// Refcounted fields are owned by the hosted function.
@@ -1901,6 +2059,13 @@ pub const HostLogArgs = extern struct {
 /// Roc signature: Str => Bool
 /// Refcounted fields are owned by the hosted function.
 pub const HostOpenArgs = extern struct {
+    arg0: RocStr,
+};
+
+/// Arguments for Host.open_file!
+/// Roc signature: Str => Bool
+/// Refcounted fields are owned by the hosted function.
+pub const HostOpen_fileArgs = extern struct {
     arg0: RocStr,
 };
 
@@ -1985,10 +2150,9 @@ pub const HostRead_screenArgs = extern struct {
 };
 
 /// Arguments for Host.register_shortcut!
-/// Roc signature: { id : U32, key : U32, modifiers : U32 } => Bool
+/// Roc signature: { key : U32, modifiers : U32 } => Bool
 /// Refcounted fields are owned by the hosted function.
 pub const HostRegister_shortcutArgs = if (@sizeOf(usize) == 4) extern struct {
-    id: u32,
     key: u32,
     modifiers: u32,
     /// Recursively decrement Roc-owned fields.
@@ -2005,7 +2169,6 @@ pub const HostRegister_shortcutArgs = if (@sizeOf(usize) == 4) extern struct {
         _ = amount;
     }
 } else extern struct {
-    id: u32,
     key: u32,
     modifiers: u32,
     /// Recursively decrement Roc-owned fields.
@@ -2025,11 +2188,11 @@ pub const HostRegister_shortcutArgs = if (@sizeOf(usize) == 4) extern struct {
 
 comptime {
     if (@sizeOf(usize) == 8) {
-        if (@sizeOf(HostRegister_shortcutArgs) != 12) @compileError("HostRegister_shortcutArgs size mismatch");
+        if (@sizeOf(HostRegister_shortcutArgs) != 8) @compileError("HostRegister_shortcutArgs size mismatch");
         if (@alignOf(HostRegister_shortcutArgs) != 4) @compileError("HostRegister_shortcutArgs alignment mismatch");
     }
     if (@sizeOf(usize) == 4) {
-        if (@sizeOf(HostRegister_shortcutArgs) != 12) @compileError("HostRegister_shortcutArgs size mismatch");
+        if (@sizeOf(HostRegister_shortcutArgs) != 8) @compileError("HostRegister_shortcutArgs size mismatch");
         if (@alignOf(HostRegister_shortcutArgs) != 4) @compileError("HostRegister_shortcutArgs alignment mismatch");
     }
 }
@@ -2088,6 +2251,102 @@ comptime {
     }
 }
 
+/// Arguments for Host.show_icon!
+/// Roc signature: { menu : List(Str), tooltip : Str } => {}
+/// Refcounted fields are owned by the hosted function.
+pub const HostShow_iconArgs = if (@sizeOf(usize) == 4) extern struct {
+    menu: RocList(RocStr),
+    tooltip: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        decrefListOfStr(value.menu, roc_host);
+        value.tooltip.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.menu.incref(amount);
+        value.tooltip.incref(amount);
+    }
+} else extern struct {
+    menu: RocList(RocStr),
+    tooltip: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        decrefListOfStr(value.menu, roc_host);
+        value.tooltip.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.menu.incref(amount);
+        value.tooltip.incref(amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostShow_iconArgs) != 48) @compileError("HostShow_iconArgs size mismatch");
+        if (@alignOf(HostShow_iconArgs) != 8) @compileError("HostShow_iconArgs alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostShow_iconArgs) != 24) @compileError("HostShow_iconArgs size mismatch");
+        if (@alignOf(HostShow_iconArgs) != 4) @compileError("HostShow_iconArgs alignment mismatch");
+    }
+}
+
+/// Arguments for Host.unregister_shortcut!
+/// Roc signature: { key : U32, modifiers : U32 } => {}
+/// Refcounted fields are owned by the hosted function.
+pub const HostUnregister_shortcutArgs = if (@sizeOf(usize) == 4) extern struct {
+    key: u32,
+    modifiers: u32,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        _ = value;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        _ = value;
+        _ = amount;
+    }
+} else extern struct {
+    key: u32,
+    modifiers: u32,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        _ = value;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        _ = value;
+        _ = amount;
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostUnregister_shortcutArgs) != 8) @compileError("HostUnregister_shortcutArgs size mismatch");
+        if (@alignOf(HostUnregister_shortcutArgs) != 4) @compileError("HostUnregister_shortcutArgs alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostUnregister_shortcutArgs) != 8) @compileError("HostUnregister_shortcutArgs size mismatch");
+        if (@alignOf(HostUnregister_shortcutArgs) != 4) @compileError("HostUnregister_shortcutArgs alignment mismatch");
+    }
+}
+
 /// Arguments for Host.write_file!
 /// Roc signature: { path : Str, text : Str } => Bool
 /// Refcounted fields are owned by the hosted function.
@@ -2141,7 +2400,13 @@ comptime {
 pub const HostClose_otherErr = NotRunningOrStillRunning;
 pub const HostColors_inArg0 = __AnonStruct_4f69fab049a26bb6;
 pub const HostCopy_fromErr = NotInFrontOrNothingCopied;
+pub const HostCreate_fileArg0 = __AnonStruct_ce66fec299384ec5;
 pub const HostLines_withArg0 = __AnonStruct_b48dc60e7ed613aa;
+pub const HostNext_choiceOk = MenuEntryOrShortcut;
+pub const HostNext_choiceOkPayload = MenuEntryOrShortcutPayload;
+pub const HostNext_choiceOkTag = MenuEntryOrShortcutTag;
+pub const HostNext_choiceOkShortcut = __AnonStruct_dffaa93267ee0100;
+pub const MenuEntryOrShortcutShortcut = __AnonStruct_dffaa93267ee0100;
 pub const HostRead_areaArg0 = __AnonStruct_99d16cc1b71aee2b;
 pub const HostRead_area = __AnonStruct_ca941c367eb60afd;
 pub const HostRead_pictureOk = __AnonStruct_1de34dab2b5562c5;
@@ -2149,11 +2414,13 @@ pub const HostRead_pictureOkLines = __AnonStruct_ca941c367eb60afd;
 pub const HostRead_screenErr = NotInFrontOrUnreadable;
 pub const HostRead_screenOk = __AnonStruct_1de34dab2b5562c5;
 pub const HostRead_screenOkLines = __AnonStruct_ca941c367eb60afd;
-pub const HostRegister_shortcutArg0 = __AnonStruct_8b6b7e82e544ef92;
+pub const HostRegister_shortcutArg0 = __AnonStruct_dffaa93267ee0100;
 pub const HostShow_cardArg0 = __AnonStruct_49ef13d5a1ba1ed5;
 pub const HostShow_cardArg0Lines = __AnonStruct_96f40cad83fc03f2;
 pub const HostShow_cardArg0Outlines = __AnonStruct_19ea9cb58d6584b;
 pub const HostShow_cardArg0OutlinesArea = __AnonStruct_99d16cc1b71aee2b;
+pub const HostShow_iconArg0 = __AnonStruct_e83cc964b5974c65;
+pub const HostUnregister_shortcutArg0 = __AnonStruct_dffaa93267ee0100;
 pub const HostWrite_fileArg0 = __AnonStruct_ce66fec299384ec5;
 
 // Generated Refcount Helpers
@@ -2216,30 +2483,68 @@ pub const HostCopy_fromResultRelease = struct {
     }
 };
 
+pub const __AnonStruct_ce66fec299384ec5Release = struct {
+    pub fn release(value: __AnonStruct_ce66fec299384ec5, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
 pub const __AnonStruct_b48dc60e7ed613aaRelease = struct {
     pub fn release(value: __AnonStruct_b48dc60e7ed613aa, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
 
-fn decrefHostNext_shortcutResult(value: HostNext_shortcutResult, roc_host: *RocHost) void {
-    _ = roc_host;
+fn decrefHostNext_choiceResult(value: HostNext_choiceResult, roc_host: *RocHost) void {
     switch (value.tag) {
         .Err => {},
-        .Ok => {},
+        .Ok => {
+            value.payload_ok().decref(roc_host);
+        },
     }
 }
 
-fn increfHostNext_shortcutResult(value: HostNext_shortcutResult, amount: isize) void {
-    _ = amount;
+fn increfHostNext_choiceResult(value: HostNext_choiceResult, amount: isize) void {
     switch (value.tag) {
         .Err => {},
-        .Ok => {},
+        .Ok => {
+            value.payload_ok().incref(amount);
+        },
     }
 }
 
-pub const HostNext_shortcutResultRelease = struct {
-    pub fn release(value: HostNext_shortcutResult, roc_host: *RocHost) void {
+pub const HostNext_choiceResultRelease = struct {
+    pub fn release(value: HostNext_choiceResult, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
+fn decrefMenuEntryOrShortcut(value: MenuEntryOrShortcut, roc_host: *RocHost) void {
+    switch (value.tag) {
+        .MenuEntry => {},
+        .Shortcut => {
+            value.payload_shortcut().decref(roc_host);
+        },
+    }
+}
+
+fn increfMenuEntryOrShortcut(value: MenuEntryOrShortcut, amount: isize) void {
+    switch (value.tag) {
+        .MenuEntry => {},
+        .Shortcut => {
+            value.payload_shortcut().incref(amount);
+        },
+    }
+}
+
+pub const MenuEntryOrShortcutRelease = struct {
+    pub fn release(value: MenuEntryOrShortcut, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
+pub const __AnonStruct_dffaa93267ee0100Release = struct {
+    pub fn release(value: __AnonStruct_dffaa93267ee0100, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
@@ -2362,12 +2667,6 @@ pub const HostRead_screenResultRelease = struct {
     }
 };
 
-pub const __AnonStruct_8b6b7e82e544ef92Release = struct {
-    pub fn release(value: __AnonStruct_8b6b7e82e544ef92, roc_host: *RocHost) void {
-        value.decref(roc_host);
-    }
-};
-
 pub const __AnonStruct_49ef13d5a1ba1ed5Release = struct {
     pub fn release(value: __AnonStruct_49ef13d5a1ba1ed5, roc_host: *RocHost) void {
         value.decref(roc_host);
@@ -2386,8 +2685,8 @@ pub const __AnonStruct_19ea9cb58d6584bRelease = struct {
     }
 };
 
-pub const __AnonStruct_ce66fec299384ec5Release = struct {
-    pub fn release(value: __AnonStruct_ce66fec299384ec5, roc_host: *RocHost) void {
+pub const __AnonStruct_e83cc964b5974c65Release = struct {
+    pub fn release(value: __AnonStruct_e83cc964b5974c65, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
@@ -2420,6 +2719,7 @@ fn rocReleasePolicy(comptime T: type) type {
     if (T == RocStr) return RocStrRelease;
     if (T == RocListWith(u32, false)) return RocListSpineRelease(RocListWith(u32, false));
     if (T == HostCopy_fromResult) return HostCopy_fromResultRelease;
+    if (T == __AnonStruct_ce66fec299384ec5) return __AnonStruct_ce66fec299384ec5Release;
     if (T == RocList(RocStr)) return RocListRelease(RocList(RocStr), RocStrRelease);
     if (T == __AnonStruct_b48dc60e7ed613aa) return __AnonStruct_b48dc60e7ed613aaRelease;
     if (T == HostProgram_folderResult) return HostProgram_folderResultRelease;
@@ -2433,7 +2733,7 @@ fn rocReleasePolicy(comptime T: type) type {
     if (T == RocList(__AnonStruct_96f40cad83fc03f2)) return RocListRelease(RocList(__AnonStruct_96f40cad83fc03f2), __AnonStruct_96f40cad83fc03f2Release);
     if (T == __AnonStruct_96f40cad83fc03f2) return __AnonStruct_96f40cad83fc03f2Release;
     if (T == RocListWith(__AnonStruct_19ea9cb58d6584b, false)) return RocListSpineRelease(RocListWith(__AnonStruct_19ea9cb58d6584b, false));
-    if (T == __AnonStruct_ce66fec299384ec5) return __AnonStruct_ce66fec299384ec5Release;
+    if (T == __AnonStruct_e83cc964b5974c65) return __AnonStruct_e83cc964b5974c65Release;
     @compileError("generated glue has no recursive release policy for " ++ @typeName(T));
 }
 
@@ -2488,6 +2788,13 @@ pub extern fn overlay_colors_in(arg0: HostColors_inArgs) callconv(.c) RocListWit
 /// The result is owned by Roc: return exactly one owned reference.
 pub extern fn overlay_copy_from(arg0: RocStr) callconv(.c) HostCopy_fromResult;
 
+/// Hosted symbol for Host.create_file!
+/// Roc signature: { path : Str, text : Str } => Bool
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn overlay_create_file(arg0: HostCreate_fileArgs) callconv(.c) bool;
+
 /// Hosted symbol for Host.documents_folder!
 /// Roc signature: {} => Str
 /// The result is owned by Roc: return exactly one owned reference.
@@ -2508,9 +2815,9 @@ pub extern fn overlay_lines_with(arg0: HostLines_withArgs) callconv(.c) RocList(
 ///     arg0.decref(roc_host);
 pub extern fn overlay_log(arg0: RocStr) callconv(.c) void;
 
-/// Hosted symbol for Host.next_shortcut!
-/// Roc signature: {} => Try(U32, [Closed])
-pub extern fn overlay_next_shortcut() callconv(.c) HostNext_shortcutResult;
+/// Hosted symbol for Host.next_choice!
+/// Roc signature: {} => Try([MenuEntry(U32), Shortcut({ key : U32, modifiers : U32 })], [Closed])
+pub extern fn overlay_next_choice() callconv(.c) HostNext_choiceResult;
 
 /// Hosted symbol for Host.open!
 /// Roc signature: Str => Bool
@@ -2518,6 +2825,13 @@ pub extern fn overlay_next_shortcut() callconv(.c) HostNext_shortcutResult;
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);
 pub extern fn overlay_open(arg0: RocStr) callconv(.c) bool;
+
+/// Hosted symbol for Host.open_file!
+/// Roc signature: Str => Bool
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn overlay_open_file(arg0: RocStr) callconv(.c) bool;
 
 /// Hosted symbol for Host.program_folder!
 /// Roc signature: Str => Try(Str, [NotRunning])
@@ -2557,7 +2871,7 @@ pub extern fn overlay_read_picture(arg0: RocStr) callconv(.c) HostRead_pictureRe
 pub extern fn overlay_read_screen(arg0: RocStr) callconv(.c) HostRead_screenResult;
 
 /// Hosted symbol for Host.register_shortcut!
-/// Roc signature: { id : U32, key : U32, modifiers : U32 } => Bool
+/// Roc signature: { key : U32, modifiers : U32 } => Bool
 pub extern fn overlay_register_shortcut(arg0: HostRegister_shortcutArgs) callconv(.c) bool;
 
 /// Hosted symbol for Host.show_card!
@@ -2566,6 +2880,17 @@ pub extern fn overlay_register_shortcut(arg0: HostRegister_shortcutArgs) callcon
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);
 pub extern fn overlay_show_card(arg0: HostShow_cardArgs) callconv(.c) void;
+
+/// Hosted symbol for Host.show_icon!
+/// Roc signature: { menu : List(Str), tooltip : Str } => {}
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn overlay_show_icon(arg0: HostShow_iconArgs) callconv(.c) void;
+
+/// Hosted symbol for Host.unregister_shortcut!
+/// Roc signature: { key : U32, modifiers : U32 } => {}
+pub extern fn overlay_unregister_shortcut(arg0: HostUnregister_shortcutArgs) callconv(.c) void;
 
 /// Hosted symbol for Host.wait_until_hidden!
 /// Roc signature: {} => {}

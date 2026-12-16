@@ -1,4 +1,4 @@
-//! Finding and copying from other programs on Windows.
+//! Finding, opening and copying from other programs on Windows.
 const std = @import("std");
 const win32 = @import("win32").everything;
 const window = @import("window_windows.zig");
@@ -77,6 +77,25 @@ pub fn programFolder(allocator: Allocator, title: []const u8) ![]u8 {
     const program = try std.unicode.utf16LeToUtf8Alloc(allocator, buffer[0..length]);
     defer allocator.free(program);
     return allocator.dupe(u8, std.fs.path.dirname(program) orelse return error.NotRunning);
+}
+
+/// Opens a file in the program this person uses for it, or in Notepad if there's none.
+pub fn openFile(allocator: Allocator, path: []const u8) !void {
+    const file = try std.unicode.utf8ToUtf16LeAllocZ(allocator, path);
+    defer allocator.free(file);
+    std.mem.replaceScalar(u16, file, '/', '\\');
+    if (start(file, null)) return;
+
+    const quote = std.unicode.utf8ToUtf16LeStringLiteral("\"");
+    const quoted_file = try std.mem.concatWithSentinel(allocator, u16, &.{ quote, file, quote }, 0);
+    defer allocator.free(quoted_file);
+    if (!start(std.unicode.utf8ToUtf16LeStringLiteral("notepad.exe"), quoted_file)) return error.NotOpened;
+}
+
+fn start(file: [*:0]const u16, arguments: ?[*:0]const u16) bool {
+    const largest_problem = 32;
+    const result = win32.ShellExecuteW(null, std.unicode.utf8ToUtf16LeStringLiteral("open"), file, arguments, null, win32.SW_SHOWNORMAL);
+    return @intFromPtr(result) > largest_problem;
 }
 
 pub fn documentsFolder(allocator: Allocator) ![]u8 {

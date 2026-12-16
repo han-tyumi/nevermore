@@ -21,6 +21,14 @@ pub fn save(io: std.Io, path: []const u8, text: []const u8) !void {
     try file.replace(io);
 }
 
+/// Writes a file only if there's none, also in one step.
+pub fn create(io: std.Io, path: []const u8, text: []const u8) !void {
+    var file = try Dir.cwd().createFileAtomic(io, path, .{ .make_path = true, .replace = false });
+    defer file.deinit(io);
+    try file.file.writeStreamingAll(io, text);
+    try file.link(io);
+}
+
 /// The lines with any of these texts in them, in order.
 pub fn linesWith(allocator: Allocator, io: std.Io, path: []const u8, texts: []const []const u8) ![][]u8 {
     const file = try Dir.cwd().openFile(io, path, .{});
@@ -44,4 +52,20 @@ pub fn linesWith(allocator: Allocator, io: std.Io, path: []const u8, texts: []co
         }
     }
     return found.toOwnedSlice(allocator);
+}
+
+test "a file that exists is never replaced by a new one" {
+    const io = std.testing.io;
+    var folder = std.testing.tmpDir(.{});
+    defer folder.cleanup();
+    const path = try folder.dir.realPathFileAlloc(io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(path);
+    const settings = try std.fs.path.join(std.testing.allocator, &.{ path, "missing folder", "settings.json" });
+    defer std.testing.allocator.free(settings);
+
+    try create(io, settings, "first");
+    try std.testing.expectError(error.PathAlreadyExists, create(io, settings, "second"));
+    const text = try read(std.testing.allocator, io, settings);
+    defer std.testing.allocator.free(text);
+    try std.testing.expectEqualStrings("first", text);
 }
