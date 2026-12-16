@@ -150,7 +150,7 @@ currency_advice = |item, profile| {
 	} else if useful.is_empty() {
 		{ action: "Stash", reason: "It doesn't help this build." }
 	} else {
-		effects = useful.map(|effect| "${effect.gear}: ${effect.stat}.")->Str.join_with(" ")
+		effects = useful.map(|effect| "${effect.gear}: ${effect.stat}.") |> Str.join_with(" ")
 		{ action: "Keep", reason: "${effects} It can't be taken back out, so use it on gear you'll keep." }
 	}
 }

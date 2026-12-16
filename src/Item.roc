@@ -15,6 +15,7 @@ Item := {
 	stats : List({ pattern : Str, value : Dec }),
 	rune_effects : List({ gear : Str, stat : Str }),
 }.{
+
 	## Splits a line such as "+12% to Fire Resistance" into its pattern and number.
 	stat_of : Str -> { pattern : Str, value : Dec }
 	stat_of = |line| to_stat(line)

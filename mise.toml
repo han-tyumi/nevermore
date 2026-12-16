@@ -1,18 +1,67 @@
+[tool_alias]
+roc = "github:roc-lang/roc"
+roc-source = "github:roc-lang/roc"
+
 [tools]
-"github:roc-lang/nightlies" = "nightly-2026-12-15-ab2d50c"
-zig = "0.17.0"
+roc = "0.1.0"
+zig = "0.17.1"
+actionlint = "1.7.12"
+committed = "1.1.12"
+dprint = "0.67.1"
+lefthook = "2.3.3"
+typos = "1.53.0"
+
+[tasks.setup]
+description = "Install the Git hooks"
+run = "lefthook install"
 
 [tasks.build]
+description = "Build nevermore.exe, which must not be running"
+depends = ["host"]
 run = [
-  "cd overlay && zig build -Doptimize=ReleaseSafe",
   "roc build --opt=speed src/main.roc --output=nevermore.exe",
   "zig run overlay/tools/hide_console.zig -- nevermore.exe",
 ]
 
-[tasks.test]
-run = ["roc test src/Build.roc", "roc test src/Filter.roc", "roc test src/Gear.roc", "roc test src/Item.roc", "roc test src/Tooltip.roc", "roc test src/Verdict.roc", "roc test src/Worn.roc", "roc test overlay/platform/Overlay.roc", "zig test overlay/src/screen_windows.zig -lgdi32 -luser32 -lcombase -Loverlay/platform/targets/x64win"]
+[tasks.host]
+description = "Build the Zig part of the overlay"
+dir = "overlay"
+run = "zig build -Doptimize=ReleaseSafe"
 
-# Needed after changing overlay/platform/Host.roc.
 [tasks.glue]
-usage = 'arg "<roc_repository>"'
-run = "roc glue {{usage.roc_repository}}/src/glue/src/ZigGlue.roc overlay/src overlay/platform/main.roc"
+description = "Regenerate the Zig bindings, after changing overlay/platform/Host.roc"
+tools.roc-source = { version = "0.1.0", matching = "roc-source", strip_components = 1 }
+run = [
+  "roc glue \"{{ exec(command='mise where roc-source') }}/src/glue/src/ZigGlue.roc\" overlay/src overlay/platform/main.roc",
+  "zig fmt overlay/src/roc_platform_abi.zig",
+]
+
+[tasks.format]
+description = "Format everything"
+run = [
+  "roc fmt src overlay/platform",
+  "zig fmt overlay --exclude overlay/zig-pkg --exclude overlay/.zig-cache",
+  "dprint fmt",
+]
+
+[tasks.check]
+description = "Run every check that CI runs"
+depends = ["check:*"]
+
+[tasks."check:format"]
+run = [
+  "roc fmt --check src overlay/platform",
+  "zig fmt --check overlay --exclude overlay/zig-pkg --exclude overlay/.zig-cache",
+  "dprint check",
+]
+
+[tasks."check:lint"]
+run = ["typos", "actionlint"]
+
+[tasks."check:roc"]
+run = ["roc check src/main.roc", "roc test src/main.roc"]
+
+[tasks."check:zig"]
+depends = ["host"]
+dir = "overlay"
+run = "zig build test"

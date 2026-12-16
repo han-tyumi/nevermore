@@ -219,7 +219,7 @@ status_card = |{ level, orbs, .. }, free_squares, is_up_to_date| {
 	card([
 		{ text: if (is_up_to_date) "Your gear is up to date" else "Your gear has changed", color: plain, size: 18, bold: True },
 		body("Level ${level.to_str()}, ${free_squares.to_str()} of 60 bag squares free", muted),
-		body(if (owned.is_empty()) "Point at your orbs to count them." else "Orbs last counted: ${owned->Str.join_with(", ")}", muted),
+		body(if (owned.is_empty()) "Point at your orbs to count them." else "Orbs last counted: ${owned |> Str.join_with(", ")}", muted),
 	])
 }
 

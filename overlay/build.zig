@@ -52,12 +52,26 @@ pub fn build(b: *std.Build) void {
         const file_name = b.fmt("{s}.lib", .{name});
         copy.addCopyFileToSource(link_inputs.path(b, file_name), b.pathJoin(&.{ target_folder, file_name }));
     }
-    for (extra_windows_libraries) |name| {
+    var extra_library_files: [extra_windows_libraries.len]std.Build.LazyPath = undefined;
+    for (extra_windows_libraries, &extra_library_files) |name, *file| {
         const file_name = b.fmt("{s}.lib", .{name});
         const make_library = b.addSystemCommand(&.{ b.graph.zig_exe, "dlltool", "-m", "i386:x86-64", "-d" });
         make_library.addFileArg(b.path(b.fmt("src/{s}.def", .{name})));
         make_library.addArg("-l");
-        copy.addCopyFileToSource(make_library.addOutputFileArg(file_name), b.pathJoin(&.{ target_folder, file_name }));
+        file.* = make_library.addOutputFileArg(file_name);
+        copy.addCopyFileToSource(file.*, b.pathJoin(&.{ target_folder, file_name }));
     }
     b.getInstallStep().dependOn(&copy.step);
+
+    const test_step = b.step("test", "Run the tests");
+    for ([_][]const u8{ "programs_windows", "screen_windows" }) |name| {
+        const module = b.createModule(.{
+            .root_source_file = b.path(b.fmt("src/{s}.zig", .{name})),
+            .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu }),
+            .optimize = optimize,
+        });
+        for (extra_library_files) |file| module.addLibraryPath(file.dirname());
+        for ([_][]const u8{ "shell32", "user32" }) |library| module.linkSystemLibrary(library, .{});
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .name = name, .root_module = module })).step);
+    }
 }

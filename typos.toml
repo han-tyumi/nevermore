@@ -1,0 +1,6 @@
+[files]
+extend-exclude = ["overlay/src/roc_platform_abi.zig"]
+
+# Text in tests that was misread off the screen.
+[default.extend-words]
+NERGY = "NERGY"
