@@ -33,6 +33,7 @@ names and area names before you commit any of it.
   - `Judge` decides what to say and what to remember, and `Cards` words it.
   - `Verdict` scores an item and decides what to do with it.
   - `Worn` and `Gear` remember what you're wearing.
+  - `Bag` remembers which items in your bag you've checked.
   - `Kind` lists every kind of item and where it goes.
   - `Build` reads the game's build file, and `Filter` writes item filter rules from it.
 - `overlay/platform/` is the Roc platform: what any overlay app can ask for.

@@ -1,0 +1,351 @@
+import Item
+import "screens/full_bag.json" as full_bag_text : Str
+import "screens/linen_belt.json" as linen_belt_text : Str
+
+## Remembers which items in the bag have been checked.
+##
+## An item is known by its squares and what they look like. The game draws an item exactly the same
+## each time, so anything else there looks different, except another item with the same picture.
+## Whenever it could be that one, the item counts as unchecked.
+Bag := [].{
+
+	## Average colours from a grid, going along each row in turn.
+	Picture : List(U32)
+
+	## The squares an item covers.
+	Place : { column : U64, row : U64, columns : U64, rows : U64 }
+
+	Area : { left : U32, top : U32, right : U32, bottom : U32 }
+
+	## The whole bag, and both edges of every column, where the game draws the cursor. They're empty
+	## if the bag wasn't showing.
+	Seen : { squares : Picture, edges : Picture }
+
+	## An item that was read, and the most items that were seen to look like it, counting itself.
+	Checked : { item : Item, place : Place, picture : Picture, lookalikes : U64 }
+
+	## The gold is how much there was when the items were last seen.
+	Remembered : { gold : Str, checked : List(Checked) }
+
+	nothing : Remembered
+	nothing = { gold: "", checked: [] }
+
+	hidden : Seen
+	hidden = { squares: [], edges: [] }
+
+	## Where the bag is on a screen this wide, measured on a picture 3200 pixels tall.
+	area : U32 -> Area
+	area = |screen_width| frame({ column: 0, row: 0, columns: bag_columns, rows: bag_rows }, screen_width)
+
+	grid : { columns : U32, rows : U32 }
+	grid = { columns: 96, rows: 40 }
+
+	## The left and right edge of each column. Each square is split into four from top to bottom,
+	## because the cursor fades out towards its top.
+	edge_areas : U32 -> List(Area)
+	edge_areas = |screen_width| {
+		var $areas = []
+		for column in 0..<bag_columns {
+			strip = frame({ column, row: 0, columns: 1, rows: bag_rows }, screen_width)
+			$areas = $areas.append({ ..strip, right: strip.left + cursor_thickness }).append({ ..strip, left: strip.right.minus_saturated(cursor_thickness) })
+		}
+		$areas
+	}
+
+	edge_grid : { columns : U32, rows : U32 }
+	edge_grid = { columns: 1, rows: 20 }
+
+	## The edges of some squares on screen.
+	frame : Place, U32 -> Area
+	frame = |{ column, row, columns, rows }, screen_width| {
+		left = screen_width.minus_saturated(from_right_edge) + column.to_u32_wrap() * square_size
+		top = from_top + row.to_u32_wrap() * square_size
+		{ left, top, right: left + columns.to_u32_wrap() * square_size, bottom: top + rows.to_u32_wrap() * square_size }
+	}
+
+	count_free : Seen -> U64
+	count_free = |{ squares, .. }| places_like({ columns: 1, rows: 1 }).count_if(|place| is_empty(squares, place))
+
+	## The squares the cursor is around, if it's in the bag.
+	pointed_at : Seen -> Try(Place, [NotInBag])
+	pointed_at = |{ edges, .. }| {
+		gold_rows = |edge| (0..<bag_rows).iter().keep_if(|row| edges.get((edge * bag_rows + row) * 4 + 3).map_ok(is_cursor).ok_or(False)) |> List.from_iter
+		gold_columns = |side| (0..<bag_columns).iter().keep_if(|column| !(gold_rows(column * 2 + side).is_empty())) |> List.from_iter
+		match (gold_columns(0), gold_columns(1)) {
+			([first], [last]) if first <= last => {
+				rows = gold_rows(first * 2)
+				row = rows.first() ? |_| NotInBag
+				bottom = rows.last() ? |_| NotInBag
+				if (rows == gold_rows(last * 2 + 1) and rows.len() == bottom + 1 - row) Ok({ column: first, row, columns: last + 1 - first, rows: rows.len() }) else Err(NotInBag)
+			}
+			_ => Err(NotInBag)
+		}
+	}
+
+	## Brings what's remembered up to date with the bag on screen, and the item that was just read
+	## if there is one. Returns the checked items that can be seen, and whether there are others.
+	sync : Remembered, { seen : Seen, gold : Str, read : Try(Item, [NothingRead]) } -> { remembered : Remembered, in_sight : List(Checked), has_unchecked : Bool }
+	sync = |before, { seen, gold, read }| {
+		{ squares, .. } = seen
+		if squares.is_empty() {
+			return { remembered: before, in_sight: [], has_unchecked: False }
+		}
+
+		# New items go in the squares that old ones left, and can look the same. Selling or looting
+		# changes the gold, so nothing is sure after that.
+		known = if (gold == before.gold) before.checked else []
+
+		now_read = match (read, Bag.pointed_at(seen)) {
+			(Ok(item), Ok(place)) => [{ item, place, picture: without_hint(picture_of(squares, place), squares, place), lookalikes: 0 }]
+			_ => []
+		}
+		is_replaced = |old| now_read.any(|new| overlap(old.place, new.place) and (old.place != new.place or old.item != new.item))
+		gone = known.keep_if(|old| is_replaced(old) or has_left(squares, old))
+
+		# When one of two items that look the same is gone, there's no telling which is left.
+		checked = known
+			.drop_if(|old| gone.any(|other| is_alike(other.picture, old.picture)) or now_read.any(|new| new.place == old.place))
+			.concat(now_read)
+			.map(|entry| { ..entry, lookalikes: U64.max(entry.lookalikes, count_alike(squares, entry)) })
+
+		# An unchecked item that looks the same could have taken its place.
+		is_checked_too = |entry| checked.count_if(|other| is_alike(other.picture, entry.picture)) >= entry.lookalikes
+		in_sight = checked.keep_if(|entry| is_in_place(squares, entry) and is_checked_too(entry))
+		{
+			remembered: { gold, checked },
+			in_sight,
+			has_unchecked: places_like({ columns: 1, rows: 1 }).any(|place| is_filled(squares, place) and !(in_sight.any(|entry| overlap(entry.place, place)))),
+		}
+	}
+}
+
+bag_columns : U64
+bag_columns = 12
+
+bag_rows : U64
+bag_rows = 5
+
+## The game puts this panel at the right edge of the screen.
+from_right_edge : U32
+from_right_edge = 2050
+
+from_top : U32
+from_top = 1956
+
+square_size : U32
+square_size = 160
+
+cursor_thickness : U32
+cursor_thickness = 6
+
+## Takes the place of a colour that was covered.
+unseen : U32
+unseen = 0xffffffff
+
+## How many cells of the grid go across a square, and down it.
+cells : U64
+cells = 8
+
+is_cursor : U32 -> Bool
+is_cursor = |color| color_apart(color, 0xebd37f) < 32
+
+## Leaves out the sides and bottom, where the cursor glows, and the top, which a tooltip can touch.
+picture_of : Bag.Picture, Bag.Place -> Bag.Picture
+picture_of = |squares, { column, row, columns, rows }| {
+	var $picture = []
+	for down in (row * cells + 1)..<((row + rows) * cells - 2) {
+		$picture = $picture.concat(squares.sublist({ start: (down * bag_columns + column) * cells + 2, len: columns * cells - 4 }))
+	}
+	$picture
+}
+
+## Leaves out what's under the hint that hangs below a tooltip, such as "Compare". It can cover the
+## top of the item the tooltip is about, and always reaches past its right side.
+without_hint : Bag.Picture, Bag.Picture, Bag.Place -> Bag.Picture
+without_hint = |picture, squares, { column, row, columns, .. }| {
+	across = columns * cells
+	top = squares.sublist({ start: (row * cells * bag_columns + column) * cells, len: across })
+	covered = top.fold(0, |count, color| if (is_dark(color)) count + 1 else 0)
+	if covered == 0 {
+		picture
+	} else {
+		# Part of the cell next to the dark ones can be covered too.
+		is_covered = |index| index // (across - 4) < 4 and index % (across - 4) + 2 + covered + 1 >= across
+		picture.map_with_index(|color, index| if (is_covered(index)) unseen else color)
+	}
+}
+
+## Everywhere an item of some size could be.
+places_like : { columns : U64, rows : U64 } -> List(Bag.Place)
+places_like = |{ columns, rows }| {
+	var $places = []
+	for row in 0..<(bag_rows + 1 - rows) {
+		for column in 0..<(bag_columns + 1 - columns) {
+			$places = $places.append({ column, row, columns, rows })
+		}
+	}
+	$places
+}
+
+overlap : Bag.Place, Bag.Place -> Bool
+overlap = |one, other| one.column < other.column + other.columns and other.column < one.column + one.columns and one.row < other.row + other.rows and other.row < one.row + one.rows
+
+## Whether an empty square can be seen. A tooltip over one makes it darker.
+is_empty : Bag.Picture, Bag.Place -> Bool
+is_empty = |squares, place| {
+	picture = picture_of(squares, place)
+	!(picture.is_empty()) and picture.all(|color| brightness(color) >= 3 and brightness(color) <= 10)
+}
+
+## Whether an item can be seen in a square. The coloured background shows nearly everywhere the item
+## doesn't, unless a tooltip is over it.
+is_filled : Bag.Picture, Bag.Place -> Bool
+is_filled = |squares, { column, row, .. }| {
+	var $bright = 0
+	for down in 0..<cells {
+		$bright = $bright + squares.sublist({ start: ((row * cells + down) * bag_columns + column) * cells, len: cells }).count_if(|color| !(is_dark(color)))
+	}
+	$bright >= 52
+}
+
+is_in_place : Bag.Picture, Bag.Checked -> Bool
+is_in_place = |squares, { place, picture, .. }| matches(picture_of(squares, place), picture, 6)
+
+## Whether something else, or nothing, can be seen where an item was. A tooltip doesn't count.
+has_left : Bag.Picture, Bag.Checked -> Bool
+has_left = |squares, entry| {
+	under = places_like({ columns: 1, rows: 1 }).keep_if(|square| overlap(square, entry.place))
+	under.any(|square| is_empty(squares, square)) or (under.all(|square| is_filled(squares, square)) and !(is_in_place(squares, entry)))
+}
+
+count_alike : Bag.Picture, Bag.Checked -> U64
+count_alike = |squares, { place, picture, .. }|
+	places_like({ columns: place.columns, rows: place.rows }).count_if(|other| is_alike(picture_of(squares, other), picture))
+
+## Generous, because mistaking two items for one is worse than the other way around.
+is_alike : Bag.Picture, Bag.Picture -> Bool
+is_alike = |one, other| matches(one, other, 24)
+
+## Whether two pictures agree wherever both were seen, as long as that's most of them.
+matches : Bag.Picture, Bag.Picture, U32 -> Bool
+matches = |one, other, tolerance| {
+	seen = List.map2(one, other, |first, second| { first, second }).drop_if(|{ first, second }| first == unseen or second == unseen)
+	one.len() == other.len() and seen.len() * 2 > one.len() and seen.all(|{ first, second }| color_apart(first, second) <= tolerance)
+}
+
+## The difference in whichever of red, green and blue differs most.
+color_apart : U32, U32 -> U32
+color_apart = |one, other| brightness(U32.abs_diff(one // 0x10000, other // 0x10000) * 0x10000 + U32.abs_diff(one // 0x100 % 0x100, other // 0x100 % 0x100) * 0x100 + U32.abs_diff(one % 0x100, other % 0x100))
+
+## The background of an item is never this dark, unless something is over it.
+is_dark : U32 -> Bool
+is_dark = |color| brightness(color) < 24
+
+brightness : U32 -> U32
+brightness = |color| U32.max(color // 0x10000, U32.max(color // 0x100 % 0x100, color % 0x100))
+
+seen_in : Str -> Bag.Seen
+seen_in = |text| {
+	screen : Try({ bag : Bag.Seen }, [InvalidJson(Str)])
+	screen = Json.parse(text)
+	screen.map_ok(|{ bag }| bag).ok_or(Bag.hidden)
+}
+
+full_bag = seen_in(full_bag_text)
+
+## The cursor was on the belt here, with a tooltip over the top of the bag.
+belt_bag = seen_in(linen_belt_text)
+
+belt_place = { column: 0, row: 3, columns: 2, rows: 1 }
+
+## These two squares of the full bag have the same picture.
+first_gem = { column: 0, row: 0, columns: 1, rows: 1 }
+
+second_gem = { column: 4, row: 3, columns: 1, rows: 1 }
+
+empty_square = { column: 8, row: 4, columns: 1, rows: 1 }
+
+test_item : Str -> Item
+test_item = |name|
+	match Item.parse("Item Class: Belts\nRarity: Normal\n${name}") {
+		Ok(item) => item
+		Err(NotAnItem) => crash "This should be an item"
+	}
+
+## The full bag with one square drawn over another.
+copied : { from : Bag.Place, to : Bag.Place } -> Bag.Seen
+copied = |{ from, to }| {
+	cell_of = |place, index| index + (place.row * cells * bag_columns + place.column) * cells
+	source = |index| {
+		across = index % (bag_columns * cells)
+		down = index // (bag_columns * cells)
+		is_inside = across // cells == to.column and down // cells == to.row
+		if (is_inside) cell_of(from, down % cells * bag_columns * cells + across % cells) else index
+	}
+	{ ..full_bag, squares: full_bag.squares.map_with_index(|color, index| full_bag.squares.get(source(index)).ok_or(color)) }
+}
+
+## Reads items one after another, with the cursor drawn around each.
+read_each : Bag.Remembered, List({ name : Str, place : Bag.Place }) -> Bag.Remembered
+read_each = |before, reads|
+	reads.fold(
+		before,
+		|remembered, { name, place }| {
+			is_edge = |edge| edge == place.column * 2 or edge == (place.column + place.columns) * 2 - 1
+			is_beside = |index| is_edge(index // 20) and index % 20 // 4 >= place.row and index % 20 // 4 < place.row + place.rows
+			edges = full_bag.edges.map_with_index(|color, index| if (is_beside(index)) 0xebd37f else color)
+			Bag.sync(remembered, { seen: { ..full_bag, edges }, gold: "523", read: Ok(test_item(name)) }).remembered
+		},
+	)
+
+marked : Bag.Remembered, Bag.Seen -> List(Str)
+marked = |remembered, seen| Bag.sync(remembered, { seen, gold: "523", read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
+
+after_belt = Bag.sync(Bag.nothing, { seen: belt_bag, gold: "523", read: Ok(test_item("belt")) })
+
+after_first_gem = read_each(after_belt.remembered, [{ name: "first gem", place: first_gem }])
+
+after_gems = read_each(after_first_gem, [{ name: "second gem", place: second_gem }])
+
+expect Bag.pointed_at(belt_bag) == Ok(belt_place)
+expect Bag.pointed_at(full_bag) == Err(NotInBag)
+expect Bag.frame(belt_place, 5120) == { left: 3070, top: 2436, right: 3390, bottom: 2596 }
+expect Bag.count_free(full_bag) == 27
+
+# The cursor glowed on the belt when it was read, and doesn't later.
+expect after_belt.in_sight.map(|entry| entry.place) == [belt_place]
+expect marked(after_belt.remembered, full_bag) == ["belt"]
+expect after_belt.has_unchecked
+expect !(Bag.sync(Bag.nothing, { seen: { ..full_bag, squares: full_bag.squares.map(|_| 0x050505) }, gold: "523", read: Err(NothingRead) }).has_unchecked)
+
+# Neither gem is marked until both are checked, because either could be in the other's square.
+expect marked(after_first_gem, full_bag) == ["belt"]
+expect marked(after_gems, full_bag) == ["belt", "first gem", "second gem"]
+
+# One of them left, then one that looks the same is back in its square.
+one_gem_left = Bag.sync(after_gems, { seen: copied({ from: empty_square, to: first_gem }), gold: "523", read: Err(NothingRead) })
+expect one_gem_left.in_sight.map(|entry| entry.item.name) == ["belt"]
+expect marked(one_gem_left.remembered, full_bag) == ["belt"]
+
+# An unchecked one that looks the same takes the place of the checked one.
+expect marked(Bag.sync(after_first_gem, { seen: full_bag, gold: "523", read: Err(NothingRead) }).remembered, copied({ from: empty_square, to: second_gem })) == ["belt"]
+
+# Another item that looks the same is in a checked one's square, so the other could have moved too.
+expect marked(read_each(after_gems, [{ name: "new gem", place: first_gem }]), full_bag) == ["belt"]
+
+# A different item is in a checked one's square.
+expect marked(after_gems, copied({ from: { ..first_gem, column: 1 }, to: first_gem })) == ["belt"]
+
+# The tooltip over the gems doesn't mean they've left.
+expect marked(Bag.sync(after_gems, { seen: belt_bag, gold: "523", read: Err(NothingRead) }).remembered, full_bag) == ["belt", "first gem", "second gem"]
+
+# Items could have been swapped for ones that look the same once the gold is different.
+expect Bag.sync(after_gems, { seen: full_bag, gold: "530", read: Err(NothingRead) }).remembered == { gold: "530", checked: [] }
+expect Bag.sync(after_gems, { seen: Bag.hidden, gold: "", read: Err(NothingRead) }).remembered == after_gems
+
+# A hint such as "Compare" hangs over the top right of the item that's being read.
+expect {
+	covered = belt_bag.squares.map_with_index(|color, index| if (index // 96 >= 24 and index // 96 < 29 and index % 96 >= 12) 0x050505 else color)
+	read = Bag.sync(Bag.nothing, { seen: { ..belt_bag, squares: covered }, gold: "523", read: Ok(test_item("belt")) })
+	marked(read.remembered, full_bag) == ["belt"]
+}

@@ -77,10 +77,18 @@ Cards := [].{
 		} else {
 			{
 				..shown,
-				lines: shown.lines.append({ text: "Point at the outlined gear so I can update it.", color: warning_color, size: 14, bold: True }),
+				lines: shown.lines.append({ text: "Point at the outlined gear you're wearing so I can update it.", color: warning_color, size: 14, bold: True }),
 				outlines: frames.map(|area| { area, color: warning_color }),
 			}
 		}
+
+	## Outlines the checked items in the bag in the colour of what to do with them.
+	mark_checked : Overlay.Card, { marks : List({ area : Overlay.ScreenArea, action : Str }), has_unchecked : Bool } -> Overlay.Card
+	mark_checked = |shown, { marks, has_unchecked }| {
+		..shown,
+		lines: if (has_unchecked) shown.lines.append(body("Bag items without an outline aren't checked yet.", muted)) else shown.lines,
+		outlines: shown.outlines.concat(marks.map(|{ area, action }| { area, color: action_color(action) })),
+	}
 }
 
 describe : Build.Problem -> Str

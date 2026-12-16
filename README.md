@@ -20,6 +20,9 @@ Open your inventory, point at something you're wearing, and press one to have it
 When your gear looks different from last time, the slots to point at are outlined. With nothing
 pointed at, it shows your level, free bag squares and orbs.
 
+Items you've checked in your bag are outlined in the colour of what to do with them. If one moves,
+might be another that looks the same, or your gold changes, it has to be checked again.
+
 F13 and F14 only read the screen, once per press. The copy shortcuts send the game one Ctrl+C,
 which doesn't work in the stash on a controller. Your level comes from the game's log. It does
 nothing to the game on its own, and never reads its memory.

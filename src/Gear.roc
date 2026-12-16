@@ -33,27 +33,23 @@ Gear := [].{
 			.drop_if(|{ area, .. }| covered.any(|cover| overlaps(area, cover)))
 	}
 
-	bag_area : U32 -> Area
-	bag_area = |screen_width| from_right_edge({ left: 2047, top: 1958, right: 132, bottom: 2752 }, screen_width)
-
-	bag_grid : { columns : U32, rows : U32 }
-	bag_grid = { columns: 12, rows: 5 }
-
-	## Counts the empty squares in a picture of the bag.
-	count_free : Picture -> U64
-	count_free = |picture| picture.count_if(|color| brightness(color) < 12)
+	## The gold shown under the bag, without the commas, or nothing if it isn't showing.
+	gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Str
+	gold = |lines, screen_width| {
+		digits = |text| text.to_utf8().keep_if(|byte| byte >= '0' and byte <= '9') |> Str.from_utf8_lossy
+		is_gold = |line| {
+			from_right = screen_width.minus_saturated(line.left)
+			from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880 and !(digits(line.text).is_empty())
+		}
+		lines.find_first(is_gold).map_ok(|line| digits(line.text)).ok_or("")
+	}
 
 	## Whether the gear panel is open, going by the gold under the bag. Inspecting an item and the
 	## crafting menu both change how the gear looks, and skill tooltips cover it.
 	is_shown : List({ text : Str, left : U32, top : U32, .. }), U32 -> Bool
 	is_shown = |lines, screen_width| {
-		is_gold = |line| {
-			from_right = screen_width.minus_saturated(line.left)
-			is_digit = |byte| byte >= '0' and byte <= '9'
-			from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880 and line.text.to_utf8().any(is_digit)
-		}
 		is_other_view = |line| line.text.starts_with("INSPECT MODE") or line.text.starts_with("CRAFTING TARGET") or (line.top < 400 and line.text.caseless_ascii_equals("Skills"))
-		lines.any(is_gold) and !(lines.any(is_other_view))
+		!(Gear.gold(lines, screen_width).is_empty()) and !(lines.any(is_other_view))
 	}
 
 	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
@@ -207,8 +203,8 @@ expect Gear.visible_slots(5120, [{ left: 0, top: 0, right: 4000, bottom: 3200 }]
 expect slots.all(|slot| Kind.all_slots.contains(slot.name)) and Kind.all_slots.all(|name| slots.any(|slot| slot.name == name))
 expect Gear.visible_slots(5120, []).find_first(|entry| entry.slot == "belt").map_ok(|entry| entry.frame) == Ok({ left: 3856, top: 1323, right: 4180, bottom: 1507 })
 expect Gear.is_shown([{ text: "1,087", left: 3987, top: 2827 }], 5120)
+expect Gear.gold([{ text: "414", left: 4872, top: 1010 }, { text: "1,087", left: 3987, top: 2827 }], 5120) == "1087"
 expect !(Gear.is_shown([{ text: "1,087", left: 3987, top: 2827 }, { text: "INSPECT MODE", left: 2322, top: 2906 }], 5120))
 expect !(Gear.is_shown([{ text: "414", left: 4872, top: 1010 }], 5120))
 expect !(Gear.is_shown([{ text: "414", left: 4006, top: 2827 }, { text: "SKILLS", left: 2470, top: 265 }], 5120))
 expect Gear.without_empty([shown("boots", 90), shown("belt", 20)]) == [shown("boots", 90)]
-expect Gear.count_free([0x060606, 0x210f0f, 0x050505]) == 2

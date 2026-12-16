@@ -2,6 +2,7 @@
 app [main!] { pf: platform "../overlay/platform/main.roc" }
 
 import pf.Overlay
+import Bag
 import Build
 import Cards
 import Filter
@@ -197,7 +198,7 @@ use_copy! = |memory, { puts_on }|
 		Ok(text) => follow_build!(memory, |before, profile| Judge.copy(before, text, { profile, puts_on: puts_on }))
 	}
 
-## Looks again at what the first read can miss, and at the gear if it's showing.
+## Looks again at what the first read can miss, and at the gear and bag if they're showing.
 look_closer! : { width : U32, lines : List(Overlay.ScreenLine) } => Judge.Screen
 look_closer! = |read| {
 	width = read.width
@@ -207,9 +208,13 @@ look_closer! = |read| {
 		for { slot, area, .. } in Gear.visible_slots(width, Tooltip.covered_areas(lines)) {
 			$slots = $slots.append({ slot, picture: Overlay.colors_in!(area, Gear.grid) })
 		}
-		{ width, lines, slots: $slots, bag: Overlay.colors_in!(Gear.bag_area(width), Gear.bag_grid) }
+		var $edges = []
+		for edge in Bag.edge_areas(width) {
+			$edges = $edges.concat(Overlay.colors_in!(edge, Bag.edge_grid))
+		}
+		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Bag.area(width), Bag.grid), edges: $edges } }
 	} else {
-		{ width, lines, slots: [], bag: [] }
+		{ width, lines, slots: [], bag: Bag.hidden }
 	}
 }
 
