@@ -65,7 +65,14 @@ pub fn build(b: *std.Build) void {
         file.* = make_library.addOutputFileArg(file_name);
         copy.addCopyFileToSource(file.*, b.pathJoin(&.{ target_folder, file_name }));
     }
-    const compile_resources = b.addSystemCommand(&.{ b.graph.zig_exe, "rc", "--" });
+    const draw_icon = b.addRunArtifact(b.addExecutable(.{
+        .name = "icon",
+        .root_module = b.createModule(.{ .root_source_file = b.path("src/icon.zig"), .target = b.graph.host }),
+    }));
+    const icon = draw_icon.addOutputFileArg("app.ico");
+    const compile_resources = b.addSystemCommand(&.{ b.graph.zig_exe, "rc" });
+    compile_resources.addPrefixedDirectoryArg("/i", icon.dirname());
+    compile_resources.addArg("--");
     compile_resources.addFileArg(b.path("src/app.rc"));
     compile_resources.addFileInput(b.path("src/app.manifest"));
     copy.addCopyFileToSource(compile_resources.addOutputFileArg("app.res"), target_folder ++ "/app.res");

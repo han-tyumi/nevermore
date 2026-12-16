@@ -44,7 +44,7 @@ names and area names before you commit any of it.
     for the filter and cards. `Lenient` finds what's wrong in that or the build file.
 - `overlay/platform/` is the Roc platform: what any overlay app can ask for.
 - `overlay/src/` is its Zig host, the only code that calls Windows. `roc_platform_abi.zig` is
-  generated.
+  generated. `icon.zig` draws the icon during the build.
 
 ## The game's rules
 
