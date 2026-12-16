@@ -47,6 +47,8 @@ and breaking them could cost someone their account.
 - If a rule can be a check, make it one instead of writing it here.
 - Roc is for the app, and Zig for the host and any script that needs logic. Simple commands are
   mise tasks. Please don't add another language.
+- Use a good library or tool before writing your own. Check its license, upkeep, size and whether it
+  works with our pinned versions, then pin it.
 - A test should catch a mistake someone could really make. Prefer text the game really showed.
 - Names should explain the code. A comment says what the code can't, about the code as it is now.
 - Keep screenshots, character names and anything else personal out of the repository.
