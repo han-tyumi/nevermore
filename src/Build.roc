@@ -20,23 +20,30 @@ Build := [].{
 	## Why no build could be used.
 	Failure : [NoBuildPicked, Unusable({ file : Str, problem : Problem })]
 
-	## Finds the files of the builds picked in the game, in its setting about them.
-	active_files : Str -> List(Str)
-	active_files = |setting| {
-		builds : Try(List({ path : Str }), [InvalidJson(Str)])
-		builds = Json.parse(setting)
-		builds.ok_or([]).map(|build| build.path.drop_prefix("file:"))
+	## Finds the files of the builds picked in the game, in its setting about them, with the
+	## character each is for when the setting says.
+	active_builds : Str -> List({ path : Str, character : Try(Str, [Unnamed]) })
+	active_builds = |setting| {
+		named : Try(List({ path : Str, character : Str }), [InvalidJson(Str)])
+		named = Json.parse(setting)
+		unnamed : Try(List({ path : Str }), [InvalidJson(Str)])
+		unnamed = Json.parse(setting)
+		match named {
+			Ok(builds) => builds.map(|{ path, character }| { path: path.drop_prefix("file:"), character: Ok(character) })
+			Err(_) => unnamed.ok_or([]).map(|{ path }| { path: path.drop_prefix("file:"), character: Err(Unnamed) })
+		}
 	}
 
-	## Takes the profile from the first build that has a usable one. When none does, it reports
-	## the problem of the build that got furthest, since that's the one being worked on.
-	profile_of : List({ path : Str, text : Try(Str, [NotFound]) }) -> Try(Verdict.Profile, Failure)
+	## Takes the profile from the first build that has a usable one, with the character it is for.
+	## When none does, it reports the problem of the build that got furthest, since that's the one
+	## being worked on.
+	profile_of : List({ path : Str, character : Try(Str, [Unnamed]), text : Try(Str, [NotFound]) }) -> Try({ profile : Verdict.Profile, character : Try(Str, [Unnamed]) }, Failure)
 	profile_of = |builds| {
 		var $failure = NoBuildPicked
 		for build in builds {
 			match profile_from_file(build.text) {
 				Ok(profile) => {
-					return Ok(profile)
+					return Ok({ profile, character: build.character })
 				}
 				Err(problem) => {
 					if how_far(problem) > how_far_failed($failure) {
@@ -240,17 +247,18 @@ expect Build.profile_in(test_build.replace_each("Boots", "Shoes")) == Err(Unknow
 expect Build.profile_in(test_build.replace_each("\"granted_skills\": []", "\"granted_skills\": [{ \"class\": \"sceptres\", \"skill\": \"Skeletal Warrior\", \"bases\": [\"Rattling Sceptre\"] }]")) == Err(UnknownClass({ place: "granted_skills entry 1", class: "sceptres", meant: Ok("Sceptres") }))
 expect Build.profile_in(test_build.replace_each("\"granted_skills\": []", "\"granted_skills\": [{ \"class\": \"Sceptres\", \"skill\": \"Skeletal Warrior\", \"bases\": [\"Rattling Sceptre\", 7] }]")) == Err(WrongType({ place: "granted_skills entry 1: bases entry 2", should_be: "text" }))
 
-expect Build.active_files("[{\"character\":\"Someone\",\"path\":\"file:C:/Builds/Test one.build\"}]") == ["C:/Builds/Test one.build"]
-expect Build.active_files("") == []
+expect Build.active_builds("[{\"character\":\"Someone\",\"path\":\"file:C:/Builds/Test one.build\",\"order\":1}]") == [{ path: "C:/Builds/Test one.build", character: Ok("Someone") }]
+expect Build.active_builds("[{\"path\":\"file:C:/Builds/Test one.build\"}]") == [{ path: "C:/Builds/Test one.build", character: Err(Unnamed) }]
+expect Build.active_builds("") == []
 
 # Several builds can be picked at once, and the first one that works is used.
 expect Build.profile_of([]) == Err(NoBuildPicked)
-expect Build.profile_of([{ path: "C:/Builds/One.build", text: Err(NotFound) }]) == Err(Unusable({ file: "One.build", problem: NoFile }))
-expect Build.profile_of([{ path: "C:/Builds/One.build", text: Ok("{}") }, { path: "C:/Builds/Two.build", text: Ok(test_build) }]).is_ok()
+expect Build.profile_of([{ path: "C:/Builds/One.build", character: Ok("Ann"), text: Err(NotFound) }]) == Err(Unusable({ file: "One.build", problem: NoFile }))
+expect Build.profile_of([{ path: "C:/Builds/One.build", character: Ok("Ann"), text: Ok("{}") }, { path: "C:/Builds/Two.build", character: Ok("Bea"), text: Ok(test_build) }]).map_ok(|picked| picked.character) == Ok(Ok("Bea"))
 
 # With none that work, the one with a section is the one being fixed.
 expect Build.profile_of([
-	{ path: "C:/Builds/One.build", text: Ok("{}") },
-	{ path: "C:/Builds/Two.build", text: Ok(test_build.replace_each("Helmets", "Helmet")) },
-	{ path: "C:/Builds/Three.build", text: Err(NotFound) },
+	{ path: "C:/Builds/One.build", character: Err(Unnamed), text: Ok("{}") },
+	{ path: "C:/Builds/Two.build", character: Err(Unnamed), text: Ok(test_build.replace_each("Helmets", "Helmet")) },
+	{ path: "C:/Builds/Three.build", character: Err(Unnamed), text: Err(NotFound) },
 ]) == Err(Unusable({ file: "Two.build", problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }) }))

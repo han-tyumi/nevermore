@@ -7,6 +7,7 @@ import Cards
 import Filter
 import Gear
 import Judge
+import Level
 import Tooltip
 import Verdict
 
@@ -130,10 +131,10 @@ update! = |memory, shortcut|
 ## saves what it changed.
 follow_build! : Judge.Memory, (Judge.Memory, Verdict.Profile -> Judge.Judged) => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
 follow_build! = |memory, judge|
-	match read_profile!({}) {
+	match read_build!({}) {
 		Err(failure) => { model: memory, card: Ok(Cards.build_failure(failure)) }
-		Ok(profile) => {
-			judged = judge({ ..memory, level: current_level!(memory.level) }, profile)
+		Ok({ profile, character }) => {
+			judged = judge({ ..memory, level: current_level!(character, memory.level) }, profile)
 			if judged.memory != memory {
 				match Overlay.save!({ app_name: app_name, text: Judge.to_saved(judged.memory) }) {
 					Ok({}) => {}
@@ -145,10 +146,14 @@ follow_build! = |memory, judge|
 	}
 
 read_profile! : {} => Try(Verdict.Profile, Build.Failure)
-read_profile! = |{}| {
+read_profile! = |{}| read_build!({}).map_ok(|picked| picked.profile)
+
+## The profile of the first usable build picked in the game, with the character it is for.
+read_build! : {} => Try({ profile : Verdict.Profile, character : Try(Str, [Unnamed]) }, Build.Failure)
+read_build! = |{}| {
 	var $builds = []
-	for path in Build.active_files(read_setting!("active_builds").ok_or("")) {
-		$builds = $builds.append({ path, text: Overlay.read_file!(path) })
+	for build in Build.active_builds(read_setting!("active_builds").ok_or("")) {
+		$builds = $builds.append({ path: build.path, character: build.character, text: Overlay.read_file!(build.path) })
 	}
 	Build.profile_of($builds)
 }
@@ -218,20 +223,15 @@ clear_up! = |lines| {
 	$lines
 }
 
-## The game logs lines such as ": Someone (Witch) is now level 8".
-current_level! : U64 => U64
-current_level! = |saved_level|
-	match Overlay.program_folder!(game_title) {
-		Err(NotRunning) => saved_level
-		Ok(folder) => {
-			marker = " is now level "
-			match Overlay.last_line_with!({ path: "${folder}/logs/Client.txt", text: marker }) {
+## The game logs a line such as ": Someone (Witch) is now level 8" for each level a character
+## reaches. Without one for the character of the build, the saved level stays.
+current_level! : Try(Str, [Unnamed]), U64 => U64
+current_level! = |played, saved_level|
+	match (played, Overlay.program_folder!(game_title)) {
+		(Ok(character), Ok(game_folder)) =>
+			match Overlay.last_line_with!({ path: "${game_folder}/logs/Client.txt", text: Level.line_start(character) }) {
+				Ok(line) => Level.from_line(line, character).ok_or(saved_level)
 				Err(NotFound) => saved_level
-				Ok(line) =>
-					line
-						.split_first(marker)
-						.map_ok(|parts| U64.from_str(parts.after.trim()).ok_or(saved_level))
-						.ok_or(saved_level)
 			}
-		}
+		_ => saved_level
 	}
