@@ -18,10 +18,7 @@ run = "lefthook install"
 [tasks.build]
 description = "Build nevermore.exe, which must not be running"
 depends = ["host"]
-run = [
-  "roc build --opt=speed src/main.roc --output=nevermore.exe",
-  "zig run overlay/tools/hide_console.zig -- nevermore.exe",
-]
+run = "roc build --opt=speed src/main.roc --output=nevermore.exe"
 
 [tasks.host]
 description = "Build the Zig part of the overlay"

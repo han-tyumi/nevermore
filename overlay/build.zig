@@ -65,6 +65,10 @@ pub fn build(b: *std.Build) void {
         file.* = make_library.addOutputFileArg(file_name);
         copy.addCopyFileToSource(file.*, b.pathJoin(&.{ target_folder, file_name }));
     }
+    const compile_resources = b.addSystemCommand(&.{ b.graph.zig_exe, "rc", "--" });
+    compile_resources.addFileArg(b.path("src/app.rc"));
+    compile_resources.addFileInput(b.path("src/app.manifest"));
+    copy.addCopyFileToSource(compile_resources.addOutputFileArg("app.res"), target_folder ++ "/app.res");
     b.getInstallStep().dependOn(&copy.step);
 
     const test_step = b.step("test", "Run the tests");

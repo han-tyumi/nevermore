@@ -27,6 +27,10 @@ var card_background: u32 = 0;
 pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
     card_memory = .init(allocator);
 
+    // Before Windows 11 24H2, opening it outside a terminal gives it a console of its own.
+    var console_users: [2]u32 = undefined;
+    if (win32.GetConsoleProcessList(&console_users, console_users.len) == 1) _ = win32.FreeConsole();
+
     _ = win32.SetProcessDpiAwarenessContext(win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     const instance = win32.GetModuleHandleW(null);
