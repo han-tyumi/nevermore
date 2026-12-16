@@ -26,7 +26,7 @@ Item := {
 			rarity,
 			name,
 			base: titles.last().ok_or(name),
-			level_needed: property(lines, "Level").map_ok(first_number).ok_or(0).to_u64_wrap(),
+			level_needed: property(lines, "Requires").map_ok(required_level).ok_or(0),
 			energy_shield: property(lines, "Energy Shield").map_ok(first_number).ok_or(0),
 			quality: property(lines, "Quality").map_ok(first_number).ok_or(0),
 			has_socket: property(lines, "Sockets").is_ok(),
@@ -57,6 +57,16 @@ is_property = |line| line.contains(": ") or line.ends_with(":")
 ## Detailed copies describe each modifier in braces on the line above it.
 is_note : Str -> Bool
 is_note = |line| line.starts_with("{") or line == "Unidentified" or line == "Corrupted"
+
+## Finds 5 in "Level 5, 11 Int". Items without a level requirement leave that part out.
+required_level : Str -> U64
+required_level = |requirements|
+	requirements
+		.split_on(", ")
+		.find_first(|requirement| requirement.starts_with("Level "))
+		.map_ok(first_number)
+		.ok_or(0)
+		.to_u64_wrap()
 
 first_number : Str -> Dec
 first_number = |text| to_stat(text).value
@@ -113,8 +123,7 @@ wand =
 	\\--------
 	\\Quality: +8% (augmented)
 	\\--------
-	\\Requirements:
-	\\Level: 12
+	\\Requires: Level 12, 20 Int
 	\\--------
 	\\Sockets: S
 	\\--------
@@ -133,3 +142,24 @@ expect Item.parse("hello").is_err()
 expect to_stat("35(25-40)% increased Spell Damage") == { pattern: "#% increased Spell Damage", value: 35 }
 expect to_stat("Adds 2 to 6 Physical Damage") == { pattern: "Adds # to # Physical Damage", value: 4 }
 expect to_stat("+12.5% to Fire Resistance (implicit)") == { pattern: "+#% to Fire Resistance", value: 12.5 }
+
+robe =
+	\\Item Class: Body Armours
+	\\Rarity: Magic
+	\\Thorny Feathered Robe
+	\\--------
+	\\Energy Shield: 35
+	\\--------
+	\\Requires: Level 5, 11 Int
+	\\--------
+	\\Sockets: S 
+	\\--------
+	\\Item Level: 5
+	\\--------
+	\\{ Prefix Modifier "Thorny" (Tier: 7) — Damage, Physical }
+	\\1(1-2) to 3(3-4) Physical Thorns damage
+
+expect Item.parse(robe).map_ok(|item| item.level_needed) == Ok(5)
+expect Item.parse(robe).map_ok(|item| item.energy_shield) == Ok(35)
+expect Item.parse(robe).map_ok(|item| item.stats) == Ok([{ pattern: "# to # Physical Thorns damage", value: 2 }])
+expect required_level("11 Int") == 0

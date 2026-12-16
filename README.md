@@ -1,18 +1,19 @@
 # Nevermore
 
-A small overlay for Path of Exile 2, written in [Roc](https://www.roc-lang.org). Copy an
-item, press a shortcut, and it tells you what to do with it: wear, keep, identify, stash,
-salvage, disenchant or sell.
+A small overlay for Path of Exile 2, written in [Roc](https://www.roc-lang.org). Point
+the mouse at an item, press a shortcut, and it tells you what to do with it: wear, keep,
+identify, stash, salvage, disenchant or sell.
 
-It's an early test that has only seen made-up items, and it only runs on Windows.
+It's an early test, and it only runs on Windows.
 
 | Shortcut | What it does |
 | --- | --- |
-| Ctrl+Alt+D | Judge the copied item |
-| Ctrl+Alt+W | Remember the copied item as the one you're wearing |
+| Ctrl+Alt+D | Judge the item |
+| Ctrl+Alt+W | Remember the item as one you're wearing |
 | Ctrl+Alt+Q | Quit |
 
-It reads the clipboard only when you press a shortcut, and never touches the game.
+Each press sends the game one Ctrl+C to copy the item, and reads your level from the game's
+log. It does nothing to the game on its own, and never reads its memory.
 
 ## Build
 

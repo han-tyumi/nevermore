@@ -10,7 +10,7 @@ run = [
 ]
 
 [tasks.test]
-run = ["roc test src/Item.roc", "roc test src/Verdict.roc", "roc test overlay/platform/Overlay.roc"]
+run = ["roc test src/Item.roc", "roc test src/Verdict.roc", "roc test src/Worn.roc", "roc test overlay/platform/Overlay.roc"]
 
 # Needed after changing overlay/platform/Host.roc.
 [tasks.glue]

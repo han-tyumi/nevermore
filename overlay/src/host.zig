@@ -2,6 +2,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const abi = @import("roc_platform_abi.zig");
+const files = @import("files.zig");
+const programs = @import("programs_windows.zig");
 const window = @import("window_windows.zig");
 
 pub const std_options: std.Options = .{ .allow_stack_tracing = false };
@@ -13,10 +15,21 @@ const allocator = if (checks_for_leaks) debug_allocator.allocator() else std.hea
 
 var roc_env: abi.RocEnv = undefined;
 var roc_host: abi.RocHost = undefined;
+var state_path: []u8 = &.{};
+
+fn currentIo() std.Io {
+    return std.Io.Threaded.global_single_threaded.io();
+}
+
+/// Gives Roc its own copy of some text, and frees the original.
+fn handOver(text: []u8) abi.RocStr {
+    defer allocator.free(text);
+    return abi.RocStr.fromSlice(text, &roc_host);
+}
 
 fn log(message: abi.RocStr) callconv(.c) void {
     defer message.decref(&roc_host);
-    const io = std.Io.Threaded.global_single_threaded.io();
+    const io = currentIo();
     const output = std.Io.File.stdout();
 
     // Without a console there is nowhere to write, which is fine.
@@ -25,14 +38,57 @@ fn log(message: abi.RocStr) callconv(.c) void {
 }
 
 fn clipboardText() callconv(.c) abi.RocStr {
-    const text = window.clipboardText(allocator) catch return abi.RocStr.empty();
-    defer allocator.free(text);
-    return abi.RocStr.fromSlice(text, &roc_host);
+    return handOver(window.clipboardText(allocator) catch return abi.RocStr.empty());
+}
+
+fn copyFrom(title: abi.RocStr) callconv(.c) abi.HostCopy_fromResult {
+    defer title.decref(&roc_host);
+    var result = std.mem.zeroes(abi.HostCopy_fromResult);
+    if (programs.copyFrom(allocator, title.asSlice())) |text| {
+        result.payload = .{ .ok = handOver(text) };
+        result.tag = .Ok;
+    } else |problem| {
+        result.payload = .{ .err = if (problem == error.NotInFront) .not_in_front else .nothing_copied };
+        result.tag = .Err;
+    }
+    return result;
+}
+
+fn programFolder(title: abi.RocStr) callconv(.c) abi.HostProgram_folderResult {
+    defer title.decref(&roc_host);
+    var result = std.mem.zeroes(abi.HostProgram_folderResult);
+    result.tag = .Err;
+    if (programs.programFolder(allocator, title.asSlice())) |folder| {
+        result.payload = .{ .ok = handOver(folder) };
+        result.tag = .Ok;
+    } else |_| {}
+    return result;
+}
+
+fn lastLineWith(search: abi.HostLast_line_withArgs) callconv(.c) abi.HostLast_line_withResult {
+    defer search.decref(&roc_host);
+    var result = std.mem.zeroes(abi.HostLast_line_withResult);
+    result.tag = .Err;
+    if (files.lastLineWith(allocator, currentIo(), search.path.asSlice(), search.text.asSlice())) |line| {
+        result.payload = .{ .ok = handOver(line) };
+        result.tag = .Ok;
+    } else |_| {}
+    return result;
+}
+
+fn load() callconv(.c) abi.RocStr {
+    return handOver(files.load(allocator, currentIo(), state_path) catch return abi.RocStr.empty());
+}
+
+fn save(text: abi.RocStr) callconv(.c) void {
+    defer text.decref(&roc_host);
+    files.save(currentIo(), state_path, text.asSlice()) catch |problem| std.log.warn("The state couldn't be saved: {t}", .{problem});
 }
 
 fn open(title: abi.RocStr) callconv(.c) void {
     defer title.decref(&roc_host);
     window.open(allocator, title.asSlice()) catch |problem| std.debug.panic("The overlay window couldn't open: {t}", .{problem});
+    state_path = programs.statePath(allocator, title.asSlice()) catch &.{};
 }
 
 fn close() callconv(.c) void {
@@ -93,6 +149,11 @@ comptime {
         .{ &close, "overlay_close" },
         .{ &log, "overlay_log" },
         .{ &clipboardText, "overlay_clipboard_text" },
+        .{ &copyFrom, "overlay_copy_from" },
+        .{ &programFolder, "overlay_program_folder" },
+        .{ &lastLineWith, "overlay_last_line_with" },
+        .{ &load, "overlay_load" },
+        .{ &save, "overlay_save" },
         .{ &open, "overlay_open" },
         .{ &registerShortcut, "overlay_register_shortcut" },
         .{ &nextShortcut, "overlay_next_shortcut" },
@@ -120,6 +181,7 @@ fn main(argument_count: c_int, arguments: [*][*:0]u8) callconv(.c) c_int {
 
     const exit_code = abi.roc_main(roc_arguments);
     window.close();
+    allocator.free(state_path);
     if (checks_for_leaks and debug_allocator.deinit() == .leak) return 2;
     return exit_code;
 }

@@ -8,10 +8,15 @@ platform ""
 	hosted {
 		"overlay_clipboard_text": Host.clipboard_text!,
 		"overlay_close": Host.close!,
+		"overlay_copy_from": Host.copy_from!,
+		"overlay_last_line_with": Host.last_line_with!,
+		"overlay_load": Host.load!,
 		"overlay_log": Host.log!,
 		"overlay_next_shortcut": Host.next_shortcut!,
 		"overlay_open": Host.open!,
+		"overlay_program_folder": Host.program_folder!,
 		"overlay_register_shortcut": Host.register_shortcut!,
+		"overlay_save": Host.save!,
 		"overlay_show_card": Host.show_card!,
 	}
 	targets: {

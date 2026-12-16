@@ -785,6 +785,52 @@ pub const RocEnv = struct {
     roc_io: RocIo,
 };
 
+/// Element type for __AnonStruct_ce66fec299384ec5
+pub const __AnonStruct_ce66fec299384ec5 = if (@sizeOf(usize) == 4) extern struct {
+    @"path": RocStr,
+    @"text": RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.@"path".decref(roc_host);
+        value.@"text".decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.@"path".incref(amount);
+        value.@"text".incref(amount);
+    }
+} else extern struct {
+    @"path": RocStr,
+    @"text": RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.@"path".decref(roc_host);
+        value.@"text".decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.@"path".incref(amount);
+        value.@"text".incref(amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(__AnonStruct_ce66fec299384ec5) != 48) @compileError("__AnonStruct_ce66fec299384ec5 size mismatch");
+        if (@alignOf(__AnonStruct_ce66fec299384ec5) != 8) @compileError("__AnonStruct_ce66fec299384ec5 alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(__AnonStruct_ce66fec299384ec5) != 24) @compileError("__AnonStruct_ce66fec299384ec5 size mismatch");
+        if (@alignOf(__AnonStruct_ce66fec299384ec5) != 4) @compileError("__AnonStruct_ce66fec299384ec5 alignment mismatch");
+    }
+}
+
 /// Element type for __AnonStruct_8b6b7e82e544ef92
 pub const __AnonStruct_8b6b7e82e544ef92 = if (@sizeOf(usize) == 4) extern struct {
     @"id": u32,
@@ -926,6 +972,159 @@ comptime {
 }
 
 /// Tag discriminant for Try.
+pub const HostCopy_fromResultTag = enum(u8) {
+    @"Err" = 0,
+    @"Ok" = 1,
+};
+
+/// Payload union for Try.
+pub const HostCopy_fromResultPayload = extern union {
+        @"err": NotInFrontOrNothingCopied,
+        @"ok": RocStr,
+};
+
+/// Tag union: Try
+pub const HostCopy_fromResult = if (@sizeOf(usize) == 4) extern struct {
+    payload: [12]u8 align(4),
+    tag: HostCopy_fromResultTag,
+    pub fn payload_err(self: *const @This()) NotInFrontOrNothingCopied {
+        const ptr: *const NotInFrontOrNothingCopied = @ptrCast(@alignCast(&self.payload));
+        return ptr.*;
+    }
+    pub fn payload_ok(self: *const @This()) RocStr {
+        const ptr: *const RocStr = @ptrCast(@alignCast(&self.payload));
+        return ptr.*;
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefHostCopy_fromResult(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfHostCopy_fromResult(self, amount);
+    }
+} else extern struct {
+    payload: HostCopy_fromResultPayload,
+    tag: HostCopy_fromResultTag,
+    pub fn payload_err(self: *const @This()) NotInFrontOrNothingCopied {
+        return self.payload.@"err";
+    }
+    pub fn payload_ok(self: *const @This()) RocStr {
+        return self.payload.@"ok";
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefHostCopy_fromResult(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfHostCopy_fromResult(self, amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostCopy_fromResult) != 32) @compileError("HostCopy_fromResult size mismatch");
+        if (@alignOf(HostCopy_fromResult) != 8) @compileError("HostCopy_fromResult alignment mismatch");
+        if (@offsetOf(HostCopy_fromResult, "tag") != 24) @compileError("HostCopy_fromResult tag offset mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostCopy_fromResult) != 16) @compileError("HostCopy_fromResult size mismatch");
+        if (@alignOf(HostCopy_fromResult) != 4) @compileError("HostCopy_fromResult alignment mismatch");
+        if (@offsetOf(HostCopy_fromResult, "tag") != 12) @compileError("HostCopy_fromResult tag offset mismatch");
+    }
+}
+
+/// Tag union: NotInFrontOrNothingCopied
+pub const NotInFrontOrNothingCopied = enum(u8) {
+    @"not_in_front" = 0,
+    @"nothing_copied" = 1,
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        _ = self;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        _ = self;
+        _ = amount;
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(NotInFrontOrNothingCopied) != 1) @compileError("NotInFrontOrNothingCopied size mismatch");
+        if (@alignOf(NotInFrontOrNothingCopied) != 1) @compileError("NotInFrontOrNothingCopied alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(NotInFrontOrNothingCopied) != 1) @compileError("NotInFrontOrNothingCopied size mismatch");
+        if (@alignOf(NotInFrontOrNothingCopied) != 1) @compileError("NotInFrontOrNothingCopied alignment mismatch");
+    }
+}
+
+/// Tag discriminant for Try.
+pub const HostLast_line_withResultTag = enum(u8) {
+    @"Err" = 0,
+    @"Ok" = 1,
+};
+
+/// Payload union for Try.
+pub const HostLast_line_withResultPayload = extern union {
+        @"err": [0]u8,
+        @"ok": RocStr,
+};
+
+/// Tag union: Try
+pub const HostLast_line_withResult = if (@sizeOf(usize) == 4) extern struct {
+    payload: [12]u8 align(4),
+    tag: HostLast_line_withResultTag,
+    pub fn payload_ok(self: *const @This()) RocStr {
+        const ptr: *const RocStr = @ptrCast(@alignCast(&self.payload));
+        return ptr.*;
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefHostLast_line_withResult(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfHostLast_line_withResult(self, amount);
+    }
+} else extern struct {
+    payload: HostLast_line_withResultPayload,
+    tag: HostLast_line_withResultTag,
+    pub fn payload_ok(self: *const @This()) RocStr {
+        return self.payload.@"ok";
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefHostLast_line_withResult(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfHostLast_line_withResult(self, amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostLast_line_withResult) != 32) @compileError("HostLast_line_withResult size mismatch");
+        if (@alignOf(HostLast_line_withResult) != 8) @compileError("HostLast_line_withResult alignment mismatch");
+        if (@offsetOf(HostLast_line_withResult, "tag") != 24) @compileError("HostLast_line_withResult tag offset mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostLast_line_withResult) != 16) @compileError("HostLast_line_withResult size mismatch");
+        if (@alignOf(HostLast_line_withResult) != 4) @compileError("HostLast_line_withResult alignment mismatch");
+        if (@offsetOf(HostLast_line_withResult, "tag") != 12) @compileError("HostLast_line_withResult tag offset mismatch");
+    }
+}
+
+/// Tag discriminant for Try.
 pub const HostNext_shortcutResultTag = enum(u8) {
     @"Err" = 0,
     @"Ok" = 1,
@@ -984,6 +1183,120 @@ comptime {
     }
 }
 
+/// Tag discriminant for Try.
+pub const HostProgram_folderResultTag = enum(u8) {
+    @"Err" = 0,
+    @"Ok" = 1,
+};
+
+/// Payload union for Try.
+pub const HostProgram_folderResultPayload = extern union {
+        @"err": [0]u8,
+        @"ok": RocStr,
+};
+
+/// Tag union: Try
+pub const HostProgram_folderResult = if (@sizeOf(usize) == 4) extern struct {
+    payload: [12]u8 align(4),
+    tag: HostProgram_folderResultTag,
+    pub fn payload_ok(self: *const @This()) RocStr {
+        const ptr: *const RocStr = @ptrCast(@alignCast(&self.payload));
+        return ptr.*;
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefHostProgram_folderResult(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfHostProgram_folderResult(self, amount);
+    }
+} else extern struct {
+    payload: HostProgram_folderResultPayload,
+    tag: HostProgram_folderResultTag,
+    pub fn payload_ok(self: *const @This()) RocStr {
+        return self.payload.@"ok";
+    }
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        decrefHostProgram_folderResult(self, roc_host);
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        increfHostProgram_folderResult(self, amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostProgram_folderResult) != 32) @compileError("HostProgram_folderResult size mismatch");
+        if (@alignOf(HostProgram_folderResult) != 8) @compileError("HostProgram_folderResult alignment mismatch");
+        if (@offsetOf(HostProgram_folderResult, "tag") != 24) @compileError("HostProgram_folderResult tag offset mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostProgram_folderResult) != 16) @compileError("HostProgram_folderResult size mismatch");
+        if (@alignOf(HostProgram_folderResult) != 4) @compileError("HostProgram_folderResult alignment mismatch");
+        if (@offsetOf(HostProgram_folderResult, "tag") != 12) @compileError("HostProgram_folderResult tag offset mismatch");
+    }
+}
+
+/// Arguments for Host.copy_from!
+/// Roc signature: Str => Try(Str, [NotInFront, NothingCopied])
+/// Refcounted fields are owned by the hosted function.
+pub const HostCopy_fromArgs = extern struct {
+    arg0: RocStr,
+};
+
+/// Arguments for Host.last_line_with!
+/// Roc signature: { path : Str, text : Str } => Try(Str, [NotFound])
+/// Refcounted fields are owned by the hosted function.
+pub const HostLast_line_withArgs = if (@sizeOf(usize) == 4) extern struct {
+    @"path": RocStr,
+    @"text": RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.@"path".decref(roc_host);
+        value.@"text".decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.@"path".incref(amount);
+        value.@"text".incref(amount);
+    }
+} else extern struct {
+    @"path": RocStr,
+    @"text": RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.@"path".decref(roc_host);
+        value.@"text".decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.@"path".incref(amount);
+        value.@"text".incref(amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostLast_line_withArgs) != 48) @compileError("HostLast_line_withArgs size mismatch");
+        if (@alignOf(HostLast_line_withArgs) != 8) @compileError("HostLast_line_withArgs alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostLast_line_withArgs) != 24) @compileError("HostLast_line_withArgs size mismatch");
+        if (@alignOf(HostLast_line_withArgs) != 4) @compileError("HostLast_line_withArgs alignment mismatch");
+    }
+}
+
 /// Arguments for Host.log!
 /// Roc signature: Str => {}
 /// Refcounted fields are owned by the hosted function.
@@ -995,6 +1308,13 @@ pub const HostLogArgs = extern struct {
 /// Roc signature: Str => {}
 /// Refcounted fields are owned by the hosted function.
 pub const HostOpenArgs = extern struct {
+    arg0: RocStr,
+};
+
+/// Arguments for Host.program_folder!
+/// Roc signature: Str => Try(Str, [NotRunning])
+/// Refcounted fields are owned by the hosted function.
+pub const HostProgram_folderArgs = extern struct {
     arg0: RocStr,
 };
 
@@ -1048,6 +1368,13 @@ comptime {
     }
 }
 
+/// Arguments for Host.save!
+/// Roc signature: Str => {}
+/// Refcounted fields are owned by the hosted function.
+pub const HostSaveArgs = extern struct {
+    arg0: RocStr,
+};
+
 /// Arguments for Host.show_card!
 /// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), seconds : U32 } => {}
 /// Refcounted fields are owned by the hosted function.
@@ -1098,14 +1425,68 @@ comptime {
 
 // Platform Type Aliases
 
+pub const HostCopy_fromErr = NotInFrontOrNothingCopied;
+pub const HostLast_line_withArg0 = __AnonStruct_ce66fec299384ec5;
 pub const HostRegister_shortcutArg0 = __AnonStruct_8b6b7e82e544ef92;
 pub const HostShow_cardArg0 = __AnonStruct_e760e8ddf8f3b34e;
 pub const HostShow_cardArg0Lines = __AnonStruct_96f40cad83fc03f2;
 
 // Generated Refcount Helpers
 
-pub const __AnonStruct_8b6b7e82e544ef92Release = struct {
-    pub fn release(value: __AnonStruct_8b6b7e82e544ef92, roc_host: *RocHost) void {
+fn decrefHostCopy_fromResult(value: HostCopy_fromResult, roc_host: *RocHost) void {
+    switch (value.tag) {
+        .@"Err" => {
+        value.payload_err().decref(roc_host);
+        },
+        .@"Ok" => {
+        value.payload_ok().decref(roc_host);
+        },
+    }
+}
+
+fn increfHostCopy_fromResult(value: HostCopy_fromResult, amount: isize) void {
+    switch (value.tag) {
+        .@"Err" => {
+        value.payload_err().incref(amount);
+        },
+        .@"Ok" => {
+        value.payload_ok().incref(amount);
+        },
+    }
+}
+
+pub const HostCopy_fromResultRelease = struct {
+    pub fn release(value: HostCopy_fromResult, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
+fn decrefHostLast_line_withResult(value: HostLast_line_withResult, roc_host: *RocHost) void {
+    switch (value.tag) {
+        .@"Err" => {},
+        .@"Ok" => {
+        value.payload_ok().decref(roc_host);
+        },
+    }
+}
+
+fn increfHostLast_line_withResult(value: HostLast_line_withResult, amount: isize) void {
+    switch (value.tag) {
+        .@"Err" => {},
+        .@"Ok" => {
+        value.payload_ok().incref(amount);
+        },
+    }
+}
+
+pub const HostLast_line_withResultRelease = struct {
+    pub fn release(value: HostLast_line_withResult, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
+pub const __AnonStruct_ce66fec299384ec5Release = struct {
+    pub fn release(value: __AnonStruct_ce66fec299384ec5, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
@@ -1128,6 +1509,36 @@ fn increfHostNext_shortcutResult(value: HostNext_shortcutResult, amount: isize) 
 
 pub const HostNext_shortcutResultRelease = struct {
     pub fn release(value: HostNext_shortcutResult, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
+fn decrefHostProgram_folderResult(value: HostProgram_folderResult, roc_host: *RocHost) void {
+    switch (value.tag) {
+        .@"Err" => {},
+        .@"Ok" => {
+        value.payload_ok().decref(roc_host);
+        },
+    }
+}
+
+fn increfHostProgram_folderResult(value: HostProgram_folderResult, amount: isize) void {
+    switch (value.tag) {
+        .@"Err" => {},
+        .@"Ok" => {
+        value.payload_ok().incref(amount);
+        },
+    }
+}
+
+pub const HostProgram_folderResultRelease = struct {
+    pub fn release(value: HostProgram_folderResult, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
+pub const __AnonStruct_8b6b7e82e544ef92Release = struct {
+    pub fn release(value: __AnonStruct_8b6b7e82e544ef92, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
@@ -1163,6 +1574,10 @@ pub fn decrefListOfStr(value: RocList(RocStr), roc_host: *RocHost) void {
 
 fn rocReleasePolicy(comptime T: type) type {
     if (T == RocStr) return RocStrRelease;
+    if (T == HostCopy_fromResult) return HostCopy_fromResultRelease;
+    if (T == HostLast_line_withResult) return HostLast_line_withResultRelease;
+    if (T == __AnonStruct_ce66fec299384ec5) return __AnonStruct_ce66fec299384ec5Release;
+    if (T == HostProgram_folderResult) return HostProgram_folderResultRelease;
     if (T == __AnonStruct_e760e8ddf8f3b34e) return __AnonStruct_e760e8ddf8f3b34eRelease;
     if (T == RocList(__AnonStruct_96f40cad83fc03f2)) return RocListRelease(RocList(__AnonStruct_96f40cad83fc03f2), __AnonStruct_96f40cad83fc03f2Release);
     if (T == __AnonStruct_96f40cad83fc03f2) return __AnonStruct_96f40cad83fc03f2Release;
@@ -1202,6 +1617,27 @@ pub extern fn overlay_clipboard_text() callconv(.c) RocStr;
 /// Roc signature: {} => {}
 pub extern fn overlay_close() callconv(.c) void;
 
+/// Hosted symbol for Host.copy_from!
+/// Roc signature: Str => Try(Str, [NotInFront, NothingCopied])
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+/// The result is owned by Roc: return exactly one owned reference.
+pub extern fn overlay_copy_from(arg0: RocStr) callconv(.c) HostCopy_fromResult;
+
+/// Hosted symbol for Host.last_line_with!
+/// Roc signature: { path : Str, text : Str } => Try(Str, [NotFound])
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+/// The result is owned by Roc: return exactly one owned reference.
+pub extern fn overlay_last_line_with(arg0: HostLast_line_withArgs) callconv(.c) HostLast_line_withResult;
+
+/// Hosted symbol for Host.load!
+/// Roc signature: {} => Str
+/// The result is owned by Roc: return exactly one owned reference.
+pub extern fn overlay_load() callconv(.c) RocStr;
+
 /// Hosted symbol for Host.log!
 /// Roc signature: Str => {}
 /// Owned arguments. Release each exactly once before returning, unless it is
@@ -1220,9 +1656,24 @@ pub extern fn overlay_next_shortcut() callconv(.c) HostNext_shortcutResult;
 ///     arg0.decref(roc_host);
 pub extern fn overlay_open(arg0: RocStr) callconv(.c) void;
 
+/// Hosted symbol for Host.program_folder!
+/// Roc signature: Str => Try(Str, [NotRunning])
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+/// The result is owned by Roc: return exactly one owned reference.
+pub extern fn overlay_program_folder(arg0: RocStr) callconv(.c) HostProgram_folderResult;
+
 /// Hosted symbol for Host.register_shortcut!
 /// Roc signature: { id : U32, key : U32, modifiers : U32 } => Bool
 pub extern fn overlay_register_shortcut(arg0: HostRegister_shortcutArgs) callconv(.c) bool;
+
+/// Hosted symbol for Host.save!
+/// Roc signature: Str => {}
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn overlay_save(arg0: RocStr) callconv(.c) void;
 
 /// Hosted symbol for Host.show_card!
 /// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), seconds : U32 } => {}

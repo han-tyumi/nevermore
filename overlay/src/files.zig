@@ -1,0 +1,37 @@
+//! The app's saved state, and searching other programs' logs.
+const std = @import("std");
+
+const Allocator = std.mem.Allocator;
+const Dir = std.Io.Dir;
+
+const largest_state = 1024 * 1024;
+
+/// Bounds how much of a huge log is read each time.
+const largest_search = 16 * 1024 * 1024;
+
+pub fn load(allocator: Allocator, io: std.Io, path: []const u8) ![]u8 {
+    return Dir.cwd().readFileAlloc(io, path, allocator, .limited(largest_state));
+}
+
+/// Replaces the file in one step, so a crash can't leave half of it.
+pub fn save(io: std.Io, path: []const u8, text: []const u8) !void {
+    var file = try Dir.cwd().createFileAtomic(io, path, .{ .make_path = true, .replace = true });
+    defer file.deinit(io);
+    try file.file.writeStreamingAll(io, text);
+    try file.replace(io);
+}
+
+pub fn lastLineWith(allocator: Allocator, io: std.Io, path: []const u8, text: []const u8) ![]u8 {
+    const file = try Dir.cwd().openFile(io, path, .{});
+    defer file.close(io);
+    const length = try file.length(io);
+    const start = length -| largest_search;
+    const buffer = try allocator.alloc(u8, @intCast(length - start));
+    defer allocator.free(buffer);
+
+    const contents = buffer[0..try file.readPositionalAll(io, buffer, start)];
+    const found = std.mem.lastIndexOf(u8, contents, text) orelse return error.NotFound;
+    const line_start = if (std.mem.lastIndexOfScalar(u8, contents[0..found], '\n')) |newline| newline + 1 else 0;
+    const line_end = std.mem.indexOfScalarPos(u8, contents, found, '\n') orelse contents.len;
+    return allocator.dupe(u8, std.mem.trimEnd(u8, contents[line_start..line_end], "\r"));
+}

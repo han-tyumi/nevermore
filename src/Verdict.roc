@@ -20,6 +20,12 @@ Verdict := {
 
 	Player : { level : U64, can_salvage : Bool, orbs : Orbs }
 
+	score : Item, Profile -> Dec
+	score = |item, profile| {
+		from_stats = item.stats.map(|stat| stat.value * weight_of(stat.pattern, profile)).sum()
+		from_stats + item.energy_shield * profile.energy_shield_weight
+	}
+
 	decide : Item, Try(Item, [NothingWorn]), Profile, Player -> Verdict
 	decide = |item, worn, profile, player| {
 		item_score = score(item, profile)
@@ -40,12 +46,6 @@ Verdict := {
 			},
 		}
 	}
-}
-
-score : Item, Verdict.Profile -> Dec
-score = |item, profile| {
-	from_stats = item.stats.map(|stat| stat.value * weight_of(stat.pattern, profile)).sum()
-	from_stats + item.energy_shield * profile.energy_shield_weight
 }
 
 weight_of : Str, Verdict.Profile -> Dec
@@ -119,7 +119,7 @@ verdict_for = |text|
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").action == "Wear"
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").orb_tip == "Use an Augmentation. You have 6."
 expect verdict_for("Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified").action == "Identify"
-expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nLevel: 20\n--------\n20% increased Spell Damage").action == "Stash"
+expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: Level 20, 30 Int\n--------\n20% increased Spell Damage").action == "Stash"
 expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArmour: 20").action == "Disenchant"
 expect verdict_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nSockets: S").action == "Stash"
 expect verdict_for("Item Class: Bows\nRarity: Normal\nCrude Bow").action == "Sell"

@@ -10,10 +10,10 @@ Overlay := [].{
 
 	Card : { lines : List(Line), background : U32, border : U32, seconds : U32 }
 
-	## Waits for shortcuts such as "Ctrl+Alt+D", passing each one's message to `update!`.
+	## Makes a model, then waits for shortcuts such as "Ctrl+Alt+D", passing each one's message to `update!`.
 	## Returns once the overlay's window is closed.
-	run! : { title : Str, shortcuts : List({ keys : Str, message : message }), model : model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [ShortcutUnavailable(Str)])
-	run! = |{ title, shortcuts, model, update! }| {
+	run! : { title : Str, shortcuts : List({ keys : Str, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [ShortcutUnavailable(Str)])
+	run! = |{ title, shortcuts, init!, update! }| {
 		Host.open!(title)
 
 		var $id = 0
@@ -25,7 +25,7 @@ Overlay := [].{
 			$id = $id + 1
 		}
 
-		var $model = model
+		var $model = init!({})
 		while True {
 			match Host.next_shortcut!({}) {
 				Err(Closed) => {
@@ -49,6 +49,25 @@ Overlay := [].{
 
 	clipboard_text! : {} => Str
 	clipboard_text! = |{}| Host.clipboard_text!({})
+
+	## Presses Ctrl+C in the window with this title, and returns what it copied.
+	copy_from! : Str => Try(Str, [NotInFront, NothingCopied])
+	copy_from! = |window_title| Host.copy_from!(window_title)
+
+	## The folder of the program that owns the window with this title.
+	program_folder! : Str => Try(Str, [NotRunning])
+	program_folder! = |window_title| Host.program_folder!(window_title)
+
+	## Searches a file from the end, so it's quick in a log that keeps growing.
+	last_line_with! : { path : Str, text : Str } => Try(Str, [NotFound])
+	last_line_with! = |search| Host.last_line_with!(search)
+
+	## Reads the text last given to `save!`, even by an earlier run. It's empty at first.
+	load! : {} => Str
+	load! = |{}| Host.load!({})
+
+	save! : Str => {}
+	save! = |text| Host.save!(text)
 
 	## Makes `run!` return once the current message is handled.
 	close! : {} => {}
