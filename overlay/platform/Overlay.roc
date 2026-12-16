@@ -2,7 +2,8 @@ import Host
 
 ## A card shown over other windows when a keyboard shortcut is pressed.
 ##
-## It never takes the keyboard or mouse, and hides itself after a few seconds.
+## It never takes the keyboard or mouse, and hides itself after a few seconds. Holding the
+## shortcut keeps it up until it's let go instead.
 Overlay := [].{
 
 	## Colours are written as 0xRRGGBB, and sizes in pixels at 100% display scaling.

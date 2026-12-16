@@ -9,7 +9,8 @@ It's an early test. It only runs on Windows, and it only reads English. Keeping 
 bag takes a controller and a 16:10 or 16:9 screen, and finding orbs in the stash a 16:10 one.
 
 Press F9 to look at the screen. That judges the item, counts a stack of orbs, and catches up with your
-gear. [Settings](#settings) can change the key and add more shortcuts.
+gear. Hold it to keep the card and outlines up until you let go, or tap it to see them for a few
+seconds. [Settings](#settings) can change the key and add more shortcuts.
 
 To quit, run `.\nevermore quit` in a terminal opened in Nevermore's folder. These are the commands:
 

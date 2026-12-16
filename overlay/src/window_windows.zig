@@ -6,6 +6,12 @@ pub const Rect = win32.RECT;
 
 const class_name = std.unicode.utf8ToUtf16LeStringLiteral("RocOverlay");
 const hide_timer = 1;
+const release_timer = 2;
+const release_check_milliseconds = 50;
+
+/// A key let go this soon after the card shows was held until it came, not to keep it up.
+const longest_tap_milliseconds = 500;
+
 const longest_close_milliseconds = 10000;
 const opacity = 238;
 const width = 340;
@@ -25,6 +31,12 @@ var card_memory: std.heap.ArenaAllocator = undefined;
 var lines: std.ArrayList(Line) = .empty;
 var outlines: std.ArrayList(Outline) = .empty;
 var card_background: u32 = 0;
+var card_milliseconds: u32 = 0;
+var card_shown_at: u64 = 0;
+
+/// The key of the last shortcut, and of the one that brought up the card.
+var pressed_key: u16 = 0;
+var card_key: u16 = 0;
 
 /// Replaces the one this program has open. Without a title, it isn't counted as open by others.
 pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
@@ -94,16 +106,21 @@ pub fn registerShortcut(id: u32, modifiers: u32, key: u32) bool {
 /// Takes everything off the screen at once, so it can't cover what's being read.
 pub fn hide() void {
     _ = win32.KillTimer(handle, hide_timer);
+    _ = win32.KillTimer(handle, release_timer);
     _ = win32.ShowWindow(handle, win32.SW_HIDE);
     _ = win32.ShowWindow(outline_handle, win32.SW_HIDE);
     _ = win32.DwmFlush();
 }
 
-/// Waits for a shortcut, keeping the card drawn and hiding it on time. Null means the window closed.
+/// Waits for a shortcut, keeping the card drawn and hiding it once its time is up or its
+/// key is let go. Null means the window closed.
 pub fn nextShortcut() ?u32 {
     var message: win32.MSG = undefined;
     while (win32.GetMessageW(&message, null, 0, 0) > 0) {
-        if (message.message == win32.WM_HOTKEY) return @intCast(message.wParam);
+        if (message.message == win32.WM_HOTKEY) {
+            pressed_key = @truncate(@as(usize, @bitCast(message.lParam)) >> 16);
+            return @intCast(message.wParam);
+        }
         _ = win32.DispatchMessageW(&message);
     }
     return null;
@@ -161,7 +178,31 @@ pub fn show(style: CardStyle) void {
     const corner: Rect = .{ .left = work_area.right - scaled(width + margin), .top = top, .right = work_area.right - scaled(margin), .bottom = top + height };
     place(handle, besideOutlines(corner, work_area));
     showOutlines();
-    _ = win32.SetTimer(handle, hide_timer, style.seconds * 1000, null);
+    card_milliseconds = style.seconds * 1000;
+    card_shown_at = win32.GetTickCount64();
+    card_key = pressed_key;
+    if (isCardKeyHeld()) {
+        _ = win32.KillTimer(handle, hide_timer);
+        _ = win32.SetTimer(handle, release_timer, release_check_milliseconds, null);
+    } else {
+        hideAfter(card_milliseconds);
+    }
+}
+
+fn hideAfter(milliseconds: u32) void {
+    _ = win32.KillTimer(handle, release_timer);
+    _ = win32.SetTimer(handle, hide_timer, milliseconds, null);
+}
+
+/// Windows doesn't say when a shortcut is let go, so this is asked until it is.
+fn isCardKeyHeld() bool {
+    return win32.GetAsyncKeyState(card_key) < 0;
+}
+
+fn checkRelease() void {
+    if (isCardKeyHeld()) return;
+    const shown_for = win32.GetTickCount64() - card_shown_at;
+    if (shown_for < longest_tap_milliseconds) hideAfter(card_milliseconds -| @as(u32, @intCast(shown_for))) else hide();
 }
 
 /// Moves the card left of every outline if it would cover one.
@@ -241,7 +282,7 @@ fn handleMessage(window: win32.HWND, message: u32, w: win32.WPARAM, l: win32.LPA
         },
         win32.WM_ERASEBKGND => return 1,
         win32.WM_TIMER => {
-            hide();
+            if (w == release_timer) checkRelease() else hide();
             return 0;
         },
         win32.WM_CLOSE => {
