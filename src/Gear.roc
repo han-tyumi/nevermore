@@ -146,16 +146,25 @@ has_spare_item = |name, worn, pictures| {
 is_empty : Gear.Picture -> Bool
 is_empty = |picture| shades(picture).all(|shade| shade < 48)
 
+## The same item is at most a few shades off, which adds up to far less than another item.
 looks_same : Gear.Picture, Gear.Picture -> Bool
 looks_same = |one, other| {
 	other_shades = shades(other)
 	differences = shades(one).map_with_index(|shade, index| U32.abs_diff(shade, other_shades.get(index).ok_or(0)))
-	one.len() == other.len() and differences.sum() < 4 * one.len().to_u32_wrap()
+	one.len() == other.len() and differences.sum() < 72
 }
 
-## Leaves out the top left corner, where the game puts a badge while a build plan is loaded.
+## Leaves out the sides and bottom, which glow in a small slot that's pointed at, and the top left
+## corner, where the game puts a badge while a build plan is loaded.
 shades : Gear.Picture -> List(U32)
-shades = |picture| picture.map_with_index(|color, index| if (index == 0 or index == 1 or index == 6 or index == 7) 0 else brightness(color))
+shades = |picture| {
+	can_change = |index| {
+		row = index // Gear.grid.columns.to_u64()
+		column = index % Gear.grid.columns.to_u64()
+		column == 0 or column == 5 or row == 5 or (column == 1 and row < 2)
+	}
+	picture.map_with_index(|color, index| if (can_change(index)) 0 else brightness(color))
+}
 
 brightness : U32 -> U32
 brightness = |color| U32.max(color // 0x10000, U32.max(color // 0x100 % 0x100, color % 0x100))
@@ -186,6 +195,14 @@ look = |before, seen| Gear.sync(before, { read: Err(NothingRead), seen }, test_p
 
 expect look(in_boots, [shown("boots", 90)]) == { remembered: in_boots, unsure_of: [] }
 expect look(in_boots, [shown("boots", 120)]) == { remembered: in_boots, unsure_of: ["boots"] }
+
+# A small slot's sides and bottom glow while it's pointed at, and stop when it isn't.
+expect {
+	glowing = |{ slot, picture }| { slot, picture: picture.map_with_index(|color, index| if (index % 6 == 0 or index % 6 == 5 or index >= 30) color + 0x303030 else color) }
+	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [] }
+	pointed_at = Gear.sync(one_amulet, { read: Ok(test_item("Amulets", "5")), seen: [glowing(shown("amulet", 90))] }, test_profile)
+	look(pointed_at.remembered, [shown("amulet", 90)]).unsure_of == [] and look(one_amulet, [glowing(shown("amulet", 20))]).remembered.worn == []
+}
 expect look(in_boots, [shown("boots", 20)]) == { remembered: { worn: [], pictures: [] }, unsure_of: [] }
 expect look(in_boots, []) == { remembered: in_boots, unsure_of: [] }
 expect look({ worn: [boots], pictures: [] }, [shown("boots", 90)]) == { remembered: in_boots, unsure_of: [] }
