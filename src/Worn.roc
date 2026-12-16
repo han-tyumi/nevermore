@@ -64,6 +64,7 @@ test_profile : Verdict.Profile
 test_profile = {
 	name: "Test",
 	slots: [],
+	granted_skills: [],
 	energy_shield_weight: 0,
 	weights: [{ stat: "+# to maximum Life", weight: 1 }],
 	skills: [],

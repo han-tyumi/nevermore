@@ -175,7 +175,7 @@ brightness : U32 -> U32
 brightness = |color| U32.max(color // 0x10000, U32.max(color // 0x100 % 0x100, color % 0x100))
 
 test_profile : Verdict.Profile
-test_profile = { name: "Test", slots: [], energy_shield_weight: 0, weights: [{ stat: "+# to maximum Life", weight: 1 }], skills: [] }
+test_profile = { name: "Test", slots: [], granted_skills: [], energy_shield_weight: 0, weights: [{ stat: "+# to maximum Life", weight: 1 }], skills: [] }
 
 test_item : Str, Str -> Str
 test_item = |class, life| "Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life"

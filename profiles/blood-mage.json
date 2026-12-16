@@ -15,6 +15,7 @@
     { "class": "Life Flasks", "needs_energy_shield": false },
     { "class": "Mana Flasks", "needs_energy_shield": false }
   ],
+  "granted_skills": [{ "class": "Sceptres", "skill": "Skeletal Warrior" }],
   "energy_shield_weight": 0.3,
   "weights": [
     { "stat": "+# to Level of all Physical Spell Skills", "weight": 20 },

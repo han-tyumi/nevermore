@@ -11,6 +11,7 @@ Item := {
 	quality : Dec,
 	has_socket : Bool,
 	is_identified : Bool,
+	granted_skill : Str,
 	stats : List({ pattern : Str, value : Dec }),
 	rune_effects : List({ gear : Str, stat : Str }),
 }.{
@@ -40,11 +41,17 @@ Item := {
 			quality: property(lines, "Quality").map_ok(first_number).ok_or(0),
 			has_socket: property(lines, "Sockets").is_ok(),
 			is_identified: !(lines.contains("Unidentified")),
+			granted_skill: lines.map(granted_skill).find_first(|skill| !(skill.is_empty())).ok_or(""),
 			stats: lines.drop_if(|line| is_property(line) or is_note(line)).map(to_stat),
 			rune_effects: if (name.ends_with(" Rune")) sections.join_map(rune_effects) else [],
 		})
 	}
 }
+
+## Finds "Level 2 Bone Blast" in "Grants Skill: Level 2 Bone Blast". On screen there's a symbol
+## before it, which can be read as letters.
+granted_skill : Str -> Str
+granted_skill = |line| line.split_first("Grants Skill: ").map_ok(|parts| parts.after).ok_or("")
 
 ## Finds what a rune does to each kind of gear, such as "Armour: +10% to Fire Resistance".
 ## A long effect carries on over the next line.
@@ -210,6 +217,8 @@ robe =
 expect Item.parse(robe).map_ok(|item| item.level_needed) == Ok(5)
 expect Item.parse(robe).map_ok(|item| item.energy_shield) == Ok(35)
 expect Item.parse(robe).map_ok(|item| item.stats) == Ok([{ pattern: "# to # Physical Thorns damage", value: 2 }])
+expect granted_skill("[O Grants Skill: Level 3 Discipline") == "Level 3 Discipline"
+expect granted_skill("Spirit: 100") == ""
 expect required_level("11 Int") == 0
 expect stack_count("3/40") == 3
 expect recovery_strength("Recovers 90 Life over 5 Seconds") == 108

@@ -12,6 +12,7 @@ Verdict := {
 	Profile : {
 		name : Str,
 		slots : List({ class : Str, needs_energy_shield : Bool }),
+		granted_skills : List({ class : Str, skill : Str }),
 		energy_shield_weight : Dec,
 		weights : List({ stat : Str, weight : Dec }),
 		skills : List(Str),
@@ -110,7 +111,7 @@ choose = |{ item, item_score, worn_score, profile, player }|
 	} else if !(gear_classes.contains(item.class)) {
 		{ action: "Keep", reason: "I can't judge this kind of item yet." }
 	} else if !(suits(item, profile)) {
-		recycle(item, player, "This build doesn't use it.")
+		recycle(item, player, missing_skill(item, profile).map_ok(|skill| "This build wants one with ${skill}.").ok_or("This build doesn't use it."))
 	} else if !(item.is_identified) {
 		{ action: "Identify", reason: "It could suit this build." }
 	} else if item_score <= worn_score {
@@ -214,7 +215,17 @@ gear_classes = [
 
 suits : Item, Verdict.Profile -> Bool
 suits = |item, profile|
-	profile.slots.any(|slot| slot.class == item.class and (!(slot.needs_energy_shield) or item.energy_shield > 0))
+	profile.slots.any(|slot| slot.class == item.class and (!(slot.needs_energy_shield) or item.energy_shield > 0)) and missing_skill(item, profile).is_err()
+
+## The skill this build wants from this kind of item, when the item grants a different one.
+missing_skill : Item, Verdict.Profile -> Try(Str, [NoneMissing])
+missing_skill = |item, profile| {
+	granted = item.granted_skill.with_ascii_lowercased()
+	profile.granted_skills
+		.find_first(|wanted| wanted.class == item.class and !(granted.is_empty()) and !(granted.contains(wanted.skill.with_ascii_lowercased())))
+		.map_ok(|wanted| wanted.skill)
+		.map_err(|_| NoneMissing)
+}
 
 recycle : Item, Verdict.Player, Str -> { action : Str, reason : Str }
 recycle = |item, player, reason|
@@ -243,7 +254,8 @@ orb_tip = |item, good_stat_count, orbs|
 test_profile : Verdict.Profile
 test_profile = {
 	name: "Test",
-	slots: [{ class: "Wands", needs_energy_shield: False }, { class: "Gloves", needs_energy_shield: True }],
+	slots: [{ class: "Wands", needs_energy_shield: False }, { class: "Gloves", needs_energy_shield: True }, { class: "Sceptres", needs_energy_shield: False }],
+	granted_skills: [{ class: "Sceptres", skill: "Skeletal Warrior" }],
 	energy_shield_weight: 0.5,
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
 	skills: ["Contagion"],
@@ -269,6 +281,10 @@ expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequi
 expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArmour: 20").action == "Disenchant"
 expect verdict_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nSockets: S").action == "Stash"
 expect verdict_for("Item Class: Bows\nRarity: Normal\nCrude Bow").action == "Sell"
+
+expect verdict_for("Item Class: Sceptres\nRarity: Magic\nSuperior Stoic Sceptre\n--------\nQuality: +5%\nSpirit: 100\n[O Grants Skill: Level 3 Discipline\nUnidentified").reason == "This build wants one with Skeletal Warrior. Salvage it once that's unlocked."
+expect verdict_for("Item Class: Sceptres\nRarity: Magic\nRattling Sceptre\n--------\nGrants Skill: Level 2 Skeletal Warrior Minion\nUnidentified").action == "Identify"
+expect verdict_for("Item Class: Sceptres\nRarity: Magic\nRattling Sceptre\n--------\nUnidentified").action == "Identify"
 
 no_orbs : Verdict.Orbs
 no_orbs = { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }
