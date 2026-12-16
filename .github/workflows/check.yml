@@ -16,6 +16,12 @@ jobs:
         with:
           fetch-depth: 0
       - uses: jdx/mise-action@v5
+
+      # Zig's downloaded packages.
+      - uses: actions/cache@v6
+        with:
+          path: ~/AppData/Local/zig/p
+          key: zig-packages-${{ hashFiles('overlay/build.zig.zon') }}
       - run: mise run check
       - run: mise run build
 
