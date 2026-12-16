@@ -1,0 +1,8 @@
+.{
+    .name = .roc_overlay,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{},
+    .fingerprint = 0x205ebae80cb12cff,
+    .paths = .{ "build.zig", "build.zig.zon", "platform", "src", "tools" },
+}

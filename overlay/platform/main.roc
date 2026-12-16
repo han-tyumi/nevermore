@@ -1,0 +1,34 @@
+platform ""
+	requires {
+		main! : List(Str) => Try({}, _)
+	}
+	exposes [Overlay]
+	packages {}
+	provides { "roc_main": main_for_host! }
+	hosted {
+		"overlay_clipboard_text": Host.clipboard_text!,
+		"overlay_close": Host.close!,
+		"overlay_log": Host.log!,
+		"overlay_next_shortcut": Host.next_shortcut!,
+		"overlay_open": Host.open!,
+		"overlay_register_shortcut": Host.register_shortcut!,
+		"overlay_show_card": Host.show_card!,
+	}
+	targets: {
+		inputs_dir: "targets/",
+		x64win: { inputs: ["host.lib", app, "msvc_runtime.lib", "advapi32.lib", "api-ms-win-crt-conio-l1-1-0.lib", "api-ms-win-crt-convert-l1-1-0.lib", "api-ms-win-crt-environment-l1-1-0.lib", "api-ms-win-crt-filesystem-l1-1-0.lib", "api-ms-win-crt-heap-l1-1-0.lib", "api-ms-win-crt-locale-l1-1-0.lib", "api-ms-win-crt-math-l1-1-0.lib", "api-ms-win-crt-multibyte-l1-1-0.lib", "api-ms-win-crt-private-l1-1-0.lib", "api-ms-win-crt-process-l1-1-0.lib", "api-ms-win-crt-runtime-l1-1-0.lib", "api-ms-win-crt-stdio-l1-1-0.lib", "api-ms-win-crt-string-l1-1-0.lib", "api-ms-win-crt-time-l1-1-0.lib", "api-ms-win-crt-utility-l1-1-0.lib", "dwmapi.lib", "gdi32.lib", "kernel32.lib", "ntdll.lib", "shell32.lib", "user32.lib"] },
+	}
+
+import Host
+import Overlay
+
+main_for_host! : List(Str) => I32
+main_for_host! = |args|
+	match main!(args) {
+		Ok({}) => 0
+		Err(Exit(code)) => code
+		Err(problem) => {
+			Overlay.log!("Stopped: ${Str.inspect(problem)}")
+			1
+		}
+	}

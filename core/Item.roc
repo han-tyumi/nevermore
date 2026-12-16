@@ -1,0 +1,135 @@
+## An item, read from the text the game puts on the clipboard.
+Item := {
+	class : Str,
+	rarity : Str,
+	name : Str,
+	base : Str,
+	level_needed : U64,
+	energy_shield : Dec,
+	quality : Dec,
+	has_socket : Bool,
+	is_identified : Bool,
+	stats : List({ pattern : Str, value : Dec }),
+}.{
+	parse : Str -> Try(Item, [NotAnItem])
+	parse = |text| {
+		sections = split_sections(text)
+		header = sections.first() ? |_| NotAnItem
+		class = property(header, "Item Class") ? |_| NotAnItem
+		rarity = property(header, "Rarity") ? |_| NotAnItem
+		titles = header.drop_if(|line| is_property(line))
+		name = titles.first() ? |_| NotAnItem
+		lines = sections.drop_first(1).join_map(|section| section)
+
+		Ok({
+			class,
+			rarity,
+			name,
+			base: titles.last().ok_or(name),
+			level_needed: property(lines, "Level").map_ok(first_number).ok_or(0).to_u64_wrap(),
+			energy_shield: property(lines, "Energy Shield").map_ok(first_number).ok_or(0),
+			quality: property(lines, "Quality").map_ok(first_number).ok_or(0),
+			has_socket: property(lines, "Sockets").is_ok(),
+			is_identified: !(lines.contains("Unidentified")),
+			stats: lines.drop_if(|line| is_property(line) or is_note(line)).map(to_stat),
+		})
+	}
+}
+
+split_sections : Str -> List(List(Str))
+split_sections = |text|
+	text
+		.replace_each("\r\n", "\n")
+		.split_on("--------")
+		.map(|section| section.split_on("\n").map(|line| line.trim()).drop_if(|line| line.is_empty()))
+		.drop_if(|section| section.is_empty())
+
+property : List(Str), Str -> Try(Str, [NotFound])
+property = |lines, key| {
+	prefix = "${key}: "
+	line = lines.find_first(|candidate| candidate.starts_with(prefix))?
+	Ok(line.drop_prefix(prefix).trim())
+}
+
+is_property : Str -> Bool
+is_property = |line| line.contains(": ") or line.ends_with(":")
+
+## Detailed copies describe each modifier in braces on the line above it.
+is_note : Str -> Bool
+is_note = |line| line.starts_with("{") or line == "Unidentified" or line == "Corrupted"
+
+first_number : Str -> Dec
+first_number = |text| to_stat(text).value
+
+## Splits "35(25-40)% increased Spell Damage" into "#% increased Spell Damage" and 35.
+## Lines with two numbers, such as "Adds 1 to 4", use their average.
+to_stat : Str -> { pattern : Str, value : Dec }
+to_stat = |line| {
+	var $pattern = []
+	var $digits = []
+	var $numbers = []
+	var $in_range = False
+	without_tag = line.split_first(" (").map_ok(|parts| parts.before).ok_or(line)
+
+	for byte in without_tag.to_utf8().append(0) {
+		if $in_range {
+			$in_range = byte != ')'
+		} else if is_digit(byte) or (byte == '.' and !($digits.is_empty())) {
+			$digits = $digits.append(byte)
+		} else {
+			if !($digits.is_empty()) {
+				number = Str.from_utf8($digits).ok_or("0")
+				$numbers = $numbers.append(Dec.from_str(number).ok_or(0))
+				$pattern = $pattern.append('#')
+				$digits = []
+			}
+			if byte == '(' {
+				$in_range = True
+			} else if byte != 0 {
+				$pattern = $pattern.append(byte)
+			}
+		}
+	}
+
+	count = $numbers.len().to_dec()
+	{
+		pattern: Str.from_utf8($pattern).ok_or(line),
+		value: if count == 0 {
+			0
+		} else {
+			$numbers.sum() / count
+		},
+	}
+}
+
+is_digit : U8 -> Bool
+is_digit = |byte| byte >= '0' and byte <= '9'
+
+wand =
+	\\Item Class: Wands
+	\\Rarity: Rare
+	\\Foe Song
+	\\Bone Wand
+	\\--------
+	\\Quality: +8% (augmented)
+	\\--------
+	\\Requirements:
+	\\Level: 12
+	\\--------
+	\\Sockets: S
+	\\--------
+	\\Item Level: 14
+	\\--------
+	\\{ Prefix Modifier "Apprentice's" (Tier: 7) }
+	\\35(25-40)% increased Spell Damage
+	\\+1 to Level of all Physical Spell Skills
+	\\Adds 2 to 6 Physical Damage
+
+expect Item.parse(wand).map_ok(|item| item.base) == Ok("Bone Wand")
+expect Item.parse(wand).map_ok(|item| item.level_needed) == Ok(12)
+expect Item.parse(wand).map_ok(|item| item.quality) == Ok(8)
+expect Item.parse(wand).map_ok(|item| item.has_socket) == Ok(True)
+expect Item.parse("hello").is_err()
+expect to_stat("35(25-40)% increased Spell Damage") == { pattern: "#% increased Spell Damage", value: 35 }
+expect to_stat("Adds 2 to 6 Physical Damage") == { pattern: "Adds # to # Physical Damage", value: 4 }
+expect to_stat("+12.5% to Fire Resistance (implicit)") == { pattern: "+#% to Fire Resistance", value: 12.5 }

@@ -1,0 +1,125 @@
+//! Runs a Roc overlay app: gives it memory, a log, the clipboard, shortcuts and a card to draw.
+const std = @import("std");
+const builtin = @import("builtin");
+const abi = @import("roc_platform_abi.zig");
+const window = @import("window_windows.zig");
+
+pub const std_options: std.Options = .{ .allow_stack_tracing = false };
+
+const checks_for_leaks = builtin.mode == .debug;
+
+var debug_allocator: std.heap.DebugAllocator(.{}) = .{};
+const allocator = if (checks_for_leaks) debug_allocator.allocator() else std.heap.smp_allocator;
+
+var roc_env: abi.RocEnv = undefined;
+var roc_host: abi.RocHost = undefined;
+
+fn log(message: abi.RocStr) callconv(.c) void {
+    defer message.decref(&roc_host);
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const output = std.Io.File.stdout();
+
+    // Without a console there is nowhere to write, which is fine.
+    output.writeStreamingAll(io, message.asSlice()) catch return;
+    output.writeStreamingAll(io, "\n") catch return;
+}
+
+fn clipboardText() callconv(.c) abi.RocStr {
+    const text = window.clipboardText(allocator) catch return abi.RocStr.empty();
+    defer allocator.free(text);
+    return abi.RocStr.fromSlice(text, &roc_host);
+}
+
+fn open(title: abi.RocStr) callconv(.c) void {
+    defer title.decref(&roc_host);
+    window.open(allocator, title.asSlice()) catch |problem| std.debug.panic("The overlay window couldn't open: {t}", .{problem});
+}
+
+fn close() callconv(.c) void {
+    window.requestClose();
+}
+
+fn registerShortcut(shortcut: abi.HostRegister_shortcutArgs) callconv(.c) bool {
+    return window.registerShortcut(shortcut.id, shortcut.modifiers, shortcut.key);
+}
+
+fn nextShortcut() callconv(.c) abi.HostNext_shortcutResult {
+    var result = std.mem.zeroes(abi.HostNext_shortcutResult);
+    if (window.nextShortcut()) |id| {
+        result.payload = .{ .ok = id };
+        result.tag = .Ok;
+    } else {
+        result.tag = .Err;
+    }
+    return result;
+}
+
+fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
+    defer card.decref(&roc_host);
+    window.clearLines();
+    for (card.lines.items()) |*line| {
+        window.addLine(line.text.asSlice(), .{ .color = line.color, .size = line.size, .bold = line.bold }) catch break;
+    }
+    window.show(.{ .background = card.background, .border = card.border, .seconds = card.seconds });
+}
+
+fn rocAlloc(length: usize, alignment: usize) callconv(.c) ?*anyopaque {
+    return abi.DefaultAllocators.rocAlloc(&roc_host, length, alignment);
+}
+
+fn rocDealloc(pointer: *anyopaque, alignment: usize) callconv(.c) void {
+    abi.DefaultAllocators.rocDealloc(&roc_host, pointer, alignment);
+}
+
+fn rocRealloc(pointer: *anyopaque, length: usize, alignment: usize) callconv(.c) ?*anyopaque {
+    return abi.DefaultAllocators.rocRealloc(&roc_host, pointer, length, alignment);
+}
+
+fn rocDbg(bytes: [*]const u8, length: usize) callconv(.c) void {
+    abi.DefaultHandlers.rocDbg(&roc_host, bytes, length);
+}
+
+fn rocExpectFailed(bytes: [*]const u8, length: usize) callconv(.c) void {
+    abi.DefaultHandlers.rocExpectFailed(&roc_host, bytes, length);
+}
+
+fn rocCrashed(bytes: [*]const u8, length: usize) callconv(.c) void {
+    abi.DefaultHandlers.rocCrashed(&roc_host, bytes, length);
+}
+
+comptime {
+    @export(&main, .{ .name = "main" });
+    for (.{
+        .{ &close, "overlay_close" },
+        .{ &log, "overlay_log" },
+        .{ &clipboardText, "overlay_clipboard_text" },
+        .{ &open, "overlay_open" },
+        .{ &registerShortcut, "overlay_register_shortcut" },
+        .{ &nextShortcut, "overlay_next_shortcut" },
+        .{ &showCard, "overlay_show_card" },
+        .{ &rocAlloc, "roc_alloc" },
+        .{ &rocDealloc, "roc_dealloc" },
+        .{ &rocRealloc, "roc_realloc" },
+        .{ &rocDbg, "roc_dbg" },
+        .{ &rocExpectFailed, "roc_expect_failed" },
+        .{ &rocCrashed, "roc_crashed" },
+    }) |entry| @export(entry[0], .{ .name = entry[1], .visibility = .hidden });
+}
+
+fn main(argument_count: c_int, arguments: [*][*:0]u8) callconv(.c) c_int {
+    roc_env = .{ .allocator = allocator, .roc_io = abi.RocIo.default() };
+    roc_host = abi.makeRocHost(&roc_env);
+
+    const count: usize = @intCast(argument_count);
+    const roc_arguments = abi.RocList(abi.RocStr).allocate(count, &roc_host);
+    if (roc_arguments.elements_ptr) |elements| {
+        for (elements[0..count], arguments[0..count]) |*element, argument| {
+            element.* = abi.RocStr.fromSlice(std.mem.span(argument), &roc_host);
+        }
+    }
+
+    const exit_code = abi.roc_main(roc_arguments);
+    window.close();
+    if (checks_for_leaks and debug_allocator.deinit() == .leak) return 2;
+    return exit_code;
+}

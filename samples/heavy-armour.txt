@@ -1,0 +1,11 @@
+Item Class: Body Armours
+Rarity: Rare
+Doom Shell
+Rusted Cuirass
+--------
+Quality: +6% (augmented)
+Armour: 45
+--------
+Item Level: 8
+--------
++20 to maximum Life

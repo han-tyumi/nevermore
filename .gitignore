@@ -1,0 +1,9 @@
+.cottontail-tmp/
+.hutch/
+.zig-cache/
+overlay/platform/targets/
+.scratch/
+node_modules/
+build/
+dist/
+artifacts/

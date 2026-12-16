@@ -1,0 +1,9 @@
+Item Class: Wands
+Rarity: Magic
+Apprentice's Bone Wand
+--------
+Item Level: 4
+--------
+Grants Skill: Level 2 Bone Blast
+--------
+21% increased Spell Damage
