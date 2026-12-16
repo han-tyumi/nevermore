@@ -69,22 +69,22 @@ Build := [].{
 		names : Try({ nevermore : Dict(Str, Anything) }, [InvalidJson(Str)])
 		names = Json.parse(text)
 		{ nevermore: fields } = names ? |_| not_an_object
-		check_field_names(fields.keys())?
+		Lenient.check_field_names(fields.keys(), { needed: needed_fields, optional: optional_fields })?
 
 		build : Try({ nevermore : RawSection }, [InvalidJson(Str)])
 		build = Json.parse(text)
 		{ nevermore } = build ? |_| not_an_object
 
-		slots = read_list(nevermore.slots, { list: "slots", each_is: "an object", read_entry: read_slot })?
-		granted_skills = read_list(nevermore.granted_skills, { list: "granted_skills", each_is: "an object", read_entry: read_granted_skill })?
-		energy_shield_weight = usable(nevermore.energy_shield_weight, { place: "energy_shield_weight", should_be: "a number" })?
-		weights = read_list(nevermore.weights, { list: "weights", each_is: "an object", read_entry: read_weight })?
+		slots = Lenient.read_list(nevermore.slots, { list: "slots", each_is: "an object", read_entry: read_slot })?
+		granted_skills = Lenient.read_list(nevermore.granted_skills, { list: "granted_skills", each_is: "an object", read_entry: read_granted_skill })?
+		energy_shield_weight = Lenient.usable(nevermore.energy_shield_weight, { place: "energy_shield_weight", should_be: "a number" })?
+		weights = Lenient.read_list(nevermore.weights, { list: "weights", each_is: "an object", read_entry: read_weight })?
 
 		numbers : Try({ nevermore : Dict(Str, Lenient(U64)) }, [InvalidJson(Str)])
 		numbers = Json.parse(text)
 		{ nevermore: whole_numbers } = numbers ? |_| not_an_object
 		pure_energy_shield_after_level = match whole_numbers.get("pure_energy_shield_after_level") {
-			Ok(level) => Ok(usable(level, { place: "pure_energy_shield_after_level", should_be: "a whole number" })?)
+			Ok(level) => Ok(Lenient.usable(level, { place: "pure_energy_shield_after_level", should_be: "a whole number" })?)
 			Err(_) => Err(NotSet)
 		}
 		Ok({ slots, granted_skills, energy_shield_weight, pure_energy_shield_after_level, weights, skills: skills_in(text) })
@@ -135,44 +135,9 @@ how_far_failed = |failure|
 file_name : Str -> Str
 file_name = |path| path.split_last("/").map_ok(|parts| parts.after).ok_or(path)
 
-check_field_names : List(Str) -> Try({}, Build.Problem)
-check_field_names = |names| {
-	missing = needed_fields.drop_if(|field| names.contains(field))
-	extra = names.drop_if(|name| needed_fields.contains(name) or optional_fields.contains(name))
-	match (missing, extra) {
-		([field, ..], _) => Err(Missing({ place: field, found_instead: extra.first().map_err(|_| NothingElse) }))
-		([], [name, ..]) => Err(UnknownField(name))
-		([], []) => Ok({})
-	}
-}
-
-usable : Lenient(a), { place : Str, should_be : Str } -> Try(a, Build.Problem)
-usable = |value, { place, should_be }|
-	match value {
-		Fine(inside) => Ok(inside)
-		Broken(message) =>
-			match message.split_first("Missing field: ") {
-				Ok({ after, .. }) => Err(Missing({ place: "${place}: ${after}", found_instead: Err(NothingElse) }))
-				Err(NotFound) => Err(WrongType({ place, should_be }))
-			}
-	}
-
-read_list : Lenient(List(Lenient(entry))), { list : Str, each_is : Str, read_entry : entry, Str -> Try(read, Build.Problem) } -> Try(List(read), Build.Problem)
-read_list = |raw, { list, each_is, read_entry }| {
-	entries = usable(raw, { place: list, should_be: "a list" })?
-	var $read = []
-	var $number = 1.U64
-	for entry in entries {
-		place = "${list} entry ${$number.to_str()}"
-		$read = $read.append(read_entry(usable(entry, { place, should_be: each_is })?, place)?)
-		$number = $number + 1
-	}
-	Ok($read)
-}
-
 read_class : Lenient(Str), Str -> Try(Str, Build.Problem)
 read_class = |raw, place| {
-	class = usable(raw, { place: "${place}: class", should_be: "text" })?
+	class = Lenient.usable(raw, { place: "${place}: class", should_be: "text" })?
 	if Kind.is_class(class) {
 		Ok(class)
 	} else {
@@ -183,20 +148,20 @@ read_class = |raw, place| {
 read_slot = |slot, place|
 	Ok({
 		class: read_class(slot.class, place)?,
-		needs_energy_shield: usable(slot.needs_energy_shield, { place: "${place}: needs_energy_shield", should_be: "true or false" })?,
+		needs_energy_shield: Lenient.usable(slot.needs_energy_shield, { place: "${place}: needs_energy_shield", should_be: "true or false" })?,
 	})
 
 read_granted_skill = |granted, place|
 	Ok({
 		class: read_class(granted.class, place)?,
-		skill: usable(granted.skill, { place: "${place}: skill", should_be: "text" })?,
-		bases: read_list(granted.bases, { list: "${place}: bases", each_is: "text", read_entry: |base, _| Ok(base) })?,
+		skill: Lenient.usable(granted.skill, { place: "${place}: skill", should_be: "text" })?,
+		bases: Lenient.read_list(granted.bases, { list: "${place}: bases", each_is: "text", read_entry: |base, _| Ok(base) })?,
 	})
 
 read_weight = |weighted, place|
 	Ok({
-		stat: usable(weighted.stat, { place: "${place}: stat", should_be: "text" })?,
-		weight: usable(weighted.weight, { place: "${place}: weight", should_be: "a number" })?,
+		stat: Lenient.usable(weighted.stat, { place: "${place}: stat", should_be: "text" })?,
+		weight: Lenient.usable(weighted.weight, { place: "${place}: weight", should_be: "a number" })?,
 	})
 
 ## A skill can be an object or only an id, such as "Metadata/Items/Gem/SkillGemBoneCage", so this
