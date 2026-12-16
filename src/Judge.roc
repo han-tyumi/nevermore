@@ -4,6 +4,7 @@ import Cards
 import Gear
 import Item
 import Kind
+import Panel
 import Stash
 import Tooltip
 import Verdict
@@ -72,35 +73,36 @@ Judge := [].{
 	## Brings everything remembered up to date with the screen, then judges the item pointed at.
 	screen : Memory, Screen, { profile : Verdict.Profile, town_visit : Str } -> Judged
 	screen = |before, { width, lines, slots, bag, stash }, { profile, town_visit }| {
+		panel_side = Panel.side(width)
 		tooltips = Tooltip.read(lines)
 		pointed_at = item_in(tooltips.pointed_at)
 		worn = item_in(tooltips.worn)
 		seen = if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
 		synced = Gear.sync({ worn: before.worn, pictures: before.pictures }, { read: worn.map_err(|_| NothingRead), seen }, profile)
-		checked = Bag.sync(before.bag, { seen: bag, moment: { gold: Gear.gold(lines, width), town_visit }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
+		checked = Bag.sync(before.bag, { seen: bag, moment: { gold: Gear.gold(lines, panel_side), town_visit }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
 		orbs = pointed_at.map_ok(|item| Verdict.count_orbs(before.orbs, item)).ok_or(before.orbs)
 		memory = { ..before, orbs, worn: synced.remembered.worn, pictures: synced.remembered.pictures, bag: checked.remembered, can_salvage: before.can_salvage or lines.any(is_salvage_bench) }
 		shown = match (pointed_at, Tooltip.picked_orb(lines)) {
-			(Err(NoTooltip), _) if Gear.is_shown(lines, width) => Cards.status({ level: memory.level, orbs: memory.orbs, free_squares: Bag.count_free(bag), is_up_to_date: synced.unsure_of.is_empty() })
+			(Err(NoTooltip), _) if Gear.is_shown(lines, panel_side) => Cards.status({ level: memory.level, orbs: memory.orbs, free_squares: Bag.count_free(bag), is_up_to_date: synced.unsure_of.is_empty() })
 			(Err(NoTooltip), _) => Cards.nothing
 			(Err(ShowsRanges), _) => Cards.message("I can't read roll ranges", "Hide those first.")
 			(Err(Unclear), _) => Cards.message("I can't read all of it", "Move off it and back, then try again.")
 			(Ok(item), Ok(orb)) => crafting_card(item, orb, profile)
 			(Ok(item), Err(NotCrafting)) => item_card(memory, item, { profile, newly_worn: memory.worn != before.worn and worn == pointed_at })
 		}
-		unsure_frames = Gear.visible_slots(width, Tooltip.covered_areas(lines)).keep_if(|{ slot, .. }| synced.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
+		unsure_frames = Gear.visible_slots(panel_side, Tooltip.covered_areas(lines)).keep_if(|{ slot, .. }| synced.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
 
 		# When a checked item is put on, the old one takes its place in the bag and can look the same.
 		marks = checked.in_sight
 			.drop_if(|{ item, .. }| Worn.holds(memory.worn, item, profile))
-			.map(|{ item, place, .. }| { area: Bag.frame(place, width), action: decide(memory, item, profile).action })
+			.map(|{ item, place, .. }| { area: Bag.frame(place, panel_side), action: decide(memory, item, profile).action })
 		has_unchecked = checked.has_unchecked and pointed_at == Err(NoTooltip)
 		orb = match (pointed_at, Tooltip.picked_orb(lines)) {
 			(Ok(item), Err(NotCrafting)) => suggested_orb(memory, item, profile)
 			_ => ""
 		}
 		orb_frame = match checked.in_sight.find_first(|{ item, .. }| item.name == orb) {
-			Ok({ place, .. }) => Ok(Bag.frame(place, width))
+			Ok({ place, .. }) => Ok(Bag.frame(place, panel_side))
 			Err(_) => Stash.find(stash, orb)
 		}
 		with_news = if (memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(shown) else shown
@@ -236,6 +238,16 @@ belt_area = { left: 3070, top: 2436, right: 3390, bottom: 2596 }
 expect bag_outlines(look(after_wand, linen_belt_text)) == [{ area: belt_area, color: 0xcd5aff }]
 expect bag_outlines(look(after_belt, full_bag_text)) == [{ area: belt_area, color: 0xcd5aff }]
 expect bag_outlines(look(after_wand, full_bag_text)) == []
+
+# At 16:9, the panel and everything outlined in it are further right, but not by as much as the
+# screen is wider.
+expect {
+	screen = screen_from(linen_belt_text)
+	further_right = |area| { ..area, left: area.left + 348, right: area.right + 348 }
+	wide_screen = { ..screen, width: 5688, lines: screen.lines.map(further_right) }
+	outlines = |shown| Judge.screen(after_wand, shown, { profile: test_profile, town_visit: "" }).card.outlines
+	outlines(wide_screen) == outlines(screen).map(|outline| { ..outline, area: further_right(outline.area) })
+}
 
 # The orb to use is outlined instead, once its stack has been read in the bag.
 after_orb : Judge.Memory

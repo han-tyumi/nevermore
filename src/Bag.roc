@@ -37,9 +37,9 @@ Bag := [].{
 	hidden : Seen
 	hidden = { squares: [], edges: [] }
 
-	## Where the bag is on a screen this wide, measured on a picture 3200 pixels tall.
+	## Where the bag is, measured on a picture 3200 pixels tall.
 	area : U32 -> Area
-	area = |screen_width| frame({ column: 0, row: 0, columns: bag_columns, rows: bag_rows }, screen_width)
+	area = |panel_side| frame({ column: 0, row: 0, columns: bag_columns, rows: bag_rows }, panel_side)
 
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 96, rows: 40 }
@@ -47,10 +47,10 @@ Bag := [].{
 	## The left and right edge of each column. Each square is split into four from top to bottom,
 	## because the cursor fades out towards its top.
 	edge_areas : U32 -> List(Area)
-	edge_areas = |screen_width| {
+	edge_areas = |panel_side| {
 		var $areas = []
 		for column in 0..<bag_columns {
-			strip = frame({ column, row: 0, columns: 1, rows: bag_rows }, screen_width)
+			strip = frame({ column, row: 0, columns: 1, rows: bag_rows }, panel_side)
 			$areas = $areas.append({ ..strip, right: strip.left + cursor_thickness }).append({ ..strip, left: strip.right.minus_saturated(cursor_thickness) })
 		}
 		$areas
@@ -61,8 +61,8 @@ Bag := [].{
 
 	## The edges of some squares on screen.
 	frame : Place, U32 -> Area
-	frame = |{ column, row, columns, rows }, screen_width| {
-		left = screen_width.minus_saturated(from_right_edge) + column.to_u32_wrap() * square_size
+	frame = |{ column, row, columns, rows }, panel_side| {
+		left = panel_side.minus_saturated(from_side) + column.to_u32_wrap() * square_size
 		top = from_top + row.to_u32_wrap() * square_size
 		{ left, top, right: left + columns.to_u32_wrap() * square_size, bottom: top + rows.to_u32_wrap() * square_size }
 	}
@@ -147,9 +147,9 @@ bag_columns = 12
 bag_rows : U64
 bag_rows = 5
 
-## The game puts this panel at the right edge of the screen.
-from_right_edge : U32
-from_right_edge = 2050
+## How far the left of the bag is from the panel's right side.
+from_side : U32
+from_side = 2050
 
 from_top : U32
 from_top = 1956
@@ -168,8 +168,9 @@ unseen = 0xffffffff
 cells : U64
 cells = 8
 
+## The cursor is only two pixels wide at 1080p, so it can blend with what's beside it.
 is_cursor : U32 -> Bool
-is_cursor = |color| color_apart(color, 0xebd37f) < 32
+is_cursor = |color| color_apart(color, 0xebd37f) < 56
 
 ## Leaves out the sides and bottom, where the cursor glows, and the top, which a tooltip can touch.
 picture_of : Bag.Picture, Bag.Place -> Bag.Picture

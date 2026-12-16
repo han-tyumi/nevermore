@@ -19,14 +19,14 @@ Gear := [].{
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 6, rows: 6 }
 
-	## The slots that can be seen on a screen this wide, when some areas are covered.
-	## Like text, they're measured on a picture 3200 pixels tall.
+	## The slots that can be seen when some areas are covered. Like text, they're measured on a
+	## picture 3200 pixels tall.
 	visible_slots : U32, List(Area) -> List({ slot : Str, area : Area, frame : Area })
-	visible_slots = |screen_width, covered| {
+	visible_slots = |panel_side, covered| {
 		slots
 			.map(
 				|slot| {
-					area = from_right_edge(slot.area, screen_width)
+					area = from_side(slot.area, panel_side)
 					{ slot: slot.name, area, frame: widen(area, slot.margin) }
 				},
 			)
@@ -35,10 +35,10 @@ Gear := [].{
 
 	## The gold shown under the bag, without the commas, or nothing if it isn't showing.
 	gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Str
-	gold = |lines, screen_width| {
+	gold = |lines, panel_side| {
 		digits = |text| text.to_utf8().keep_if(|byte| byte >= '0' and byte <= '9') |> Str.from_utf8_lossy
 		is_gold = |line| {
-			from_right = screen_width.minus_saturated(line.left)
+			from_right = panel_side.minus_saturated(line.left)
 			from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880 and !(digits(line.text).is_empty())
 		}
 		lines.find_first(is_gold).map_ok(|line| digits(line.text)).ok_or("")
@@ -47,9 +47,9 @@ Gear := [].{
 	## Whether the gear panel is open, going by the gold under the bag. Inspecting an item and the
 	## crafting menu both change how the gear looks, and skill tooltips cover it.
 	is_shown : List({ text : Str, left : U32, top : U32, .. }), U32 -> Bool
-	is_shown = |lines, screen_width| {
+	is_shown = |lines, panel_side| {
 		is_other_view = |line| line.text.starts_with("INSPECT MODE") or line.text.starts_with("CRAFTING TARGET") or (line.top < 400 and line.text.caseless_ascii_equals("Skills"))
-		!(Gear.gold(lines, screen_width).is_empty()) and !(lines.any(is_other_view))
+		!(Gear.gold(lines, panel_side).is_empty()) and !(lines.any(is_other_view))
 	}
 
 	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
@@ -91,9 +91,9 @@ Gear := [].{
 	}
 }
 
-## The sides are measured from the right edge of the screen, where the game puts this panel.
-## Each area leaves out the slot's border and the glow inside it when it's pointed at, and the
-## margin reaches from there to the border.
+## The left and right are measured from the panel's right side. Each area leaves out the slot's
+## border and the glow inside it when it's pointed at, and the margin reaches from there to the
+## border.
 slots : List({ name : Str, area : Gear.Area, margin : Margin })
 slots = [
 	{ name: "weapon", area: { left: 1796, top: 598, right: 1551, bottom: 1064 }, margin: { across: 39, down: 74 } },
@@ -110,8 +110,8 @@ slots = [
 	{ name: "mana flask", area: { left: 703, top: 1618, right: 632, bottom: 1802 }, margin: { across: 36, down: 56 } },
 ]
 
-from_right_edge : Gear.Area, U32 -> Gear.Area
-from_right_edge = |area, screen_width| { ..area, left: screen_width.minus_saturated(area.left), right: screen_width.minus_saturated(area.right) }
+from_side : Gear.Area, U32 -> Gear.Area
+from_side = |area, panel_side| { ..area, left: panel_side.minus_saturated(area.left), right: panel_side.minus_saturated(area.right) }
 
 Margin : { across : U32, down : U32 }
 
@@ -204,6 +204,7 @@ expect slots.all(|slot| Kind.all_slots.contains(slot.name)) and Kind.all_slots.a
 expect Gear.visible_slots(5120, []).find_first(|entry| entry.slot == "belt").map_ok(|entry| entry.frame) == Ok({ left: 3856, top: 1323, right: 4180, bottom: 1507 })
 expect Gear.is_shown([{ text: "1,087", left: 3987, top: 2827 }], 5120)
 expect Gear.gold([{ text: "414", left: 4872, top: 1010 }, { text: "1,087", left: 3987, top: 2827 }], 5120) == "1087"
+expect [5468, 0].map(|panel_side| Gear.gold([{ text: "5,066", left: 4328, top: 2829 }], panel_side)) == ["5066", ""]
 expect !(Gear.is_shown([{ text: "1,087", left: 3987, top: 2827 }, { text: "INSPECT MODE", left: 2322, top: 2906 }], 5120))
 expect !(Gear.is_shown([{ text: "414", left: 4872, top: 1010 }], 5120))
 expect !(Gear.is_shown([{ text: "414", left: 4006, top: 2827 }, { text: "SKILLS", left: 2470, top: 265 }], 5120))

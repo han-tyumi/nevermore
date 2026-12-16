@@ -5,7 +5,8 @@ at an item, press a shortcut, and it tells you what to do with it: wear, keep,
 identify, stash, salvage, disenchant or sell. It also knows common orbs, runes and gems,
 and says whether to use or save the orb you pick in the crafting menu.
 
-It's an early test, and it only runs on Windows.
+It's an early test. It only runs on Windows, and it only reads English. Keeping track of your gear and
+bag takes a controller and a 16:10 or 16:9 screen, and finding orbs in the stash a 16:10 one.
 
 | Shortcut   | What it does                                                                           |
 | ---------- | -------------------------------------------------------------------------------------- |

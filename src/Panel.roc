@@ -1,0 +1,33 @@
+## Where the game puts the gear and the bag when it's played with a controller. Like text, it's
+## measured on a picture 3200 pixels tall.
+Panel := [].{
+	Shape : [SixteenByTen, SixteenByNine, Unknown]
+
+	## The shape of a screen this wide. Only the ones that screenshots have shown are known.
+	shape : U32 -> Shape
+	shape = |screen_width|
+		if U32.abs_diff(screen_width, 5120) <= rounding {
+			SixteenByTen
+		} else if U32.abs_diff(screen_width, 5688) <= rounding {
+			SixteenByNine
+		} else {
+			Unknown
+		}
+
+	## How far the panel's right side is from the left of the screen. Everything in the panel is
+	## measured from there. An unknown shape leaves no room for a panel, so nothing is found in it.
+	side : U32 -> U32
+	side = |screen_width|
+		match Panel.shape(screen_width) {
+			SixteenByTen => screen_width
+			SixteenByNine => screen_width - 220
+			Unknown => 0
+		}
+}
+
+## Screens such as 1366x768 aren't quite 16:9.
+rounding : U32
+rounding = 4
+
+# 16:10, 16:9, 1366x768, 21:9 and 3:2.
+expect [5120, 5688, 5691, 7644, 4800].map(Panel.side) == [5120, 5468, 5471, 0, 0]

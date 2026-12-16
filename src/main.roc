@@ -9,6 +9,7 @@ import Filter
 import Gear
 import Judge
 import Level
+import Panel
 import Stash
 import Tooltip
 import Verdict
@@ -206,21 +207,22 @@ use_copy! = |memory, { puts_on }|
 look_closer! : { width : U32, lines : List(Overlay.ScreenLine) } => Judge.Screen
 look_closer! = |read| {
 	width = read.width
+	panel_side = Panel.side(width)
 	lines = clear_up!(read.lines)
-	if Gear.is_shown(lines, width) {
+	if Gear.is_shown(lines, panel_side) {
 		var $slots = []
-		for { slot, area, .. } in Gear.visible_slots(width, Tooltip.covered_areas(lines)) {
+		for { slot, area, .. } in Gear.visible_slots(panel_side, Tooltip.covered_areas(lines)) {
 			$slots = $slots.append({ slot, picture: Overlay.colors_in!(area, Gear.grid) })
 		}
 		var $edges = []
-		for edge in Bag.edge_areas(width) {
+		for edge in Bag.edge_areas(panel_side) {
 			$edges = $edges.concat(Overlay.colors_in!(edge, Bag.edge_grid))
 		}
 		var $stash = []
-		for { compared, .. } in Stash.slots {
+		for { compared, .. } in Stash.slots_on(width) {
 			$stash = $stash.append(Overlay.colors_in!(compared, Stash.grid))
 		}
-		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Bag.area(width), Bag.grid), edges: $edges }, stash: $stash }
+		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Bag.area(panel_side), Bag.grid), edges: $edges }, stash: $stash }
 	} else {
 		{ width, lines, slots: [], bag: Bag.hidden, stash: [] }
 	}

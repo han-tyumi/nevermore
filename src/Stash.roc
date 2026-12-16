@@ -1,4 +1,5 @@
 import Bag
+import Panel
 
 ## Finds orbs in the stash's currency tab, where each kind has its own place.
 Stash := [].{
@@ -12,6 +13,10 @@ Stash := [].{
 		slot({ orb: "Orb of Augmentation", top: 778, picture: [0x3f71a8, 0x3c5278, 0x496187, 0x2c3a5a, 0x4d6d9c, 0x3e5f95, 0x394e6c, 0x1b253c, 0x5a82bb, 0x364c69, 0x28374f, 0x18223b] }),
 		slot({ orb: "Regal Orb", top: 978, picture: [0x415170, 0x5f5e62, 0x5e5038, 0x8f7148, 0x5476ae, 0x545366, 0x58452a, 0x554229, 0x314a6a, 0x383a4a, 0x59462e, 0x6b573a] }),
 	]
+
+	## The slots that can be found on a screen this wide. Their places are only known at 16:10.
+	slots_on : U32 -> List({ orb : Str, frame : Area, compared : Area, picture : Bag.Picture })
+	slots_on = |screen_width| if (Panel.shape(screen_width) == SixteenByTen) slots else []
 
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 4, rows: 3 }
@@ -41,3 +46,5 @@ expect Stash.find([], "Regal Orb") == Err(NotInSight)
 
 # Another tab can have a different orb in the same place.
 expect Stash.find(pictures_in_tab.drop_first(1), "Regal Orb") == Err(NotInSight)
+
+expect [5120, 5688].map(|screen_width| Stash.slots_on(screen_width).len()) == [3, 0]

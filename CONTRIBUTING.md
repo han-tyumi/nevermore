@@ -34,6 +34,7 @@ names and area names before you commit any of it.
   - `Verdict` scores an item and decides what to do with it.
   - `Worn` and `Gear` remember what you're wearing.
   - `Bag` remembers which items in your bag you've checked.
+  - `Panel` says where the gear and bag are on each shape of screen.
   - `Stash` finds orbs in the stash's currency tab.
   - `Level` and `Visit` read the game's log for your level and whether you're in a town.
   - `Kind` lists every kind of item and where it goes.
