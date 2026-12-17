@@ -141,9 +141,10 @@ Cards := [].{
 	}
 
 	## An item that's for the window that's open has to read differently from one for another. An unidentified
-	## item has no score, because its stats aren't known yet.
-	verdict : Item, Verdict, { look : Look.Choices, is_for_window : Bool } -> Overlay.Card
-	verdict = |item, verdict_on_it, { look, is_for_window }|
+	## item has no score, because its stats aren't known yet. The score of what's worn can be out of date
+	## when it can't be seen.
+	verdict : Item, Verdict, { look : Look.Choices, is_for_window : Bool, can_see_worn : Bool } -> Overlay.Card
+	verdict = |item, verdict_on_it, { look, is_for_window, can_see_worn }|
 		card(
 			[
 				headline(if (is_for_window) "${verdict_on_it.action} here" else verdict_on_it.action, action_color(verdict_on_it.action, look)),
@@ -151,7 +152,7 @@ Cards := [].{
 				body(verdict_on_it.reason, plain),
 			]
 				.concat(verdict_on_it.good_stats.map(|stat| body(stat, stat_color)))
-				.append(body(if (item.is_identified and (verdict_on_it.score > 0 or verdict_on_it.worn_score > 0)) "Score ${short(verdict_on_it.score)}, yours ${short(verdict_on_it.worn_score)}" else "", muted))
+				.append(body(if (item.is_identified and (verdict_on_it.score > 0 or verdict_on_it.worn_score > 0)) "Score ${short(verdict_on_it.score)}, yours ${short(verdict_on_it.worn_score)}${if (can_see_worn) "" else " from memory"}" else "", muted))
 				.append(tip(use_orb(verdict_on_it.orb_tip))),
 		)
 

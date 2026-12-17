@@ -6,7 +6,8 @@ keep, identify, stash, salvage, disenchant or sell. It also knows common orbs, r
 and says whether to use or save the orb you pick in the crafting menu.
 
 It's an early test. It only runs on Windows, and it only reads English. Keeping track of your gear and
-bag takes a controller and a 16:10 or 16:9 screen, and finding orbs in the stash a 16:10 one.
+bag takes a controller and a 16:10 or 16:9 screen, and finding orbs in the stash a 16:10 one. On other
+screens, it compares items with the gear it last knew you had on.
 
 Press F9 to look at the screen. That judges the item, counts a stack of orbs, and catches up with your
 gear. Three small dots show that the press was noticed, until the card takes their place about a second

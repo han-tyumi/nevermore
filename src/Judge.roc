@@ -58,7 +58,7 @@ Judge := [].{
 				card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
 					Ok(advice) => forgemark_card(item, advice)
 					Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: puts_on and Kind.is_gear(item.class) })
-					Err(NotAMaterial) => verdict_card(item, Advice.on_item(item, memory, { unsure_of: [], profile }), { look, purpose: "" })
+					Err(NotAMaterial) => verdict_card(item, Advice.on_item(item, memory, { unsure_of: [], profile }), { look, purpose: "", can_see_worn: True })
 				}
 				{ memory, card }
 			}
@@ -118,22 +118,25 @@ item_card = |known| {
 about_item : Known -> Overlay.Card
 about_item = |known| {
 	{ before, seen, looked: { memory, unsure_of, .. }, profile, look, .. } = known
+
+	# On a screen of an unknown shape, worn gear is only seen when it's shown next to the item.
+	can_see_worn = seen.panel_side > 0 or seen.worn.is_ok()
 	match (seen.pointed_at, seen.orb_in_use) {
 		(Err(NoTooltip), _) => Cards.nothing
 		(Err(ShowsRanges), _) => Cards.message("I can't read roll ranges", "Hide those first.")
 		(Err(Unclear), _) => Cards.message("I can't read all of it", "Move off it and back, then try again.")
 		(Ok(item), Ok(orb)) => crafting_card(memory, item, orb, profile)
-		(Ok(item), Err(NotCrafting)) if seen.price != NotForSale => sale_card(memory, item, { price: seen.price, gold: seen.gold, profile, look })
+		(Ok(item), Err(NotCrafting)) if seen.price != NotForSale => sale_card(memory, item, { price: seen.price, gold: seen.gold, profile, look, can_see_worn })
 		(Ok(item), Err(NotCrafting)) if seen.place_in_bag.is_ok() and Worn.holds(memory.worn, item, profile) => {
 			fitting = Kind.slots_for(item.class)
 			is_still_worn = seen.gear.any(|entry| fitting.contains(entry.slot)) and !(unsure_of.any(|slot| fitting.contains(slot)))
-			if (is_still_worn) verdict_card(item, verdict_on(item, known), { look, purpose: seen.purpose }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
+			if (is_still_worn) verdict_card(item, verdict_on(item, known), { look, purpose: seen.purpose, can_see_worn }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
 		}
 		(Ok(item), Err(NotCrafting)) =>
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
 				Ok(advice) => forgemark_card(item, advice)
 				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: memory.worn != before.worn and seen.worn == seen.pointed_at })
-				Err(NotAMaterial) => verdict_card(item, verdict_on(item, known), { look, purpose: seen.purpose })
+				Err(NotAMaterial) => verdict_card(item, verdict_on(item, known), { look, purpose: seen.purpose, can_see_worn })
 			}
 	}
 }
@@ -297,17 +300,17 @@ found_in_tab = |stash, { orbs, in_stash, .. }|
 worn_card : Memory, Item, { profile : Verdict.Profile, newly_worn : Bool } -> Overlay.Card
 worn_card = |memory, item, { profile, newly_worn }| Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Advice.on_worn(item, memory, profile) })
 
-verdict_card : Item, Verdict, { look : Look.Choices, purpose : Str } -> Overlay.Card
-verdict_card = |item, verdict, { look, purpose }| Cards.verdict(item, verdict, { look, is_for_window: verdict.action == purpose })
+verdict_card : Item, Verdict, { look : Look.Choices, purpose : Str, can_see_worn : Bool } -> Overlay.Card
+verdict_card = |item, verdict, { look, purpose, can_see_worn }| Cards.verdict(item, verdict, { look, is_for_window: verdict.action == purpose, can_see_worn })
 
-sale_card : Memory, Item, { price : [NotForSale, Unclear, Gold(U64)], gold : Str, profile : Verdict.Profile, look : Look.Choices } -> Overlay.Card
-sale_card = |memory, item, { price, gold, profile, look }| {
+sale_card : Memory, Item, { price : [NotForSale, Unclear, Gold(U64)], gold : Str, profile : Verdict.Profile, look : Look.Choices, can_see_worn : Bool } -> Overlay.Card
+sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 	cost = match price {
 		Gold(amount) => Ok(amount)
 		_ => Err(Unclear)
 	}
 	advice = Advice.on_sale(item, { price: cost, gold: U64.from_str(gold).map_err(|_| Unclear) }, memory, profile)
-	Cards.verdict(item, advice, { look, is_for_window: False })
+	Cards.verdict(item, advice, { look, is_for_window: False, can_see_worn })
 }
 
 forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Str, reason : Str } -> Overlay.Card
@@ -786,12 +789,16 @@ expect {
 	texts(judged) == ["Use it", "Crimson Copper on Doom Song", "Mark its 20% increased Mana Regeneration Rate. Reforging raises that a tier. An item can only be reforged once, so look again before you pick."] and judged.card.outlines == [{ area: { left: 3285, top: 524, right: 3608, bottom: 1138 }, color: 0x78b4ff }] and judged.memory.bag.checked.map(|entry| entry.item.name) == ["Crimson Copper"]
 }
 
-# On a screen of an unknown shape there's no telling where the wand is.
+## A look at a screen of an unknown shape, where only the text can be read.
+look_at_unknown_shape : Memory, Str -> Judge.Judged
+look_at_unknown_shape = |memory, text| Judge.screen(memory, { ..Sight.unreadable, width: 7644, lines: screen_from(text).lines }, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })
+
+# There's no telling where the wand is there, or whether the belt that's remembered is still worn.
 expect {
-	unknown_shape = { ..Sight.unreadable, width: 7644, lines: screen_from(forgemark_material_text).lines }
-	judged = Judge.screen(with_yellow_wand("20% increased Mana Regeneration Rate"), unknown_shape, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })
+	judged = look_at_unknown_shape(with_yellow_wand("20% increased Mana Regeneration Rate"), forgemark_material_text)
 	texts(judged).first() == Ok("Use it") and judged.card.outlines == []
 }
+expect [look, look_at_unknown_shape].map(|look_at| texts(look_at(wear(after_wand, copied_belt).memory, linen_belt_text)).keep_if(|line| line.starts_with("Score"))) == [["Score 3.1, yours 4"], ["Score 3.1, yours 4 from memory"]]
 
 # In the bag, it's outlined in the colour its card had.
 expect {
