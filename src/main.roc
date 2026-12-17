@@ -5,6 +5,7 @@ import pf.Overlay
 import Bag
 import Build
 import Cards
+import Crafting
 import Digits
 import Filter
 import Gear
@@ -550,7 +551,8 @@ use_copy! = |running, { puts_on }| {
 	}
 }
 
-## Looks again at what the first read can miss, and at the gear, bag and stash if they're showing.
+## Looks again at what the first read can miss, and at the gear, bag and stash if they're showing. In the
+## crafting menu, it only looks for the frame around the item.
 look_closer! : { width : U32, lines : List(Overlay.ScreenLine) }, Memory => Sight.Screen
 look_closer! = |read, memory| {
 	width = read.width
@@ -577,6 +579,20 @@ look_closer! = |read, memory| {
 			}
 		}
 		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Bag.area(panel_side), Bag.grid), edges: $edges }, stash: $stash }
+	} else if Crafting.is_open(lines) and panel_side > 0 {
+		var $slots = []
+		for visible in Gear.visible_slots(panel_side, []) {
+			var $picture = []
+			for side in Crafting.sides_of(visible) {
+				$picture = $picture.concat(Overlay.colors_in!(side, Crafting.side_grid))
+			}
+			$slots = $slots.append({ slot: visible.slot, picture: $picture })
+		}
+		var $edges = []
+		for line in Crafting.lines_in_bag(panel_side) {
+			$edges = $edges.concat(Overlay.colors_in!(line, Crafting.line_grid))
+		}
+		{ width, lines, slots: $slots, bag: { squares: [], edges: $edges }, stash: [] }
 	} else {
 		{ width, lines, slots: [], bag: Bag.hidden, stash: [] }
 	}

@@ -137,7 +137,7 @@ about_item = |known| {
 		(Ok(item), Err(NotCrafting)) =>
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
 				Ok(advice) => forgemark_card(item, advice)
-				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: memory.worn != before.worn and seen.worn == seen.pointed_at })
+				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: memory.worn != before.worn and (seen.worn == seen.pointed_at or seen.crafting_on.is_ok()) })
 				Err(NotAMaterial) => verdict_card(item, verdict_on(item, known), { look, purpose: seen.purpose, can_see_worn })
 			}
 	}
@@ -528,11 +528,11 @@ orb_area = { left: 3230, top: 1956, right: 3390, bottom: 2116 }
 expect {
 	judged = look_at_bag(after_orb, { worn: [worn_linen_belt] })
 	blue = judged.card.outlines.keep_if(|outline| outline.color == 0x78b4ff).map(|outline| outline.area)
-	texts(judged).contains("Use the outlined Transmutation on your belt, then point there again.") and blue == [{ left: 3856, top: 1323, right: 4180, bottom: 1507 }, orb_area]
+	texts(judged).contains("Use the outlined Transmutation on your belt, then look at it again.") and blue == [{ left: 3856, top: 1323, right: 4180, bottom: 1507 }, orb_area]
 }
 expect {
 	judged = look_at_bag({ ..after_orb, bag: Bag.nothing }, { worn: [worn_linen_belt] })
-	texts(judged).contains("Use a Transmutation on your belt, then point there again. You last had 1.") and judged.card.outlines == [{ area: { left: 3856, top: 1323, right: 4180, bottom: 1507 }, color: 0x78b4ff }]
+	texts(judged).contains("Use a Transmutation on your belt, then look at it again. You last had 1.") and judged.card.outlines == [{ area: { left: 3856, top: 1323, right: 4180, bottom: 1507 }, color: 0x78b4ff }]
 }
 
 # So is the wand for a rune that was read in the bag.
@@ -583,7 +583,7 @@ look_in_stash = |memory, stash| {
 }
 
 # Looking at the tab is enough, without pointing at the orbs in it.
-expect texts(look_in_stash(after_wand, tabs.currency)) == ["I've counted your orbs", "11 Transmutation, 12 Augmentation", "Use the outlined Transmutation on your belt, then point there again."]
+expect texts(look_in_stash(after_wand, tabs.currency)) == ["I've counted your orbs", "11 Transmutation, 12 Augmentation", "Use the outlined Transmutation on your belt, then look at it again."]
 expect texts(look_in_stash(look_in_stash(after_wand, tabs.currency).memory, tabs.currency)).first() == Ok("Nothing new in this tab")
 
 expect texts(look_in_stash(after_wand, tabs.runes)).take_first(2) == ["I've seen your runes", "Lesser Desert, Lesser Storm, Lesser Robust and Lesser Resolve"]
@@ -751,6 +751,23 @@ expect {
 
 expect texts(look(after_wand, regal_orb_text)) == ["Use it", "Regal Orb on Apprentice's Bone Wand of Excitement", "Both stats are good, and it adds a third."]
 
+# After using an orb on the wand, a look at the crafting menu is enough for the next step to know.
+expect {
+	blue_wand = "Item Class: Wands\nRarity: Magic\nBone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n12% increased Mana Regeneration Rate"
+	before = { ..new_memory, worn: [blue_wand].keep_oks(Item.parse), orbs: { ..Verdict.no_orbs, augmentation: 1 } }
+	menu = screen_from(regal_orb_text)
+	framed_menu = { ..menu, slots: [{ slot: "weapon", picture: List.repeat(0x2e5460, 8) }] }
+	next_step = |memory| texts(ask_status(memory, Sight.unreadable)).get(1)
+
+	# With the stash open, the orb's tooltip isn't below the wand's.
+	orb_rows = ["REGAL ORB", "UPGRADES A MAGIC ITEM TO A RARE ITEM, ADDING 1", "MODIFIER"]
+	orb_beside = { ..framed_menu, lines: framed_menu.lines.map(|line| if (orb_rows.contains(line.text)) { ..line, left: 600, right: 1200 } else line) }
+	next_step(before) == Ok("Use an Augmentation on your wand, then look at it again. You last had 1.")
+		and [InFocus, Status].all(|subject| next_step(Judge.screen(before, framed_menu, { subject, profile: test_profile, trip: "", look: Look.defaults }).memory) != next_step(before))
+		and !(texts(ask_status(before, framed_menu)).any(|text| text.contains("Augmentation")))
+		and texts(Judge.screen(before, orb_beside, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })).take_first(2) == ["Remembered as worn", "Apprentice's Bone Wand of Excitement"]
+}
+
 expect texts(wear(new_memory, copied_belt)).first() == Ok("Remembered as worn")
 expect texts(wear(new_memory, "hello")) == ["That isn't an item", "Point at an item first."]
 
@@ -783,7 +800,7 @@ expect {
 
 expect {
 	judged = ask_status({ ..after_orb, worn: [worn_linen_belt].keep_oks(Item.parse) }, { ..Sight.unreadable, width: 5120 })
-	texts(judged).get(1) == Ok("Use a Transmutation on your belt, then point there again. You last had 1.") and judged.card.outlines == []
+	texts(judged).get(1) == Ok("Use a Transmutation on your belt, then look at it again. You last had 1.") and judged.card.outlines == []
 }
 
 # A window or stash tab doesn't change what the status is about.

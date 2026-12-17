@@ -49,6 +49,7 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   - `Worn` and `Gear` remember what you're wearing.
   - `Bag` remembers which items in your bag you've checked.
   - `Window` tells which of the game's windows is open.
+  - `Crafting` finds the item that the crafting menu is working on.
   - `Panel` says where the gear and bag are on each shape of screen.
   - `Stash` finds orbs and runes in the stash, and `Digits` reads how many there are.
   - `Owned` adds up the orbs in the stash and bag, and remembers the runes.

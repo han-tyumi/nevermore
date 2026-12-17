@@ -66,6 +66,38 @@ Item := {
 			_ => False
 		}
 
+	## Whether using orbs on one item can have made it the other, going by their names. A stat adds to a
+	## blue item's name, and taking it away does the opposite. A yellow one gets its own name, and keeps it.
+	can_become : Item, Item -> Bool
+	can_become = |before, now| {
+		contains = |longer, shorter| longer.with_ascii_lowercased().contains(shorter.with_ascii_lowercased())
+		is_same = |one, other| one.caseless_ascii_equals(other)
+		fits = match (before.rarity, now.rarity) {
+			("Normal", _) => contains(now.base, before.name.drop_prefix("Superior "))
+			("Magic", "Magic") => contains(now.name, before.name) or contains(before.name, now.name)
+			("Magic", "Rare") => contains(before.name, now.base)
+			_ => before.rarity == now.rarity and is_same(before.name, now.name) and is_same(before.base, now.base)
+		}
+		before.class == now.class and fits
+	}
+
+	## Whether every stat of one item is on the other too. A stat can change how much a flask recovers and
+	## uses, and the rest of a flask's text without a number is how to use it.
+	keeps_stats : Item, Item -> Bool
+	keeps_stats = |before, now| {
+		is_compared = |stat| !(Kind.is_flask(before.class)) or (stat.pattern.contains("#") and !(["Recovers ", "Consumes "].any(|start| stat.pattern.starts_with(start))))
+		before.stats.keep_if(is_compared).all(|stat| now.stats.any(|other| Item.is_same_stat(stat.pattern, other.pattern) and stat.value == other.value))
+	}
+
+	## Whether one item is surely what the other was before using orbs on it. Two yellow items hardly ever
+	## have the same name, and any other is known by the stats it keeps, or is left with.
+	is_before : Item, Item -> Bool
+	is_before = |before, now| Item.can_become(before, now) and (before.rarity == "Rare" or Item.keeps_stats(before, now) or (now.rarity == "Magic" and Item.keeps_stats(now, before)))
+
+	## Whether an item has anything that tells it from others of its base.
+	has_own_stats : Item -> Bool
+	has_own_stats = |item| !(item.own_stats.is_empty())
+
 	## Splits a line such as "+12% to Fire Resistance" into its pattern and number.
 	stat_of : Str -> { pattern : Str, value : Dec }
 	stat_of = |line| to_stat(line)
@@ -420,4 +452,55 @@ expect Item.parse("Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\nHas 
 expect {
 	yellow = |count| room_in("Rare\nThing\nRuby Ring\n--------\n+25% to Fire Resistance (implicit)\n--------\n+2 to Strength (fractured)\n${Str.join_with(List.repeat("+9 to maximum Life", count), "\n")}")
 	[yellow(4), yellow(5)] == [Ok(True), Ok(False)]
+}
+
+## Whether each of some items can have become the next one, and surely did.
+became : List(Str) -> List({ can : Bool, surely : Bool })
+became = |texts| {
+	items = texts.keep_oks(|text| Item.parse("Item Class: ${text}"))
+	List.map2(items, items.drop_first(1), |before, now| { can: Item.can_become(before, now), surely: Item.is_before(before, now) })
+}
+
+# Orbs turned a white ring blue, gave it a second stat, turned it yellow, swapped a stat, took two away
+# and changed the last number. It's read in other capitals now and then.
+expect {
+	ring = |text| "Rings\nRarity: ${text}"
+	became(
+		[
+			"Normal\nSuperior Iron Ring",
+			"Magic\nIron Ring of Skill\n--------\n9% increased Cast Speed",
+			"Magic\nHale Iron Ring of Skill\n--------\n+9 to maximum Life\n9% increased Cast Speed",
+			"Rare\nDoom Loop\nIRON RING\n--------\n+9 to maximum Life\n9% increased Cast Speed\n+5 to Strength",
+			"Rare\nDOOM LOOP\nIron Ring\n--------\n+9 to maximum Life\n+8 to maximum Mana\n+5 to Strength",
+			"Rare\nDoom Loop\nIron Ring\n--------\n+5 to Strength",
+			"Rare\nDoom Loop\nIron Ring\n--------\n+6 to Strength",
+		].map(ring),
+	) == List.repeat({ can: True, surely: True }, 6)
+}
+
+# A blue item can lose a stat too. With other numbers, it can be another one of its base.
+expect {
+	blue = |name, stats| "Rings\nRarity: Magic\n${name}\n--------\n${stats}"
+	hale = blue("Hale Iron Ring of Skill", "+9 to maximum Life\n9% increased Cast Speed")
+	became([hale, blue("Iron Ring of Skill", "9% increased Cast Speed"), blue("Hale Iron Ring of Skill", "+9 to maximum Life\n8% increased Cast Speed")]) == [{ can: True, surely: True }, { can: True, surely: False }]
+}
+
+# None of these can be the same item.
+expect {
+	yellow = "Rings\nRarity: Rare\nDoom Loop\nIron Ring"
+	[
+		[yellow, "Rings\nRarity: Rare\nFoe Loop\nIron Ring"],
+		[yellow, "Rings\nRarity: Rare\nDoom Loop\nRuby Ring"],
+		[yellow, "Rings\nRarity: Magic\nIron Ring"],
+		["Rings\nRarity: Magic\nRuby Ring of Skill", yellow],
+		["Rings\nRarity: Normal\nRuby Ring", yellow],
+		["Amulets\nRarity: Normal\nIron Ring", yellow],
+	].all(|texts| became(texts) == [{ can: False, surely: False }])
+}
+
+# More charges change how many a flask uses, and the text below can be another one.
+expect {
+	flask = "Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nRecovers 90 Life over 5 Seconds\nConsumes 10 of 65 Charges on Use\nRefill At Wells"
+	wide = "Life Flasks\nRarity: Magic\nMedium Life Flask of the Wide\n--------\nRecovers 90 Life over 5 Seconds\nConsumes 10 of 81 Charges on Use\n25% increased Maximum Charges\nRefill in Town"
+	became([flask, wide]) == [{ can: True, surely: True }] and became([wide, wide.replace_first("25%", "20%")]) == [{ can: True, surely: False }]
 }

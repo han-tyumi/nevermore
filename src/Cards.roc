@@ -247,7 +247,10 @@ step_line = |step, look|
 				InSight => "the outlined ${item.name}"
 				InBag => "the ${item.name} in your bag"
 			}
-			tip("Use ${which} on ${target}, then point there again.${count}")
+
+			# The crafting menu shows it too, but a white item in the bag looks like any other of its base there.
+			then = if (item_place == Worn or Item.has_own_stats(item)) "look at it again" else "point there again"
+			tip("Use ${which} on ${target}, then ${then}.${count}")
 		}
 		UseRune({ rune, item, stat, rune_place }) => {
 			which = match rune_place {
@@ -469,5 +472,16 @@ expect {
 		["Nothing new in this tab", "You have none that I use."],
 		["I've seen your runes", "Lesser Storm and Lesser Robust"],
 		["Nothing new in this tab", "Point at an item in it, or in your bag, to check it."],
+	]
+}
+
+# Looking at the crafting menu is enough, unless a white item in the bag could be another one there.
+expect {
+	step = |text, item_place| Item.parse("Item Class: Belts\nRarity: ${text}").map_ok(|item| step_line(UseOrb({ orb: "Orb of Augmentation", item, item_place, last_count: 2, is_in_sight: True }), Look.defaults).text)
+	blue_belt = "Magic\nStout Belt\n--------\n+9 to maximum Life"
+	[step("Normal\nBelt", Worn), step(blue_belt, InBag), step("Normal\nBelt", InBag)] == [
+		Ok("Use the outlined Augmentation on your belt, then look at it again."),
+		Ok("Use the outlined Augmentation on the Stout Belt in your bag, then look at it again."),
+		Ok("Use the outlined Augmentation on the Belt in your bag, then point there again."),
 	]
 }

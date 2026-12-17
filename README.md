@@ -60,7 +60,7 @@ see whether to buy it. With nothing pointed at, only the checked items to sell o
 outlined.
 
 "Upgrade" means an item is no better than yours, but an orb you own could change that. Which stat an orb
-adds is up to chance, so look at the item again afterwards.
+adds is up to chance, so look at the item again afterwards, in the crafting menu or out of it.
 
 - One more good stat has to be enough to beat yours. Two will do when you own the orbs for both and have
   at least three of the first, if a third of the stats you're wearing are good.

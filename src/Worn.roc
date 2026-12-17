@@ -10,13 +10,28 @@ Worn := [].{
 	holds : List(Item), Item, Verdict.Profile -> Bool
 	holds = |worn, item, profile| worn.any(|other| is_same_item(other, item, profile))
 
-	## Adds an item, taking off whatever it replaces.
+	## Adds an item, taking off whatever it replaces, or was before an orb was used on it.
 	wear : List(Item), Item, Verdict.Profile -> List(Item)
 	wear = |worn, item, profile| {
 		others = worn.drop_if(|other| is_same_item(other, item, profile))
-		replaced = Worn.replaced_by(others, item, profile)
+		replaced = match Worn.before_orbs(others, item) {
+			Ok(old) if others.len() == worn.len() => [old]
+			_ => Worn.replaced_by(others, item, profile)
+		}
 		others.drop_if(|other| replaced.contains(other)).append(item)
 	}
+
+	## The one of some items that surely became another one by using orbs on it.
+	before_orbs : List(Item), Item -> Try(Item, [Unsure])
+	before_orbs = |items, now|
+		match items.keep_if(|item| Item.is_before(item, now)) {
+			[old] => Ok(old)
+			_ => Err(Unsure)
+		}
+
+	## Whether it's clear which item has changed, once another one is seen in one of its slots.
+	is_place_clear : List(Item), Item, Verdict.Profile -> Bool
+	is_place_clear = |worn, item, profile| Kind.slots_for(item.class).len() == 1 or Worn.holds(worn, item, profile) or Worn.before_orbs(worn, item).is_ok() or !(worn.any(|other| other.class == item.class))
 
 	## Puts the latest reading of a worn item in place of one that didn't tell which of its stats can't
 	## be changed.
@@ -122,6 +137,22 @@ expect {
 expect {
 	reforged = item_from("Item Class: Wands\nRarity: Magic\nThing\n--------\n+3 to maximum Life (fractured)")
 	Worn.read_again([ring("5"), wand], reforged, test_profile) == [ring("5"), reforged] and Worn.read_again([reforged], wand, test_profile) == [reforged]
+}
+
+# The better of two rings is the one that changed here, so that goes instead of the weaker one. Looking at
+# it again changes nothing, though the other could have become it too.
+expect {
+	iron_ring = |text| item_from("Item Class: Rings\nRarity: ${text}")
+	better = iron_ring("Magic\nHale Iron Ring\n--------\n+9 to maximum Life")
+	yellow = iron_ring("Rare\nDoom Loop\nIron Ring\n--------\n+9 to maximum Life\n+5 to Strength")
+	white = iron_ring("Normal\nIron Ring")
+	Worn.wear([better, ring("5")], yellow, test_profile) == [ring("5"), yellow] and Worn.wear([white, better], better, test_profile) == [white, better]
+}
+
+# Which of two rings was framed is only clear from the ring itself.
+expect {
+	places = [([ring("5"), wand], wand), ([ring("5"), ring("9")], ring("9")), ([wand], ring("5")), ([ring("5"), ring("9")], test_item("Rings", "7")), ([ring("5")], test_item("Rings", "7"))]
+	places.map(|(worn, item)| Worn.is_place_clear(worn, item, test_profile)) == [True, True, True, False, False]
 }
 expect Worn.beside([ring("9"), ring("5"), wand], ring("50"), test_profile) == { kept: [ring("9"), wand], replaced: [ring("5")] }
 expect Worn.score_to_beat([ring("9"), ring("5"), wand], ring("50"), test_profile) == 5

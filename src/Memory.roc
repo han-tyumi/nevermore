@@ -14,6 +14,7 @@ import Worn
 import "screens/character.json" as character_text : Str
 import "screens/full_bag.json" as full_bag_text : Str
 import "screens/linen_belt.json" as linen_belt_text : Str
+import "screens/regal_orb.json" as regal_orb_text : Str
 import "screens/stash_tabs.json" as stash_tabs_text : Str
 import "screens/worn_wand.json" as worn_wand_text : Str
 
@@ -28,14 +29,20 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 
 	## Brings everything up to date with the screen.
 	after_look : Memory, Sight.Seen, { profile : Verdict.Profile, trip : Str } -> Looked
-	after_look = |before, seen, { profile, trip }| {
-		in_bag = if (seen.purpose == "Disenchant") Bag.without_greyed_out(seen.bag, before.bag) else seen.bag
+	after_look = |before, shown, { profile, trip }| {
+		crafted = crafted_item(before, shown, profile)
+		seen = if (crafted == Ok(Worn)) { ..shown, worn: shown.owned } else shown
+		bag_before = match (crafted, shown.owned) {
+			(Ok(InBag(place)), Ok(item)) => { ..before.bag, checked: before.bag.checked.map(|entry| if (entry.place == place) { ..entry, item } else entry) }
+			_ => before.bag
+		}
+		in_bag = if (seen.purpose == "Disenchant") Bag.without_greyed_out(seen.bag, bag_before) else seen.bag
 		read = if (seen.owned == seen.worn) Err(NothingRead) else seen.owned.map_err(|_| NothingRead)
-		checked = Bag.sync(before.bag, { seen: in_bag, moment: { gold: seen.gold, trip }, read })
+		checked = Bag.sync(bag_before, { seen: in_bag, moment: { gold: seen.gold, trip }, read })
 		in_sight = checked.in_sight.map(|entry| entry.place)
 		bag = Bag.recount(checked.remembered, numbers_on_stacks(before, seen.stash).keep_if(|{ place, .. }| in_sight.contains(place)))
 		gear = gear_after(before, seen, { gone: checked.gone, profile })
-		{ orbs, in_stash } = owned_after(before, seen, { bag, profile })
+		{ orbs, in_stash } = owned_after(before, seen, { bag, crafted, profile })
 		{
 			memory: { ..before, orbs, in_stash, worn: gear.remembered.worn, pictures: gear.remembered.pictures, bag, can_salvage: before.can_salvage or seen.is_salvage_bench_near },
 			unsure_of: gear.unsure_of,
@@ -123,13 +130,34 @@ gear_after = |{ worn, pictures, .. }, seen, { gone, profile }| {
 	}
 }
 
+## Which remembered item the crafting menu shows, if that's clear. The frame around it tells where it is.
+## Without that, it has to keep the stats it had, because others can have the same base.
+crafted_item : Memory, Sight.Seen, Verdict.Profile -> Try([Worn, InBag(Bag.Place)], [Unclear])
+crafted_item = |{ worn, bag, .. }, { crafting_on, owned, .. }, profile| {
+	item = owned ? |_| Unclear
+	match crafting_on {
+		Ok(Worn) if Worn.is_place_clear(worn, item, profile) => Ok(Worn)
+		Ok(InBag(place)) if bag.checked.any(|entry| entry.place == place and Item.can_become(entry.item, item)) => Ok(InBag(place))
+		Ok(Unseen) => {
+			is_this = |other| Item.has_own_stats(other) and Item.is_before(other, item)
+			match (worn.keep_if(is_this), bag.checked.keep_if(|entry| is_this(entry.item))) {
+				([_], []) => Ok(Worn)
+				([], [{ place, .. }]) => Ok(InBag(place))
+				_ => Err(Unclear)
+			}
+		}
+		_ => Err(Unclear)
+	}
+}
+
 ## The orbs and runes, going by the stash, the bag as it is now, and what the item that was read had
 ## used on it.
-owned_after : Memory, Sight.Seen, { bag : Bag.Remembered, profile : Verdict.Profile } -> Owned.Known
-owned_after = |before, seen, { bag, profile }| {
+owned_after : Memory, Sight.Seen, { bag : Bag.Remembered, crafted : Try([Worn, InBag(Bag.Place)], [Unclear]), profile : Verdict.Profile } -> Owned.Known
+owned_after = |before, seen, { bag, crafted, profile }| {
+	can_be_read = |entry| seen.crafting_on.is_err() or crafted == Ok(InBag(entry.place))
 	spent = match (seen.worn, seen.owned) {
 		(Ok(item), _) if !(Worn.holds(before.worn, item, profile)) => Verdict.spent_orb({ known: before.worn, now: item })
-		(Err(_), Ok(item)) => Verdict.spent_orb({ known: before.bag.checked.map(|entry| entry.item), now: item })
+		(Err(_), Ok(item)) => Verdict.spent_orb({ known: before.bag.checked.keep_if(can_be_read).map(|entry| entry.item), now: item })
 		_ => ""
 	}
 	stack = seen.owned.map_ok(|item| { item, is_in_bag: seen.place_in_bag.is_ok() }).map_err(|_| NoStack)
@@ -277,6 +305,79 @@ expect {
 expect {
 	lines = ["REGAL ORB", "STACK SIZE: 3/20", "2,000", "Y Buy Item"].map_with_index(|text, index| { text, left: 100, top: 600 + index.to_u32_wrap() * 100, right: 600, bottom: 640 + index.to_u32_wrap() * 100, color: 0xa3a3a3 })
 	look_at(after_wand, { ..Sight.unreadable, lines }) == after_wand
+}
+
+## The crafting menu open for a blue wand with two stats, with a frame around what's given.
+crafting_screen : { framed : [Weapon, SquaresInBag, Nothing] } -> Sight.Screen
+crafting_screen = |{ framed }| {
+	screen = screen_from(regal_orb_text)
+	cyan = 0x2e5460
+	dark = 0x0f0d0d
+	is_beside = |index| (index // 5 == 3 or index // 5 == 4) and index % 5 < 3
+	{
+		..screen,
+		slots: [{ slot: "weapon", picture: List.repeat(if (framed == Weapon) cyan else dark, 8) }],
+		bag: { squares: [], edges: List.repeat(dark, 13 * 5).map_with_index(|color, index| if (framed == SquaresInBag and is_beside(index)) cyan else color) },
+	}
+}
+
+framed_squares : Bag.Place
+framed_squares = { column: 3, row: 0, columns: 1, rows: 3 }
+
+white_wand = "Normal\nBone Wand\n--------\nGrants Skill: Level 2 Bone Blast"
+
+blue_wand = "Magic\nBone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n12% increased Mana Regeneration Rate"
+
+other_wand = "Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Life"
+
+## The names of the worn and checked wands, and how many of the orbs are left out of three, after looking
+## at the crafting menu twice.
+after_crafting : { worn : Str, in_bag : List({ text : Str, place : Bag.Place }) }, { framed : [Weapon, SquaresInBag, Nothing] } -> { worn : List(Str), in_bag : List(Str), orbs : (U64, U64) }
+after_crafting = |{ worn, in_bag }, framed| {
+	wand = |text| Item.parse("Item Class: Wands\nRarity: ${text}")
+	checked = in_bag.map(|{ text, place }| wand(text).map_ok(|item| { item, place, picture: [], lookalikes: 1 })).keep_oks(|entry| entry)
+	before = { ..new_memory, orbs: { ..Verdict.no_orbs, transmutation: 3, augmentation: 3 }, worn: [wand(worn)].keep_oks(|item| item), bag: { ..Bag.nothing, checked } }
+	screen = crafting_screen(framed)
+	after = look_at(look_at(before, screen), screen)
+	names = |items| items.map(|item| item.name)
+	{ worn: names(after.worn), in_bag: names(after.bag.checked.map(|entry| entry.item)), orbs: (after.orbs.transmutation, after.orbs.augmentation) }
+}
+
+improved = "Apprentice's Bone Wand of Excitement"
+
+# The wand in the framed slot is the worn one, even if that was white and has nothing to tell it by.
+expect [blue_wand, white_wand, other_wand].map(|worn| after_crafting({ worn, in_bag: [] }, { framed: Weapon })) == [
+	{ worn: [improved], in_bag: [], orbs: (3, 2) },
+	{ worn: [improved], in_bag: [], orbs: (2, 3) },
+	{ worn: [improved], in_bag: [], orbs: (3, 3) },
+]
+
+# The one in the framed squares is the one that was checked there, whatever else looks like it.
+expect [blue_wand, white_wand].map(|text| after_crafting({ worn: text, in_bag: [{ text, place: framed_squares }, { text, place: { ..framed_squares, column: 5 } }] }, { framed: SquaresInBag })) == [
+	{ worn: ["Bone Wand of Excitement"], in_bag: [improved, "Bone Wand of Excitement"], orbs: (3, 2) },
+	{ worn: ["Bone Wand"], in_bag: [improved, "Bone Wand"], orbs: (2, 3) },
+]
+
+# Without a frame, it's the only one whose stats are still there.
+expect after_crafting({ worn: blue_wand, in_bag: [{ text: other_wand, place: framed_squares }] }, { framed: Nothing }) == { worn: [improved], in_bag: ["Doom Song"], orbs: (3, 2) }
+expect after_crafting({ worn: other_wand, in_bag: [{ text: blue_wand, place: framed_squares }] }, { framed: Nothing }) == { worn: ["Doom Song"], in_bag: [improved], orbs: (3, 2) }
+
+# It's not clear here, because it was never checked, has nothing to tell it by, or could be either one. No
+# orb is taken off for it.
+expect after_crafting({ worn: white_wand, in_bag: [{ text: other_wand, place: framed_squares }, { text: blue_wand, place: { ..framed_squares, column: 5 } }] }, { framed: SquaresInBag }) == { worn: ["Bone Wand"], in_bag: ["Doom Song", "Bone Wand of Excitement"], orbs: (3, 3) }
+expect after_crafting({ worn: other_wand, in_bag: [{ text: white_wand, place: framed_squares }] }, { framed: Nothing }) == { worn: ["Doom Song"], in_bag: ["Bone Wand"], orbs: (3, 3) }
+expect after_crafting({ worn: blue_wand, in_bag: [{ text: blue_wand, place: framed_squares }] }, { framed: Nothing }) == { worn: ["Bone Wand of Excitement"], in_bag: ["Bone Wand of Excitement"], orbs: (3, 3) }
+
+# The sides of a slot in the menu aren't how its item looks when nothing is open.
+expect look_at(after_wand, crafting_screen({ framed: Weapon })).pictures == []
+
+# One of two rings is framed here, but it isn't clear which one it was.
+expect {
+	screen = crafting_screen({ framed: Weapon })
+	lines = screen.lines.map(|line| if (line.text == "WAND") { ..line, text: "RING" } else line)
+	rings = ["Iron Ring", "Ruby Ring"].map(|name| Item.parse("Item Class: Rings\nRarity: Magic\n${name} of Skill\n--------\n9% increased Cast Speed")).keep_oks(|item| item)
+	worn_after = |worn| look_at({ ..new_memory, worn }, { ..screen, lines }).worn.map(|item| item.name)
+	[worn_after(rings), worn_after([])] == [["Iron Ring of Skill", "Ruby Ring of Skill"], [improved]]
 }
 
 after_bench : Memory

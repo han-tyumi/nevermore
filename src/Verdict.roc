@@ -425,16 +425,15 @@ recycle = |item, player, reason|
 ## rune adds a stat too, so an item with a socket could have had either.
 orb_between : Item, Item -> Str
 orb_between = |before, now| {
-	keeps_stats = before.stats.all(|stat| now.stats.any(|other| Item.is_same_stat(stat.pattern, other.pattern) and stat.value == other.value))
 	has_more = now.stats.len() > before.stats.len() and before.socket == NoSocket
-	if before.class != now.class or !(keeps_stats) or !(before.is_identified and now.is_identified) {
+	if !(Item.can_become(before, now)) or !(Item.keeps_stats(before, now)) or !(before.is_identified and now.is_identified) {
 		return ""
 	}
 	match (before.rarity, now.rarity) {
-		("Normal", "Magic") if contains_name(now.name, before.name.drop_prefix("Superior ")) => "Orb of Transmutation"
-		("Magic", "Magic") if has_more and contains_name(now.name, before.name) => "Orb of Augmentation"
-		("Magic", "Rare") if contains_name(before.name, now.base) => "Regal Orb"
-		("Rare", "Rare") if has_more and before.name.caseless_ascii_equals(now.name) => "Exalted Orb"
+		("Normal", "Magic") => "Orb of Transmutation"
+		("Magic", "Magic") if has_more => "Orb of Augmentation"
+		("Magic", "Rare") => "Regal Orb"
+		("Rare", "Rare") if has_more => "Exalted Orb"
 		_ => ""
 	}
 }
@@ -687,8 +686,10 @@ expect spent_between("Belts\nRarity: Normal\nSuperior Rawhide Belt\n--------\n+5
 expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Magic\nHexing Bone Wand of Skill\n--------\n20% Increased Spell Damage\n9% Increased Cast Speed") == "Orb of Augmentation"
 expect spent_between("Wands\nRarity: Magic\nHexing Bone Wand of Skill\n--------\n20% increased Spell Damage", "Wands\nRarity: Rare\nDoom Song\nBONE WAND\n--------\n20% increased Spell Damage\n+9 to maximum Mana") == "Regal Orb"
 expect spent_between("Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana", "Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana\n+5 to Strength") == "Exalted Orb"
+expect spent_between("Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nConsumes 10 of 65 Charges on Use", "Life Flasks\nRarity: Magic\nMedium Life Flask of the Wide\n--------\nConsumes 10 of 81 Charges on Use\n25% increased Maximum Charges") == "Orb of Transmutation"
 
 # Another item, the same one again, or one that may have had a rune put in, says nothing.
+expect spent_between("Wands\nRarity: Normal\nBone Wand", "Wands\nRarity: Magic\nAshen Wand of Skill\n--------\n9% increased Cast Speed") == ""
 expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n8% increased Cast Speed\n+9 to maximum Mana") == ""
 expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed") == ""
 expect spent_between("Boots\nRarity: Rare\nDoom Pace\nBoots\n--------\nSockets: S\n--------\n+9 to maximum Life", "Boots\nRarity: Rare\nDoom Pace\nBoots\n--------\nSockets: S\n--------\n+9 to maximum Life\n+6 to Strength") == ""

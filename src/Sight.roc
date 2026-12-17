@@ -1,4 +1,5 @@
 import Bag
+import Crafting
 import Gear
 import Item
 import Panel
@@ -10,7 +11,8 @@ Sight := [].{
 
 	## Everything read from the screen for one press. The gear, bag and stash are empty if they
 	## weren't showing. The stash is each of its slots in turn, as `Stash` compares them. If the
-	## currency tab is open, the numbers on `Memory.orb_places` come after them.
+	## currency tab is open, the numbers on `Memory.orb_places` come after them. In the crafting menu, the
+	## slots and the bag's edges are only where `Crafting` looks for the frame, and the rest is empty.
 	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Bag.Seen, stash : List(Bag.Picture) }
 
 	## What's read from a screen that has no text, or can't be read.
@@ -34,6 +36,9 @@ Sight := [].{
 		## The random item that's pointed at, which is for sale without showing its stats.
 		random_item : Try(Tooltip.Random, [NotRandom]),
 		orb_in_use : Try({ name : Str, refusal : Str }, [NotCrafting]),
+
+		## Where the item is that the crafting menu is open for.
+		crafting_on : Try(Crafting.Target, [NotCrafting]),
 
 		## What the open window is for, as `Window` says it.
 		purpose : Str,
@@ -64,6 +69,7 @@ Sight := [].{
 		worn = item_in(tooltips.worn)
 		purpose = Window.purpose(lines)
 		is_gear_shown = Gear.is_shown(lines, panel_side)
+		crafting_on = if (Crafting.is_open(lines)) Ok(Crafting.target({ sides: slots, lines_in_bag: bag.edges })) else Err(NotCrafting)
 
 		# Comparing an item for sale can leave just the worn one to read.
 		price = if (pointed_at.is_ok() and pointed_at == worn) NotForSale else Tooltip.price(lines)
@@ -76,6 +82,7 @@ Sight := [].{
 			gold: Gear.gold(lines, panel_side),
 			random_item: Tooltip.random_item(lines),
 			orb_in_use: Tooltip.picked_orb(lines),
+			crafting_on,
 			purpose,
 			sells_random: Window.sells_random(lines),
 			is_stash_open: Window.is_stash(lines),
@@ -84,7 +91,7 @@ Sight := [].{
 			gear_frames: if (!(is_gear_shown)) [] else Gear.visible_slots(panel_side, Tooltip.covered_areas(lines)).map(|{ slot, frame, .. }| { slot, frame }),
 
 			# Disenchanting greys the gear out, which hides what's worn.
-			gear: if (purpose == "Disenchant") [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots),
+			gear: if (purpose == "Disenchant" or crafting_on.is_ok()) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots),
 			bag: Bag.without_text(bag, lines, panel_side),
 			free_squares: Bag.count_free(bag),
 			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Bag.pointed_at(bag),
