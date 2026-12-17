@@ -166,7 +166,9 @@ Judge := [].{
 
 		# When a checked item is put on, the old one takes its place in the bag and can look the same.
 		found = memory.bag.checked.drop_if(|{ item, .. }| Worn.holds(memory.worn, item, profile))
-		judged = List.map2(found, Upgrade.judge(known_to(memory, found.map(|{ item, .. }| item)), profile), |{ item, place, .. }, verdict| { item, place, verdict })
+		gear_judged = List.map2(found, Upgrade.judge(known_to(memory, found.map(|{ item, .. }| item)), profile), |{ item, place, .. }, verdict| { item, place, verdict })
+		forgemark_on = |item| Forgemark.material(item).map_ok(|material| Forgemark.advise(material, { worn: staying_worn(memory.worn, gear_judged, synced.unsure_of), level: memory.level }, profile))
+		judged = gear_judged.map(|entry| forgemark_on(entry.item).map_ok(|{ action, .. }| { ..entry, verdict: { ..entry.verdict, action } }).ok_or(entry))
 		in_bag = judged
 			.keep_if(|{ place, .. }| checked.in_sight.any(|entry| entry.place == place))
 			.map(|{ item, place, verdict }| { item, area: Bag.frame(place, panel_side), verdict })
@@ -249,7 +251,7 @@ Judge := [].{
 				|> Cards.mark_use(used)
 		} else {
 			forgemark = match (owned, Tooltip.picked_orb(lines)) {
-				(Ok(item), Err(NotCrafting)) => Forgemark.material(item).map_ok(|material| Forgemark.advise(material, { worn: staying_worn(memory.worn, in_bag, synced.unsure_of), level: memory.level }, profile))
+				(Ok(item), Err(NotCrafting)) => forgemark_on(item)
 				_ => Err(NotAMaterial)
 			}
 			shown = match (pointed_at, Tooltip.picked_orb(lines)) {
@@ -870,11 +872,22 @@ expect {
 	texts(judged) == ["Use it", "Crimson Copper on Doom Song", "Mark its 20% increased Mana Regeneration Rate. Reforging raises that a tier. An item can only be reforged once, so look again before you pick."] and judged.card.outlines == [{ area: { left: 3285, top: 524, right: 3608, bottom: 1138 }, color: 0x78b4ff }] and judged.memory.bag.checked.map(|entry| entry.item.name) == ["Crimson Copper"]
 }
 
+# In the bag, it's outlined in the colour its card had.
+expect {
+	advice = |memory| {
+		{ memory: after, .. } = look(memory, forgemark_material_text)
+		screen = screen_from(forgemark_material_text)
+		looked = Judge.screen(after, { ..screen, lines: screen.lines.keep_if(|line| line.top > 2780) }, { profile: test_profile, trip: "", look: Look.defaults })
+		bag_outlines(looked).map(|{ color, .. }| color)
+	}
+	[with_yellow_wand("20% increased Mana Regeneration Rate"), with_yellow_wand("+5 to Accuracy")].map(advice) == [[0x78b4ff], [0x14f0f0]]
+}
+
 # What's worn may have changed, so it isn't suggested.
 expect {
 	changed = with_yellow_wand("20% increased Mana Regeneration Rate")
 	judged = look({ ..changed, pictures: changed.pictures.map(|entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }) }, forgemark_material_text)
-	texts(judged).first() == Ok("Save it") and texts(judged).last() == Ok(outline_reminder)
+	texts(judged).first() == Ok("Stash") and texts(judged).last() == Ok(outline_reminder)
 }
 
 # Picking a modifier changes nothing that's remembered. The item scores the same as in its ordinary

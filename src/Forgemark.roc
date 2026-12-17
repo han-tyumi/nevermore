@@ -54,7 +54,7 @@ Forgemark := [].{
 					Swaps => "two good stats and one to lose"
 				}
 				limit = highest_item_level.map_ok(|highest_level| ", up to item level ${highest_level.to_str()}").ok_or("")
-				{ target: Err(NoneFits), action: "Save it", reason: "${purpose(effect)} Keep it for a yellow ${goes_on} with ${wanted}${limit}." }
+				{ target: Err(NoneFits), action: "Stash", reason: "${purpose(effect)} Keep it for a yellow ${goes_on} with ${wanted}${limit}." }
 			}
 		}
 	}
@@ -208,17 +208,17 @@ expect [
 	test_item("${wand.text.replace_first("Item Class: ", "")}\nCorrupted"),
 	test_item("${wand.text.replace_first("Item Class: ", "")}\nItem Level: 36"),
 	test_item(wand.text.replace_first("Item Class: Wands", "Bows")),
-].all(|item| Forgemark.advise(upgrading("weapon or quiver"), { worn: [item], level: 9 }, test_profile).action == "Save it")
+].all(|item| Forgemark.advise(upgrading("weapon or quiver"), { worn: [item], level: 9 }, test_profile).action == "Stash")
 expect Forgemark.advise(upgrading("weapon or quiver"), { worn: [], level: 9 }, test_profile).reason == "It raises one modifier a tier when you reforge the item. Keep it for a yellow weapon or quiver with a stat this build wants, up to item level 35."
 
 # Past its limit, there's little left to keep it for.
-expect [36, Verdict.unknown_level].map(|level| Forgemark.advise(upgrading("jewel"), { worn: [], level }, test_profile).action) == ["Your call", "Save it"]
+expect [36, Verdict.unknown_level].map(|level| Forgemark.advise(upgrading("jewel"), { worn: [], level }, test_profile).action) == ["Your call", "Stash"]
 
 swapping : Forgemark.Material
 swapping = { effect: Swaps, goes_on: "weapon or quiver", highest_item_level: Err(AnyLevel) }
 
 expect advice_for(swapping, [wand], { level: 40 }) == "Use it Doom Song: Mark its Gain 6 Life per Enemy Killed, which this build has no use for"
-expect advice_for(swapping, [test_item("Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n20% increased Spell Damage\n+5 to Strength")], { level: 40 }).starts_with("Save it")
+expect advice_for(swapping, [test_item("Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n20% increased Spell Damage\n+5 to Strength")], { level: 40 }).starts_with("Stash")
 
 picked : [Upgrades, Swaps, Unknown], List(Str), Dec -> { action : Str, reason : Str }
 picked = |effect, choices, worn_score| Forgemark.pick({ effect, choices, worn_score }, wand, test_profile)
