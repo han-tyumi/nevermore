@@ -481,7 +481,7 @@ expect texts(look(after_wand, linen_belt_text)) == [
 	"Wear",
 	"Linen Belt",
 	"It's better than what you're wearing.",
-	"31% Increased Mana Recovery from Flasks",
+	"31% increased Mana Recovery from Flasks",
 	"Score 3.1, yours 0",
 	outline_reminder,
 ]
@@ -770,7 +770,7 @@ expect texts(look({ ..after_orb, worn: [copied_belt].keep_oks(Item.parse) }, lin
 	"Upgrade",
 	"Linen Belt",
 	"One more good stat would beat yours.",
-	"31% Increased Mana Recovery from Flasks",
+	"31% increased Mana Recovery from Flasks",
 	"Score 3.1, yours 4",
 	"Use a Transmutation. You last had 1.",
 ]

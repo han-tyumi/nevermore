@@ -94,7 +94,7 @@ Verdict := {
 			reason,
 			score: item_score,
 			worn_score,
-			good_stats: good_stats.map(|stat| stat.pattern.replace_first("#", stat.value.to_str().drop_suffix(".0"))),
+			good_stats: good_stats.map(|stat| shown_stat(stat, profile)),
 			orb_tip: Verdict.no_orb_tip,
 		}
 	}
@@ -169,6 +169,13 @@ Verdict := {
 
 is_good : Str, Verdict.Profile -> Bool
 is_good = |pattern, profile| weight_of(pattern, profile) > 0
+
+## The stat as the build spells it, because a word read off the screen can be wrong.
+shown_stat : { pattern : Str, value : Dec }, Verdict.Profile -> Str
+shown_stat = |{ pattern, value }, profile| {
+	spelled = profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.stat).ok_or(pattern)
+	spelled.replace_first("#", value.to_str().drop_suffix(".0"))
+}
 
 weight_of : Str, Verdict.Profile -> Dec
 weight_of = |pattern, profile|
@@ -362,6 +369,7 @@ verdict_for = |text|
 
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").action == "Wear"
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% Increased Spell Damage").action == "Wear"
+expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% Increased {ell Damage").good_stats == ["20% increased Spell Damage"]
 expect verdict_for("Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified").action == "Identify"
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: Level 20, 30 Int\n--------\n20% increased Spell Damage").action == "Stash"
 expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArmour: 20").action == "Disenchant"
