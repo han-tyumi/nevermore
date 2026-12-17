@@ -265,6 +265,17 @@ expect {
 	read_back(with_options) == Ok(with_options) and older != text and Recording.from_text(older) == Ok(recorded)
 }
 
+# A card is judged again with the game's options it had.
+expect {
+	wand = "Item Class: Wands\nRarity: Rare\nFoe Song\nBone Wand\n--------\nSockets: S\n--------\n15% increased Mana Regeneration Rate\n20% increased Mana Recovery from Flasks"
+	weights = ["#% increased Mana Regeneration Rate", "#% increased Mana Recovery from Flasks", "Gain #% of Damage as Extra Fire Damage"].map(|stat| "{ \"stat\": \"${stat}\", \"weight\": 1 }")
+	build = "{ \"nevermore\": { \"slots\": [{ \"class\": \"Wands\", \"needs_energy_shield\": false }], \"granted_skills\": [], \"energy_shield_weight\": 0, \"weights\": [${Str.join_with(weights, ", ")}] } }"
+	memory = { ..new_memory, worn: [wand].keep_oks(Item.parse), in_stash: { ..new_memory.in_stash, runes: ["Lesser Desert Rune"], has_seen_runes: True } }
+	press = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), state: Memory.to_saved(memory), builds: [{ path: "one.build", character: Ok("Ann"), text: Ok(build) }] }
+	suggests = |options| Recording.judge_again({ ..press, options }, press.reading).lines.contains(Cards.show_sockets)
+	[suggests(["always_show_sockets=false"]), suggests([])] == [True, False]
+}
+
 # The file ends early, or is another one.
 expect Recording.from_text(Recording.to_text(recorded).drop_suffix("}")) == Err(NotARecording)
 expect Recording.from_text(linen_belt_text) == Err(NotARecording)
