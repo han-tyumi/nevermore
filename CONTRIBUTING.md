@@ -36,7 +36,10 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   so its tests sit beside it as `expect`s.
   - `Tooltip` finds the item in the text on screen, and `Item` reads that or copied text.
   - `Sight` makes sense of what was read from the screen, whatever was there before.
-  - `Judge` decides what to say and what to remember, and `Cards` words it.
+  - `Memory` holds everything that's remembered, brings it up to date after a press, and reads and
+    writes the file it's saved in.
+  - `Judge` decides what a press is about, and which card and outlines to show for it. `Cards` words
+    it.
   - `Verdict` scores an item and decides what to do with it.
   - `Upgrade` decides which gear to use orbs on.
   - `Forgemark` decides which item and modifier to reforge.

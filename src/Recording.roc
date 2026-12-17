@@ -4,6 +4,7 @@ import Cards
 import Item
 import Judge
 import Look
+import Memory
 import Ready
 import Settings
 import Sight
@@ -49,7 +50,7 @@ Recording := [].{
 	judge_again = |{ subject, state, level, area, trip, builds, settings, .. }, reading| {
 		look = Settings.read(settings).map_ok(|chosen| chosen.look).ok_or(Look.defaults)
 		build = Build.profile_of(builds).map_ok(|picked| picked.profile)
-		Judge.press({ ..Judge.from_saved(state), level, area }, reading, { subject, build, trip, look }).card
+		Judge.press({ ..Memory.from_saved(state), level, area }, reading, { subject, build, trip, look }).card
 	}
 
 	## Says how the card that was shown differs from this one, or nothing if it doesn't.
@@ -169,8 +170,8 @@ belt_screen = {
 	Showed(screen.ok_or(Sight.unreadable))
 }
 
-new_memory : Judge.Memory
-new_memory = Judge.from_saved("")
+new_memory : Memory
+new_memory = Memory.from_saved("")
 
 ## A look at a belt, while remembering another one.
 recorded_with : { worn_belt : Str, build : Try(Str, [NotFound]), settings : Str } -> Recording.Press
@@ -178,7 +179,7 @@ recorded_with = |{ worn_belt, build, settings }| {
 	unshown = {
 		subject: InFocus,
 		reading: belt_screen,
-		state: Judge.to_saved({ ..new_memory, worn: [worn_belt].keep_oks(Item.parse) }),
+		state: Memory.to_saved({ ..new_memory, worn: [worn_belt].keep_oks(Item.parse) }),
 		level: 8,
 		area: Err(Unsure),
 		trip: "2026/12/15 21:06:10 30892781 2caa05ff [DEBUG",

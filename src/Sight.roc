@@ -10,7 +10,7 @@ Sight := [].{
 
 	## Everything read from the screen for one press. The gear, bag and stash are empty if they
 	## weren't showing. The stash is each of its slots in turn, as `Stash` compares them. If the
-	## currency tab is open, the numbers on `Judge.orb_places` come after them.
+	## currency tab is open, the numbers on `Memory.orb_places` come after them.
 	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Bag.Seen, stash : List(Bag.Picture) }
 
 	## What's read from a screen that has no text, or can't be read.

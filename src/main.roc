@@ -11,6 +11,7 @@ import Gear
 import Judge
 import Level
 import Look
+import Memory
 import Panel
 import Ready
 import Recording
@@ -107,7 +108,7 @@ expect {
 }
 
 ## The first reading is from the last press, which can turn out to be the first of a double one.
-Running : { memory : Judge.Memory, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable), first_reading : Try(Seen, [NotRead]) }
+Running : { memory : Memory, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable), first_reading : Try(Seen, [NotRead]) }
 
 ## What a press read from the screen, and when it started and finished.
 Seen : { screen : Sight.Screen, started : U64, read_at : U64 }
@@ -262,7 +263,7 @@ replay_recording! = |path, { save_to }|
 		Ok(recording) => {
 			reading = match recording.reading {
 				Copied(_) => recording.reading
-				Showed(recorded_screen) => Showed(read_again!(path, recorded_screen, { memory: Judge.from_saved(recording.state) }))
+				Showed(recorded_screen) => Showed(read_again!(path, recorded_screen, { memory: Memory.from_saved(recording.state) }))
 			}
 			is_saved = match reading {
 				Copied(_) => True
@@ -278,7 +279,7 @@ replay_recording! = |path, { save_to }|
 	}
 
 ## Reads the picture beside a recording, or makes do with what was read from it before.
-read_again! : Str, Sight.Screen, { memory : Judge.Memory } => Sight.Screen
+read_again! : Str, Sight.Screen, { memory : Memory } => Sight.Screen
 read_again! = |path, recorded_screen, { memory }|
 	match Overlay.read_picture!("${path.drop_suffix(".json")}.png") {
 		Err(Unreadable) => {
@@ -330,8 +331,8 @@ file_name = |path| {
 expect file_name("C:\\Pictures\\one.two.png") == "one.two"
 expect file_name("shots/one") == "one"
 
-load_memory! : {} => Judge.Memory
-load_memory! = |{}| Judge.from_saved(Overlay.load!({ app_name: app_name }))
+load_memory! : {} => Memory
+load_memory! = |{}| Memory.from_saved(Overlay.load!({ app_name: app_name }))
 
 update! : Running, Settings.Action => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 update! = |running, shortcut|
@@ -371,7 +372,7 @@ use_screen! = |running, subject| {
 	}
 }
 
-read_game! : Judge.Memory => Try(Seen, [NotInFront])
+read_game! : Memory => Try(Seen, [NotInFront])
 read_game! = |memory| {
 	started = Overlay.milliseconds!({})
 	screen = match Overlay.read_screen!(game_title) {
@@ -405,7 +406,7 @@ judge_press! = |running, reading, { subject, started, read_at }| {
 	}
 	judged = Judge.press({ ..memory, level, area }, reading, { subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
 	if judged.memory != memory {
-		match Overlay.save!({ app_name: app_name, text: Judge.to_saved(judged.memory) }) {
+		match Overlay.save!({ app_name: app_name, text: Memory.to_saved(judged.memory) }) {
 			Ok({}) => {}
 			Err(NotWritten) => Overlay.log!("What I remember couldn't be saved")
 		}
@@ -418,7 +419,7 @@ judge_press! = |running, reading, { subject, started, read_at }| {
 		recording = {
 			subject,
 			reading,
-			state: Judge.to_saved(memory),
+			state: Memory.to_saved(memory),
 			level,
 			area,
 			trip,
@@ -544,7 +545,7 @@ use_copy! = |running, { puts_on }| {
 }
 
 ## Looks again at what the first read can miss, and at the gear, bag and stash if they're showing.
-look_closer! : { width : U32, lines : List(Overlay.ScreenLine) }, Judge.Memory => Sight.Screen
+look_closer! : { width : U32, lines : List(Overlay.ScreenLine) }, Memory => Sight.Screen
 look_closer! = |read, memory| {
 	width = read.width
 	panel_side = Panel.side(width)
@@ -565,7 +566,7 @@ look_closer! = |read, memory| {
 			$stash = $stash.append(picture.concat(number))
 		}
 		if !(Stash.count_orbs($stash).is_empty()) {
-			for place in Judge.orb_places(memory) {
+			for place in Memory.orb_places(memory) {
 				$stash = $stash.append(Overlay.colors_in!(Digits.area(Bag.frame(place, panel_side)), Digits.grid))
 			}
 		}
