@@ -138,6 +138,8 @@ pub fn showIcon(allocator: std.mem.Allocator, tooltip: []const u8) !void {
 
 /// Takes everything off the screen at once, so it can't cover what's being read.
 pub fn hide() void {
+    if (win32.IsWindowVisible(handle) == 0) return;
+
     shows_sign = false;
     card_holder = null;
     _ = win32.KillTimer(handle, hide_timer);
