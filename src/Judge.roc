@@ -759,13 +759,13 @@ expect {
 	framed_menu = { ..menu, slots: [{ slot: "weapon", picture: List.repeat(0x2e5460, 8) }] }
 	next_step = |memory| texts(ask_status(memory, Sight.unreadable)).get(1)
 
-	# With the stash open, the orb's tooltip isn't below the wand's.
+	# With the stash open, the orb's tooltip isn't below the wand's, and the card is the same.
 	orb_rows = ["REGAL ORB", "UPGRADES A MAGIC ITEM TO A RARE ITEM, ADDING 1", "MODIFIER"]
 	orb_beside = { ..framed_menu, lines: framed_menu.lines.map(|line| if (orb_rows.contains(line.text)) { ..line, left: 600, right: 1200 } else line) }
 	next_step(before) == Ok("Use an Augmentation on your wand, then look at it again. You last had 1.")
 		and [InFocus, Status].all(|subject| next_step(Judge.screen(before, framed_menu, { subject, profile: test_profile, trip: "", look: Look.defaults }).memory) != next_step(before))
 		and !(texts(ask_status(before, framed_menu)).any(|text| text.contains("Augmentation")))
-		and texts(Judge.screen(before, orb_beside, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })).take_first(2) == ["Remembered as worn", "Apprentice's Bone Wand of Excitement"]
+		and texts(Judge.screen(before, orb_beside, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })) == ["Use it", "Regal Orb on Apprentice's Bone Wand of Excitement", "Both stats are good, and it adds a third."]
 }
 
 expect texts(wear(new_memory, copied_belt)).first() == Ok("Remembered as worn")

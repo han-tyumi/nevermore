@@ -132,17 +132,22 @@ Tooltip := [].{
 		if (found.is_empty()) lines else lines.drop_if(is_replaced).concat(found)
 	}
 
-	## The orb picked in the crafting menu, and the game's reason if it can't be used.
+	## The orb picked in the crafting menu, and the game's reason if it can't be used. Its tooltip is under
+	## the item's, or to the left of it when another window is open.
 	picked_orb : List(Line) -> Try({ name : Str, refusal : Str }, [NotCrafting])
 	picked_orb = |lines| {
 		rows = join_rows(lines)
 		target = rows.find_first(|row| row.text.starts_with("CRAFTING TARGET")) ? |_| NotCrafting
-		below = rows.keep_if(|row| row.top > target.bottom and row.top < target.bottom + 400 and row.left < target.right and row.right > target.left)
-		name_row = below.first() ? |_| NotCrafting
+		name_row = rows.find_first(|row| row.top > target.bottom and row.top < target.bottom + 150 and is_currency_name(row.color)) ? |_| NotCrafting
+		below = rows.keep_if(|row| row.top > name_row.bottom and row.top < name_row.bottom + 350 and row.left < name_row.right and row.right > name_row.left)
 		refusal = below.find_first(|row| rarity_of(row.color) == "Unique").map_ok(|row| row.text).ok_or("")
 		Ok({ name: tidy(name_row.text), refusal })
 	}
 }
+
+## Whether something is named in the colour the game has for orbs and other currency.
+is_currency_name : U32 -> Bool
+is_currency_name = |color| [(color // 0x10000, 172), (color // 0x100 % 0x100, 160), (color % 0x100, 130)].all(|(part, expected)| apart(part, expected) < 10)
 
 text_margin : U32
 text_margin = 120
@@ -361,7 +366,8 @@ tooltip_at = |class_row, rows| {
 	var $bottom = class_row.bottom
 	var $is_worn = False
 	var $next_row = []
-	inside = rows.keep_if(|lower| lower.top > class_row.top + 16 and is_inside(lower))
+	below_class = rows.keep_if(|lower| lower.top > class_row.top + 16 and is_inside(lower))
+	inside = below_class.drop_if(|row| is_price_of_worn(row, below_class))
 	longest_gap = if (rows.any(is_picking_title)) 400 else 110
 	for row in inside {
 		$is_worn = $is_worn or row.text.starts_with("EQUIPPED")
@@ -398,10 +404,14 @@ tooltip_at = |class_row, rows| {
 ## Whether a row starts what the item can be turned into: a price, or what's left of it. A price is
 ## the number right above the button that pays it.
 is_worth : Tooltip.Line, List(Tooltip.Line) -> Bool
-is_worth = |row, inside| {
-	next = inside.find_first(|lower| lower.top > row.bottom)
-	row.text.ends_with("S FOR:") or (is_number(row.text) and next.map_ok(|lower| is_button_hint(lower.text)).ok_or(False))
-}
+is_worth = |row, inside| row.text.ends_with("S FOR:") or (is_number(row.text) and next_below(row, inside).map_ok(|lower| is_button_hint(lower.text)).ok_or(False))
+
+## Beside a seller, what's worn shows what they'd pay for it.
+is_price_of_worn : Tooltip.Line, List(Tooltip.Line) -> Bool
+is_price_of_worn = |row, inside| is_number(row.text) and next_below(row, inside).map_ok(|lower| lower.text.starts_with("EQUIPPED")).ok_or(False)
+
+next_below : Tooltip.Line, List(Tooltip.Line) -> Try(Tooltip.Line, [NotFound])
+next_below = |row, others| others.find_first(|lower| lower.top > row.bottom)
 
 is_attribute : Str -> Bool
 is_attribute = |word| ["STR", "DEX", "INT", "STRENGTH", "DEXTERITY", "INTELLIGENCE"].contains(word.drop_suffix(",").with_ascii_uppercased())
@@ -784,6 +794,33 @@ expect read_test(skill_gem) == Ok("Item Class: Skill Gems\nRarity: Gem\nSkeletal
 expect read_test(crafting) == Ok("Item Class: Wands\nRarity: Magic\nApprentice's Bone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n21% More Spell Damage")
 expect Tooltip.picked_orb(crafting.split_on("\n").keep_oks(test_line)) == Ok({ name: "Orb of Augmentation", refusal: "Item has no space for more Mods." })
 expect Tooltip.picked_orb(regal.split_on("\n").keep_oks(test_line)) == Err(NotCrafting)
+
+# With the stash open, only the menu's buttons are right under the item. One of them is red too.
+expect {
+	beside_stash =
+		\\4109|1965|4213|2004|164|164|164|BELT
+		\\3970|2306|4350|2341|223|198|129|CRAFTING TARGET
+		\\1575|2354|1709|2400|228|206|151|5 / 500
+		\\2071|2402|2776|2449|172|160|130|ORB OF TRANSMUTATION
+		\\3468|2452|3726|2494|242|231|174|USABLE ON
+		\\4096|2459|4121|2482|208|184|120|RI
+		\\1784|2514|3062|2556|162|162|242|UPGRADES A NORMAL ITEM TO A MAGIC ITEM WITH 1
+		\\2313|2588|2542|2622|163|163|243|MODIFIER
+		\\4062|2640|4262|2681|231|80|30|B Cancel
+		\\2064|2666|2786|2726|212|92|92|Target is not Normal Rarity.
+	Tooltip.picked_orb(test_lines(beside_stash)) == Ok({ name: "Orb of Transmutation", refusal: "Target is not Normal Rarity." })
+}
+
+expect {
+	worn_beside_seller =
+		\\3614|344|4980|392|120|149|243|DENSE MEDIUM MANA FLASK OF THE CONSTANT
+		\\4231|457|4362|497|163|163|163|FLASK
+		\\3910|523|4673|568|162|162|241|41% INCREASED RECOVERY RATE
+		\\4329|660|4374|694|202|174|88|21
+		\\4196|772|4394|814|223|198|128|EQUIPPED
+	read = Tooltip.read(test_lines(worn_beside_seller))
+	read.worn == Ok("Item Class: Mana Flasks\nRarity: Magic\nDense Medium Mana Flask of the Constant\n--------\n41% Increased Recovery Rate") and read.pointed_at == read.worn
+}
 expect read_test(robe_with_ranges) == Ok("Item Class: Body Armours\nRarity: Magic\nThorny Feathered Robe\n--------\nEnergy Shield: 35\nRequires: Level 5, 11 Int\n1(1-2) to 3(3-4) Physical Thorns Damage")
 expect read_test(wand_with_ranges) == Err(ShowsRanges)
 

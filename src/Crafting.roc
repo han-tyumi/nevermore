@@ -75,12 +75,12 @@ framed_place = |colors| {
 }
 
 ## The frame and its glow are far greener than they're red, even averaged with what's beside them. The
-## blue behind an item in the bag isn't.
+## blue behind an item in the bag isn't, and neither are the orbs in the menu.
 is_frame : U32 -> Bool
 is_frame = |color| {
 	red = color // 0x10000
 	green = color // 0x100 % 0x100
-	green > red + 15 and color % 0x100 > green
+	green > red + 25 and color % 0x100 > green
 }
 
 ## The sides of the gloves and the weapon, where only the gloves were framed, and the lines in a bag where
@@ -124,6 +124,26 @@ expect {
 	[0, 1, 2].map(|cell| target_of(plain_side, plain_side, covered(cell))) == [Unseen, Unseen, InBag({ column: 3, row: 0, columns: 1, rows: 2 })]
 }
 expect target_of(List.repeat(0x2c4a33, 8), plain_side, plain_lines) == Unseen
+
+# The lines around a framed belt, with the menu over some of the others.
+expect {
+	covered_lines = [
+		[0x0d0a06, 0x090703, 0x110f13, 0x0a0a0a, 0x000000],
+		[0x010100, 0x010100, 0x060507, 0x0b0a0a, 0x0a0a0a],
+		[0x030000, 0x030000, 0x080606, 0x131110, 0x0e0c0c],
+		[0x120e0b, 0x070503, 0x090606, 0x292622, 0x242f44],
+		[0x030000, 0x21202f, 0x0a0706, 0x2f2c25, 0x1d2d46],
+		[0x010100, 0x1e1d2b, 0x130f0d, 0x2d221b, 0x1b140f],
+		[0x030205, 0x181722, 0x171412, 0x1e1914, 0x271b13],
+		[0x201f2b, 0x212031, 0x0f0d0e, 0x161513, 0x161512],
+		[0x111019, 0x242336, 0x0b1013, 0x194f69, 0x090f13],
+		[0x010100, 0x1d1c2a, 0x070d0e, 0x302a2b, 0x0f1313],
+		[0x010000, 0x121119, 0x070c0d, 0x1b5a77, 0x0d111c],
+		[0x010000, 0x010000, 0x060502, 0x2b272c, 0x383331],
+		[0x010100, 0x010000, 0x050402, 0x0a0811, 0x0a0811],
+	]
+	target_of(plain_side, plain_side, covered_lines.join_map(|line| line)) == InBag({ column: 8, row: 3, columns: 2, rows: 1 })
+}
 
 # A recording from before the frame was looked for has no colours.
 expect Crafting.target({ sides: [], lines_in_bag: [] }) == Unseen
