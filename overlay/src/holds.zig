@@ -1,8 +1,8 @@
 //! Tells a new press of a shortcut from one that's still held, and the second press of a double one
 //! from both.
 //!
-//! Some controllers send a held button as a string of presses, about 295 milliseconds down and 15 to
-//! 32 up, for as long as it's held.
+//! Some controllers send a held button as a string of presses, about 48 or 295 milliseconds down,
+//! depending on their settings, and 13 to 32 up, for as long as it's held.
 const std = @import("std");
 
 pub const Shortcut = struct { modifiers: u32, key: u32 };
@@ -18,7 +18,7 @@ const shortest_break_milliseconds = 70;
 const longest_double_milliseconds = 600;
 
 /// With longer between two checks, a key could have been down and up again unseen.
-const longest_unseen_milliseconds = 50;
+const longest_unseen_milliseconds = 40;
 
 pub const Hold = struct {
     shortcut: Shortcut,
@@ -175,11 +175,20 @@ const Outcome = struct {
 
 /// What a controller sends for a button held this long, with the gaps going from 15 to 32.
 fn heldButton(comptime milliseconds: u64) []const Press {
+    return sentAs(295, milliseconds);
+}
+
+/// The same from one that's set to send short presses.
+fn heldShortButton(comptime milliseconds: u64) []const Press {
+    return sentAs(48, milliseconds);
+}
+
+fn sentAs(comptime press_milliseconds: u64, comptime milliseconds: u64) []const Press {
     return comptime sent: {
         var presses: []const Press = &.{};
         var down: u64 = 0;
-        while (down < milliseconds) : (down += 295 + 15 + presses.len * 5 % 18) {
-            presses = presses ++ .{Press{ .down = down, .up = down + 295 }};
+        while (down < milliseconds) : (down += press_milliseconds + 15 + presses.len * 5 % 18) {
+            presses = presses ++ .{Press{ .down = down, .up = down + press_milliseconds }};
         }
         break :sent presses;
     };
@@ -266,6 +275,19 @@ test "a held button is never pressed twice, however long it's held" {
     }
 }
 
+test "a held button that sends short presses is never pressed twice" {
+    inline for (.{ 1, 130, 311, 650, 1300, 3000 }) |held_for| {
+        for (0..12) |step| try expectCards(&.{.single}, heldShortButton(held_for), 100 + step * 100);
+    }
+}
+
+test "two clicks that a controller sends as short presses are a double one" {
+    const first = [_]Press{ .{ .down = 0, .up = 48 }, .{ .down = 63, .up = 111 }, .{ .down = 132, .up = 181 } };
+    const second = [_]Press{ .{ .down = 357, .up = 405 }, .{ .down = 420, .up = 468 }, .{ .down = 490, .up = 535 } };
+    try expectCards(&.{.double}, &(first ++ second), 700);
+    try expectCards(&.{ .single, .double }, &(first ++ second), 100);
+}
+
 test "two clicks that a controller stretches are a hold, unless there's a clear break between them" {
     const first: Press = .{ .down = 0, .up = 295 };
     try expectCards(&.{.single}, &.{ first, .{ .down = 327, .up = 622 } }, 700);
@@ -295,5 +317,14 @@ test "a key that wasn't watched for a while may have been held" {
     double.check(40, false);
     double.check(300, false);
     double.check(312, true);
+    try std.testing.expect(!double.has_second.raw);
+
+    // A short press fits between these checks.
+    double = .of(look, 0);
+    double.check(60, false);
+    double.check(72, false);
+    double.check(121, false);
+    double.check(133, false);
+    double.check(141, true);
     try std.testing.expect(!double.has_second.raw);
 }
