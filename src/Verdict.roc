@@ -192,9 +192,25 @@ shown_stat = |{ pattern, value }, profile| {
 	spelled.replace_first("#", value.to_str().drop_suffix(".0"))
 }
 
+## A stat that does two things at once is worth as much as both, unless it has a weight of its own.
 weight_of : Str, Verdict.Profile -> Dec
-weight_of = |pattern, profile|
-	profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.weight).ok_or(0)
+weight_of = |pattern, profile| {
+	own_weight = |stat| profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, stat)).map_ok(|entry| entry.weight)
+	own_weight(pattern).ok_or(halves_of(pattern).map(|half| own_weight(half).ok_or(0)).sum())
+}
+
+## Splits "#% increased Attack and Cast Speed" into "#% increased Attack Speed" and "#% increased Cast
+## Speed". Resistances keep their "s", which `Item.is_same_stat` allows for.
+halves_of : Str -> List(Str)
+halves_of = |pattern|
+	match pattern.split_first(" and ") {
+		Ok({ before, after }) => {
+			start = before.split_last(" ").map_ok(|parts| parts.before).ok_or("")
+			end = after.split_first(" ").map_ok(|parts| parts.after).ok_or("")
+			["${before} ${end}".trim(), "${start} ${after}".trim()]
+		}
+		Err(_) => []
+	}
 
 choose : { item : Item, item_score : Dec, worn_score : Dec, profile : Verdict.Profile, player : Verdict.Player } -> { action : Str, reason : Str }
 choose = |{ item, item_score, worn_score, profile, player }|
@@ -389,6 +405,20 @@ expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% i
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% Increased Spell Damage").action == "Wear"
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% Increased {ell Damage").good_stats == ["20% increased Spell Damage"]
 expect verdict_for("Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified").action == "Identify"
+
+expect halves_of("#% increased Life and Mana Recovery from Flasks") == ["#% increased Life Recovery from Flasks", "#% increased Mana Recovery from Flasks"]
+expect halves_of("+# to Strength and Dexterity") == ["+# to Strength", "+# to Dexterity"]
+
+# A ring can have two resistances in one stat. A weight for the whole stat comes before those for its
+# halves.
+expect {
+	ring = Item.parse("Item Class: Rings\nRarity: Normal\nTwo-Stone Ring\n--------\n+12% to Fire and Cold Resistances")
+	score_with = |weights| ring.map_ok(|item| Verdict.score(item, { ..test_profile, weights }))
+	fire = { stat: "+#% to Fire Resistance", weight: 1 }
+	cold = { stat: "+#% to Cold Resistance", weight: 0.5 }
+	both = { stat: "+#% to Fire and Cold Resistances", weight: 2 }
+	[score_with([fire]), score_with([fire, cold]), score_with([fire, cold, both])] == [Ok(12), Ok(18), Ok(24)]
+}
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: Level 20, 30 Int\n--------\n20% increased Spell Damage").action == "Stash"
 expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArmour: 20").action == "Disenchant"
 expect verdict_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nSockets: S").action == "Stash"
