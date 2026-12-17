@@ -74,17 +74,26 @@ Tooltip := [].{
 		}
 	}
 
-	## The random item being pointed at, if that's for sale. Its class is in the name, next to which kind of
-	## armour it is.
-	random_item : List(Line) -> Try({ name : Str, class : Try(Str, [UnknownKind]) }, [NotRandom])
-	random_item = |lines|
-		match lines.find_first(|line| line.text.with_ascii_uppercased().starts_with("RANDOM ")) {
-			Ok(line) if Tooltip.price(lines) != NotForSale => {
-				letters = line.text.with_ascii_uppercased().to_utf8().map(|byte| if (is_letter(byte)) byte else ' ') |> Str.from_utf8_lossy
-				Ok({ name: tidy(line.text), class: Kind.find_shown(|shown| " ${letters} ".contains(" ${shown} ")).map_err(|_| UnknownKind) })
-			}
-			_ => Err(NotRandom)
+	## A random item for sale. Armour and shields don't say how good their defences are, but do say which
+	## ones they have.
+	Random : { name : Str, class : Try(Str, [UnknownKind]), defences : List(Str) }
+
+	## The random item being pointed at, if that's for sale. Its name can be read with a space too many.
+	random_item : List(Line) -> Try(Random, [NotRandom])
+	random_item = |lines| {
+		without_spaces = |text| text.with_ascii_uppercased().replace_each(" ", "")
+		title = lines.find_first(|line| without_spaces(line.text).starts_with("RANDOM")) ? |_| NotRandom
+		kind = without_spaces(title.text).drop_prefix("RANDOM")
+		defences = ["ARMOUR", "EVASION RATING", "ENERGY SHIELD"].keep_if(|defence| lines.any(|line| line.text.with_ascii_uppercased().starts_with("${defence}:") and line.top > title.top and is_below(line, title)))
+		class = match (kind, defences) {
+			("SHIELD", ["ARMOUR"]) => Ok("Tower Shields")
+			("SHIELD", ["ARMOUR", "EVASION RATING"]) => Ok("Targes")
+			("SHIELD", ["ARMOUR", "ENERGY SHIELD"]) => Ok("Crest Shields")
+			_ => Kind.find_shown(|shown| without_spaces(shown) == kind).map_err(|_| UnknownKind)
 		}
+		is_random = Tooltip.price(lines) != NotForSale and (class.is_ok() or Window.sells_random(lines))
+		if (is_random) Ok({ name: class.map_ok(|known| "Random ${if (kind == "SHIELD") "Shield" else tidy(Kind.called(known))}").ok_or(tidy(title.text)), class, defences }) else Err(NotRandom)
+	}
 
 	## Where text is missing from the tooltips, and worth reading again.
 	unclear_areas : List(Line) -> List(Area)
@@ -404,6 +413,10 @@ is_unmet_red = |color| color // 0x10000 > 200 and color // 0x100 % 0x100 < 30 an
 
 is_number : Str -> Bool
 is_number = |text| text.to_utf8().all(|byte| is_digit(byte) or byte == ',')
+
+## Whether a line is centred under another one, which the rest of a tooltip is.
+is_below : Tooltip.Line, Tooltip.Line -> Bool
+is_below = |line, title| apart(center_of(line), center_of(title)) <= 30
 
 is_digit : U8 -> Bool
 is_digit = |byte| byte >= '0' and byte <= '9'
@@ -917,7 +930,33 @@ random_tooltip = |name| [
 	{ text: "Y Buy Item", left: 1547, top: 1080, right: 1856, bottom: 1136, color: 0xdfd33f },
 ]
 
-expect ["RANDOM SCEPTRE", "RANDOM CROSSBOW", "RANDOM BODY ARMOUR (INT)", "RANDOM HAT"].map(|name| Tooltip.random_item(random_tooltip(name)).map_ok(|random| random.class)) == [Ok(Ok("Sceptres")), Ok(Ok("Crossbows")), Ok(Ok("Body Armours")), Ok(Err(UnknownKind))]
+expect ["RANDOM SCEPTRE", "RANDOM CROSSBOW", "RAN DOM BODY ARMOUR", "RANDOM HAT"].map(|name| Tooltip.random_item(random_tooltip(name)).map_ok(|random| random.class)) == [Ok(Ok("Sceptres")), Ok(Ok("Crossbows")), Ok(Ok("Body Armours")), Err(NotRandom)]
+
+# An unknown kind has to be in the window for random items, because an orb can be about random modifiers.
+expect {
+	window = { text: "OBSCURITIES", left: 917, top: 592, right: 1265, bottom: 642, color: 0xedd58f }
+	Tooltip.random_item(random_tooltip("RANDOM HAT").append(window)) == Ok({ name: "Random Hat", class: Err(UnknownKind), defences: [] })
+}
+
+# Only the defences in its own tooltip count. The "?" isn't always read.
+expect {
+	defence = |text, left| { text, left, top: 870, right: left + 413, bottom: 911, color: 0xdddad0 }
+	read = |name, defences| Tooltip.random_item(random_tooltip(name).concat(defences)).map_ok(|random| (random.name, random.class, random.defences))
+	energy_shield = defence("ENERGY SHIELD: ?", 1478)
+	[
+		read("RANDOM HELMET", [energy_shield, defence("ARMOUR: 20", 2600)]),
+		read("RANDOM HELMET", [defence("EVASION RATING:", 1478), energy_shield]),
+		read("RANDOM SHIELD", [defence("ARMOUR: ?", 1478)]),
+		read("RANDOM SHIELD", [defence("ARMOUR: ?", 1478), energy_shield]),
+		read("RANDOM SHIELD", [defence("ARMOUR: ?", 1478), defence("EVASION RATING: ?", 1478)]),
+	] == [
+		Ok(("Random Helmet", Ok("Helmets"), ["ENERGY SHIELD"])),
+		Ok(("Random Helmet", Ok("Helmets"), ["EVASION RATING", "ENERGY SHIELD"])),
+		Ok(("Random Shield", Ok("Tower Shields"), ["ARMOUR"])),
+		Ok(("Random Shield", Ok("Crest Shields"), ["ARMOUR", "ENERGY SHIELD"])),
+		Ok(("Random Shield", Ok("Targes"), ["ARMOUR", "EVASION RATING"])),
+	]
+}
 expect Tooltip.random_item(random_tooltip("RANDOM AMULET")).map_ok(|random| random.name) == Ok("Random Amulet") and Tooltip.price(random_tooltip("RANDOM AMULET")) == Gold(3914)
 
 # Anything else that starts this way isn't for sale.

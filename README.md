@@ -88,6 +88,8 @@ whether it's worth the gold, or look with nothing pointed at to see what's worth
 - It costs a quarter of your gold at most, because it can turn out to be no use.
 - It's only one kind at a time. Weapons and armour come before jewellery, which costs far more, and then
   the slot with the fewest good stats.
+- With a build that wants energy shield, armour has to have only that. The others need Strength or
+  Dexterity.
 - It's never a kind that has to come with a certain skill, because a random one can have any.
 
 When an item's card says to use an orb, only the orb's stack is outlined, so it stands out. The card

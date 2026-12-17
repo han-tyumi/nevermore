@@ -32,7 +32,7 @@ Sight := [].{
 		gold : Str,
 
 		## The random item that's pointed at, which is for sale without showing its stats.
-		random_item : Try({ name : Str, class : Try(Str, [UnknownKind]) }, [NotRandom]),
+		random_item : Try(Tooltip.Random, [NotRandom]),
 		orb_in_use : Try({ name : Str, refusal : Str }, [NotCrafting]),
 
 		## What the open window is for, as `Window` says it.

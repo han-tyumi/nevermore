@@ -93,7 +93,7 @@ Judge := [].{
 }
 
 ## What the card is about, out of everything on screen.
-topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom({ name : Str, class : Try(Str, [UnknownKind]) }), RandomItems, OpenWindow, StashTab, WhatToDo]
+topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom(Tooltip.Random), RandomItems, OpenWindow, StashTab, WhatToDo]
 topic = |subject, { pointed_at, random_item, sells_random, purpose, is_gear_shown, is_stash_open, .. }|
 	match random_item {
 		Ok(random) if subject == InFocus => PointedAtRandom(random)
@@ -187,13 +187,13 @@ window_card = |known| {
 }
 
 ## The card for the random item that's pointed at.
-random_item_card : { name : Str, class : Try(Str, [UnknownKind]) }, Known -> Overlay.Card
-random_item_card = |{ name, class }, known| {
+random_item_card : Tooltip.Random, Known -> Overlay.Card
+random_item_card = |{ name, class, defences }, known| {
 	price = match known.seen.price {
 		Gold(amount) => Ok(amount)
 		_ => Err(Unclear)
 	}
-	advice = class.map_ok(|kind| Gamble.advise(kind, price, { known: known_for_gamble(known), profile: known.profile })).ok_or({ action: "Your call", reason: "I don't know this kind of item yet." })
+	advice = class.map_ok(|kind| Gamble.advise({ class: kind, defences }, price, { known: known_for_gamble(known), profile: known.profile })).ok_or({ action: "Your call", reason: "I don't know this kind of item yet." })
 	Cards.random_item(name, advice, known.look) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 }
 
