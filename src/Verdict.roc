@@ -260,6 +260,8 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 		recycle(item, player, "This build won't reach ${unreachable(reach)}.")
 	} else if !(item.is_identified) and is_outgrown(item, profile, player.level) {
 		recycle(item, player, "This build only wants pure energy shield armour by now.")
+	} else if !(item.is_identified) and is_beaten_for_its_skill(item, worn_score, profile) {
+		recycle(item, player, "This build doesn't use its skill, and its stats are unlikely to beat yours.")
 	} else if !(item.is_identified) {
 		{ action: "Identify", reason: "It could suit this build." }
 	} else if item_score <= worn_score {
@@ -374,6 +376,15 @@ is_outgrown : Item, Verdict.Profile, U64 -> Bool
 is_outgrown = |item, profile, level| {
 	is_pure = item.energy_shield > 0 and !(item.has_armour_or_evasion)
 	Kind.is_armour(item.class) and !(is_pure) and profile.pure_energy_shield_after_level.map_ok(|last_level| level > last_level and level != Verdict.unknown_level).ok_or(False)
+}
+
+## Whether an unidentified blue item grants a skill that's worth nothing to this build, and two great
+## stats wouldn't make up for it. A yellow one has room for more, so that's always worth a look.
+is_beaten_for_its_skill : Item, Dec, Verdict.Profile -> Bool
+is_beaten_for_its_skill = |item, worn_score, profile| {
+	level_weights = profile.weights.keep_if(|entry| entry.stat.starts_with("+# to Level of ")).map(|entry| entry.weight)
+	great_stat = 2 * level_weights.fold(0, |highest, weight| if (weight > highest) weight else highest)
+	item.rarity == "Magic" and !(item.granted_skill.is_empty()) and skill_score(item, profile) == 0 and great_stat > 0 and Verdict.score(item, profile) + 2 * great_stat <= worn_score
 }
 
 ## What the level of a granted skill is worth. Without a weight, each level of a skill this build
@@ -569,6 +580,25 @@ expect {
 	sceptre.map_ok(|item| Verdict.score(item, weighted)) == Ok(60)
 }
 expect verdict_for("Item Class: Sceptres\nRarity: Magic\nRattling Sceptre\n--------\nUnidentified").action == "Identify"
+
+# A wand with another skill is only worth a scroll while its stats could still beat what's worn. Without
+# a weight for the levels of skills, there's no telling how good those can be.
+expect {
+	levels = { stat: "+# to Level of all Spell Skills", weight: 20 }
+	weights = [{ stat: "Level # Bone Blast", weight: 15 }, levels, { stat: "#% increased Spell Damage", weight: 0.5 }]
+	action_for = |{ rarity, skill, worn_score, known_weights }|
+		Item.parse("Item Class: Wands\nRarity: ${rarity}\nWand\n--------\n${skill}\nUnidentified").map_ok(|item| Verdict.decide(item, worn_score, { ..test_profile, weights: known_weights }, test_player).action).ok_or("")
+	other = { rarity: "Magic", skill: "Grants Skill: Level 3 Mana Drain", worn_score: 80, known_weights: weights }
+	wands = [
+		other,
+		{ ..other, worn_score: 79 },
+		{ ..other, rarity: "Rare" },
+		{ ..other, skill: "Grants Skill: Level 3 Bone Blast", worn_score: 125 },
+		{ ..other, skill: "Requires: Level 2" },
+		{ ..other, known_weights: weights.drop_if(|entry| entry == levels) },
+	]
+	wands.map(action_for) == ["Disenchant", "Identify", "Identify", "Identify", "Identify", "Identify"]
+}
 
 # Each orb's count is its own.
 expect Verdict.orb_names.map(|orb| Verdict.orb_names.map(|other| Verdict.count_of(Verdict.with_count(Verdict.no_orbs, orb, 3), other))) == [[3, 0, 0, 0], [0, 3, 0, 0], [0, 0, 3, 0], [0, 0, 0, 3]]
