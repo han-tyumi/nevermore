@@ -786,6 +786,13 @@ expect {
 	texts(judged) == ["Use it", "Crimson Copper on Doom Song", "Mark its 20% increased Mana Regeneration Rate. Reforging raises that a tier. An item can only be reforged once, so look again before you pick."] and judged.card.outlines == [{ area: { left: 3285, top: 524, right: 3608, bottom: 1138 }, color: 0x78b4ff }] and judged.memory.bag.checked.map(|entry| entry.item.name) == ["Crimson Copper"]
 }
 
+# On a screen of an unknown shape there's no telling where the wand is.
+expect {
+	unknown_shape = { ..Sight.unreadable, width: 7644, lines: screen_from(forgemark_material_text).lines }
+	judged = Judge.screen(with_yellow_wand("20% increased Mana Regeneration Rate"), unknown_shape, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })
+	texts(judged).first() == Ok("Use it") and judged.card.outlines == []
+}
+
 # In the bag, it's outlined in the colour its card had.
 expect {
 	advice = |memory| {

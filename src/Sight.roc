@@ -38,7 +38,7 @@ Sight := [].{
 		is_salvage_bench_near : Bool,
 		is_gear_shown : Bool,
 
-		## Where the gear slots are that nothing covers.
+		## Where the gear slots are that nothing covers, if the gear is showing.
 		gear_frames : List({ slot : Str, frame : Gear.Area }),
 
 		## The gear, without what something on screen makes look different.
@@ -59,6 +59,7 @@ Sight := [].{
 		pointed_at = item_in(tooltips.pointed_at)
 		worn = item_in(tooltips.worn)
 		purpose = Window.purpose(lines)
+		is_gear_shown = Gear.is_shown(lines, panel_side)
 
 		# Comparing an item for sale can leave just the worn one to read.
 		price = if (pointed_at == worn) NotForSale else Tooltip.price(lines)
@@ -73,8 +74,8 @@ Sight := [].{
 			purpose,
 			is_stash_open: Window.is_stash(lines),
 			is_salvage_bench_near: lines.any(is_salvage_bench),
-			is_gear_shown: Gear.is_shown(lines, panel_side),
-			gear_frames: Gear.visible_slots(panel_side, Tooltip.covered_areas(lines)).map(|{ slot, frame, .. }| { slot, frame }),
+			is_gear_shown,
+			gear_frames: if (!(is_gear_shown)) [] else Gear.visible_slots(panel_side, Tooltip.covered_areas(lines)).map(|{ slot, frame, .. }| { slot, frame }),
 
 			# Disenchanting greys the gear out, which hides what's worn.
 			gear: if (purpose == "Disenchant") [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots),
