@@ -33,6 +33,9 @@ Look := [].{
 
 		## Later on, the rest of the filter takes over.
 		last_area_level : U64,
+
+		## Whether the cards count the outlines of each colour and say what they're for.
+		color_key : Bool,
 	}
 
 	## A range of numbers the game accepts.
@@ -53,6 +56,7 @@ Look := [].{
 		yellow_size: 43,
 		blue_size: 39,
 		last_area_level: 64,
+		color_key: True,
 	}
 
 	size_limit : Limit

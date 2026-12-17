@@ -1347,10 +1347,11 @@ comptime {
     }
 }
 
-/// Element type for __AnonStruct_49ef13d5a1ba1ed5
-pub const __AnonStruct_49ef13d5a1ba1ed5 = if (@sizeOf(usize) == 4) extern struct {
+/// Element type for __AnonStruct_379322576d3388d4
+pub const __AnonStruct_379322576d3388d4 = if (@sizeOf(usize) == 4) extern struct {
     lines: RocList(__AnonStruct_96f40cad83fc03f2),
     outlines: RocListWith(__AnonStruct_19ea9cb58d6584b, false),
+    row: RocList(__AnonStruct_96f40cad83fc03f2),
     background: u32,
     border: u32,
     seconds: u32,
@@ -1359,6 +1360,7 @@ pub const __AnonStruct_49ef13d5a1ba1ed5 = if (@sizeOf(usize) == 4) extern struct
         const value = self;
         decrefListOf__AnonStruct_96f40cad83fc03f2(value.lines, roc_host);
         value.outlines.decref(roc_host);
+        decrefListOf__AnonStruct_96f40cad83fc03f2(value.row, roc_host);
     }
 
     /// Increment Roc-owned fields.
@@ -1366,10 +1368,12 @@ pub const __AnonStruct_49ef13d5a1ba1ed5 = if (@sizeOf(usize) == 4) extern struct
         const value = self;
         value.lines.incref(amount);
         value.outlines.incref(amount);
+        value.row.incref(amount);
     }
 } else extern struct {
     lines: RocList(__AnonStruct_96f40cad83fc03f2),
     outlines: RocListWith(__AnonStruct_19ea9cb58d6584b, false),
+    row: RocList(__AnonStruct_96f40cad83fc03f2),
     background: u32,
     border: u32,
     seconds: u32,
@@ -1378,6 +1382,7 @@ pub const __AnonStruct_49ef13d5a1ba1ed5 = if (@sizeOf(usize) == 4) extern struct
         const value = self;
         decrefListOf__AnonStruct_96f40cad83fc03f2(value.lines, roc_host);
         value.outlines.decref(roc_host);
+        decrefListOf__AnonStruct_96f40cad83fc03f2(value.row, roc_host);
     }
 
     /// Increment Roc-owned fields.
@@ -1385,17 +1390,18 @@ pub const __AnonStruct_49ef13d5a1ba1ed5 = if (@sizeOf(usize) == 4) extern struct
         const value = self;
         value.lines.incref(amount);
         value.outlines.incref(amount);
+        value.row.incref(amount);
     }
 };
 
 comptime {
     if (@sizeOf(usize) == 8) {
-        if (@sizeOf(__AnonStruct_49ef13d5a1ba1ed5) != 64) @compileError("__AnonStruct_49ef13d5a1ba1ed5 size mismatch");
-        if (@alignOf(__AnonStruct_49ef13d5a1ba1ed5) != 8) @compileError("__AnonStruct_49ef13d5a1ba1ed5 alignment mismatch");
+        if (@sizeOf(__AnonStruct_379322576d3388d4) != 88) @compileError("__AnonStruct_379322576d3388d4 size mismatch");
+        if (@alignOf(__AnonStruct_379322576d3388d4) != 8) @compileError("__AnonStruct_379322576d3388d4 alignment mismatch");
     }
     if (@sizeOf(usize) == 4) {
-        if (@sizeOf(__AnonStruct_49ef13d5a1ba1ed5) != 36) @compileError("__AnonStruct_49ef13d5a1ba1ed5 size mismatch");
-        if (@alignOf(__AnonStruct_49ef13d5a1ba1ed5) != 4) @compileError("__AnonStruct_49ef13d5a1ba1ed5 alignment mismatch");
+        if (@sizeOf(__AnonStruct_379322576d3388d4) != 48) @compileError("__AnonStruct_379322576d3388d4 size mismatch");
+        if (@alignOf(__AnonStruct_379322576d3388d4) != 4) @compileError("__AnonStruct_379322576d3388d4 alignment mismatch");
     }
 }
 
@@ -2673,11 +2679,12 @@ pub const HostSet_card_opacityArgs = extern struct {
 };
 
 /// Arguments for Host.show_card!
-/// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32 }), seconds : U32 } => {}
+/// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32 }), row : List({ bold : Bool, color : U32, size : U32, text : Str }), seconds : U32 } => {}
 /// Refcounted fields are owned by the hosted function.
 pub const HostShow_cardArgs = if (@sizeOf(usize) == 4) extern struct {
     lines: RocList(__AnonStruct_96f40cad83fc03f2),
     outlines: RocListWith(__AnonStruct_19ea9cb58d6584b, false),
+    row: RocList(__AnonStruct_96f40cad83fc03f2),
     background: u32,
     border: u32,
     seconds: u32,
@@ -2686,6 +2693,7 @@ pub const HostShow_cardArgs = if (@sizeOf(usize) == 4) extern struct {
         const value = self;
         decrefListOf__AnonStruct_96f40cad83fc03f2(value.lines, roc_host);
         value.outlines.decref(roc_host);
+        decrefListOf__AnonStruct_96f40cad83fc03f2(value.row, roc_host);
     }
 
     /// Increment Roc-owned fields.
@@ -2693,10 +2701,12 @@ pub const HostShow_cardArgs = if (@sizeOf(usize) == 4) extern struct {
         const value = self;
         value.lines.incref(amount);
         value.outlines.incref(amount);
+        value.row.incref(amount);
     }
 } else extern struct {
     lines: RocList(__AnonStruct_96f40cad83fc03f2),
     outlines: RocListWith(__AnonStruct_19ea9cb58d6584b, false),
+    row: RocList(__AnonStruct_96f40cad83fc03f2),
     background: u32,
     border: u32,
     seconds: u32,
@@ -2705,6 +2715,7 @@ pub const HostShow_cardArgs = if (@sizeOf(usize) == 4) extern struct {
         const value = self;
         decrefListOf__AnonStruct_96f40cad83fc03f2(value.lines, roc_host);
         value.outlines.decref(roc_host);
+        decrefListOf__AnonStruct_96f40cad83fc03f2(value.row, roc_host);
     }
 
     /// Increment Roc-owned fields.
@@ -2712,16 +2723,17 @@ pub const HostShow_cardArgs = if (@sizeOf(usize) == 4) extern struct {
         const value = self;
         value.lines.incref(amount);
         value.outlines.incref(amount);
+        value.row.incref(amount);
     }
 };
 
 comptime {
     if (@sizeOf(usize) == 8) {
-        if (@sizeOf(HostShow_cardArgs) != 64) @compileError("HostShow_cardArgs size mismatch");
+        if (@sizeOf(HostShow_cardArgs) != 88) @compileError("HostShow_cardArgs size mismatch");
         if (@alignOf(HostShow_cardArgs) != 8) @compileError("HostShow_cardArgs alignment mismatch");
     }
     if (@sizeOf(usize) == 4) {
-        if (@sizeOf(HostShow_cardArgs) != 36) @compileError("HostShow_cardArgs size mismatch");
+        if (@sizeOf(HostShow_cardArgs) != 48) @compileError("HostShow_cardArgs size mismatch");
         if (@alignOf(HostShow_cardArgs) != 4) @compileError("HostShow_cardArgs alignment mismatch");
     }
 }
@@ -2943,10 +2955,11 @@ pub const HostRead_screenOkLines = __AnonStruct_11b12631e9ef5fc7;
 pub const HostRegister_shortcutArg0 = __AnonStruct_dffaa93267ee0100;
 pub const HostRename_fileArg0 = __AnonStruct_3068748d2edf1966;
 pub const HostSave_with_cardArg0 = __AnonStruct_4c836eeacfe7b3a;
-pub const HostShow_cardArg0 = __AnonStruct_49ef13d5a1ba1ed5;
+pub const HostShow_cardArg0 = __AnonStruct_379322576d3388d4;
 pub const HostShow_cardArg0Lines = __AnonStruct_96f40cad83fc03f2;
 pub const HostShow_cardArg0Outlines = __AnonStruct_19ea9cb58d6584b;
 pub const HostShow_cardArg0OutlinesArea = __AnonStruct_99d16cc1b71aee2b;
+pub const HostShow_cardArg0Row = __AnonStruct_96f40cad83fc03f2;
 pub const HostShow_iconArg0 = __AnonStruct_e83cc964b5974c65;
 pub const HostUnregister_shortcutArg0 = __AnonStruct_dffaa93267ee0100;
 pub const HostWait_for_keyArg0 = __AnonStruct_65b0b54f32a11458;
@@ -3226,8 +3239,8 @@ pub const __AnonStruct_4c836eeacfe7b3aRelease = struct {
     }
 };
 
-pub const __AnonStruct_49ef13d5a1ba1ed5Release = struct {
-    pub fn release(value: __AnonStruct_49ef13d5a1ba1ed5, roc_host: *RocHost) void {
+pub const __AnonStruct_379322576d3388d4Release = struct {
+    pub fn release(value: __AnonStruct_379322576d3388d4, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
@@ -3308,7 +3321,7 @@ fn rocReleasePolicy(comptime T: type) type {
     if (T == HostRead_screenResult) return HostRead_screenResultRelease;
     if (T == __AnonStruct_3068748d2edf1966) return __AnonStruct_3068748d2edf1966Release;
     if (T == __AnonStruct_4c836eeacfe7b3a) return __AnonStruct_4c836eeacfe7b3aRelease;
-    if (T == __AnonStruct_49ef13d5a1ba1ed5) return __AnonStruct_49ef13d5a1ba1ed5Release;
+    if (T == __AnonStruct_379322576d3388d4) return __AnonStruct_379322576d3388d4Release;
     if (T == RocList(__AnonStruct_96f40cad83fc03f2)) return RocListRelease(RocList(__AnonStruct_96f40cad83fc03f2), __AnonStruct_96f40cad83fc03f2Release);
     if (T == __AnonStruct_96f40cad83fc03f2) return __AnonStruct_96f40cad83fc03f2Release;
     if (T == RocListWith(__AnonStruct_19ea9cb58d6584b, false)) return RocListSpineRelease(RocListWith(__AnonStruct_19ea9cb58d6584b, false));
@@ -3521,7 +3534,7 @@ pub extern fn overlay_save_with_card(arg0: HostSave_with_cardArgs) callconv(.c) 
 pub extern fn overlay_set_card_opacity(arg0: u8) callconv(.c) void;
 
 /// Hosted symbol for Host.show_card!
-/// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32 }), seconds : U32 } => {}
+/// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32 }), row : List({ bold : Bool, color : U32, size : U32, text : Str }), seconds : U32 } => {}
 /// Owned arguments. Release each exactly once before returning, unless it is
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);

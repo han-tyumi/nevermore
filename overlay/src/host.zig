@@ -369,6 +369,9 @@ fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
     for (card.lines.items()) |*line| {
         window.addLine(line.text.asSlice(), .{ .color = line.color, .size = line.size, .bold = line.bold }) catch break;
     }
+    for (card.row.items()) |*line| {
+        window.addLine(line.text.asSlice(), .{ .color = line.color, .size = line.size, .bold = line.bold, .in_row = true }) catch break;
+    }
     if (last_picture) |picture| {
         for (card.outlines.items()) |outline| {
             const area: screen.Area = .{ .left = outline.area.left, .top = outline.area.top, .right = outline.area.right, .bottom = outline.area.bottom };

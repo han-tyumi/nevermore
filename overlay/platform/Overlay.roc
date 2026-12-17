@@ -13,8 +13,9 @@ Overlay := [].{
 	## A box drawn around part of what `read_screen!` just saw, for as long as the card shows.
 	Outline : { area : ScreenArea, color : U32 }
 
-	## The card moves aside when it would cover an outline.
-	Card : { lines : List(Line), outlines : List(Outline), background : U32, border : U32, seconds : U32 }
+	## The card moves aside when it would cover an outline. Under its lines, the lines of the row go side
+	## by side, as many as fit across, such as a key to the colours of the outlines.
+	Card : { lines : List(Line), row : List(Line), outlines : List(Outline), background : U32, border : U32, seconds : U32 }
 
 	## A shortcut, with the numbers Windows has for it, and whether it has to be pressed twice quickly.
 	Keys : { name : Str, modifiers : U32, key : U32, is_double : Bool }

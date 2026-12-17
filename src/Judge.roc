@@ -77,7 +77,7 @@ Judge := [].{
 		seen = Sight.of(shown)
 		match seen.picking {
 			Ok(_) if subject == Status => Judge.screen(before, Sight.unreadable, { subject, profile, trip, look })
-			Ok(picking) => { memory: before, card: picking_card(before, picking, { slots: shown.slots, gear_frames: seen.gear_frames, profile }) }
+			Ok(picking) => { memory: before, card: Cards.with_key(picking_card(before, picking, { slots: shown.slots, gear_frames: seen.gear_frames, profile }), look) }
 			Err(NotPicking) => {
 				looked = Memory.after_look(before, seen, { profile, trip })
 				{ memory, unsure_of, .. } = looked
@@ -92,7 +92,7 @@ Judge := [].{
 					WhatToDo => to_do_card(known) |> with_resistances(known)
 				}
 				suggested = if (card.lines.contains(Cards.show_sockets)) memory.suggested.append(Options.sockets_name) else memory.suggested
-				{ memory: { ..memory, suggested }, card }
+				{ memory: { ..memory, suggested }, card: Cards.with_key(card, look) }
 			}
 		}
 	}
@@ -458,6 +458,10 @@ look = |memory, text| Judge.screen(memory, screen_from(text), { subject: InFocus
 texts : Judge.Judged -> List(Str)
 texts = |judged| judged.card.lines.map(|line| line.text)
 
+## Everything the card says, with its row last.
+said : Judge.Judged -> List(Str)
+said = |judged| texts(judged).concat(judged.card.row.map(|line| line.text))
+
 outline_reminder = "Point at the outlined gear you're wearing so I can update it."
 
 after_wand : Memory
@@ -611,8 +615,8 @@ high_belt = {
 	{ ..after_wand, bag: Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: belt }).remembered }
 }
 
-expect [8, 9, Verdict.unknown_level].map(|level| texts(look_at_bag({ ..high_belt, level }, { worn: [worn_linen_belt] })).drop_first(1)) == [
-	[unchecked_reminder, "You have 1 to stash."],
+expect [8, 9, Verdict.unknown_level].map(|level| said(look_at_bag({ ..high_belt, level }, { worn: [worn_linen_belt] })).drop_first(1)) == [
+	[unchecked_reminder, "1 to stash"],
 	["Wear Good Belt. It's better than yours.", unchecked_reminder],
 	["Wear Good Belt if you're level 9. It's better than yours.", unchecked_reminder],
 ]
@@ -768,7 +772,7 @@ expect {
 }
 
 # It's judged afresh, against the belt that's worn now.
-expect bag_outlines(look(wear(after_belt, copied_belt).memory, full_bag_text)) == [{ area: belt_area, color: 0xdcbfb3 }]
+expect bag_outlines(look(wear(after_belt, copied_belt).memory, full_bag_text)) == [{ area: belt_area, color: 0x808080 }]
 
 # The belt that was checked here is gone, and the one that was worn has its place, so they swapped.
 expect {
@@ -785,8 +789,8 @@ expect {
 	screen = screen_from(needing_belt)
 	for_sale = Judge.screen(after_orb, { ..screen, lines: screen.lines.concat(sale_lines) }, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })
 	texts(judged) == ["Stash", "Linen Belt", "It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough.", "31% increased Mana Recovery from Flasks", "Score 3.1, yours 0", outline_reminder]
-		and bag_outlines(judged) == [{ area: belt_area, color: 0x14f0f0 }]
-		and texts(in_bag).contains("You have 1 to stash.")
+		and bag_outlines(judged) == [{ area: belt_area, color: 0xff3344 }]
+		and said(in_bag).contains("1 to stash")
 		and !(texts(in_bag).any(|text| text.starts_with("Wear")))
 		and texts(for_sale).take_first(3) == ["Don't buy yet", "Linen Belt", "It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough."]
 		and texts(look(wear(after_wand, copied_belt).memory, needing_belt)).first() == Ok("Sell")
@@ -819,7 +823,7 @@ look_in_window = |{ title, worn }| look_with({ ..after_belt, worn: [worn].keep_o
 
 # A window's card and outlines are only about what it's for, or name what's for another one.
 expect texts(look_in_window({ title: "BUY OR SELL", worn: copied_belt })) == ["Sell the outlined item", unchecked_warning]
-expect look_in_window({ title: "BUY OR SELL", worn: copied_belt }).card.outlines == [{ area: belt_area, color: 0xdcbfb3 }]
+expect look_in_window({ title: "BUY OR SELL", worn: copied_belt }).card.outlines == [{ area: belt_area, color: 0x808080 }]
 expect texts(look_in_window({ title: "YOUR OFFER", worn: copied_belt })) == ["Nothing to disenchant yet", "You have 1 to sell.", unchecked_warning]
 expect look_in_window({ title: "YOUR OFFER", worn: copied_belt }).card.outlines == []
 
@@ -847,12 +851,12 @@ only_belt = full_squares.map_with_index(|color, index| if (index % 96 < 16 and i
 expect [InFocus, Status].all(
 	|subject| {
 		judged = look_at_unused_belt(only_belt, { lines: [], subject })
-		texts(judged) == ["What to do next", "The one outlined in grey isn't for this build. Point at it before you sell it."] and bag_outlines(judged) == [{ area: belt_area, color: 0x9a9a9a }]
+		texts(judged) == ["What to do next", "The one outlined in white isn't for this build. Point at it before you sell it."] and bag_outlines(judged) == [{ area: belt_area, color: 0xffffff }]
 	},
 )
 expect {
 	judged = look_at_unused_belt(full_squares, { lines: [], subject: InFocus })
-	texts(judged).get(1) == Ok(unchecked_reminder) and bag_outlines(judged) == [{ area: belt_area, color: 0x9a9a9a }]
+	texts(judged).get(1) == Ok(unchecked_reminder) and bag_outlines(judged) == [{ area: belt_area, color: 0xffffff }]
 }
 
 # A window's outlines are for what surely goes there.
@@ -868,7 +872,7 @@ expect {
 	squares = screen.bag.squares.map_with_index(|color, index| if (index % 96 >= 80 and index // 96 >= 32) color_at(index % 96 - 80, index // 96 - 8) else color)
 	outlines_with = |lines| bag_outlines(Judge.screen(after_wand, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject: InFocus, profile: unused_belt_profile, trip: "", look: Look.defaults }))
 	other_area = Bag.frame({ column: 10, row: 4, columns: 2, rows: 1 }, 5120)
-	outlines_with([]) == [belt_area, other_area].map(|area| { area, color: 0x9a9a9a }) and outlines_with(["YOUR OFFER"]) == []
+	outlines_with([]) == [belt_area, other_area].map(|area| { area, color: 0xffffff }) and outlines_with(["YOUR OFFER"]) == []
 }
 
 # The cursor can be on a quest item without it being what the card is about.
@@ -949,7 +953,7 @@ expect {
 	superior_belt = Item.parse("Item Class: Belts\nRarity: Normal\nSuperior Belt\n--------\nQuality: +5%").map_err(|_| NothingRead)
 	checked = Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: superior_belt }).remembered
 	colors = |can_salvage| bag_outlines(look({ ..after_wand, bag: checked, can_salvage }, full_bag_text)).map(|outline| outline.color)
-	colors(False) == [0x14f0f0] and colors(True) == [0x46dc5f]
+	colors(False) == [0xff3344] and colors(True) == [0x46dc5f]
 }
 expect {
 	advice = |memory| texts(Judge.copy(memory, "Item Class: Bows\nRarity: Normal\nCrude Bow\n--------\nSockets: S", { profile: test_profile, puts_on: False, look: Look.defaults })).first()
@@ -990,7 +994,7 @@ expect [linen_belt_text, worn_wand_text, full_bag_text, regal_orb_text, forgemar
 expect {
 	dressed = { ..after_orb, worn: [copied_belt].keep_oks(Item.parse), bag: after_stack("Orb of Transmutation\n--------\nStack Size: 1/40").bag }
 	judged = ask_status({ ..dressed, orbs: Verdict.no_orbs }, screen_from(linen_belt_text))
-	texts(judged).first() == Ok("What to do next") and texts(judged).last() == Ok("You have 1 to sell.") and bag_outlines(judged) == [{ area: belt_area, color: 0xdcbfb3 }]
+	texts(judged).first() == Ok("What to do next") and said(judged).last() == Ok("1 to sell") and bag_outlines(judged) == [{ area: belt_area, color: 0x808080 }]
 }
 
 # With the inventory closed, it goes by what was remembered, until that's from an earlier trip. Looking
@@ -998,9 +1002,9 @@ expect {
 expect {
 	dressed = { ..after_belt, worn: [copied_belt].keep_oks(Item.parse), in_stash: { ..after_belt.in_stash, is_counted: True } }
 	card_on = |trip, subject| Judge.screen(dressed, Sight.unreadable, { subject, profile: test_profile, trip, look: Look.defaults })
-	[card_on("", Status), card_on("", InFocus), card_on("next", Status)].map(texts) == [
-		["What to do next, from memory", "You have 1 to sell."],
-		["What to do next, from memory", "You have 1 to sell."],
+	[card_on("", Status), card_on("", InFocus), card_on("next", Status)].map(said) == [
+		["What to do next, from memory", "1 to sell"],
+		["What to do next, from memory", "1 to sell"],
 		["Nothing to do that I know of", "Look again with just your inventory open to be sure."],
 	]
 }
@@ -1057,7 +1061,7 @@ expect {
 		looked = Judge.screen(after, { ..screen, lines: screen.lines.keep_if(|line| line.top > 2780) }, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })
 		bag_outlines(looked).map(|{ color, .. }| color)
 	}
-	[with_yellow_wand("20% increased Mana Regeneration Rate"), with_yellow_wand("+5 to Accuracy")].map(advice) == [[0x78b4ff], [0x14f0f0]]
+	[with_yellow_wand("20% increased Mana Regeneration Rate"), with_yellow_wand("+5 to Accuracy")].map(advice) == [[0x78b4ff], [0xff3344]]
 }
 
 # What's worn may have changed, so it isn't suggested.

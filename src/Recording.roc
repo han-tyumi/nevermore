@@ -39,11 +39,13 @@ Recording := [].{
 	from_text : Str -> Try(Press, [NotARecording])
 	from_text = |text| {
 		with_stacks = if (text.contains("\"stacks\":")) text else text.replace_first("\"bag\":{", "\"bag\":{\"stacks\":[],")
+		with_row = if (with_stacks.contains("\"row\":[")) with_stacks else with_stacks.replace_first("\"card\":{", "\"card\":{\"row\":[],")
 		read : Str -> Try(Press, [InvalidJson(Str)])
-		read = |fields| Json.parse(with_stacks.replace_first("{", "{${fields}"))
+		read = |fields| Json.parse(with_row.replace_first("{", "{${fields}"))
 
-		# Older recordings don't have the stacks in the bag, the game's options or the area's level. The
-		# oldest don't say what the card is about either, because it was always what's in focus.
+		# Older recordings don't have the stacks in the bag, the game's options, the card's row or the
+		# area's level. The oldest don't say what the card is about either, because it was always what's
+		# in focus.
 		no_area = "\"area\":${Json.to_str(no_area_known)},"
 		missing = ["", no_area, "\"subject\":\"InFocus\",${no_area}"]
 		missing.concat(missing.map(|fields| "\"options\":[],${fields}")).keep_oks(read).first().map_err(|_| NotARecording)
@@ -285,6 +287,14 @@ expect {
 	press = { ..recorded, reading: Showed(screen.ok_or(Sight.unreadable)), state: Memory.to_saved({ ..new_memory, resistances: [{ damage: "Cold", percent: 18 }] }) }
 	last_line = |known| Recording.judge_again(known, known.reading).lines.last().map_ok(|line| line.text)
 	read_back(press).map_ok(last_line) == Ok(Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning."))
+}
+
+# A card from before cards had a row has none.
+expect {
+	without_row = { ..recorded, card: { ..recorded.card, row: [] } }
+	text = Recording.to_text(without_row)
+	older = text.replace_first("\"row\":[],", "")
+	older != text and Recording.from_text(older) == Ok(without_row)
 }
 
 # The file ends early, or is another one.

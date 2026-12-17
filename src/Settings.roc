@@ -129,6 +129,7 @@ default_look = {
 		{ name: "yellow_size", value: look.yellow_size.to_str() },
 		{ name: "blue_size", value: look.blue_size.to_str() },
 		{ name: "last_area_level", value: look.last_area_level.to_str() },
+		{ name: "color_key", value: on_or_off(look.color_key) },
 	]
 }
 
@@ -201,6 +202,7 @@ read_look = |text| {
 		yellow_size: between("yellow_size", defaults.yellow_size, Look.size_limit)?,
 		blue_size: between("blue_size", defaults.blue_size, Look.size_limit)?,
 		last_area_level: between("last_area_level", defaults.last_area_level, Look.area_level_limit)?,
+		color_key: on_or_off("color_key", defaults.color_key)?,
 	})
 }
 

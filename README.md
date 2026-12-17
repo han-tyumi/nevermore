@@ -45,9 +45,23 @@ presses of the one for `look`, such as `"F9 twice"`. The item under the cursor s
 checked. Nothing is said about what a tooltip hides, unless it was checked before. With the inventory
 closed, as on a map, the card goes by what's remembered from this trip, and says so.
 
-Items you've checked in your bag are outlined in the colour of what to do with them. That lasts for
-the whole trip, until you next leave a town or hideout, so finding gold and selling things is fine.
-An item has to be checked again when:
+Items you've checked in your bag are outlined in the colour of what to do with them, and the bottom of
+the card counts them, such as "2 to sell" in grey:
+
+- purple: wear, keep or identify it
+- blue: use it, or use an orb on it
+- red: stash it
+- green: salvage it
+- amber: disenchant it
+- grey: sell it
+- white: point at it
+
+Purple and green are the colours that `nevermore filter` gives gear worth trying and gear to salvage.
+In the [settings](#settings), `try_color` and `salvage_color` change both, and `color_key` leaves out
+the count of outlines.
+
+The outlines last for the whole trip, until you next leave a town or hideout, so finding gold and
+selling things is fine. An item has to be checked again when:
 
 - it moves, or might be another that looks the same
 - you buy something, or anything else leaves you with less gold
@@ -57,7 +71,7 @@ Look at a quest item once, and it's known for as long as it stays in its place, 
 stack, such as orbs, has a number on it and never has to be checked, but Nevermore only knows what's in
 it once you have.
 
-Gear of a kind your build never uses, such as a sword for a caster, is outlined in grey if Nevermore has
+Gear of a kind your build never uses, such as a sword for a caster, is outlined in white if Nevermore has
 read one that looks the same, on any trip. It can't be an upgrade, so it doesn't have to be checked for
 that. Point at it before you sell it though, because only its text says whether it's unique, or better to
 disenchant or salvage. After you change the game's brightness or resolution, it has to be read once more.
@@ -167,7 +181,8 @@ Nevermore never changes a file that's there. Anything you leave out keeps its de
     "high_tier_size": 45,
     "yellow_size": 43,
     "blue_size": 39,
-    "last_area_level": 64
+    "last_area_level": 64,
+    "color_key": true
   },
   "cards": {
     "opacity": 75
@@ -229,6 +244,7 @@ them. Colours are written like `#CD5AFF`.
 | `yellow_size`           | The text size of other yellow gear, from 18 to 45                                                                                          |
 | `blue_size`             | The text size of blue gear, from 18 to 45                                                                                                  |
 | `last_area_level`       | The last area level where the rules apply, from 1 to 100. After it, the rest of your filter takes over                                     |
+| `color_key`             | `false` leaves out the count of each colour of outlines at the bottom of the cards                                                         |
 
 The game refuses a whole filter over one value it doesn't accept, so these are checked before
 anything is written.

@@ -21,6 +21,7 @@ const width = 340;
 const margin = 24;
 const padding = 16;
 const line_gap = 5;
+const row_gap = 10;
 const outline_thickness = 3;
 
 /// The card is drawn with corners and a border like the ones Windows gives small windows.
@@ -35,7 +36,7 @@ const sign_padding = 10;
 const sign_background = 0x101010;
 const sign_color = 0xa0a0a0;
 
-const LineStyle = struct { color: u32, size: u32, bold: bool };
+const LineStyle = struct { color: u32, size: u32, bold: bool, in_row: bool = false };
 const Line = struct { text: [:0]const u16, style: LineStyle };
 const Outline = struct { area: Rect, color: u32 };
 const CardStyle = struct { background: u32, border: u32, seconds: u32 };
@@ -636,10 +637,12 @@ fn fill(canvas: ?win32.HDC, area: Rect, color: u32) void {
     _ = win32.FillRect(canvas, &area, brush);
 }
 
-/// Places the lines from top to bottom, wrapping long ones, and returns the card's height.
+/// Places the lines from top to bottom, wrapping long ones, and returns the card's height. The lines
+/// of a row go side by side, and start a new row when one doesn't fit.
 fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
     _ = win32.SetBkMode(canvas, win32.TRANSPARENT);
     var top = scaled(padding);
+    var row_so_far: ?Rect = null;
     for (lines.items) |line| {
         const weight: win32.FONT_WEIGHT = if (line.style.bold) .BOLD else .NORMAL;
         const font = win32.CreateFontW(-scaled(@intCast(line.style.size)), 0, 0, 0, @intCast(@backingInt(weight)), 0, 0, 0, @backingInt(win32.DEFAULT_CHARSET), 0, 0, @backingInt(win32.CLEARTYPE_QUALITY), 0, std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"));
@@ -647,12 +650,26 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
         const previous_font = win32.SelectObject(canvas, font);
         defer _ = win32.SelectObject(canvas, previous_font);
 
-        var area: Rect = .{ .left = scaled(padding), .top = top, .right = scaled(width - padding), .bottom = top };
+        const right = scaled(width - padding);
+        var area: Rect = .{ .left = scaled(padding), .top = top, .right = right, .bottom = top };
         const length: i32 = @intCast(line.text.len);
-        _ = win32.DrawTextW(canvas, line.text.ptr, length, &area, .{ .WORDBREAK = 1, .NOPREFIX = 1, .CALCRECT = 1 });
+        const format: win32.DRAW_TEXT_FORMAT = if (line.style.in_row) .{ .SINGLELINE = 1, .NOPREFIX = 1 } else .{ .WORDBREAK = 1, .NOPREFIX = 1 };
+        var measuring = format;
+        measuring.CALCRECT = 1;
+        _ = win32.DrawTextW(canvas, line.text.ptr, length, &area, measuring);
+        if (!line.style.in_row) {
+            row_so_far = null;
+        } else {
+            if (row_so_far) |so_far| {
+                const left = so_far.right + scaled(row_gap);
+                const line_width = area.right - area.left;
+                if (left + line_width <= right) area = .{ .left = left, .top = so_far.top, .right = left + line_width, .bottom = so_far.top + area.bottom - area.top };
+            }
+            row_so_far = area;
+        }
         if (mode == .draw) {
             _ = win32.SetTextColor(canvas, windowsColor(line.style.color));
-            _ = win32.DrawTextW(canvas, line.text.ptr, length, &area, .{ .WORDBREAK = 1, .NOPREFIX = 1 });
+            _ = win32.DrawTextW(canvas, line.text.ptr, length, &area, format);
         }
         top = area.bottom + scaled(line_gap);
     }

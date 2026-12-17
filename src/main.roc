@@ -153,7 +153,9 @@ use_settings! = |before| {
 				Err(ShortcutUnavailable(keys)) => { settings: before, card: Cards.shortcut_taken(keys, then_do) }
 				Ok({}) => {
 					Overlay.set_card_opacity!(changed.card_opacity.to_u8_wrap())
-					{ settings: changed, card: Cards.settings_used({ look_changed: changed.look != before.look }) }
+
+					# Whether the cards have a key to the colours makes no difference to the filter.
+					{ settings: changed, card: Cards.settings_used({ look_changed: { ..changed.look, color_key: before.look.color_key } != before.look }) }
 				}
 			}
 	}
@@ -334,6 +336,9 @@ print_judged! : Overlay.Card => {}
 print_judged! = |card| {
 	for line in card.lines {
 		Overlay.log!("  ${line.text}")
+	}
+	if !(card.row.is_empty()) {
+		Overlay.log!("  ${card.row.map(|line| line.text) |> Str.join_with(" | ")}")
 	}
 	if !(card.outlines.is_empty()) {
 		Overlay.log!("  outlines: ${card.outlines.len().to_str()}")
