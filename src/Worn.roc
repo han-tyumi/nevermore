@@ -24,7 +24,19 @@ Worn := [].{
 
 ## Copied text has more detail than the screen, so this compares what both have.
 is_same_item : Item, Item, Verdict.Profile -> Bool
-is_same_item = |one, other, profile| one.class == other.class and one.name.caseless_ascii_equals(other.name) and Verdict.score(one, profile) == Verdict.score(other, profile)
+is_same_item = |one, other, profile| one.class == other.class and one.name.caseless_ascii_equals(other.name) and Verdict.score(one, profile) == Verdict.score(other, profile) and shared_stats_match(one, other)
+
+## A stat that only one of them has can be one that was misread.
+shared_stats_match : Item, Item -> Bool
+shared_stats_match = |one, other| {
+	stats_of = |item| item.stats.append(Item.stat_of(item.granted_skill))
+	stats_of(one).all(
+		|stat| {
+			shared = stats_of(other).keep_if(|known| Item.is_same_stat(known.pattern, stat.pattern))
+			shared.is_empty() or shared.any(|known| known.value == stat.value)
+		},
+	)
+}
 
 ## Rings have two slots, so a new one replaces the weaker.
 replaced_by : List(Item), Item, Verdict.Profile -> List(Item)
@@ -61,6 +73,9 @@ test_item = |class, life| item_from("Item Class: ${class}\nRarity: Magic\nThing\
 ring : Str -> Item
 ring = |life| test_item("Rings", life)
 
+sceptre : Str, Str -> Item
+sceptre = |skill_level, damage| item_from("Item Class: Sceptres\nRarity: Magic\nCoercive Rattling Sceptre\n--------\nGrants Skill: Level ${skill_level} Skeletal Warrior Minion\nAllies in your Presence deal ${damage}% increased Damage")
+
 wand = test_item("Wands", "3")
 
 focus = test_item("Foci", "4")
@@ -74,6 +89,15 @@ expect Worn.wear([wand, focus, ring("5")], staff, test_profile) == [ring("5"), s
 expect Worn.wear([staff], wand, test_profile) == [wand]
 expect Worn.wear([wand, focus], test_item("Shields", "2"), test_profile) == [wand, test_item("Shields", "2")]
 expect Worn.wear([ring("5"), wand], item_from("Item Class: Rings\nRarity: Magic\nTHING\n--------\n5 to Maximum Life"), test_profile).len() == 2
+expect Worn.wear([sceptre("2", "32")], sceptre("3", "33"), test_profile) == [sceptre("3", "33")]
+expect Worn.holds([sceptre("3", "33")], sceptre("3", "33"), test_profile)
+expect !(Worn.holds([sceptre("3", "33")], sceptre("2", "33"), test_profile))
+expect !(Worn.holds([sceptre("3", "33")], sceptre("3", "32"), test_profile))
+expect Worn.holds([sceptre("3", "33")], item_from("Item Class: Sceptres\nRarity: Magic\nCOERCIVE RATTLING SCEPTRE\n--------\n[O Grants Skill: Level 3 Skeletal Warrior Minion\nA1lies in your Presence deal 33% increased Damage"), test_profile)
+expect {
+	flask = |charges| item_from("Item Class: Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nRecovers 90 Life over 5 Seconds\nCurrently has ${charges} Charges")
+	Worn.holds([flask("65")], flask("10"), test_profile)
+}
 expect Worn.score_to_beat([ring("9"), ring("5"), wand], ring("50"), test_profile) == 5
 expect Worn.score_to_beat([ring("9"), wand], ring("50"), test_profile) == 0
 expect Worn.score_to_beat([wand, focus, ring("5")], staff, test_profile) == 7

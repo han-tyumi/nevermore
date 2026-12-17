@@ -25,6 +25,15 @@ Item := {
 	stat_of : Str -> { pattern : Str, value : Dec }
 	stat_of = |line| to_stat(line)
 
+	## Text read off the screen has different capitals, and can lose a plus sign or have a letter or
+	## two misread, such as "{ysical" under the cursor.
+	is_same_stat : Str, Str -> Bool
+	is_same_stat = |one, other| {
+		first = one.drop_prefix("+").with_ascii_lowercased().to_utf8()
+		second = other.drop_prefix("+").with_ascii_lowercased().to_utf8()
+		first == second or is_misread(first, second)
+	}
+
 	parse : Str -> Try(Item, [NotAnItem])
 	parse = |text| {
 		sections = split_sections(text)
@@ -114,9 +123,9 @@ property = |lines, key| {
 is_property : Str -> Bool
 is_property = |line| line.contains(": ") or line.ends_with(":")
 
-## Detailed copies describe each modifier in braces on the line above it.
+## Detailed copies describe each modifier in braces on the line above it. A flask says how full it is.
 is_note : Str -> Bool
-is_note = |line| line.starts_with("{") or line == "Unidentified" or line == "Corrupted"
+is_note = |line| line.starts_with("{") or line == "Unidentified" or line == "Corrupted" or line.with_ascii_lowercased().starts_with("currently has ")
 
 ## Scores "Recovers 90 Life over 5 Seconds" as the amount plus the amount per second, so a
 ## faster flask beats a slower one of the same size.
@@ -147,6 +156,32 @@ required_level = |requirements|
 
 first_number : Str -> Dec
 first_number = |text| to_stat(text).value
+
+## Whether two long texts differ in one place, by two letters at most. A number or percent sign there
+## makes them different stats.
+is_misread : List(U8), List(U8) -> Bool
+is_misread = |one, other| {
+	if U64.abs_diff(one.len(), other.len()) > 2 or U64.min(one.len(), other.len()) < 12 {
+		return False
+	}
+	before = count_shared(one, other)
+	after = count_shared(one.drop_first(before).rev(), other.drop_first(before).rev())
+	changed = |text| text.sublist({ start: before, len: text.len() - before - after })
+	[changed(one), changed(other)].all(|letters| letters.len() <= 2 and !(letters.any(|letter| letter == '#' or letter == '%')))
+}
+
+## How many letters two texts have in common at the start.
+count_shared : List(U8), List(U8) -> U64
+count_shared = |one, other| {
+	var $count = 0
+	for same in List.map2(one, other, |first, second| first == second) {
+		if !(same) {
+			break
+		}
+		$count = $count + 1
+	}
+	$count
+}
 
 ## Splits "35(25-40)% increased Spell Damage" into "#% increased Spell Damage" and 35.
 ## Lines with two numbers, such as "Adds 1 to 4", use their average.
@@ -222,6 +257,12 @@ expect rune_effects(["Stack Size: 2/10", "Wand Or Staff: Gain 12% of Damage As E
 expect to_stat("35(25-40)% increased Spell Damage") == { pattern: "#% increased Spell Damage", value: 35 }
 expect to_stat("Adds 2 to 6 Physical Damage") == { pattern: "Adds # to # Physical Damage", value: 4 }
 expect to_stat("+12.5% to Fire Resistance (implicit)") == { pattern: "+#% to Fire Resistance", value: 12.5 }
+
+expect Item.is_same_stat("+# to Level of all Physical Spell Skills", "+# TO LEVEL OF ALL {YSICAL SPELL SKILLS")
+expect Item.is_same_stat("#% increased Mana Regeneration Rate", "#% Increased Manqregeneration Rate")
+expect !(Item.is_same_stat("+# to maximum Life", "+#% to maximum Life"))
+expect !(Item.is_same_stat("+#% to Fire Resistance", "+#% to Cold Resistance"))
+expect !(Item.is_same_stat("# to maximum Life", "# to maximum Mana"))
 
 robe =
 	\\Item Class: Body Armours

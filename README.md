@@ -158,7 +158,9 @@ picks up your changes on the next press.
 ```
 
 `slots` lists the kinds of item the build wears, and `granted_skills` the skill one of them has to
-come with, plus the items that do. The weights are what a point of each stat is worth.
+come with, plus the items that do. The weights are what a point of each stat is worth. The
+level of a skill that an item grants can have one too, such as `Level # Bone Blast`. Without it, each
+level of a skill from `granted_skills` is worth 1.
 
 `pure_energy_shield_after_level` is for a build that moves to energy shield. After that level, a body
 armour, helmet, gloves or boots are only worth a look if their base has energy shield and no armour

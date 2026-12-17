@@ -43,9 +43,9 @@ Verdict := {
 	score : Item, Profile -> Dec
 	score = |item, profile| {
 		# An armour piece's own energy shield already includes this modifier.
-		counted = item.stats.drop_if(|stat| item.energy_shield > 0 and is_same_stat(stat.pattern, "+# to maximum Energy Shield"))
+		counted = item.stats.drop_if(|stat| item.energy_shield > 0 and Item.is_same_stat(stat.pattern, "+# to maximum Energy Shield"))
 		from_stats = counted.map(|stat| stat.value * weight_of(stat.pattern, profile)).sum()
-		from_stats + item.energy_shield * profile.energy_shield_weight + item.flask_strength
+		from_stats + item.energy_shield * profile.energy_shield_weight + item.flask_strength + skill_score(item, profile)
 	}
 
 	## Updates the counts when the item is a stack of orbs.
@@ -106,7 +106,7 @@ Verdict := {
 				worth = value * weight_of(pattern, profile)
 
 				# A stat that's already there can be from a rune.
-				fitting = keepers.find_first(|item| goes_in(gear, item.class) and (item.socket == Empty or !(item.stats.any(|known| is_same_stat(known.pattern, pattern)))))
+				fitting = keepers.find_first(|item| goes_in(gear, item.class) and (item.socket == Empty or !(item.stats.any(|known| Item.is_same_stat(known.pattern, pattern)))))
 				match fitting {
 					Ok(item) if worth > $best.worth => {
 						$best = { worth, found: Ok({ rune, item, stat }) }
@@ -148,11 +148,7 @@ is_good = |pattern, profile| weight_of(pattern, profile) > 0
 
 weight_of : Str, Verdict.Profile -> Dec
 weight_of = |pattern, profile|
-	profile.weights.find_first(|entry| is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.weight).ok_or(0)
-
-## Text read off the screen has different capitals, and can lose a plus sign.
-is_same_stat : Str, Str -> Bool
-is_same_stat = |one, other| one.drop_prefix("+").caseless_ascii_equals(other.drop_prefix("+"))
+	profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.weight).ok_or(0)
 
 choose : { item : Item, item_score : Dec, worn_score : Dec, profile : Verdict.Profile, player : Verdict.Player } -> { action : Str, reason : Str }
 choose = |{ item, item_score, worn_score, profile, player }|
@@ -260,6 +256,16 @@ is_outgrown = |item, profile, level| {
 	Kind.is_armour(item.class) and !(is_pure) and profile.pure_energy_shield_after_level.map_ok(|last_level| level > last_level and level != Verdict.unknown_level).ok_or(False)
 }
 
+## What the level of a granted skill is worth. Without a weight, each level of a skill this build
+## wants counts as one point, so it decides between items that are alike otherwise.
+skill_score : Item, Verdict.Profile -> Dec
+skill_score = |item, profile| {
+	{ pattern, value } = Item.stat_of(item.granted_skill)
+	granted = item.granted_skill.with_ascii_lowercased()
+	is_wanted = profile.granted_skills.any(|wanted| wanted.class == item.class and granted.contains(wanted.skill.with_ascii_lowercased()))
+	value * profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.weight).ok_or(if (is_wanted) 1 else 0)
+}
+
 ## The skill this build wants from this kind of item, when the item grants a different one.
 missing_skill : Item, Verdict.Profile -> Try(Str, [NoneMissing])
 missing_skill = |item, profile| {
@@ -288,7 +294,7 @@ recycle = |item, player, reason|
 ## rune adds a stat too, so an item with a socket could have had either.
 orb_between : Item, Item -> Str
 orb_between = |before, now| {
-	keeps_stats = before.stats.all(|stat| now.stats.any(|other| is_same_stat(stat.pattern, other.pattern) and stat.value == other.value))
+	keeps_stats = before.stats.all(|stat| now.stats.any(|other| Item.is_same_stat(stat.pattern, other.pattern) and stat.value == other.value))
 	has_more = now.stats.len() > before.stats.len() and before.socket == NoSocket
 	if before.class != now.class or !(keeps_stats) or !(before.is_identified and now.is_identified) {
 		return ""
@@ -363,6 +369,13 @@ expect action_at_level(17, "Item Class: Wands\nRarity: Rare\nBone Wand\n--------
 
 expect verdict_for("Item Class: Sceptres\nRarity: Magic\nSuperior Stoic Sceptre\n--------\nQuality: +5%\nSpirit: 100\n[O Grants Skill: Level 3 Discipline\nUnidentified").reason == "This build wants one with Skeletal Warrior. Salvage it once that's unlocked."
 expect verdict_for("Item Class: Sceptres\nRarity: Magic\nRattling Sceptre\n--------\nGrants Skill: Level 2 Skeletal Warrior Minion\nUnidentified").action == "Identify"
+expect verdict_for("Item Class: Sceptres\nRarity: Normal\nRattling Sceptre\n--------\nGrants Skill: Level 3 Skeletal Warrior Minion").score == 3
+expect verdict_for("Item Class: Sceptres\nRarity: Normal\nStoic Sceptre\n--------\nGrants Skill: Level 3 Discipline").score == 0
+expect {
+	weighted = { ..test_profile, weights: [{ stat: "Level # Skeletal Warrior Minion", weight: 20 }] }
+	sceptre = Item.parse("Item Class: Sceptres\nRarity: Normal\nRattling Sceptre\n--------\nGrants Skill: LEVEL 3 SKELETAL WARRIOR MINION")
+	sceptre.map_ok(|item| Verdict.score(item, weighted)) == Ok(60)
+}
 expect verdict_for("Item Class: Sceptres\nRarity: Magic\nRattling Sceptre\n--------\nUnidentified").action == "Identify"
 
 no_orbs : Verdict.Orbs
