@@ -11,7 +11,7 @@ Next := [].{
 	Step : [
 		PointAtGear,
 		Wear(List({ name : Str, level_to_check : Try(U64, [LevelIsFine]) })),
-		CheckBag({ some_are_checked : Bool }),
+		CheckBag({ some_are_outlined : Bool }),
 		UseOrb({ orb : Str, item : Item, item_place : ItemPlace, last_count : U64, is_in_sight : Bool }),
 		UseRune({ rune : Item, item : Item, stat : Str, rune_place : RunePlace }),
 		LevelUp({ level : U64, area : Ready.Area, level_to_reach : U64 }),
@@ -25,12 +25,14 @@ Next := [].{
 	RunePlace : [InSight, InBag, InStash]
 
 	## The checked items are the ones in the bag. The orbs are counted once the stash has shown how many
-	## there are, even if that's none, and the runes are seen once it has shown which ones there are.
+	## there are, even if that's none, and the runes are seen once it has shown which ones there are. Some
+	## items are known not to be for the build without checking them.
 	Known : {
 		worn : List(Item),
 		unsure_of : List(Str),
 		checked : List({ item : Item, verdict : Verdict, is_in_sight : Bool }),
 		has_unchecked : Bool,
+		some_not_for_build : Bool,
 		level : U64,
 		area : Try(Ready.Area, [Unsure]),
 		orbs : Verdict.Orbs,
@@ -51,7 +53,7 @@ Next := [].{
 		can_see_runes = known.has_counted_orbs and !(known.has_seen_runes) and Verdict.best_rune({ runes: Stash.runes, worn: kept, level: known.level }, profile).is_ok()
 		gear = if (known.unsure_of.is_empty()) [] else [PointAtGear]
 		wear = if (better.is_empty()) [] else [Wear(better.map(|item| { name: item.name, level_to_check: if (known.level == Verdict.unknown_level and item.level_needed > 0) Ok(item.level_needed) else Err(LevelIsFine) }))]
-		bag = if (known.has_unchecked) [CheckBag({ some_are_checked: !(known.checked.is_empty()) })] else []
+		bag = if (known.has_unchecked) [CheckBag({ some_are_outlined: known.some_not_for_build or !(known.checked.is_empty()) })] else []
 		gear
 			.concat(wear)
 			.concat(bag)
@@ -173,7 +175,7 @@ rune = test_item("Stackable Currency\nRarity: Currency\nDesert Rune\n--------\nA
 
 ## Nothing is left to do here.
 all_done : Next.Known
-all_done = { worn: [], unsure_of: [], checked: [], has_unchecked: False, level: 8, area: Err(Unsure), orbs: Verdict.no_orbs, has_counted_orbs: False, orbs_in_sight: [], stashed_runes: [], has_seen_runes: True }
+all_done = { worn: [], unsure_of: [], checked: [], has_unchecked: False, some_not_for_build: False, level: 8, area: Err(Unsure), orbs: Verdict.no_orbs, has_counted_orbs: False, orbs_in_sight: [], stashed_runes: [], has_seen_runes: True }
 
 next_steps : Next.Known -> List(Next.Step)
 next_steps = |known| Next.steps(known, test_profile)

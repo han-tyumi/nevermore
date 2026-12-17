@@ -84,13 +84,14 @@ Cards := [].{
 	SeenNow : [Everything({ free_squares : U64 }), Part, Nothing]
 
 	## Says what to do next and what the checked items are for, or how things are when there's nothing
-	## to do.
-	status : { steps : List(Next.Step), to_do : List({ action : Str, count : U64 }), seen_now : SeenNow, level : U64, orbs : Verdict.Orbs, look : Look.Choices } -> Overlay.Card
-	status = |{ steps, to_do, seen_now, level, orbs, look }| {
+	## to do. The items that aren't for this build were never checked, so it isn't known what else to do
+	## with them.
+	status : { steps : List(Next.Step), to_do : List({ action : Str, count : U64 }), not_for_build : U64, seen_now : SeenNow, level : U64, orbs : Verdict.Orbs, look : Look.Choices } -> Overlay.Card
+	status = |{ steps, to_do, not_for_build, seen_now, level, orbs, look }| {
 		in_bag = you_have(to_do)
-		if !(steps.is_empty()) or !(in_bag.is_empty()) {
+		if !(steps.is_empty()) or !(in_bag.is_empty()) or not_for_build > 0 {
 			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
-			card([heading(title)].concat(steps.map(|step| step_line(step, look))).append(body(in_bag, plain)))
+			card([heading(title)].concat(steps.map(|step| step_line(step, look))).append(body(in_bag, plain)).append(body(outlined_in_grey(not_for_build), plain)))
 		} else {
 			match seen_now {
 				Everything({ free_squares }) => {
@@ -123,9 +124,10 @@ Cards := [].{
 		card([heading(if (is_new) title else "Nothing new in this tab"), body(detail, muted)].concat(steps.map(|step| step_line(step, look))))
 	}
 
-	## Says how many checked items are for the window that's open, or which other one to go to.
-	for_window : { action : Str, count : U64, for_others : List({ action : Str, count : U64 }), has_more_to_check : Bool, has_unchecked : Bool, look : Look.Choices } -> Overlay.Card
-	for_window = |{ action, count, for_others, has_more_to_check, has_unchecked, look }| {
+	## Says how many checked items are for the window that's open, or which other one to go to. The ones
+	## that aren't for this build could be for either.
+	for_window : { action : Str, count : U64, for_others : List({ action : Str, count : U64 }), has_more_to_check : Bool, has_unchecked : Bool, not_for_build : U64, look : Look.Choices } -> Overlay.Card
+	for_window = |{ action, count, for_others, has_more_to_check, has_unchecked, not_for_build, look }| {
 		lowercase = action.with_ascii_lowercased()
 		title = if count == 1 {
 			"${action} the outlined item"
@@ -140,7 +142,7 @@ Cards := [].{
 		card([
 			{ ..heading(title), color: if (count > 0) action_color(action, look) else plain },
 			body(if (count > 0) "" else others, plain),
-			body(if (has_unchecked) unchecked_warning else "", plain),
+			body(if (has_unchecked) unchecked_warning else could_go_here(not_for_build), plain),
 		])
 	}
 
@@ -210,6 +212,10 @@ Cards := [].{
 	mark_use : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
 	mark_use = |shown, areas| { ..shown, outlines: shown.outlines.concat(areas.map(|area| { area, color: tip_color })) }
 
+	## Outlines what isn't for this build, when it isn't known what to do with it.
+	mark_not_for_build : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
+	mark_not_for_build = |shown, areas| { ..shown, outlines: shown.outlines.concat(areas.map(|area| { area, color: grey })) }
+
 	## Outlines the checked items in the bag in the colour of what to do with them.
 	mark_checked : Overlay.Card, List({ area : Overlay.ScreenArea, action : Str }), { look : Look.Choices } -> Overlay.Card
 	mark_checked = |shown, marks, { look }| { ..shown, outlines: shown.outlines.concat(marks.map(|{ area, action }| { area, color: action_color(action, look) })) }
@@ -230,6 +236,23 @@ describe = |problem|
 unchecked_warning : Str
 unchecked_warning = "Some items aren't checked. Point at them first, because one could be an upgrade."
 
+## Leaves open what they're worth, because that takes pointing at them.
+outlined_in_grey : U64 -> Str
+outlined_in_grey = |count|
+	match count {
+		0 => ""
+		1 => "The one outlined in grey isn't for this build. Point at it before you sell it."
+		_ => "The ${count.to_str()} outlined in grey aren't for this build. Point at each before you sell it."
+	}
+
+could_go_here : U64 -> Str
+could_go_here = |count|
+	match count {
+		0 => ""
+		1 => "1 unchecked item isn't for this build. Point at it to see if it goes here."
+		_ => "${count.to_str()} unchecked items aren't for this build. Point at each to see if it goes here."
+	}
+
 point_at_gear : Overlay.Line
 point_at_gear = { text: "Point at the outlined gear you're wearing so I can update it.", color: warning_color, size: 14, bold: True }
 
@@ -238,7 +261,7 @@ step_line = |step, look|
 	match step {
 		PointAtGear => point_at_gear
 		Wear(items) => body("Wear ${Verdict.joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color("Wear", look))
-		CheckBag({ some_are_checked }) => body(if (some_are_checked) "Point at the bag items without an outline to check them." else "Point at the items in your bag to check them.", plain)
+		CheckBag({ some_are_outlined }) => body(if (some_are_outlined) "Point at the bag items without an outline to check them." else "Point at the items in your bag to check them.", plain)
 		UseOrb({ orb, item, item_place, last_count, is_in_sight }) => {
 			which = if (is_in_sight) "the outlined ${short_orb(orb)}" else an_orb(orb)
 			count = if (is_in_sight) "" else " You last had ${last_count.to_str()}."
@@ -353,6 +376,9 @@ stat_color = 0xe39a63
 tip_color : U32
 tip_color = 0x78b4ff
 
+grey : U32
+grey = 0x9a9a9a
+
 warning_color : U32
 warning_color = 0xffb400
 
@@ -423,42 +449,59 @@ expect {
 	Cards.mark_checked(Cards.nothing, marks, { look: look }).outlines.map(|outline| outline.color) == [0x010203, 0x010203, 0x040506, 0x14f0f0, 0xffb400]
 }
 
-shown_as_status : { steps : List(Next.Step), to_do : List((Str, U64)), seen_now : Cards.SeenNow } -> List(Str)
-shown_as_status = |{ steps, to_do, seen_now }| Cards.status({ steps, to_do: to_do.map(|(action, count)| { action, count }), seen_now, level: 8, orbs: Verdict.no_orbs, look: Look.defaults }).lines.map(|line| line.text)
+shown_as_status : { steps : List(Next.Step), to_do : List((Str, U64)), not_for_build : U64, seen_now : Cards.SeenNow } -> List(Str)
+shown_as_status = |{ steps, to_do, not_for_build, seen_now }| Cards.status({ steps, to_do: to_do.map(|(action, count)| { action, count }), not_for_build, seen_now, level: 8, orbs: Verdict.no_orbs, look: Look.defaults }).lines.map(|line| line.text)
 
 # The counts come last, and are enough by themselves.
 expect {
 	to_do = [("Identify", 0), ("Sell", 2), ("Disenchant", 5), ("Stash", 1)]
 	[
-		shown_as_status({ steps: [CheckBag({ some_are_checked: True })], to_do, seen_now: Part }),
-		shown_as_status({ steps: [], to_do, seen_now: Nothing }),
+		shown_as_status({ steps: [CheckBag({ some_are_outlined: True })], to_do, not_for_build: 0, seen_now: Part }),
+		shown_as_status({ steps: [], to_do, not_for_build: 0, seen_now: Nothing }),
 	] == [
 		["What to do next", "Point at the bag items without an outline to check them.", "You have 2 to sell, 5 to disenchant and 1 to stash."],
 		["What to do next, from memory", "You have 2 to sell, 5 to disenchant and 1 to stash."],
 	]
 }
 
-expect [True, False].map(|is_there| shown_as_status({ steps: [LevelUp({ level: 8, area: { level: 14, is_there }, level_to_reach: 11 })], to_do: [], seen_now: Nothing }).last()) == [
+expect [True, False].map(|is_there| shown_as_status({ steps: [LevelUp({ level: 8, area: { level: 14, is_there }, level_to_reach: 11 })], to_do: [], not_for_build: 0, seen_now: Nothing }).last()) == [
 	Ok("You're level 8 and this area is level 14. Reach level 11 in lower-level areas before going on."),
 	Ok("You're level 8 and the last area was level 14. Reach level 11 in lower-level areas before going back."),
 ]
 
 # It only says that there's nothing to do, and how much room there is, when it can see everything.
-expect [Everything({ free_squares: 27 }), Part, Nothing].map(|seen_now| shown_as_status({ steps: [], to_do: [("Sell", 0)], seen_now })) == [
+expect [Everything({ free_squares: 27 }), Part, Nothing].map(|seen_now| shown_as_status({ steps: [], to_do: [("Sell", 0)], not_for_build: 0, seen_now })) == [
 	["Nothing to do right now", "Level 8, 27 of 60 bag squares free"],
 	["Nothing to do that I can see", "The tooltip is over some of your gear and bag."],
 	["Nothing to do that I know of", "Look again with just your inventory open to be sure."],
 ]
 
+# What isn't for this build is something to do, whether or not anything else is.
+expect [1, 3].map(|not_for_build| shown_as_status({ steps: [], to_do: [("Sell", 2)], not_for_build, seen_now: Part }).drop_first(1)) == [
+	["You have 2 to sell.", "The one outlined in grey isn't for this build. Point at it before you sell it."],
+	["You have 2 to sell.", "The 3 outlined in grey aren't for this build. Point at each before you sell it."],
+]
+expect shown_as_status({ steps: [], to_do: [], not_for_build: 1, seen_now: Part }).first() == Ok("What to do next")
+
 shown_for_window : { action : Str, count : U64, others : List((Str, U64)) } -> List(Str)
 shown_for_window = |{ action, count, others }| {
 	for_others = others.map(|(other, other_count)| { action: other, count: other_count })
-	Cards.for_window({ action, count, for_others, has_more_to_check: False, has_unchecked: False, look: Look.defaults }).lines.map(|line| line.text)
+	Cards.for_window({ action, count, for_others, has_more_to_check: False, has_unchecked: False, not_for_build: 0, look: Look.defaults }).lines.map(|line| line.text)
 }
 
 expect [1, 3].map(|count| shown_for_window({ action: "Sell", count, others: [("Disenchant", 2)] })) == [["Sell the outlined item"], ["Sell the 3 outlined items"]]
 expect shown_for_window({ action: "Disenchant", count: 0, others: [("Sell", 2), ("Salvage", 1)] }) == ["Nothing left to disenchant", "You have 2 to sell and 1 to salvage."]
 expect shown_for_window({ action: "Sell", count: 0, others: [] }) == ["Nothing left to sell"]
+
+# While others still have to be checked anyway, the ones that aren't for this build go without saying.
+expect {
+	shown = |{ has_unchecked, not_for_build }| Cards.for_window({ action: "Sell", count: 0, for_others: [], has_more_to_check: True, has_unchecked, not_for_build, look: Look.defaults }).lines.map(|line| line.text)
+	[shown({ has_unchecked: False, not_for_build: 1 }), shown({ has_unchecked: False, not_for_build: 2 }), shown({ has_unchecked: True, not_for_build: 2 })] == [
+		["Nothing to sell yet", "1 unchecked item isn't for this build. Point at it to see if it goes here."],
+		["Nothing to sell yet", "2 unchecked items aren't for this build. Point at each to see if it goes here."],
+		["Nothing to sell yet", unchecked_warning],
+	]
+}
 
 expect {
 	shown = |found, is_new| Cards.stash_tab({ found, is_new, steps: [], look: Look.defaults }).lines.map(|line| line.text)

@@ -115,7 +115,14 @@ item_card : Known -> Overlay.Card
 item_card = |known| {
 	card = about_item(known) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 	used = to_use_with_item(known)
-	if (used.is_empty()) mark_bag(card, in_sight(known), known) else Cards.mark_use(card, used)
+	if !(used.is_empty()) {
+		Cards.mark_use(card, used)
+	} else if known.seen.purpose.is_empty() {
+		card |> mark_bag(in_sight(known), known) |> mark_not_for_build(known)
+	} else {
+		# Whether these go in the window isn't known.
+		mark_bag(card, in_sight(known), known)
+	}
 }
 
 about_item : Known -> Overlay.Card
@@ -172,7 +179,7 @@ verdict_on = |item, { seen, looked, bag, profile, .. }|
 ## The card for the window that's open, which is only about what it's for.
 window_card : Known -> Overlay.Card
 window_card = |known| {
-	{ seen: { purpose, .. }, looked: { has_unchecked, .. }, bag, look, .. } = known
+	{ seen: { purpose, .. }, looked: { has_unchecked, not_for_build, .. }, bag, look, .. } = known
 	for_window = in_sight(known).keep_if(|{ verdict, .. }| verdict.action == purpose)
 	settled = for_window.keep_if(|{ is_settled, .. }| is_settled)
 	is_waiting = settled.len() < for_window.len()
@@ -181,7 +188,7 @@ window_card = |known| {
 	for_others = ["Sell", "Disenchant", "Salvage"]
 		.drop_if(|action| action == purpose)
 		.map(|action| { action, count: bag.count_if(|{ verdict, is_settled, .. }| is_settled and verdict.action == action) })
-	Cards.for_window({ action: purpose, count: settled.len(), for_others, has_more_to_check: is_waiting or has_unchecked, has_unchecked, look })
+	Cards.for_window({ action: purpose, count: settled.len(), for_others, has_more_to_check: is_waiting or has_unchecked or !(not_for_build.is_empty()), has_unchecked, not_for_build: not_for_build.len(), look })
 		|> with_news(known)
 		|> Cards.point_out(if (is_waiting) unsure_frames(known) else [])
 		|> mark_bag(settled, known)
@@ -226,23 +233,24 @@ stash_tab_card = |known| {
 ## The card for what to do next, whatever is on screen.
 to_do_card : Known -> Overlay.Card
 to_do_card = |known| {
-	{ seen, looked: { memory, still_there, .. }, bag, profile, look, .. } = known
+	{ seen, looked: { memory, still_there, not_for_build, .. }, bag, profile, look, .. } = known
 	steps = Next.steps(known_for_steps(known), profile)
 	to_do = ["Identify", "Use", "Sell", "Disenchant", "Salvage", "Stash"].map(|action| { action, count: bag.count_if(|{ place, verdict, is_settled, .. }| is_settled and still_there.contains(place) and verdict.action == action) })
 	seen_now = if (!(seen.is_gear_shown)) Nothing else if (seen.pointed_at == Err(NoTooltip)) Everything({ free_squares: seen.free_squares }) else Part
-	Cards.status({ steps, to_do, seen_now, level: memory.level, orbs: memory.orbs, look })
+	Cards.status({ steps, to_do, not_for_build: not_for_build.len(), seen_now, level: memory.level, orbs: memory.orbs, look })
 		|> with_news(known)
 		|> outline_steps(to_use_in_steps(steps, known, { needs_both: !(seen.is_gear_shown) }), known)
 }
 
 known_for_steps : Known -> Next.Known
 known_for_steps = |known| {
-	{ looked: { memory, unsure_of, still_there, in_sight: places, has_unchecked }, bag, .. } = known
+	{ looked: { memory, unsure_of, still_there, in_sight: places, not_for_build, has_unchecked }, bag, .. } = known
 	{
 		worn: memory.worn,
 		unsure_of,
 		checked: bag.keep_if(|{ place, .. }| still_there.contains(place)).map(|{ item, place, verdict, .. }| { item, verdict, is_in_sight: places.contains(place) }),
 		has_unchecked,
+		some_not_for_build: !(not_for_build.is_empty()),
 		has_seen_runes: memory.in_stash.has_seen_runes,
 		area: memory.area,
 		level: memory.level,
@@ -281,6 +289,7 @@ outline_steps = |card, used, known|
 	card
 		|> Cards.mark_gear(unsure_frames(known))
 		|> mark_bag(in_sight(known).drop_if(|{ area, .. }| used.contains(area)), known)
+		|> mark_not_for_build(known)
 		|> Cards.mark_use(used)
 
 InSight : { item : Item, area : Overlay.ScreenArea, verdict : Verdict, is_settled : Bool }
@@ -309,6 +318,9 @@ unsure_frames = |{ seen, looked, .. }| seen.gear_frames.keep_if(|{ slot, .. }| l
 
 mark_bag : Overlay.Card, List(InSight), Known -> Overlay.Card
 mark_bag = |card, items, { look, .. }| Cards.mark_checked(card, items.map(|{ area, verdict, .. }| { area, action: verdict.action }), { look: look })
+
+mark_not_for_build : Overlay.Card, Known -> Overlay.Card
+mark_not_for_build = |card, { seen, looked, .. }| Cards.mark_not_for_build(card, looked.not_for_build.map(|place| Bag.frame(place, seen.panel_side)))
 
 with_news : Overlay.Card, Known -> Overlay.Card
 with_news = |card, { before, looked, .. }| if (looked.memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(card) else card
@@ -676,6 +688,54 @@ expect texts(look_in_window({ title: "BUY OR SELL", worn: copied_belt })) == ["S
 expect look_in_window({ title: "BUY OR SELL", worn: copied_belt }).card.outlines == [{ area: belt_area, color: 0xdcbfb3 }]
 expect texts(look_in_window({ title: "YOUR OFFER", worn: copied_belt })) == ["Nothing to disenchant yet", "You have 1 to sell.", unchecked_warning]
 expect look_in_window({ title: "YOUR OFFER", worn: copied_belt }).card.outlines == []
+
+unused_belt_profile : Verdict.Profile
+unused_belt_profile = { ..test_profile, slots: [{ class: "Wands", needs_energy_shield: False }] }
+
+with_text : Sight.Screen, List(Str) -> Sight.Screen
+with_text = |screen, added| { ..screen, lines: screen.lines.concat(added.map(|text| { text, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })) }
+
+## The full bag on the trip after the belt in it was read, for a build that has no use for belts.
+look_at_unused_belt : Bag.Picture, { lines : List(Str), subject : Judge.Subject } -> Judge.Judged
+look_at_unused_belt = |squares, { lines, subject }| {
+	screen = screen_from(full_bag_text)
+	before = Memory.from_saved(Memory.to_saved({ ..after_belt, worn: [], pictures: screen.slots }))
+	Judge.screen(before, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject, profile: unused_belt_profile, trip: "next", look: Look.defaults })
+}
+
+full_squares : Bag.Picture
+full_squares = screen_from(full_bag_text).bag.squares
+
+only_belt : Bag.Picture
+only_belt = full_squares.map_with_index(|color, index| if (index % 96 < 16 and index // 96 >= 24 and index // 96 < 32) color else 0x050505)
+
+# It doesn't have to be checked again to know that it isn't for the build, but what's beside it does.
+expect [InFocus, Status].all(
+	|subject| {
+		judged = look_at_unused_belt(only_belt, { lines: [], subject })
+		texts(judged) == ["What to do next", "The one outlined in grey isn't for this build. Point at it before you sell it."] and bag_outlines(judged) == [{ area: belt_area, color: 0x9a9a9a }]
+	},
+)
+expect {
+	judged = look_at_unused_belt(full_squares, { lines: [], subject: InFocus })
+	texts(judged).get(1) == Ok(unchecked_reminder) and bag_outlines(judged) == [{ area: belt_area, color: 0x9a9a9a }]
+}
+
+# A window's outlines are for what surely goes there.
+expect ["BUY OR SELL", "YOUR OFFER"].map(|title| look_at_unused_belt(only_belt, { lines: [title], subject: InFocus })).map(|judged| (texts(judged), bag_outlines(judged))) == [
+	(["Nothing to sell yet", "1 unchecked item isn't for this build. Point at it to see if it goes here."], []),
+	(["Nothing to disenchant yet", "1 unchecked item isn't for this build. Point at it to see if it goes here."], []),
+]
+
+# It's the same while one of two belts that look the same is pointed at.
+expect {
+	screen = screen_from(linen_belt_text)
+	color_at = |across, down| screen.bag.squares.get(down * 96 + across).ok_or(0)
+	squares = screen.bag.squares.map_with_index(|color, index| if (index % 96 >= 80 and index // 96 >= 32) color_at(index % 96 - 80, index // 96 - 8) else color)
+	outlines_with = |lines| bag_outlines(Judge.screen(after_wand, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject: InFocus, profile: unused_belt_profile, trip: "", look: Look.defaults }))
+	other_area = Bag.frame({ column: 10, row: 4, columns: 2, rows: 1 }, 5120)
+	outlines_with([]) == [belt_area, other_area].map(|area| { area, color: 0x9a9a9a }) and outlines_with(["YOUR OFFER"]) == []
+}
 
 # The cursor can be on a quest item without it being what the card is about.
 expect {

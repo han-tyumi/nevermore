@@ -55,6 +55,11 @@ Look at a quest item once, and it's known for as long as it stays in its place, 
 stack, such as orbs, has a number on it and never has to be checked, but Nevermore only knows what's in
 it once you have.
 
+Gear of a kind your build never uses, such as a sword for a caster, is outlined in grey if Nevermore has
+read one that looks the same, on any trip. It can't be an upgrade, so it doesn't have to be checked for
+that. Point at it before you sell it though, because only its text says whether it's unique, or better to
+disenchant or salvage. After you change the game's brightness or resolution, it has to be read once more.
+
 Check an item again yourself after changing it, or when something that looks the same took its place
 since the last press. That can happen when you drop, use or sell one, or buy something with gold you
 only just got.

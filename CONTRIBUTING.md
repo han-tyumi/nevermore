@@ -48,6 +48,7 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   - `Next` decides what to do next, and in which order to say it.
   - `Worn` and `Gear` remember what you're wearing.
   - `Bag` remembers which items in your bag you've checked.
+  - `Likeness` remembers what each kind of item looks like in the bag.
   - `Window` tells which of the game's windows is open.
   - `Crafting` finds the item that the crafting menu is working on.
   - `Panel` says where the gear and bag are on each shape of screen.

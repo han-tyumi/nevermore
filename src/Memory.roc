@@ -3,6 +3,7 @@ import Digits
 import Gear
 import Item
 import Kind
+import Likeness
 import Owned
 import Reach
 import Ready
@@ -20,12 +21,13 @@ import "screens/worn_wand.json" as worn_wand_text : Str
 
 ## Everything that's remembered from one press to the next, and how it's saved. The level and area come
 ## from the game's log. The area isn't saved, because each press reads it again.
-Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, can_salvage : Bool }.{
+Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, likenesses : List(Likeness.Known), can_salvage : Bool }.{
 	is_eq : _
 
 	## What a look at the screen leaves behind: what's remembered from then on, the gear slots that have
 	## to be pointed at, and where the checked items are that should still be there and that can be seen.
-	Looked : { memory : Memory, unsure_of : List(Str), still_there : List(Bag.Place), in_sight : List(Bag.Place), has_unchecked : Bool }
+	## The unchecked ones that are known not to be for the build don't count as unchecked.
+	Looked : { memory : Memory, unsure_of : List(Str), still_there : List(Bag.Place), in_sight : List(Bag.Place), not_for_build : List(Bag.Place), has_unchecked : Bool }
 
 	## Brings everything up to date with the screen.
 	after_look : Memory, Sight.Seen, { profile : Verdict.Profile, trip : Str } -> Looked
@@ -42,13 +44,17 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		in_sight = checked.in_sight.map(|entry| entry.place)
 		bag = Bag.recount(checked.remembered, numbers_on_stacks(before, seen.stash).keep_if(|{ place, .. }| in_sight.contains(place)))
 		gear = gear_after(before, seen, { gone: checked.gone, profile })
+		just_read = if (read.is_ok()) bag.checked.keep_if(|entry| Ok(entry.place) == Bag.pointed_at(in_bag)) else []
+		likenesses = just_read.fold(before.likenesses, Likeness.remember)
+		not_for_build = Likeness.not_for_build(likenesses, { squares: in_bag.squares, unchecked: checked.unchecked }, profile)
 		{ orbs, in_stash } = owned_after(before, seen, { bag, crafted, profile })
 		{
-			memory: { ..before, orbs, in_stash, worn: gear.remembered.worn, pictures: gear.remembered.pictures, bag, can_salvage: before.can_salvage or seen.is_salvage_bench_near },
+			memory: { ..before, orbs, in_stash, worn: gear.remembered.worn, pictures: gear.remembered.pictures, bag, likenesses, can_salvage: before.can_salvage or seen.is_salvage_bench_near },
 			unsure_of: gear.unsure_of,
 			still_there: checked.still_there.map(|entry| entry.place),
 			in_sight,
-			has_unchecked: checked.has_unchecked,
+			not_for_build,
+			has_unchecked: checked.unchecked.any(|square| !(not_for_build.any(|place| Bag.overlap(place, square)))),
 		}
 	}
 
@@ -70,9 +76,9 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 
 	## Items are saved as the text they were read from, so they're read afresh each time.
 	to_saved : Memory -> Str
-	to_saved = |{ level, orbs, in_stash, worn, pictures, bag, can_salvage, .. }| {
+	to_saved = |{ level, orbs, in_stash, worn, pictures, bag, likenesses, can_salvage, .. }| {
 		saved : Saved
-		saved = { level, orbs, in_stash, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, can_salvage }
+		saved = { level, orbs, in_stash, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, likenesses, can_salvage }
 		Json.to_str(saved)
 	}
 
@@ -91,6 +97,8 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		with_stash = Json.parse(text)
 		with_seen_runes : Try({ in_stash : Owned.InStash }, [InvalidJson(Str)])
 		with_seen_runes = Json.parse(text)
+		with_likenesses : Try({ likenesses : List(Likeness.Known) }, [InvalidJson(Str)])
+		with_likenesses = Json.parse(text)
 		with_salvaging : Try({ can_salvage : Bool }, [InvalidJson(Str)])
 		with_salvaging = Json.parse(text)
 
@@ -107,11 +115,11 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 			(_, Ok({ in_stash: { orbs: stashed, runes, is_counted } })) => { orbs: stashed, runes, is_counted, has_seen_runes: !(runes.is_empty()) }
 			_ => { ..Owned.nothing.in_stash, orbs: others }
 		}
-		{ level, area: Err(Unsure), orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False) }
+		{ level, area: Err(Unsure), orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, likenesses: with_likenesses.map_ok(|known| known.likenesses).ok_or([]), can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False) }
 	}
 }
 
-Saved : { level : U64, orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, can_salvage : Bool }
+Saved : { level : U64, orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, likenesses : List(Likeness.Known), can_salvage : Bool }
 
 SavedBag : { gold : Str, trip : Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) }
 
@@ -412,6 +420,21 @@ expect {
 	older != text and Memory.from_saved(older) == after_belt
 }
 
+# What the belt looks like outlasts the trip, unlike the belt, and isn't in older files.
+expect {
+	text = Memory.to_saved(after_belt)
+	older = text.split_first(",\"likenesses\":[").map_ok(|{ before, after }| "${before}${after.split_first("}],").map_ok(|rest| ",${rest.after}").ok_or("")}").ok_or("")
+	next_trip = Memory.after_look(after_belt, Sight.of(screen_from(full_bag_text)), { profile: test_profile, trip: "next" }).memory
+	after_belt.likenesses.map(|{ class, .. }| class) == ["Belts"] and next_trip.bag.checked == [] and next_trip.likenesses == after_belt.likenesses and Memory.from_saved(older) == { ..after_belt, likenesses: [] }
+}
+
+# Something else in the bag still has to be checked, beside a belt that the build has no use for.
+expect {
+	profile = { ..test_profile, slots: [{ class: "Wands", needs_energy_shield: False }] }
+	{ not_for_build, has_unchecked, .. } = Memory.after_look(after_belt, Sight.of(screen_from(full_bag_text)), { profile, trip: "next" })
+	not_for_build == [{ column: 0, row: 3, columns: 2, rows: 1 }] and has_unchecked
+}
+
 # A file from before the orbs in the stash were told apart from the ones in the bag, which add up to
 # the same.
 expect {
@@ -437,6 +460,7 @@ expect Memory.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":
 	worn: copy(new_memory, copied_belt, { puts_on: True }).worn,
 	pictures: [],
 	bag: Bag.nothing,
+	likenesses: [],
 	can_salvage: False,
 }
 
