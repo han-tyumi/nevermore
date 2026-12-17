@@ -295,7 +295,7 @@ pub fn addOutline(outline: Outline) !void {
 pub fn showSign() void {
     shows_sign = true;
     setBorder(sign_background);
-    const work_area = workArea();
+    const work_area = moveToMonitorInFront();
     const top = work_area.top + scaled(margin);
     const right = work_area.right - scaled(margin);
     const dots_width = sign_dots * (sign_dot_size + sign_dot_gap) - sign_dot_gap;
@@ -308,11 +308,11 @@ pub fn show(style: CardStyle) void {
     card_background = style.background;
     setBorder(style.border);
 
+    const work_area = moveToMonitorInFront();
     const canvas = win32.GetDC(handle);
     const height = layOut(canvas, .measure);
     _ = win32.ReleaseDC(handle, canvas);
 
-    const work_area = workArea();
     const top = work_area.top + scaled(margin);
     const corner: Rect = .{ .left = work_area.right - scaled(width + margin), .top = top, .right = work_area.right - scaled(margin), .bottom = top + height };
     place(handle, besideOutlines(corner, work_area));
@@ -323,10 +323,18 @@ pub fn show(style: CardStyle) void {
     if (card_holder == null) hideAfter(card_milliseconds) else _ = win32.KillTimer(handle, hide_timer);
 }
 
-fn workArea() Rect {
-    var area: Rect = undefined;
-    _ = win32.SystemParametersInfoW(win32.SPI_GETWORKAREA, 0, &area, .{});
-    return area;
+/// Moves the card's window to the monitor with the window in front, which is the game's right after a
+/// press, and returns the part of it the taskbar leaves free. Sizes go by the scale of the monitor the
+/// card is on, so this comes before measuring anything.
+fn moveToMonitorInFront() Rect {
+    const monitor = win32.MonitorFromWindow(win32.GetForegroundWindow(), win32.MONITOR_DEFAULTTOPRIMARY);
+    var info = std.mem.zeroes(win32.MONITORINFO);
+    info.cbSize = @sizeOf(win32.MONITORINFO);
+    _ = win32.GetMonitorInfoW(monitor, &info);
+    if (win32.MonitorFromWindow(handle, win32.MONITOR_DEFAULTTOPRIMARY) != monitor) {
+        _ = win32.SetWindowPos(handle, null, info.rcWork.left, info.rcWork.top, 0, 0, .{ .NOSIZE = 1, .NOZORDER = 1, .NOACTIVATE = 1 });
+    }
+    return info.rcWork;
 }
 
 fn setBorder(color: u32) void {
