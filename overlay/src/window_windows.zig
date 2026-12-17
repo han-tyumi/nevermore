@@ -62,6 +62,10 @@ var card_shown_at: u64 = 0;
 /// How solid the background of the card and the sign is, from 0 to 255.
 var background_opacity: u8 = 255;
 
+/// Whether the card is drawn the way Windows draws other windows, solid, because it couldn't be drawn
+/// see-through. A window drawn that way can't go back.
+var draws_solid = false;
+
 /// Whether the card's window has the sign in it instead.
 var shows_sign = false;
 
@@ -86,6 +90,7 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
 
     close();
     card_memory = .init(allocator);
+    draws_solid = false;
 
     // Before Windows 11 24H2, opening it outside a terminal gives it a console of its own.
     var console_users: [2]u32 = undefined;
@@ -445,20 +450,27 @@ fn within(bounds: Rect, area: Rect) Rect {
 
 /// Draws the card, or the sign, and shows it there.
 fn present(area: Rect) void {
+    if (!draws_solid and !presentSeeThrough(area)) {
+        std.debug.print("The card can't be see-through, so it's solid from now on. Windows error {d}.\n", .{@backingInt(win32.GetLastError())});
+        drawSolidFromNowOn();
+    }
+    if (draws_solid) presentSolid(area);
+}
+
+/// Returns whether Windows took the picture.
+fn presentSeeThrough(area: Rect) bool {
     var size: win32.SIZE = .{ .cx = area.right - area.left, .cy = area.bottom - area.top };
     const canvas = win32.CreateCompatibleDC(null);
     defer _ = win32.DeleteDC(canvas);
-    const pixels = drawingSurface(canvas, size) orelse return;
+    const pixels = drawingSurface(canvas, size) orelse return false;
     defer _ = win32.DeleteObject(win32.SelectObject(canvas, pixels.previous));
 
-    const background = if (shows_sign) sign_background else card_background;
-    fill(canvas, .{ .left = 0, .top = 0, .right = size.cx, .bottom = size.cy }, background);
-    if (shows_sign) drawDots(canvas) else _ = layOut(canvas, .draw);
+    drawContent(canvas, .{ .left = 0, .top = 0, .right = size.cx, .bottom = size.cy });
     _ = win32.GdiFlush();
     makeSeeThrough(pixels.colors, .{
         .width = @intCast(size.cx),
-        .background = background,
-        .border = if (shows_sign) sign_background else card_border,
+        .background = backgroundColor(),
+        .border = borderColor(),
         .opacity = background_opacity,
         .radius = @floatFromInt(scaled(corner_radius)),
         .border_thickness = @floatFromInt(@max(1, scaled(border_thickness))),
@@ -467,8 +479,36 @@ fn present(area: Rect) void {
     var position: win32.POINT = .{ .x = area.left, .y = area.top };
     var origin: win32.POINT = .{ .x = 0, .y = 0 };
     var blend: win32.BLENDFUNCTION = .{ .BlendOp = win32.AC_SRC_OVER, .BlendFlags = 0, .SourceConstantAlpha = 255, .AlphaFormat = win32.AC_SRC_ALPHA };
-    _ = win32.UpdateLayeredWindow(handle, null, &position, &size, canvas, &origin, .black, &blend, win32.ULW_ALPHA);
+    if (win32.UpdateLayeredWindow(handle, null, &position, &size, canvas, &origin, .black, &blend, win32.ULW_ALPHA) == 0) return false;
     _ = win32.SetWindowPos(handle, win32.HWND_TOPMOST, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1, .SHOWWINDOW = 1 });
+    return true;
+}
+
+/// Windows rounds the corners and draws the border of a window that's solid.
+fn drawSolidFromNowOn() void {
+    draws_solid = true;
+    _ = win32.SetLayeredWindowAttributes(handle, .black, 255, win32.LWA_ALPHA);
+    const corners = win32.DWMWCP_ROUND;
+    _ = win32.DwmSetWindowAttribute(handle, win32.DWMWA_WINDOW_CORNER_PREFERENCE, &corners, @sizeOf(@TypeOf(corners)));
+}
+
+fn presentSolid(area: Rect) void {
+    const border_color = windowsColor(borderColor());
+    _ = win32.DwmSetWindowAttribute(handle, win32.DWMWA_BORDER_COLOR, &border_color, @sizeOf(@TypeOf(border_color)));
+    place(handle, area);
+}
+
+fn backgroundColor() u32 {
+    return if (shows_sign) sign_background else card_background;
+}
+
+fn borderColor() u32 {
+    return if (shows_sign) sign_background else card_border;
+}
+
+fn drawContent(canvas: ?win32.HDC, area: Rect) void {
+    fill(canvas, area, backgroundColor());
+    if (shows_sign) drawDots(canvas) else _ = layOut(canvas, .draw);
 }
 
 /// A picture to draw on, chosen into the canvas, with its pixels stored from the top as blue, green,
@@ -549,7 +589,9 @@ fn handleMessage(window: win32.HWND, message: u32, w: win32.WPARAM, l: win32.LPA
             var info: win32.PAINTSTRUCT = undefined;
             const canvas = win32.BeginPaint(window, &info);
             defer _ = win32.EndPaint(window, &info);
-            if (window == outline_handle) drawOutlines(canvas);
+            var area: Rect = undefined;
+            _ = win32.GetClientRect(window, &area);
+            if (window == outline_handle) drawOutlines(canvas) else drawContent(canvas, area);
             return 0;
         },
         win32.WM_ERASEBKGND => return 1,
@@ -668,7 +710,7 @@ test "hiding takes the card and outlines away at once, even while a held key kee
     try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
     try addOutline(.{ .area = out_of_sight, .color = test_border });
     card_background = test_background;
-    present(out_of_sight);
+    try std.testing.expect(presentSeeThrough(out_of_sight));
     showOutlines();
     card_holder = .{ .modifiers = 0, .key = 0x7C };
     try std.testing.expect(isCardUp() and win32.IsWindowVisible(outline_handle) != 0);
@@ -685,4 +727,38 @@ test "the card and outlines are layered windows, which a picture of the screen l
         const style: win32.WINDOW_EX_STYLE = @bitCast(@as(u32, @bitCast(win32.GetWindowLongW(window, win32.GWL_EXSTYLE))));
         try std.testing.expectEqual(1, style.LAYERED);
     }
+}
+
+test "the card and the sign are drawn see-through however solid they are, after opening again too" {
+    for (0..2) |_| {
+        try open(std.testing.allocator, "");
+        defer close();
+        defer clear();
+        try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
+        card_background = test_background;
+        for ([_]u8{ 0, 75, 100 }) |percent| {
+            setBackgroundOpacity(percent);
+            for ([_]bool{ false, true }) |is_sign| {
+                shows_sign = is_sign;
+                try std.testing.expect(presentSeeThrough(.{ .left = -30000, .top = -30000, .right = -29600, .bottom = -29800 }));
+            }
+        }
+        hide();
+    }
+}
+
+test "a card that can't be see-through is drawn solid instead" {
+    try open(std.testing.allocator, "");
+    defer close();
+    defer clear();
+    try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
+    const out_of_sight: Rect = .{ .left = -30000, .top = -30000, .right = -29600, .bottom = -29800 };
+
+    // Windows refuses a see-through picture for a window that's been given one opacity.
+    _ = win32.SetLayeredWindowAttributes(handle, .black, 255, win32.LWA_ALPHA);
+    try std.testing.expect(!presentSeeThrough(out_of_sight));
+    drawSolidFromNowOn();
+    presentSolid(out_of_sight);
+    try std.testing.expect(isCardUp());
+    hide();
 }
