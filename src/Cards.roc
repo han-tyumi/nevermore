@@ -65,6 +65,10 @@ Cards := [].{
 	nothing : Overlay.Card
 	nothing = message("Nothing to judge", "Point at an item first.")
 
+	## HDR changes the colours in a picture of the game, and those tell how rare an item is.
+	hdr_is_on : Overlay.Card
+	hdr_is_on = message("I can't read the game with HDR on", "Turn HDR off in the game's options, or use a shortcut that copies the item.")
+
 	message : Str, Str -> Overlay.Card
 	message = |title, detail| card([heading(title), body(detail, muted)])
 

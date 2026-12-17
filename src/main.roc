@@ -287,7 +287,7 @@ read_again! = |path, recorded_screen, { memory }|
 			recorded_screen
 		}
 		Ok(read) => {
-			screen = look_closer!(read, memory)
+			screen = look_closer!({ ..read, width: recorded_screen.width }, memory)
 			if screen != recorded_screen {
 				Overlay.log!("  Its picture is read differently now")
 			}
@@ -363,7 +363,9 @@ use_screen! = |running, subject| {
 		Err(NotInFront) => { model: running, card: Err(NoCard) }
 		Ok(seen) => {
 			with_reading = { ..running, first_reading: Ok(seen) }
-			if Overlay.is_pressed_twice!({}) {
+			if read_setting!("hdr") == Ok("true") {
+				{ model: { ..running, last_recording: Err(NoCardYet) }, card: Ok(Cards.hdr_is_on) }
+			} else if Overlay.is_pressed_twice!({}) {
 				{ model: with_reading, card: Err(NoCard) }
 			} else {
 				judge_press!(with_reading, Showed(seen.screen), { subject, started: seen.started, read_at: seen.read_at })
@@ -380,10 +382,14 @@ read_game! = |memory| {
 			return Err(NotInFront)
 		}
 		Err(Unreadable) => Sight.unreadable
-		Ok(read) => look_closer!(read, memory)
+		Ok(read) => look_closer!({ ..read, width: if (can_use_controller!({})) read.width else Panel.unknown_width }, memory)
 	}
 	Ok({ screen, started, read_at: Overlay.milliseconds!({}) })
 }
+
+## Whether the gear and bag can be where a controller's panels are, which is all that's known.
+can_use_controller! : {} => Bool
+can_use_controller! = |{}| read_setting!("user_input_mode").ok_or("gamepad") == "gamepad" or read_setting!("auto_input_method_switching") != Ok("false")
 
 ## Judges what a press read with the build picked in the game, read afresh because it can change, and
 ## saves what it changed.
@@ -500,7 +506,7 @@ game_files! = |{}| "${Overlay.documents_folder!({})}/My Games/Path of Exile 2"
 read_setting! : Str => Try(Str, [NotFound])
 read_setting! = |name| {
 	lines = Overlay.lines_with!({ path: "${game_files!({})}/poe2_production_Config.ini", texts: ["${name}="] })
-	lines.last().map_ok(|line| line.drop_prefix("${name}=")).map_err(|_| NotFound)
+	lines.keep_if(|line| line.starts_with("${name}=")).last().map_ok(|line| line.drop_prefix("${name}=")).map_err(|_| NotFound)
 }
 
 ## Brings the item filter picked in the game up to date with the build, and says how it went.

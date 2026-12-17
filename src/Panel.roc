@@ -3,6 +3,10 @@
 Panel := [].{
 	Shape : [SixteenByTen, SixteenByNine, Unknown]
 
+	## Stands for a screen that isn't laid out in a way that's known, however wide it is.
+	unknown_width : U32
+	unknown_width = 0
+
 	## The shape of a screen this wide. Only the ones that screenshots have shown are known.
 	shape : U32 -> Shape
 	shape = |screen_width|
@@ -30,4 +34,4 @@ rounding : U32
 rounding = 4
 
 # 16:10, 16:9, 1366x768, 21:9 and 3:2.
-expect [5120, 5688, 5691, 7644, 4800].map(Panel.side) == [5120, 5468, 5471, 0, 0]
+expect [5120, 5688, 5691, 7644, 4800, Panel.unknown_width].map(Panel.side) == [5120, 5468, 5471, 0, 0, 0]
