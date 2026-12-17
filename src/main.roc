@@ -24,7 +24,7 @@ app_name = "Nevermore"
 game_title = "Path of Exile 2"
 
 ## What the icon's menu adds to the actions that shortcuts have.
-MenuAction : [Act(Settings.Action), OpenSettings, UseSettings]
+MenuAction : [Act(Settings.Action), ActOnSecondPress(Settings.Action), OpenSettings, UseSettings]
 
 ## The game isn't in front when the menu is used, so nothing here may read the screen or copy.
 menu : List({ label : Str, message : MenuAction })
@@ -43,6 +43,7 @@ main! = |arguments|
 		[] => wait_for_shortcuts!({})
 		["filter"] => print_outcome!(update_filter!({}))
 		["quit"] => quit!({})
+		["keys", name] => print_presses!(name)
 		["replay", .. as rest] =>
 			match replay_request(rest) {
 				Ok({ paths, options }) => replay!(paths, options)
@@ -53,7 +54,7 @@ main! = |arguments|
 
 explain_usage! : {} => Try({}, [Exit(I32)])
 explain_usage! = |{}| {
-	Overlay.log!("Usage: nevermore [filter | quit | replay [--status] [--save <folder>] <screenshot or recording>...]")
+	Overlay.log!("Usage: nevermore [filter | quit | keys <key> | replay [--status] [--save <folder>] <screenshot or recording>...]")
 	Err(Exit(2))
 }
 
@@ -78,19 +79,45 @@ wait_for_shortcuts! = |{}|
 	match read_settings!({}) {
 		Err(problem) => fail_to_start!(Cards.settings_failure(problem, "open Nevermore again"))
 		Ok(settings) =>
-			match Overlay.run!({ title: app_name, menu, shortcuts: |running| running.settings.shortcuts.map(|{ keys, message }| { keys, message: Act(message) }), init!: |{}| { memory: load_memory!({}), settings, last_recording: Err(NoCardYet) }, update!: act! }) {
+			match Overlay.run!({ title: app_name, menu, shortcuts: |running| what_shortcuts_do(running.settings.shortcuts), init!: |{}| { memory: load_memory!({}), settings, last_recording: Err(NoCardYet), first_reading: Err(NotRead) }, update!: act! }) {
 				Err(AlreadyRunning) => fail_to_start!(Cards.already_running)
 				Err(ShortcutUnavailable(keys)) => fail_to_start!(Cards.shortcut_taken(keys, "open Nevermore again"))
 				Ok({}) => Ok({})
 			}
 	}
 
-Running : { memory : Judge.Memory, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable) }
+## The second press of a key only has a first one to go by if pressing it once does something too.
+what_shortcuts_do : List({ keys : Overlay.Keys, message : Settings.Action }) -> List({ keys : Overlay.Keys, message : MenuAction })
+what_shortcuts_do = |shortcuts|
+	shortcuts.map(
+		|{ keys, message }| {
+			has_first = shortcuts.any(|other| Overlay.same_keys(other.keys, { ..keys, is_double: False }))
+			{ keys, message: if (keys.is_double and has_first) ActOnSecondPress(message) else Act(message) }
+		},
+	)
+
+expect {
+	messages = |names| {
+		shortcuts = names.map(Overlay.parse_keys).keep_oks(|keys| keys).map(|keys| { keys, message: ShowStatus })
+		what_shortcuts_do(shortcuts).map(|shortcut| shortcut.message)
+	}
+	messages(["F13", "F13 twice"]) == [Act(ShowStatus), ActOnSecondPress(ShowStatus)] and messages(["F9", "F13 twice"]) == [Act(ShowStatus), Act(ShowStatus)]
+}
+
+## The first reading is from the last press, which can turn out to be the first of a double one.
+Running : { memory : Judge.Memory, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable), first_reading : Try(Seen, [NotRead]) }
+
+## What a press read from the screen, and when it started and finished.
+Seen : { screen : Judge.Screen, started : U64, read_at : U64 }
 
 act! : Running, MenuAction => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 act! = |running, chosen|
 	match chosen {
-		Act(shortcut) => update!(running, shortcut)
+		Act(shortcut) => update!({ ..running, first_reading: Err(NotRead) }, shortcut)
+		ActOnSecondPress(shortcut) => {
+			{ model, card } = update!(running, shortcut)
+			{ model: { ..model, first_reading: Err(NotRead) }, card }
+		}
 		OpenSettings =>
 			match Overlay.open_settings!({ app_name: app_name, to_start_from: Settings.with_defaults }) {
 				Ok({}) => { model: running, card: Err(NoCard) }
@@ -150,6 +177,34 @@ quit! = |{}|
 		Err(NotRunning) => Ok(Overlay.log!("Nevermore isn't running"))
 		Err(StillRunning) => {
 			Overlay.log!("Nevermore is still running")
+			Err(Exit(1))
+		}
+	}
+
+## Prints when a key goes down and up until it's stopped, to find out what a controller sends for it.
+## It only looks at the key, so it works while Nevermore runs too.
+print_presses! : Str => Try({}, [Exit(I32)])
+print_presses! = |name|
+	match Overlay.parse_keys(name) {
+		Err(_) => {
+			Overlay.log!("I don't know the key \"${name}\". The README lists them.")
+			Err(Exit(2))
+		}
+		Ok(keys) => {
+			Overlay.log!("Watching ${keys.name}. Press Ctrl+C here to stop.")
+			var $is_down = True
+			var $changed_at = Err(NotPressedYet)
+			while Overlay.wait_for_key!(keys, { is_down: $is_down }).is_ok() {
+				now = Overlay.milliseconds!({})
+				after = match $changed_at {
+					Ok(before) => " after ${(now - before).to_str()} ms"
+					Err(NotPressedYet) => ""
+				}
+				Overlay.log!("${if ($is_down) "down" else "up  "}${after}")
+				$changed_at = Ok(now)
+				$is_down = !($is_down)
+			}
+			Overlay.log!("I can't watch this key")
 			Err(Exit(1))
 		}
 	}
@@ -294,21 +349,44 @@ update! = |running, shortcut|
 		}
 	}
 
+## A second press goes by what the first one read. Once it has come, the first has nothing left to do.
 use_screen! : Running, Judge.Subject => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 use_screen! = |running, subject| {
-	started = Overlay.milliseconds!({})
-	match Overlay.read_screen!(game_title) {
-		Err(NotInFront) => { model: running, card: Err(NoCard) }
-		Err(Unreadable) => judge_press!(running, Showed(Judge.unreadable), { subject, started })
-		Ok(read) => judge_press!(running, Showed(look_closer!(read, running.memory)), { subject, started })
+	read = match running.first_reading {
+		Ok(seen) => Ok(seen)
+		Err(NotRead) => read_game!(running.memory)
 	}
+	match read {
+		Err(NotInFront) => { model: running, card: Err(NoCard) }
+		Ok(seen) => {
+			with_reading = { ..running, first_reading: Ok(seen) }
+			if Overlay.is_pressed_twice!({}) {
+				{ model: with_reading, card: Err(NoCard) }
+			} else {
+				judge_press!(with_reading, Showed(seen.screen), { subject, started: seen.started, read_at: seen.read_at })
+			}
+		}
+	}
+}
+
+read_game! : Judge.Memory => Try(Seen, [NotInFront])
+read_game! = |memory| {
+	started = Overlay.milliseconds!({})
+	screen = match Overlay.read_screen!(game_title) {
+		Err(NotInFront) => {
+			return Err(NotInFront)
+		}
+		Err(Unreadable) => Judge.unreadable
+		Ok(read) => look_closer!(read, memory)
+	}
+	Ok({ screen, started, read_at: Overlay.milliseconds!({}) })
 }
 
 ## Judges what a press read with the build picked in the game, read afresh because it can change, and
 ## saves what it changed.
-judge_press! : Running, Judge.Reading, { subject : Judge.Subject, started : U64 } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
-judge_press! = |running, reading, { subject, started }| {
-	read_at = Overlay.milliseconds!({})
+judge_press! : Running, Judge.Reading, { subject : Judge.Subject, started : U64, read_at : U64 } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
+judge_press! = |running, reading, { subject, started, read_at }| {
+	judged_from = Overlay.milliseconds!({})
 	{ memory, settings, .. } = running
 	builds = read_builds!({})
 	build = Build.profile_of(builds)
@@ -341,11 +419,11 @@ judge_press! = |running, reading, { subject, started }| {
 			builds,
 			settings: settings.text,
 			card: judged.card,
-			milliseconds: { reading: read_at - started, judging: judged_at - read_at },
+			milliseconds: { reading: read_at - started, judging: judged_at - judged_from },
 		}
-		{ model: { memory: judged.memory, settings, last_recording: record!(recording) }, card: Err(NoCard) }
+		{ model: { ..running, memory: judged.memory, last_recording: record!(recording) }, card: Err(NoCard) }
 	} else {
-		{ model: { memory: judged.memory, settings, last_recording: Err(NoCardYet) }, card: Ok(judged.card) }
+		{ model: { ..running, memory: judged.memory, last_recording: Err(NoCardYet) }, card: Ok(judged.card) }
 	}
 }
 
@@ -450,10 +528,12 @@ update_filter_for! = |{ look }| {
 use_copy! : Running, { puts_on : Bool } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 use_copy! = |running, { puts_on }| {
 	started = Overlay.milliseconds!({})
-	match Overlay.copy_from!(game_title) {
+	copied = Overlay.copy_from!(game_title)
+	times = { subject: InFocus, started, read_at: Overlay.milliseconds!({}) }
+	match copied {
 		Err(NotInFront) => { model: running, card: Err(NoCard) }
-		Err(NothingCopied) => judge_press!(running, Copied({ text: "", puts_on }), { subject: InFocus, started })
-		Ok(text) => judge_press!(running, Copied({ text, puts_on }), { subject: InFocus, started })
+		Err(NothingCopied) => judge_press!(running, Copied({ text: "", puts_on }), times)
+		Ok(text) => judge_press!(running, Copied({ text, puts_on }), times)
 	}
 }
 

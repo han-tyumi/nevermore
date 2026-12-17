@@ -2,6 +2,7 @@
 const std = @import("std");
 const win32 = @import("win32").everything;
 const held_shortcuts = @import("holds.zig");
+const keys = @import("keys_windows.zig");
 const menu = @import("menu_windows.zig");
 
 pub const Rect = win32.RECT;
@@ -34,8 +35,11 @@ const LineStyle = struct { color: u32, size: u32, bold: bool };
 const Line = struct { text: [:0]const u16, style: LineStyle };
 const Outline = struct { area: Rect, color: u32 };
 const CardStyle = struct { background: u32, border: u32, seconds: u32 };
-const Shortcut = held_shortcuts.Shortcut;
-const Choice = union(enum) { shortcut: Shortcut, menu_entry: u32 };
+pub const Shortcut = held_shortcuts.Shortcut;
+const Choice = union(enum) { shortcut: struct { keys: Shortcut, is_double: bool }, menu_entry: u32, no_second_press };
+
+/// Posted when it's too late for the second press of a double one.
+const double_press_over = win32.WM_APP + 2;
 
 var handle: ?win32.HWND = null;
 var outline_handle: ?win32.HWND = null;
@@ -51,6 +55,11 @@ var shows_sign = false;
 
 var hold_buffer: [8]held_shortcuts.Hold = undefined;
 var holds: std.ArrayList(held_shortcuts.Hold) = .initBuffer(&hold_buffer);
+
+/// The last press, for as long as it can become a double one, and the thread that watches for that.
+var double: held_shortcuts.DoublePress = undefined;
+var double_watcher: ?std.Thread = null;
+var stops_watching: std.atomic.Value(bool) = .init(false);
 
 /// The last shortcut, unless something from the menu came after it, and the one that keeps the card
 /// up while it's held.
@@ -92,6 +101,7 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
 
 pub fn close() void {
     if (handle == null) return;
+    forgetDouble();
     menu.close();
     _ = win32.DestroyWindow(handle);
     _ = win32.DestroyWindow(outline_handle);
@@ -153,19 +163,31 @@ pub fn isCardUp() bool {
 }
 
 /// Waits for a new press of a shortcut or a menu entry, keeping the card drawn and hiding it once its
-/// time is up or its shortcut is let go. Null means the window closed.
-pub fn nextChoice() ?Choice {
+/// time is up or its shortcut is let go. Only the given shortcuts can be pressed twice. Null means the
+/// window closed.
+pub fn nextChoice(can_double: []const Shortcut) ?Choice {
     menu.leaveFront();
+    if (isPressedTwice()) return secondPress();
     if (shows_sign) hide();
     var message: win32.MSG = undefined;
     while (win32.GetMessageW(&message, null, 0, 0) > 0) {
         if (message.message == win32.WM_HOTKEY) {
             const shortcut: Shortcut = .{ .modifiers = @intCast(message.wParam >> 8), .key = @intCast(message.wParam & 0xFF) };
-            if (!held_shortcuts.isNewPress(&holds, shortcut, timeOf(message))) continue;
+            const pressed_at = timeOf(message);
+            switch (held_shortcuts.kindOf(&holds, if (double_watcher != null) &double else null, shortcut, pressed_at)) {
+                .repeated => continue,
+                .second => return secondPress(),
+                .new => {},
+            }
             _ = win32.SetTimer(handle, hold_timer, hold_check_milliseconds, null);
             last_shortcut = shortcut;
-            return .{ .shortcut = shortcut };
+            forgetDouble();
+            for (can_double) |other| {
+                if (std.meta.eql(other, shortcut)) watchForDouble(shortcut, pressed_at);
+            }
+            return .{ .shortcut = .{ .keys = shortcut, .is_double = false } };
         }
+        if (message.message == double_press_over) return .no_second_press;
         if (message.message == menu.entry_picked) {
             last_shortcut = null;
             return .{ .menu_entry = @intCast(message.wParam) };
@@ -173,6 +195,56 @@ pub fn nextChoice() ?Choice {
         _ = win32.DispatchMessageW(&message);
     }
     return null;
+}
+
+/// Whether the last shortcut has been pressed again since, which makes it a double press.
+pub fn isPressedTwice() bool {
+    return double_watcher != null and double.has_second.load(.acquire);
+}
+
+/// Whether the last press is or can still become a double one.
+pub fn canBeDouble() bool {
+    return isPressedTwice() or (double_watcher != null and !double.isTooLate(win32.GetTickCount64()));
+}
+
+fn secondPress() Choice {
+    const shortcut = double.shortcut;
+    forgetDouble();
+    _ = win32.SetTimer(handle, hold_timer, hold_check_milliseconds, null);
+    last_shortcut = shortcut;
+    return .{ .shortcut = .{ .keys = shortcut, .is_double = true } };
+}
+
+/// Without a thread for it, the press just can't become a double one.
+fn watchForDouble(shortcut: Shortcut, pressed_at: u64) void {
+    double = .of(shortcut, pressed_at);
+    stops_watching.store(false, .release);
+    double_watcher = std.Thread.spawn(.{}, watchDouble, .{}) catch null;
+}
+
+fn forgetDouble() void {
+    const watcher = double_watcher orelse return;
+    stops_watching.store(true, .release);
+    watcher.join();
+    double_watcher = null;
+}
+
+fn watchDouble() void {
+    defer _ = win32.PostMessageW(handle, double_press_over, 0, 0);
+
+    // Reading keeps every core busy for a moment, and a hold mustn't look like two presses.
+    _ = win32.SetThreadPriority(win32.GetCurrentThread(), win32.THREAD_PRIORITY_HIGHEST);
+    const ticker: keys.Ticker = keys.Ticker.start() catch return;
+    defer ticker.stop();
+    while (!stops_watching.load(.acquire) and !double.has_second.load(.acquire)) {
+        const is_down = keys.isDown(double.shortcut.key);
+
+        // Asking for the time afterwards can only make the key seem to be up for less long.
+        const now = win32.GetTickCount64();
+        if (double.isTooLate(now)) return;
+        double.check(now, is_down);
+        ticker.wait();
+    }
 }
 
 /// A message only has the last 32 bits of the time.
@@ -274,7 +346,7 @@ fn checkHolds() void {
     while (index > 0) {
         index -= 1;
         const hold = &holds.items[index];
-        const is_down = win32.GetAsyncKeyState(@intCast(hold.shortcut.key)) < 0;
+        const is_down = keys.isDown(hold.shortcut.key);
         const let_go_at = hold.letGoAt(now, is_down) orelse continue;
         if (std.meta.eql(card_holder, hold.shortcut)) letCardGo(let_go_at);
         _ = holds.swapRemove(index);

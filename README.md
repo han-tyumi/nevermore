@@ -20,10 +20,11 @@ update your item filter, open or use your [settings](#settings), or quit.
 
 There are commands for a terminal opened in Nevermore's folder too, such as `.\nevermore quit`:
 
-| Command            | What it does                            |
-| ------------------ | --------------------------------------- |
-| `nevermore filter` | Update your item filter from your build |
-| `nevermore quit`   | Close the Nevermore that's running      |
+| Command              | What it does                            |
+| -------------------- | --------------------------------------- |
+| `nevermore filter`   | Update your item filter from your build |
+| `nevermore quit`     | Close the Nevermore that's running      |
+| `nevermore keys F13` | Print when a key goes down and up       |
 
 Open your inventory, point at something you're wearing, and look at it to have it remembered. When
 your gear looks different from last time, the slots to point at are outlined.
@@ -34,7 +35,8 @@ rune to use. Then it counts the checked items to identify, use, sell, disenchant
 When nothing is left, it shows your level, free bag squares and orbs.
 
 With a controller, the cursor is nearly always on something. The `status` shortcut in the
-[settings](#settings) shows that card whatever is on screen. The item under the cursor still counts as
+[settings](#settings) shows that card whatever is on screen. It can be a key of its own, or two quick
+presses of the one for `look`, such as `"F9 twice"`. The item under the cursor still counts as
 checked. Nothing is said about what a tooltip hides, unless it was checked before. With the inventory
 closed, as on a map, the card goes by what's remembered from this trip, and says so.
 
@@ -133,7 +135,13 @@ Nevermore never changes a file that's there. Anything you leave out keeps its de
 }
 ```
 
-Each of the `shortcuts` can have any number of keys, such as `["F13", "Ctrl+Alt+L"]`.
+Each of the `shortcuts` can have any number of keys, such as `["F13", "Ctrl+Alt+L"]`. Add `twice` for
+two quick presses. The same key can do something else when it's pressed once:
+
+```json
+"look": ["F13"],
+"status": ["F13 twice"],
+```
 
 | Name            | What it does                                                     |
 | --------------- | ---------------------------------------------------------------- |
@@ -149,9 +157,18 @@ The keys are F1 to F24, Insert, Delete, Home, End, PageUp, PageDown, Pause and S
 Ctrl, Alt and Shift. Letters and digits need Ctrl or Alt, and Ctrl+C is taken by copying. While
 Nevermore runs, no other program gets the shortcuts, so avoid ones you use elsewhere.
 
+The second press has to come within 600 milliseconds of the first, with the key up for at least 70 in
+between. A single press never waits for another. When the second one comes while the screen is still being
+read, only its card shows, and otherwise it replaces the first one. Either way the screen isn't read again.
+
 With a controller, set one of its buttons to act as a key. Holding the button works like holding the
 key. F13 to F24 are good ones, because few keyboards have them. In the stash, copying doesn't work with
 a controller, and nor do some other keys, because they move you from the item to the search box.
+
+Some controllers send a held button as many presses with short gaps, and may stretch quick clicks the
+same way. Those count as holding it, so press a little slower if `twice` doesn't work. To see what yours
+sends, run `.\nevermore keys F13` with your key, press the button, and stop it with Ctrl+C. It works while
+Nevermore runs, and only looks at that key.
 
 `filter` is the look of the rules that `nevermore filter` writes, and of the cards that go with
 them. Colours are written like `#CD5AFF`.

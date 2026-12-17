@@ -4,7 +4,7 @@ import Host
 ##
 ## The card never takes the keyboard or mouse, and hides itself after a few seconds. Holding the
 ## shortcut keeps it up until it's let go instead, even with a controller that sends a held button as
-## many quick presses.
+## many quick presses. Pressing a shortcut twice can do something else than pressing it once.
 Overlay := [].{
 
 	## Colours are written as 0xRRGGBB, and sizes in pixels at 100% display scaling.
@@ -16,14 +16,16 @@ Overlay := [].{
 	## The card moves aside when it would cover an outline.
 	Card : { lines : List(Line), outlines : List(Outline), background : U32, border : U32, seconds : U32 }
 
-	## A shortcut, with the numbers Windows has for it.
-	Keys : { name : Str, modifiers : U32, key : U32 }
+	## A shortcut, with the numbers Windows has for it, and whether it has to be pressed twice quickly.
+	Keys : { name : Str, modifiers : U32, key : U32, is_double : Bool }
 
-	## Reads a shortcut such as "F9" or "Ctrl+Alt+D". No other program gets the keys of a
+	## Reads a shortcut such as "F9", "Ctrl+Alt+D" or "F9 twice". No other program gets the keys of a
 	## shortcut, so a letter or digit needs Ctrl or Alt, and Ctrl+C is left for `copy_from!`.
 	parse_keys : Str -> Try(Keys, [UnknownKeys, NeededElsewhere])
 	parse_keys = |name| {
-		parts = name.with_ascii_lowercased().split_on("+").map(|part| part.trim())
+		lowercase = name.with_ascii_lowercased().trim()
+		is_double = lowercase.ends_with(" twice")
+		parts = lowercase.drop_suffix(" twice").split_on("+").map(|part| part.trim())
 		held = parts.drop_last(1)
 		if held.any(|part| !(["alt", "ctrl", "shift"].contains(part))) {
 			return Err(UnknownKeys)
@@ -33,13 +35,20 @@ Overlay := [].{
 		modifiers = modifier("alt", 1) + modifier("ctrl", 2) + modifier("shift", 4)
 		is_typed = types and (modifiers == 0 or modifiers == 4)
 		is_copy = modifiers == 2 and key == 67
-		if (is_typed or is_copy) Err(NeededElsewhere) else Ok({ name, modifiers, key })
+		if (is_typed or is_copy) Err(NeededElsewhere) else Ok({ name, modifiers, key, is_double })
 	}
+
+	## Whether two shortcuts are the same, however they're written. One key can be used both ways, once
+	## and twice.
+	same_keys : Keys, Keys -> Bool
+	same_keys = |one, other| numbers_in(one) == numbers_in(other) and one.is_double == other.is_double
 
 	## Makes a model, then waits for shortcuts, and for choices from the menu of an icon in the
 	## notification area. Each one's message goes to `update!`. However long a shortcut is held, that's
-	## one press, and pressing it again before `update!` is done with it does nothing. Returns once
-	## the overlay's window is closed, or right away if one with this title is open.
+	## one press, and pressing it again before `update!` is done with it does nothing, unless there's a
+	## message for pressing it twice. The first press has been handled by then, or is being handled, but
+	## its card isn't shown any more. Returns once the overlay's window is closed, or right away if one
+	## with this title is open.
 	run! : { title : Str, menu : List({ label : Str, message : message }), shortcuts : model -> List({ keys : Keys, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
 	run! = |{ title, menu, shortcuts, init!, update! }| {
 		if !(Host.open!(title)) {
@@ -50,11 +59,12 @@ Overlay := [].{
 		change_shortcuts!({ from: [], to: shortcuts($model).map(|shortcut| shortcut.keys) })?
 		Host.show_icon!({ tooltip: title, menu: menu.map(|entry| entry.label) })
 		while True {
-			chosen = match Host.next_choice!({}) {
+			known = shortcuts($model)
+			chosen = match Host.next_choice!({ can_double: known.keep_if(|{ keys, .. }| keys.is_double).map(|{ keys, .. }| numbers_in(keys)) }) {
 				Err(Closed) => {
 					return Ok({})
 				}
-				Ok(Shortcut(pressed)) => shortcuts($model).find_first(|{ keys, .. }| numbers_in(keys) == pressed).map_ok(|shortcut| shortcut.message)
+				Ok(Shortcut({ modifiers, key, is_double })) => known.find_first(|{ keys, .. }| numbers_in(keys) == { modifiers, key } and keys.is_double == is_double).map_ok(|shortcut| shortcut.message)
 				Ok(MenuEntry(index)) => menu.get(index.to_u64()).map_ok(|entry| entry.message).map_err(|_| NotFound)
 			}
 			match chosen {
@@ -62,7 +72,7 @@ Overlay := [].{
 					next = update!($model, message)
 					$model = next.model
 					match next.card {
-						Ok(card) => Host.show_card!(card)
+						Ok(card) => show!(card)
 						Err(NoCard) => {}
 					}
 				}
@@ -92,9 +102,20 @@ Overlay := [].{
 		Ok({})
 	}
 
-	## Shows a card right away, for when there's more to do once it's up.
+	## Shows a card right away, for when there's more to do once it's up. The card of a press that has
+	## become a double one stays away, because another is coming.
 	show! : Card => {}
-	show! = |card| Host.show_card!(card)
+	show! = |card| if (Overlay.is_pressed_twice!({})) {} else Host.show_card!(card)
+
+	## Whether the shortcut that's being handled has been pressed again, and there's a message for that.
+	## What's left to do for the first press can be skipped then.
+	is_pressed_twice! : {} => Bool
+	is_pressed_twice! = |{}| Host.is_pressed_twice!({})
+
+	## Waits until a key is down, or until it's up. It only looks at the key, so it doesn't matter which
+	## program uses it.
+	wait_for_key! : Keys, { is_down : Bool } => Try({}, [NotWatched])
+	wait_for_key! = |{ key, .. }, { is_down }| if (Host.wait_for_key!({ key, is_down })) Ok({}) else Err(NotWatched)
 
 	## Shows a card for its time without waiting for shortcuts, and ends this program's overlay if it
 	## had one.
@@ -224,9 +245,13 @@ app_file! = |app_name, file| "${Overlay.app_folder!({ app_name: app_name })}/${f
 numbers_in : Overlay.Keys -> { modifiers : U32, key : U32 }
 numbers_in = |{ modifiers, key, .. }| { modifiers, key }
 
-## The shortcuts in the second list that aren't in the first, however they're written.
+## The shortcuts in the second list that aren't in the first, however they're written. One that's used
+## both once and twice is only there once.
 missing_from : List(Overlay.Keys), List(Overlay.Keys) -> List(Overlay.Keys)
-missing_from = |known, others| others.drop_if(|other| known.any(|keys| numbers_in(keys) == numbers_in(other)))
+missing_from = |known, others| {
+	is_in = |list, keys| list.any(|other| numbers_in(keys) == numbers_in(other))
+	others.fold([], |missing, keys| if (is_in(known, keys) or is_in(missing, keys)) missing else missing.append(keys))
+}
 
 ## Letters and digits have their own character codes, and the function keys are in order.
 key_named : Str -> Try({ key : U32, types : Bool }, [NotFound])
@@ -269,3 +294,18 @@ expect {
 	after = ["F13", "alt+ctrl+q", "Shift+F9"]
 	missing(before, after) == ["F13", "Shift+F9"] and missing(after, before) == ["F9"]
 }
+
+# Windows only knows a shortcut that's pressed twice as the same one, so it's only asked for once.
+expect {
+	keys_named = |names| names.map(Overlay.parse_keys).keep_oks(|keys| keys)
+	missing = |known, others| missing_from(keys_named(known), keys_named(others)).map(|keys| keys.name)
+	both = ["F13", "F13 twice"]
+	[missing([], both), missing(["F13"], both), missing(both, ["F13"]), missing(["F13 twice"], [])] == [["F13"], [], [], []]
+}
+
+expect {
+	twice = |name| Overlay.parse_keys(name).map_ok(|keys| (keys.modifiers, keys.key, keys.is_double))
+	["F13", "F13 twice", "ctrl+alt+l  Twice"].map(twice) == [Ok((0, 0x7C, False)), Ok((0, 0x7C, True)), Ok((3, 76, True))]
+}
+expect ["twice", "F13twice", "twice F13", "F13 twice twice"].all(|name| numbers_of(name) == Err(UnknownKeys))
+expect ["K twice", "Ctrl+C twice"].all(|name| numbers_of(name) == Err(NeededElsewhere))

@@ -83,7 +83,7 @@ read_shortcuts = |text| {
 	for { name, message, default_keys } in actions {
 		raw = given.get(name).ok_or(Fine(default_keys.map(|keys| Fine(keys))))
 		for keys in Lenient.read_list(raw, { list: "shortcuts: ${name}", each_is: "text", read_entry: read_keys })? {
-			match $named.find_first(|other| other.keys.modifiers == keys.modifiers and other.keys.key == keys.key) {
+			match $named.find_first(|other| Overlay.same_keys(other.keys, keys)) {
 				Ok(first) => {
 					return Err(KeysUsedTwice({ keys: keys.name, first: first.name, second: name }))
 				}
@@ -229,6 +229,10 @@ expect {
 # An action can have several shortcuts, or none.
 expect shortcuts_in("{ \"shortcuts\": { \"look\": [\"F13\", \"F14\"] } }") == Ok([{ keys: "F13", message: LookAtScreen }, { keys: "F14", message: LookAtScreen }])
 expect shortcuts_in("{ \"shortcuts\": { \"look\": [] } }") == Ok([])
+
+# A key can do one thing when it's pressed once and another when it's pressed twice.
+expect shortcuts_in("{ \"shortcuts\": { \"look\": [\"F13\"], \"status\": [\"F13 twice\"] } }") == Ok([{ keys: "F13", message: LookAtScreen }, { keys: "F13 twice", message: ShowStatus }])
+expect shortcuts_in("{ \"shortcuts\": { \"status\": [\"F13 twice\"], \"quit\": [\"f13  Twice\"] } }") == Err(KeysUsedTwice({ keys: "f13  Twice", first: "status", second: "quit" }))
 
 # The file ends early, has a comma too many, or is empty.
 expect shortcuts_in("{ \"shortcuts\": { \"look\": [\"F13\"] }") == Err(NotJson)

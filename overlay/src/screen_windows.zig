@@ -93,6 +93,13 @@ pub const Picture = struct {
         return picture;
     }
 
+    pub fn copy(original: Picture) !Picture {
+        var picture: Picture = try .blank(original.canvas, @intCast(original.width), @intCast(original.pixels.len / original.width));
+        picture.source = original.source;
+        @memcpy(picture.pixels, original.pixels);
+        return picture;
+    }
+
     fn blank(like: ?win32.HDC, width: i32, height: i32) !Picture {
         const canvas = win32.CreateCompatibleDC(like);
         errdefer _ = win32.DeleteDC(canvas);

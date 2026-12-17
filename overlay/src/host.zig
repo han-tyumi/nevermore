@@ -3,6 +3,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const abi = @import("roc_platform_abi.zig");
 const files = @import("files.zig");
+const keys = @import("keys_windows.zig");
 const menu = @import("menu_windows.zig");
 const programs = @import("programs_windows.zig");
 const screen = @import("screen_windows.zig");
@@ -149,9 +150,10 @@ var saving_io: std.Io.Threaded = .init_single_threaded;
 
 fn savePicture(path: abi.RocStr) callconv(.c) void {
     defer path.decref(&roc_host);
+
+    // A second press goes by the same picture, and saves it too.
     const picture = last_original orelse return;
-    last_original = null;
-    saveInBackground(picture, path.asSlice());
+    saveInBackground(picture.copy() catch return, path.asSlice());
 }
 
 fn saveWithCard(picture: abi.HostSave_with_cardArgs) callconv(.c) void {
@@ -323,20 +325,35 @@ fn showIcon(icon: abi.HostShow_iconArgs) callconv(.c) void {
     window.showIcon(allocator, icon.tooltip.asSlice()) catch return;
 }
 
-fn nextChoice() callconv(.c) abi.HostNext_choiceResult {
-    // The picture is large, and only needed while handling the shortcut that took it.
-    forgetPicture();
+fn nextChoice(shortcuts: abi.HostNext_choiceArgs) callconv(.c) abi.HostNext_choiceResult {
+    defer shortcuts.decref(&roc_host);
+    var buffer: [32]window.Shortcut = undefined;
+    var can_double: std.ArrayList(window.Shortcut) = .initBuffer(&buffer);
+    for (shortcuts.can_double.items()) |shortcut| can_double.appendBounded(.{ .modifiers = shortcut.modifiers, .key = shortcut.key }) catch break;
+
     var result = std.mem.zeroes(abi.HostNext_choiceResult);
-    if (window.nextChoice()) |choice| {
-        result.payload = .{ .ok = switch (choice) {
-            .shortcut => |shortcut| .{ .payload = .{ .shortcut = .{ .modifiers = shortcut.modifiers, .key = shortcut.key } }, .tag = .Shortcut },
+    result.tag = .Err;
+    while (true) {
+        // The picture is large, and only needed while handling the shortcut that took it, or pressing
+        // it again.
+        if (!window.canBeDouble()) forgetPicture();
+        result.payload = .{ .ok = switch (window.nextChoice(can_double.items) orelse return result) {
+            .no_second_press => continue,
+            .shortcut => |pressed| .{ .payload = .{ .shortcut = .{ .modifiers = pressed.keys.modifiers, .key = pressed.keys.key, .is_double = pressed.is_double } }, .tag = .Shortcut },
             .menu_entry => |index| .{ .payload = .{ .menu_entry = index }, .tag = .MenuEntry },
         } };
         result.tag = .Ok;
-    } else {
-        result.tag = .Err;
+        return result;
     }
-    return result;
+}
+
+fn isPressedTwice() callconv(.c) bool {
+    return window.isPressedTwice();
+}
+
+fn waitForKey(wanted: abi.HostWait_for_keyArgs) callconv(.c) bool {
+    keys.waitFor(wanted.key, wanted.is_down) catch return false;
+    return true;
 }
 
 fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
@@ -409,10 +426,12 @@ comptime {
         .{ &savePicture, "overlay_save_picture" },
         .{ &saveWithCard, "overlay_save_with_card" },
         .{ &registerShortcut, "overlay_register_shortcut" },
+        .{ &isPressedTwice, "overlay_is_pressed_twice" },
         .{ &nextChoice, "overlay_next_choice" },
         .{ &showCard, "overlay_show_card" },
         .{ &showIcon, "overlay_show_icon" },
         .{ &unregisterShortcut, "overlay_unregister_shortcut" },
+        .{ &waitForKey, "overlay_wait_for_key" },
         .{ &waitUntilHidden, "overlay_wait_until_hidden" },
         .{ &writeFile, "overlay_write_file" },
         .{ &rocAlloc, "roc_alloc" },

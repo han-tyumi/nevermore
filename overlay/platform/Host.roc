@@ -13,7 +13,8 @@ Host := [].{
 	local_time! : {} => Str
 	log! : Str => {}
 	milliseconds! : {} => U64
-	next_choice! : {} => Try([Shortcut({ modifiers : U32, key : U32 }), MenuEntry(U32)], [Closed])
+	is_pressed_twice! : {} => Bool
+	next_choice! : { can_double : List({ modifiers : U32, key : U32 }) } => Try([Shortcut({ modifiers : U32, key : U32, is_double : Bool }), MenuEntry(U32)], [Closed])
 	open! : Str => Bool
 	open_file! : Str => Bool
 	program_folder! : Str => Try(Str, [NotRunning])
@@ -28,6 +29,7 @@ Host := [].{
 	show_card! : { lines : List({ text : Str, color : U32, size : U32, bold : Bool }), outlines : List({ area : { left : U32, top : U32, right : U32, bottom : U32 }, color : U32 }), background : U32, border : U32, seconds : U32 } => {}
 	show_icon! : { tooltip : Str, menu : List(Str) } => {}
 	unregister_shortcut! : { modifiers : U32, key : U32 } => {}
+	wait_for_key! : { key : U32, is_down : Bool } => Bool
 	wait_until_hidden! : {} => {}
 	write_file! : { path : Str, text : Str } => Bool
 }

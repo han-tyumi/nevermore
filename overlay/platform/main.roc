@@ -15,6 +15,7 @@ platform ""
 		"overlay_delete_file": Host.delete_file!,
 		"overlay_documents_folder": Host.documents_folder!,
 		"overlay_files_in": Host.files_in!,
+		"overlay_is_pressed_twice": Host.is_pressed_twice!,
 		"overlay_lines_with": Host.lines_with!,
 		"overlay_local_time": Host.local_time!,
 		"overlay_log": Host.log!,
@@ -34,6 +35,7 @@ platform ""
 		"overlay_show_card": Host.show_card!,
 		"overlay_show_icon": Host.show_icon!,
 		"overlay_unregister_shortcut": Host.unregister_shortcut!,
+		"overlay_wait_for_key": Host.wait_for_key!,
 		"overlay_wait_until_hidden": Host.wait_until_hidden!,
 		"overlay_write_file": Host.write_file!,
 	}
