@@ -37,7 +37,8 @@ const sign_background = 0x101010;
 const sign_color = 0xa0a0a0;
 
 const LineStyle = struct { color: u32, size: u32, bold: bool, in_row: bool = false };
-const Line = struct { text: [:0]const u16, style: LineStyle };
+/// The area is where the line was put the last time the card was laid out.
+const Line = struct { text: [:0]const u16, style: LineStyle, area: Rect = undefined };
 const Outline = struct { area: Rect, color: u32 };
 const CardStyle = struct { background: u32, border: u32, seconds: u32 };
 pub const Shortcut = held_shortcuts.Shortcut;
@@ -452,7 +453,6 @@ fn within(bounds: Rect, area: Rect) Rect {
 /// Draws the card, or the sign, and shows it there.
 fn present(area: Rect) void {
     if (!draws_solid and !presentSeeThrough(area)) {
-        std.debug.print("The card can't be see-through, so it's solid from now on. Windows error {d}.\n", .{@backingInt(win32.GetLastError())});
         drawSolidFromNowOn();
     }
     if (draws_solid) presentSolid(area);
@@ -643,7 +643,7 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
     _ = win32.SetBkMode(canvas, win32.TRANSPARENT);
     var top = scaled(padding);
     var row_so_far: ?Rect = null;
-    for (lines.items) |line| {
+    for (lines.items) |*line| {
         const weight: win32.FONT_WEIGHT = if (line.style.bold) .BOLD else .NORMAL;
         const font = win32.CreateFontW(-scaled(@intCast(line.style.size)), 0, 0, 0, @intCast(@backingInt(weight)), 0, 0, 0, @backingInt(win32.DEFAULT_CHARSET), 0, 0, @backingInt(win32.CLEARTYPE_QUALITY), 0, std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"));
         defer _ = win32.DeleteObject(font);
@@ -663,7 +663,8 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
             if (row_so_far) |so_far| {
                 const left = so_far.right + scaled(row_gap);
                 const line_width = area.right - area.left;
-                if (left + line_width <= right) area = .{ .left = left, .top = so_far.top, .right = left + line_width, .bottom = so_far.top + area.bottom - area.top };
+                const line_height = area.bottom - area.top;
+                if (left + line_width <= right) area = .{ .left = left, .top = so_far.top, .right = left + line_width, .bottom = so_far.top + line_height };
             }
             row_so_far = area;
         }
@@ -671,6 +672,7 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
             _ = win32.SetTextColor(canvas, windowsColor(line.style.color));
             _ = win32.DrawTextW(canvas, line.text.ptr, length, &area, format);
         }
+        line.area = area;
         top = area.bottom + scaled(line_gap);
     }
     return top - scaled(line_gap) + scaled(padding);
@@ -799,4 +801,73 @@ test "another program's request takes the card away" {
 
     _ = win32.SendMessageW(handle, hide_asked, 0, 0);
     try std.testing.expect(!isCardUp());
+}
+
+const test_line: LineStyle = .{ .color = test_text, .size = 18, .bold = true };
+const test_row_line: LineStyle = .{ .color = test_text, .size = 14, .bold = true, .in_row = true };
+
+/// Lays the card out on a canvas that's never shown, and returns its height.
+fn testLayOut(mode: enum { measure, draw }) i32 {
+    const canvas = win32.CreateCompatibleDC(null);
+    defer _ = win32.DeleteDC(canvas);
+    return switch (mode) {
+        .measure => layOut(canvas, .measure),
+        .draw => layOut(canvas, .draw),
+    };
+}
+
+test "a few short lines of a row make the card one row taller" {
+    try open(std.testing.allocator, "");
+    defer close();
+    defer clear();
+    try addLine("What to do next", test_line);
+    const without_row = testLayOut(.measure);
+    try addLine("2 to sell", test_row_line);
+    const with_one = testLayOut(.measure);
+    try addLine("1 to keep", test_row_line);
+    try addLine("1 to stash", test_row_line);
+    try std.testing.expect(with_one > without_row);
+    try std.testing.expectEqual(with_one, testLayOut(.measure));
+}
+
+test "a line of a row that doesn't fit beside the others starts a new row at the left" {
+    try open(std.testing.allocator, "");
+    defer close();
+    defer clear();
+    try addLine("2 to sell", test_row_line);
+    try addLine("12 to disenchant, 12 to salvage, 30 to sell", test_row_line);
+    _ = testLayOut(.measure);
+    const first = lines.items[0].area;
+    const second = lines.items[1].area;
+    try std.testing.expect(second.right - second.left > scaled(width - padding) - first.right - scaled(row_gap));
+    try std.testing.expect(second.right <= scaled(width - padding));
+    try std.testing.expectEqual(scaled(padding), second.left);
+    try std.testing.expect(second.top >= first.bottom);
+}
+
+test "a line that isn't in a row is never beside one, and ends the row before it" {
+    try open(std.testing.allocator, "");
+    defer close();
+    defer clear();
+    try addLine("2 to sell", test_row_line);
+    try addLine("Wear", test_line);
+    try addLine("1 to keep", test_row_line);
+    _ = testLayOut(.measure);
+    const row = lines.items[0].area;
+    const between = lines.items[1].area;
+    const next_row = lines.items[2].area;
+    try std.testing.expectEqual(scaled(padding), between.left);
+    try std.testing.expect(between.top >= row.bottom);
+    try std.testing.expectEqual(scaled(padding), next_row.left);
+    try std.testing.expect(next_row.top >= between.bottom);
+}
+
+test "the card is as tall when it's drawn as when it was measured" {
+    try open(std.testing.allocator, "");
+    defer close();
+    defer clear();
+    try addLine("What to do next", test_line);
+    try addLine("Point at the bag items without an outline to check them, then come back here.", .{ .color = test_text, .size = 16, .bold = false });
+    for ([_][]const u8{ "2 to sell", "5 to disenchant", "1 to stash", "1 to keep", "12 to salvage" }) |text| try addLine(text, test_row_line);
+    try std.testing.expectEqual(testLayOut(.measure), testLayOut(.draw));
 }
