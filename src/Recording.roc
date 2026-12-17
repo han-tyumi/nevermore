@@ -6,6 +6,7 @@ import Judge
 import Look
 import Ready
 import Settings
+import Sight
 import "screens/linen_belt.json" as linen_belt_text : Str
 
 ## Keeps what a press read, knew and showed, to find out later whether its card was right, and why.
@@ -163,9 +164,9 @@ test_build = "{ \"nevermore\": { \"slots\": [{ \"class\": \"Belts\", \"needs_ene
 
 belt_screen : Judge.Reading
 belt_screen = {
-	screen : Try(Judge.Screen, [InvalidJson(Str)])
+	screen : Try(Sight.Screen, [InvalidJson(Str)])
 	screen = Json.parse(linen_belt_text)
-	Showed(screen.ok_or(Judge.unreadable))
+	Showed(screen.ok_or(Sight.unreadable))
 }
 
 new_memory : Judge.Memory
@@ -226,7 +227,7 @@ expect {
 
 # The area's level is kept, and a recording from before it was still says what it was about.
 expect {
-	behind = { ..recorded, subject: Status, reading: Showed(Judge.unreadable), area: Ok({ level: 14, is_there: True }) }
+	behind = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 14, is_there: True }) }
 	says_so = |press| Recording.judge_again(press, press.reading).lines.any(|line| line.text.starts_with("You're level 8 and this area is level 14."))
 	older = without_field(Recording.to_text({ ..behind, area: Err(Unsure) }), "\"area\":${Json.to_str(no_area_known)}")
 	read_back(behind) == Ok(behind) and says_so(behind) and Recording.from_text(older) == Ok({ ..behind, area: Err(Unsure) })

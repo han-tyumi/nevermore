@@ -1,0 +1,99 @@
+import Bag
+import Gear
+import Item
+import Panel
+import Tooltip
+import Window
+
+## Makes sense of what was read from the screen, without knowing anything from before.
+Sight := [].{
+
+	## Everything read from the screen for one press. The gear, bag and stash are empty if they
+	## weren't showing. The stash is each of its slots in turn, as `Stash` compares them. If the
+	## currency tab is open, the numbers on `Judge.orb_places` come after them.
+	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Bag.Seen, stash : List(Bag.Picture) }
+
+	## What's read from a screen that has no text, or can't be read.
+	unreadable : Screen
+	unreadable = { width: 0, lines: [], slots: [], bag: Bag.hidden, stash: [] }
+
+	## What that shows.
+	Seen : {
+		## The item on the screen for picking one of its modifiers, as `Tooltip` finds it.
+		picking : Try({ effect : [Upgrades, Swaps, Unknown], item : Try(Item, Tooltip.Problem), choices : List(Str) }, [NotPicking]),
+		pointed_at : Try(Item, Tooltip.Problem),
+
+		## The worn item, which is shown next to the one that's pointed at, or is that one.
+		worn : Try(Item, Tooltip.Problem),
+
+		## The item that's pointed at, unless it's for sale.
+		owned : Try(Item, Tooltip.Problem),
+		price : [NotForSale, Unclear, Gold(U64)],
+		gold : Str,
+		orb_in_use : Try({ name : Str, refusal : Str }, [NotCrafting]),
+
+		## What the open window is for, as `Window` says it.
+		purpose : Str,
+		is_stash_open : Bool,
+		is_salvage_bench_near : Bool,
+		is_gear_shown : Bool,
+
+		## Where the gear slots are that nothing covers.
+		gear_frames : List({ slot : Str, frame : Gear.Area }),
+
+		## The gear, without what something on screen makes look different.
+		gear : List(Gear.SlotPicture),
+
+		## The bag, without what's under text.
+		bag : Bag.Seen,
+		free_squares : U64,
+		place_in_bag : Try(Bag.Place, [NotInBag]),
+		panel_side : U32,
+		stash : List(Bag.Picture),
+	}
+
+	of : Screen -> Seen
+	of = |{ width, lines, slots, bag, stash }| {
+		panel_side = Panel.side(width)
+		tooltips = Tooltip.read(lines)
+		pointed_at = item_in(tooltips.pointed_at)
+		worn = item_in(tooltips.worn)
+		purpose = Window.purpose(lines)
+
+		# Comparing an item for sale can leave just the worn one to read.
+		price = if (pointed_at == worn) NotForSale else Tooltip.price(lines)
+		{
+			picking: Tooltip.picking(lines).map_ok(|{ effect, item, choices }| { effect, item: item_in(item), choices }),
+			pointed_at,
+			worn,
+			owned: if (price == NotForSale) pointed_at else Err(NoTooltip),
+			price,
+			gold: Gear.gold(lines, panel_side),
+			orb_in_use: Tooltip.picked_orb(lines),
+			purpose,
+			is_stash_open: Window.is_stash(lines),
+			is_salvage_bench_near: lines.any(is_salvage_bench),
+			is_gear_shown: Gear.is_shown(lines, panel_side),
+			gear_frames: Gear.visible_slots(panel_side, Tooltip.covered_areas(lines)).map(|{ slot, frame, .. }| { slot, frame }),
+
+			# Disenchanting greys the gear out, which hides what's worn.
+			gear: if (purpose == "Disenchant") [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots),
+			bag: Bag.without_text(bag, lines, panel_side),
+			free_squares: Bag.count_free(bag),
+			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Bag.pointed_at(bag),
+			panel_side,
+			stash,
+		}
+	}
+}
+
+item_in : Try(Str, Tooltip.Problem) -> Try(Item, Tooltip.Problem)
+item_in = |tooltip|
+	match tooltip {
+		Ok(text) => Item.parse(text).map_err(|_| Unclear)
+		Err(problem) => Err(problem)
+	}
+
+## The name over the bench. It's taken to show only once the bench can be used.
+is_salvage_bench : Tooltip.Line -> Bool
+is_salvage_bench = |line| line.text.caseless_ascii_equals("Salvage Bench")

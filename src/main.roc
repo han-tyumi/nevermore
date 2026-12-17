@@ -15,6 +15,7 @@ import Panel
 import Ready
 import Recording
 import Settings
+import Sight
 import Stash
 import Tooltip
 import Trip
@@ -109,7 +110,7 @@ expect {
 Running : { memory : Judge.Memory, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable), first_reading : Try(Seen, [NotRead]) }
 
 ## What a press read from the screen, and when it started and finished.
-Seen : { screen : Judge.Screen, started : U64, read_at : U64 }
+Seen : { screen : Sight.Screen, started : U64, read_at : U64 }
 
 act! : Running, MenuAction => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 act! = |running, chosen|
@@ -277,7 +278,7 @@ replay_recording! = |path, { save_to }|
 	}
 
 ## Reads the picture beside a recording, or makes do with what was read from it before.
-read_again! : Str, Judge.Screen, { memory : Judge.Memory } => Judge.Screen
+read_again! : Str, Sight.Screen, { memory : Judge.Memory } => Sight.Screen
 read_again! = |path, recorded_screen, { memory }|
 	match Overlay.read_picture!("${path.drop_suffix(".json")}.png") {
 		Err(Unreadable) => {
@@ -294,7 +295,7 @@ read_again! = |path, recorded_screen, { memory }|
 	}
 
 ## Saves what was read from a picture if that was asked for, and returns whether that went well.
-save_screen! : Judge.Screen, Str, { save_to : Try(Str, [NotSaving]) } => Bool
+save_screen! : Sight.Screen, Str, { save_to : Try(Str, [NotSaving]) } => Bool
 save_screen! = |screen, path, { save_to }|
 	match save_to {
 		Err(NotSaving) => True
@@ -377,7 +378,7 @@ read_game! = |memory| {
 		Err(NotInFront) => {
 			return Err(NotInFront)
 		}
-		Err(Unreadable) => Judge.unreadable
+		Err(Unreadable) => Sight.unreadable
 		Ok(read) => look_closer!(read, memory)
 	}
 	Ok({ screen, started, read_at: Overlay.milliseconds!({}) })
@@ -543,7 +544,7 @@ use_copy! = |running, { puts_on }| {
 }
 
 ## Looks again at what the first read can miss, and at the gear, bag and stash if they're showing.
-look_closer! : { width : U32, lines : List(Overlay.ScreenLine) }, Judge.Memory => Judge.Screen
+look_closer! : { width : U32, lines : List(Overlay.ScreenLine) }, Judge.Memory => Sight.Screen
 look_closer! = |read, memory| {
 	width = read.width
 	panel_side = Panel.side(width)

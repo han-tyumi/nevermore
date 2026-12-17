@@ -35,6 +35,7 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
 - `src/` is the app, in Roc. Only `main.roc` talks to the outside world. Every other module is pure,
   so its tests sit beside it as `expect`s.
   - `Tooltip` finds the item in the text on screen, and `Item` reads that or copied text.
+  - `Sight` makes sense of what was read from the screen, whatever was there before.
   - `Judge` decides what to say and what to remember, and `Cards` words it.
   - `Verdict` scores an item and decides what to do with it.
   - `Upgrade` decides which gear to use orbs on.

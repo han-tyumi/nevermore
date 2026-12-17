@@ -10,13 +10,12 @@ import Kind
 import Look
 import Next
 import Owned
-import Panel
 import Ready
+import Sight
 import Stash
 import Tooltip
 import Upgrade
 import Verdict
-import Window
 import Worn
 import "screens/character.json" as character_text : Str
 import "screens/forgemark_material.json" as forgemark_material_text : Str
@@ -33,17 +32,8 @@ Judge := [].{
 	## The level and area come from the game's log. The area isn't saved, because each press reads it again.
 	Memory : { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, can_salvage : Bool }
 
-	## Everything read from the screen for one press. The gear, bag and stash are empty if they
-	## weren't showing. The stash is each of its slots in turn, as `Stash` compares them. If the
-	## currency tab is open, the numbers on `orb_places` come after them.
-	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Bag.Seen, stash : List(Bag.Picture) }
-
-	## What's read from a screen that has no text, or can't be read.
-	unreadable : Screen
-	unreadable = { width: 0, lines: [], slots: [], bag: Bag.hidden, stash: [] }
-
 	## What one press read: the screen, or an item the game copied, which is empty without one.
-	Reading : [Showed(Screen), Copied({ text : Str, puts_on : Bool })]
+	Reading : [Showed(Sight.Screen), Copied({ text : Str, puts_on : Bool })]
 
 	## What the card is about: the item pointed at, or the window or stash tab that's open, unless
 	## there's none of those, or what needs doing whatever is on screen.
@@ -133,38 +123,26 @@ Judge := [].{
 
 	## Brings everything remembered up to date with the screen, then makes the card. While a modifier
 	## is being picked, nothing has changed yet, so it's all left as it was.
-	screen : Memory, Screen, { subject : Subject, profile : Verdict.Profile, trip : Str, look : Look.Choices } -> Judged
-	screen = |before, { width, lines, slots, bag, stash }, { subject, profile, trip, look }| {
-		match Tooltip.picking(lines) {
+	screen : Memory, Sight.Screen, { subject : Subject, profile : Verdict.Profile, trip : Str, look : Look.Choices } -> Judged
+	screen = |before, shown, { subject, profile, trip, look }| {
+		seen = Sight.of(shown)
+		match seen.picking {
 			Ok(_) if subject == Status => {
-				return Judge.screen(before, Judge.unreadable, { subject, profile, trip, look })
+				return Judge.screen(before, Sight.unreadable, { subject, profile, trip, look })
 			}
 			Ok(picking) => {
-				return { memory: before, card: picking_card(before, { width, lines, slots, bag, stash }, picking, profile) }
+				return { memory: before, card: picking_card(before, picking, { slots: shown.slots, gear_frames: seen.gear_frames, profile }) }
 			}
 			Err(NotPicking) => {}
 		}
-		panel_side = Panel.side(width)
-		tooltips = Tooltip.read(lines)
-		pointed_at = item_in(tooltips.pointed_at)
-		worn = item_in(tooltips.worn)
-		purpose = Window.purpose(lines)
-		gold = Gear.gold(lines, panel_side)
+		{ pointed_at, worn, owned, price, gold, purpose, gear, panel_side, stash, .. } = seen
 
-		# Nothing is remembered about an item for sale. Comparing it can leave just the worn one to read.
-		price = if (pointed_at == worn) NotForSale else Tooltip.price(lines)
-		owned = if (price == NotForSale) pointed_at else Err(NoTooltip)
-
-		# Disenchanting greys the gear out, which hides what's worn.
-		is_disenchanting = purpose == "Disenchant"
-		seen = if (is_disenchanting) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
-		bag_in_sight = Bag.without_text(bag, lines, panel_side)
-		checked = Bag.sync(before.bag, { seen: if (is_disenchanting) Bag.without_greyed_out(bag_in_sight, before.bag) else bag_in_sight, moment: { gold, trip }, read: if (owned == worn) Err(NothingRead) else owned.map_err(|_| NothingRead) })
+		# Nothing is remembered about an item for sale.
+		checked = Bag.sync(before.bag, { seen: if (purpose == "Disenchant") Bag.without_greyed_out(seen.bag, before.bag) else seen.bag, moment: { gold, trip }, read: if (owned == worn) Err(NothingRead) else owned.map_err(|_| NothingRead) })
 		remembered_gear = { worn: before.worn, pictures: before.pictures }
-		looked = Gear.sync(remembered_gear, { read: worn.map_err(|_| NothingRead), seen }, profile)
-		in_bag_place = if (worn.is_ok()) Err(NotInBag) else Bag.pointed_at(bag)
-		synced = match swapped_in(before.worn, { gone: checked.gone, pointed_at: owned, place: in_bag_place, unsure_of: looked.unsure_of }, profile) {
-			Ok({ item, worn: others }) if worn.is_err() => Gear.sync({ ..remembered_gear, worn: others }, { read: Ok(item), seen }, profile)
+		looked = Gear.sync(remembered_gear, { read: worn.map_err(|_| NothingRead), seen: gear }, profile)
+		synced = match swapped_in(before.worn, { gone: checked.gone, pointed_at: owned, place: seen.place_in_bag, unsure_of: looked.unsure_of }, profile) {
+			Ok({ item, worn: others }) if worn.is_err() => Gear.sync({ ..remembered_gear, worn: others }, { read: Ok(item), seen: gear }, profile)
 			_ => looked
 		}
 		spent = match (worn, owned) {
@@ -174,11 +152,10 @@ Judge := [].{
 		}
 		numbers = List.map2(Judge.orb_places(before), stash.drop_first(Stash.slots.len()), |place, colors| Digits.read(colors).map_ok(|count| { place, count })).keep_oks(|number| number)
 		remembered_bag = Bag.recount(checked.remembered, numbers.keep_if(|{ place, .. }| checked.in_sight.any(|entry| entry.place == place)))
-		stack = owned.map_ok(|item| { item, is_in_bag: in_bag_place.is_ok() }).map_err(|_| NoStack)
+		stack = owned.map_ok(|item| { item, is_in_bag: seen.place_in_bag.is_ok() }).map_err(|_| NoStack)
 		{ orbs, in_stash } = Owned.update({ orbs: before.orbs, in_stash: before.in_stash }, { tab: stash, bag: remembered_bag.checked.map(|entry| entry.item), stack, spent })
-		memory = { ..before, orbs, in_stash, worn: synced.remembered.worn, pictures: synced.remembered.pictures, bag: remembered_bag, can_salvage: before.can_salvage or lines.any(is_salvage_bench) }
-		visible_slots = Gear.visible_slots(panel_side, Tooltip.covered_areas(lines))
-		unsure_frames = visible_slots.keep_if(|{ slot, .. }| synced.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
+		memory = { ..before, orbs, in_stash, worn: synced.remembered.worn, pictures: synced.remembered.pictures, bag: remembered_bag, can_salvage: before.can_salvage or seen.is_salvage_bench_near }
+		unsure_frames = seen.gear_frames.keep_if(|{ slot, .. }| synced.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
 
 		# When a checked item is put on, the old one takes its place in the bag and can look the same.
 		found = memory.bag.checked.drop_if(|{ item, .. }| Worn.holds(memory.worn, item, profile))
@@ -189,7 +166,7 @@ Judge := [].{
 			.keep_if(|{ place, .. }| checked.in_sight.any(|entry| entry.place == place))
 			.map(|{ item, place, verdict }| { item, area: Bag.frame(place, panel_side), verdict })
 		verdict_on = |item|
-			match judged.find_first(|entry| entry.item == item and Ok(entry.place) == in_bag_place) {
+			match judged.find_first(|entry| entry.item == item and Ok(entry.place) == seen.place_in_bag) {
 				Ok({ verdict, .. }) => verdict
 				Err(_) => decide(memory, item, profile)
 			}
@@ -203,15 +180,14 @@ Judge := [].{
 			Cards.mark_checked(card, marks, { look: look })
 		}
 		mark_bag = |card, used| mark_items(card, in_bag, used)
-		with_news = |shown| if (memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(shown) else shown
+		with_news = |card| if (memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(card) else card
 
-		frame_of = |item| visible_slots.keep_if(|{ slot, .. }| Kind.slots_for(item.class) == [slot]).map(|{ frame, .. }| frame)
+		frame_of = |item| seen.gear_frames.keep_if(|{ slot, .. }| Kind.slots_for(item.class) == [slot]).map(|{ frame, .. }| frame)
 
 		# Until it's known what's worn in its place, an item only counts as one to sell if it would be anyway.
 		is_settled = |{ item, verdict, .. }| !(Next.is_unsure(item, synced.unsure_of)) or Verdict.decide(item, 0, profile, { level: memory.level, can_salvage: memory.can_salvage }).action == verdict.action
 
-		is_gear_shown = Gear.is_shown(lines, panel_side)
-		shows_panel = subject == InFocus and pointed_at == Err(NoTooltip) and is_gear_shown
+		shows_panel = subject == InFocus and pointed_at == Err(NoTooltip) and seen.is_gear_shown
 		card = if shows_panel and !(purpose.is_empty()) {
 			for_window = in_bag.keep_if(|{ verdict, .. }| verdict.action == purpose)
 			settled = for_window.keep_if(is_settled)
@@ -227,7 +203,7 @@ Judge := [].{
 				|> Cards.point_out(if (is_waiting) unsure_frames else [])
 				|> mark_items(settled, [])
 		} else if subject == Status or pointed_at == Err(NoTooltip) {
-			is_about_tab = shows_panel and Window.is_stash(lines)
+			is_about_tab = shows_panel and seen.is_stash_open
 			still_there = judged.keep_if(|{ place, .. }| checked.still_there.any(|entry| entry.place == place))
 			steps = Next.steps(
 				{
@@ -250,7 +226,7 @@ Judge := [].{
 			with_target = |place, target|
 				match place {
 					Ok(area) => target.append(area)
-					Err(_) => if (is_about_tab or !(is_gear_shown)) [] else target
+					Err(_) => if (is_about_tab or !(seen.is_gear_shown)) [] else target
 				}
 			used = steps.join_map(
 				|step|
@@ -263,33 +239,33 @@ Judge := [].{
 						_ => []
 					},
 			)
-			shown = if is_about_tab {
+			shown_card = if is_about_tab {
 				Cards.stash_tab({ found: found_in_tab(stash, memory), is_new: orbs != before.orbs or in_stash != before.in_stash, steps, look })
 			} else {
 				settled = still_there.keep_if(is_settled)
 				to_do = ["Identify", "Use", "Sell", "Disenchant", "Salvage", "Stash"].map(|action| { action, count: settled.count_if(|{ verdict, .. }| verdict.action == action) })
-				seen_now = if (!(is_gear_shown)) Nothing else if (pointed_at == Err(NoTooltip)) Everything({ free_squares: Bag.count_free(bag) }) else Part
+				seen_now = if (!(seen.is_gear_shown)) Nothing else if (pointed_at == Err(NoTooltip)) Everything({ free_squares: seen.free_squares }) else Part
 				Cards.status({ steps, to_do, seen_now, level: memory.level, orbs: memory.orbs, look })
 			}
-			shown
+			shown_card
 				|> with_news
 				|> Cards.mark_gear(unsure_frames)
 				|> mark_bag(used)
 				|> Cards.mark_use(used)
 		} else {
-			forgemark = match (owned, Tooltip.picked_orb(lines)) {
+			forgemark = match (owned, seen.orb_in_use) {
 				(Ok(item), Err(NotCrafting)) => forgemark_on(item)
 				_ => Err(NotAMaterial)
 			}
-			shown = match (pointed_at, Tooltip.picked_orb(lines)) {
+			shown_card = match (pointed_at, seen.orb_in_use) {
 				(Err(NoTooltip), _) => Cards.nothing
 				(Err(ShowsRanges), _) => Cards.message("I can't read roll ranges", "Hide those first.")
 				(Err(Unclear), _) => Cards.message("I can't read all of it", "Move off it and back, then try again.")
 				(Ok(item), Ok(orb)) => crafting_card(memory, item, orb, profile)
 				(Ok(item), Err(NotCrafting)) if price != NotForSale => sale_card(memory, item, { price, gold, profile, look })
-				(Ok(item), Err(NotCrafting)) if in_bag_place.is_ok() and Worn.holds(memory.worn, item, profile) => {
+				(Ok(item), Err(NotCrafting)) if seen.place_in_bag.is_ok() and Worn.holds(memory.worn, item, profile) => {
 					fitting = Kind.slots_for(item.class)
-					is_still_worn = seen.any(|entry| fitting.contains(entry.slot)) and !(synced.unsure_of.any(|slot| fitting.contains(slot)))
+					is_still_worn = gear.any(|entry| fitting.contains(entry.slot)) and !(synced.unsure_of.any(|slot| fitting.contains(slot)))
 					if (is_still_worn) verdict_card(item, verdict_on(item), { look, purpose }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
 				}
 				(Ok(item), Err(NotCrafting)) =>
@@ -299,12 +275,12 @@ Judge := [].{
 						Err(NotAMaterial) => verdict_card(item, verdict_on(item), { look, purpose })
 					}
 			}
-			orb = match (owned, Tooltip.picked_orb(lines)) {
+			orb = match (owned, seen.orb_in_use) {
 				(Ok(item), Err(NotCrafting)) if Worn.holds(memory.worn, item, profile) => Upgrade.improve(item, profile, memory.orbs).orb
 				(Ok(item), Err(NotCrafting)) => verdict_on(item).orb_tip.orb
 				_ => ""
 			}
-			with_gear = shown |> with_news |> Cards.point_out(unsure_frames)
+			with_gear = shown_card |> with_news |> Cards.point_out(unsure_frames)
 
 			# What to use, or to use it on, stands out when nothing else in the bag is outlined.
 			used = match forgemark {
@@ -357,17 +333,6 @@ swapped_in = |worn, { gone, pointed_at, place, unsure_of }, profile| {
 	}
 }
 
-## The name over the bench. It's taken to show only once the bench can be used.
-is_salvage_bench : Tooltip.Line -> Bool
-is_salvage_bench = |line| line.text.caseless_ascii_equals("Salvage Bench")
-
-item_in : Try(Str, Tooltip.Problem) -> Try(Item, Tooltip.Problem)
-item_in = |tooltip|
-	match tooltip {
-		Ok(text) => Item.parse(text).map_err(|_| Unclear)
-		Err(problem) => Err(problem)
-	}
-
 worn_card : Judge.Memory, Item, { profile : Verdict.Profile, newly_worn : Bool } -> Overlay.Card
 worn_card = |{ orbs, .. }, item, { profile, newly_worn }| Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Upgrade.improve(item, profile, orbs) })
 
@@ -396,13 +361,13 @@ forgemark_card = |material, { target, action, reason }|
 	}
 
 ## Says which modifier to pick, and asks for what's worn in the item's place if that has changed.
-picking_card : Judge.Memory, Judge.Screen, { effect : [Upgrades, Swaps, Unknown], item : Try(Str, Tooltip.Problem), choices : List(Str) }, Verdict.Profile -> Overlay.Card
-picking_card = |{ worn, pictures, .. }, { width, lines, slots, .. }, { effect, item: tooltip, choices }, profile|
-	match item_in(tooltip) {
+picking_card : Judge.Memory, { effect : [Upgrades, Swaps, Unknown], item : Try(Item, Tooltip.Problem), choices : List(Str) }, { slots : List(Gear.SlotPicture), gear_frames : List({ slot : Str, frame : Gear.Area }), profile : Verdict.Profile } -> Overlay.Card
+picking_card = |{ worn, pictures, .. }, { effect, item: tooltip, choices }, { slots, gear_frames, profile }|
+	match tooltip {
 		Err(_) => Cards.message("I can't read all of it", "Go back, then try again.")
 		Ok(item) => {
 			unsure_of = Gear.sync({ worn, pictures }, { read: Err(NothingRead), seen: Gear.without_empty(slots) }, profile).unsure_of
-			frames = Gear.visible_slots(Panel.side(width), Tooltip.covered_areas(lines))
+			frames = gear_frames
 				.keep_if(|{ slot, .. }| unsure_of.contains(slot) and Kind.slots_for(item.class).contains(slot))
 				.map(|{ frame, .. }| frame)
 			Cards.advise(item.name, Forgemark.pick({ effect, choices, worn_score: Worn.score_to_beat(worn, item, profile) }, item, profile)) |> Cards.point_out(frames)
@@ -440,11 +405,11 @@ test_profile = {
 new_memory : Judge.Memory
 new_memory = Judge.from_saved("")
 
-screen_from : Str -> Judge.Screen
+screen_from : Str -> Sight.Screen
 screen_from = |text| {
-	screen : Try(Judge.Screen, [InvalidJson(Str)])
+	screen : Try(Sight.Screen, [InvalidJson(Str)])
 	screen = Json.parse(text)
-	screen.ok_or(Judge.unreadable)
+	screen.ok_or(Sight.unreadable)
 }
 
 look : Judge.Memory, Str -> Judge.Judged
@@ -891,7 +856,7 @@ expect {
 }
 
 ## A look at a screen for the status, whatever the cursor is on.
-ask_status : Judge.Memory, Judge.Screen -> Judge.Judged
+ask_status : Judge.Memory, Sight.Screen -> Judge.Judged
 ask_status = |memory, screen| Judge.screen(memory, screen, { subject: Status, profile: test_profile, trip: "", look: Look.defaults })
 
 # Asking for the status remembers as much as looking does, and leaves picking a modifier alone.
@@ -909,7 +874,7 @@ expect {
 # says the same when there's nothing else to look at.
 expect {
 	dressed = { ..after_belt, worn: [copied_belt].keep_oks(Item.parse), in_stash: { ..after_belt.in_stash, is_counted: True } }
-	card_on = |trip, subject| Judge.screen(dressed, Judge.unreadable, { subject, profile: test_profile, trip, look: Look.defaults })
+	card_on = |trip, subject| Judge.screen(dressed, Sight.unreadable, { subject, profile: test_profile, trip, look: Look.defaults })
 	[card_on("", Status), card_on("", InFocus), card_on("next", Status)].map(texts) == [
 		["What to do next, from memory", "You have 1 to sell."],
 		["What to do next, from memory", "You have 1 to sell."],
@@ -918,7 +883,7 @@ expect {
 }
 
 expect {
-	judged = ask_status({ ..after_orb, worn: [worn_linen_belt].keep_oks(Item.parse) }, { ..Judge.unreadable, width: 5120 })
+	judged = ask_status({ ..after_orb, worn: [worn_linen_belt].keep_oks(Item.parse) }, { ..Sight.unreadable, width: 5120 })
 	texts(judged).get(1) == Ok("Use a Transmutation on your belt, then point there again. You last had 1.") and judged.card.outlines == []
 }
 
