@@ -97,11 +97,27 @@ Bag := [].{
 		under_cursor = Bag.pointed_at(seen).map_ok(|place| [place]).ok_or([])
 		in_color = checked.keep_if(|entry| is_in_place(squares, entry)).map(|entry| entry.place).concat(under_cursor.drop_if(is_grey))
 		greyed_out = places_like({ columns: 1, rows: 1 }).keep_if(|square| is_filled(squares, square) and is_grey(square) and !(in_color.any(|place| overlap(place, square))))
-		is_greyed_out = |index| greyed_out.any(|{ column, row, .. }| index % (bag_columns * cells) // cells == column and index // (bag_columns * cells) // cells == row)
 		{
-			squares: squares.map_with_index(|color, index| if (is_greyed_out(index)) 0 else color),
+			squares: cover(squares, greyed_out),
 			edges: if (under_cursor.any(is_grey)) [] else edges,
 		}
+	}
+
+	## Leaves out the squares under a tooltip's text, which can be bright enough to look like an item.
+	## The number on a stack is too short to be from a tooltip.
+	without_text : Seen, List({ text : Str, left : U32, top : U32, right : U32, bottom : U32, .. }), U32 -> Seen
+	without_text = |seen, lines, panel_side| {
+		under_cursor = Bag.pointed_at(seen).map_ok(|place| [place]).ok_or([])
+		texts = lines.keep_if(|line| line.text.count_utf8_bytes() > 3)
+
+		# Text beside an item can touch its edge.
+		margin = square_size // 4
+		is_under_text = |place| {
+			{ left, top, right, bottom } = frame(place, panel_side)
+			texts.any(|line| line.left + margin < right and left + margin < line.right and line.top + margin < bottom and top + margin < line.bottom)
+		}
+		covered = places_like({ columns: 1, rows: 1 }).keep_if(|square| is_under_text(square) and !(under_cursor.any(|place| Bag.overlap(place, square))))
+		{ ..seen, squares: cover(seen.squares, covered) }
 	}
 
 	## Brings what's remembered up to date with the bag on screen, and the item that was just read
@@ -242,6 +258,10 @@ without_hint = |picture, squares, { column, row, columns, .. }| {
 ## Leaves out the number on a stack, in the top left, so the stack is still known after using some.
 without_number : Bag.Picture -> Bag.Picture
 without_number = |picture| picture.map_with_index(|color, index| if (index // (cells - 4) < 2 and index % (cells - 4) < 2) unseen else color)
+
+## Makes some squares as dark as nothing in the game is, so they're neither empty nor filled.
+cover : Bag.Picture, List(Bag.Place) -> Bag.Picture
+cover = |squares, places| squares.map_with_index(|color, index| if (places.any(|{ column, row, .. }| index % (bag_columns * cells) // cells == column and index // (bag_columns * cells) // cells == row)) 0 else color)
 
 ## Everywhere an item of some size could be.
 places_like : { columns : U64, rows : U64 } -> List(Bag.Place)
@@ -410,6 +430,17 @@ expect marked(after_gems, copied({ from: { ..first_gem, column: 1 }, to: first_g
 
 # The tooltip over the gems doesn't mean they've left.
 expect marked(Bag.sync(after_gems, { seen: belt_bag, moment: in_field, read: Err(NothingRead) }).remembered, full_bag) == ["belt", "first gem", "second gem"]
+
+# Bright text over an empty square isn't an item, and over a checked one doesn't mean it has left.
+expect {
+	text_over = |{ column, row, .. }| { text: "ARMOUR: 22", left: 3070 + column.to_u32_wrap() * 160, top: 1976 + row.to_u32_wrap() * 160, right: 3230 + column.to_u32_wrap() * 160, bottom: 2096 + row.to_u32_wrap() * 160 }
+	look = |place| {
+		bright = { ..full_bag, squares: full_bag.squares.map_with_index(|color, index| if (index % 96 // cells == place.column and index // 96 // cells == place.row) 0xc8c8c8 else if (index % 96 // cells == 0 and index // 96 // cells == 0) color else 0x050505) }
+		read = |seen| Bag.sync({ ..after_gems, checked: after_gems.checked.keep_if(|entry| entry.place == first_gem).map(|entry| { ..entry, lookalikes: 1 }) }, { seen, moment: in_field, read: Err(NothingRead) })
+		[bright, Bag.without_text(bright, [text_over(place)], 5120)].map(read).map(|{ remembered, has_unchecked, .. }| (remembered.checked.len(), has_unchecked))
+	}
+	[look(empty_square), look(first_gem)] == [[(1, True), (1, False)], [(0, True), (1, False)]]
+}
 
 # Without knowing the trip, items could have been swapped for ones that look the same once the gold
 # is different.

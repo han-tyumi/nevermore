@@ -143,7 +143,8 @@ Judge := [].{
 		# Disenchanting greys the gear out, which hides what's worn.
 		is_disenchanting = purpose == "Disenchant"
 		seen = if (is_disenchanting) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
-		checked = Bag.sync(before.bag, { seen: if (is_disenchanting) Bag.without_greyed_out(bag, before.bag) else bag, moment: { gold, trip }, read: if (owned == worn) Err(NothingRead) else owned.map_err(|_| NothingRead) })
+		bag_in_sight = Bag.without_text(bag, lines, panel_side)
+		checked = Bag.sync(before.bag, { seen: if (is_disenchanting) Bag.without_greyed_out(bag_in_sight, before.bag) else bag_in_sight, moment: { gold, trip }, read: if (owned == worn) Err(NothingRead) else owned.map_err(|_| NothingRead) })
 		remembered_gear = { worn: before.worn, pictures: before.pictures }
 		looked = Gear.sync(remembered_gear, { read: worn.map_err(|_| NothingRead), seen }, profile)
 		in_bag_place = if (worn.is_ok()) Err(NotInBag) else Bag.pointed_at(bag)
@@ -547,7 +548,14 @@ tooltip_over_orb = screen_from(linen_belt_text).bag
 orbs_in_stash = Stash.slots.map(|{ owned, .. }| owned)
 
 expect texts(look(after_orb, linen_belt_text)).contains("Use a Transmutation. You last had 1.")
-expect bag_outlines(look_at_belt(after_orb, { bag: screen_from(full_bag_text).bag, stash: [] })) == [{ area: orb_area, color: 0x78b4ff }]
+expect {
+	screen = screen_from(linen_belt_text)
+
+	# The tooltip is further left here, beside the bag.
+	lines = screen.lines.map(|line| if (line.top > 2780) line else { ..line, left: line.left.minus_saturated(1500), right: line.right.minus_saturated(1500) })
+	judged = Judge.screen(after_orb, { ..screen, lines, bag: screen_from(full_bag_text).bag }, { profile: test_profile, trip: "", look: Look.defaults })
+	bag_outlines(judged) == [{ area: orb_area, color: 0x78b4ff }]
+}
 expect bag_outlines(look_at_belt(after_orb, { bag: tooltip_over_orb, stash: [] })) == [{ area: belt_area, color: 0xcd5aff }]
 
 # With nothing pointed at, the belt to use it on is outlined too.
