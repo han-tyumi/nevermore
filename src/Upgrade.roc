@@ -350,5 +350,11 @@ expect {
 	[1, 2].map(|exalted| crafting("Exalted Orb", worn_gloves, { ..known, worn: [worn_gloves], orbs: { ..one_each, exalted } }).reason) == ["It's your last one.", "It has 3 good stats, and this adds another."]
 }
 
+# More energy shield is a good stat on armour, where it's part of the item's.
+expect {
+	worn_gloves = blue("Gloves", "Energy Shield: 30\n50% increased Energy Shield\n+5 to maximum Life")
+	Upgrade.craft("Regal Orb", worn_gloves, { ..known, worn: [worn_gloves] }, { ..test_profile, energy_shield_weight: 0.5 }).reason == "Both stats are good, and it adds a third."
+}
+
 # The menu wouldn't offer an orb for a full item, so two lines must be from one modifier.
 expect crafting("Orb of Augmentation", blue("Gloves", "+5 to maximum Life\n+5 to Accuracy"), wearing("Gloves", life(14))).action == "Use it"

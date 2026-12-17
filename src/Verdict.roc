@@ -86,7 +86,7 @@ Verdict := {
 	decide : Item, Dec, Profile, Player -> Verdict
 	decide = |item, worn_score, profile, player| {
 		item_score = score(item, profile)
-		good_stats = item.stats.keep_if(|stat| is_good(stat.pattern, profile))
+		good_stats = item.stats.keep_if(|stat| worth_to(stat, item, profile) > 0)
 		{ action, reason } = choose({ item, item_score, worn_score, profile, player })
 
 		{
@@ -118,7 +118,7 @@ Verdict := {
 	}
 
 	count_good_stats : Item, Profile -> U64
-	count_good_stats = |item, profile| item.stats.count_if(|stat| is_good(stat.pattern, profile))
+	count_good_stats = |item, profile| item.stats.count_if(|stat| worth_to(stat, item, profile) > 0)
 
 	## Whether this build uses the item.
 	suits : Item, Profile -> Bool
@@ -129,18 +129,9 @@ Verdict := {
 	is_keeper : Item, Profile -> Bool
 	is_keeper = |item, profile| item.rarity == "Rare" and Verdict.suits(item, profile) and Verdict.count_good_stats(item, profile) >= 2
 
-	## What one modifier adds to the item's score. One about the item's own energy shield is already in
-	## that number.
+	## What one modifier adds to the item's score.
 	worth_of : Str, Item, Profile -> Dec
-	worth_of = |modifier, item, profile| {
-		{ pattern, value } = Item.stat_of(modifier)
-		if item.energy_shield > 0 and pattern.with_ascii_lowercased().ends_with("energy shield") {
-			added = if (pattern.contains("%")) item.energy_shield * value / (100 + value) else value
-			added * profile.energy_shield_weight
-		} else {
-			value * weight_of(pattern, profile)
-		}
-	}
+	worth_of = |modifier, item, profile| worth_to(Item.stat_of(modifier), item, profile)
 
 	## The rune that does the most for gear that's being worn. A rune can't be taken back out, so it
 	## only goes on yellow gear with two good stats, like the sockets from Artificer's Orbs.
@@ -167,8 +158,16 @@ Verdict := {
 	}
 }
 
-is_good : Str, Verdict.Profile -> Bool
-is_good = |pattern, profile| weight_of(pattern, profile) > 0
+## What a stat adds to the item's score. One about the item's own energy shield is already in that
+## number.
+worth_to : { pattern : Str, value : Dec }, Item, Verdict.Profile -> Dec
+worth_to = |{ pattern, value }, item, profile|
+	if item.energy_shield > 0 and pattern.with_ascii_lowercased().ends_with("energy shield") {
+		added = if (pattern.contains("%")) item.energy_shield * value / (100 + value) else value
+		added * profile.energy_shield_weight
+	} else {
+		value * weight_of(pattern, profile)
+	}
 
 ## The stat as the build spells it, because a word read off the screen can be wrong.
 shown_stat : { pattern : Str, value : Dec }, Verdict.Profile -> Str
@@ -231,7 +230,7 @@ unique_advice = |item, profile|
 currency_advice : Item, Verdict.Profile -> { action : Str, reason : Str }
 currency_advice = |item, profile| {
 	count = "You have ${item.stack_size.to_str()}."
-	useful = item.rune_effects.keep_if(|effect| fits_gear(effect.gear, profile) and is_good(Item.stat_of(effect.stat).pattern, profile))
+	useful = item.rune_effects.keep_if(|effect| fits_gear(effect.gear, profile) and weight_of(Item.stat_of(effect.stat).pattern, profile) > 0)
 	if item.class == "Uncut Gems" {
 		{ action: "Use", reason: "Make or level up a skill from your build." }
 	} else if item.name.ends_with(" Shard") {
@@ -422,6 +421,12 @@ expect {
 	robe = Item.parse("Item Class: Body Armours\nRarity: Magic\nRobe\n--------\nEnergy Shield: 26\n--------\n+5 to maximum Energy Shield")
 	profile = { ..test_profile, weights: [{ stat: "+# to maximum Energy Shield", weight: 1 }] }
 	robe.map_ok(|item| Verdict.score(item, profile)) == Ok(13)
+}
+
+# Energy shield has no weight of its own on armour, where it's part of the item's.
+expect {
+	gloves = verdict_for("Item Class: Gloves\nRarity: Magic\nThing\n--------\nEnergy Shield: 30\n50% increased Energy Shield\n+5 to Strength")
+	gloves.good_stats == ["50% increased Energy Shield"]
 }
 expect verdict_for("Item Class: Gloves\nRarity: Unique\nFacebreaker\nStocky Mitts\n--------\n50% increased Stun Buildup").action == "Stash"
 expect verdict_for("Item Class: Wands\nRarity: Unique\nThing\nBone Wand\n--------\n20% increased Spell Damage").action == "Keep"
