@@ -9,6 +9,10 @@ Skill := [].{
 	is_same : Str, Str -> Bool
 	is_same = |one, other| only_letters(one) == only_letters(other)
 
+	## Whether a line such as "Level 3 Skeletal Warrior Minion" names the skill.
+	is_named_in : Str, Str -> Bool
+	is_named_in = |name, line| Str.from_utf8_lossy(only_letters(line)).contains(Str.from_utf8_lossy(only_letters(name)))
+
 	## The uncut gem a skill is cut from. Skills that reserve Spirit come from spirit gems, except some
 	## minions.
 	uncut_gem : Str, { reserves_spirit : Bool } -> [SkillGem, SpiritGem]
@@ -74,6 +78,10 @@ expect is_named("WolfPounce", "Pounce") and is_named("WolfPack", "Wolf Pack")
 # Two ids are the name of another skill.
 expect ["Siege Ballista", "Artillery Ballista"].map(|name| ["ArtilleryBallista", "RipwireBallista"].map(|id| is_named(id, name))) == [[True, False], [False, True]]
 expect ["Skeletal Sniper", "Skeletal Warrior"].map(|name| ["SkeletalWarrior", "SkeletalWarriorWeaponSkill"].map(|id| is_named(id, name))) == [[True, False], [False, True]]
+
+# Gear adds words to the name of the skill it grants.
+expect Skill.is_named_in("Skeletal Warrior", "LEVEL 3 SKELETAL WARRIOR MINION")
+expect !(Skill.is_named_in("Bone Blast", "Level 3 Bone Cage"))
 
 expect Skill.uncut_gem("RAVENOUS SWARM", { reserves_spirit: True }) == SpiritGem
 expect Skill.uncut_gem("Bone Cage", { reserves_spirit: False }) == SkillGem

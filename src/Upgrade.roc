@@ -331,6 +331,7 @@ test_profile = {
 	weights: [{ stat: "+# to maximum Life", weight: 1 }, { stat: "+# to maximum Mana", weight: 1 }, { stat: "+# to Spirit", weight: 1 }],
 	skills: [],
 	plan: Reach.no_plan,
+	play: { sources: [], stages: [] },
 }
 
 test_item : Str -> Item

@@ -13,6 +13,7 @@ import Look
 import Memory
 import Next
 import Options
+import Play
 import Sight
 import Skill
 import Stash
@@ -86,6 +87,7 @@ Judge := [].{
 					RandomItems => random_items_card(known)
 					OpenWindow => window_card(known)
 					StashTab => stash_tab_card(known)
+					Skills => skills_card(known)
 					WhatToDo => to_do_card(known)
 				}
 				suggested = if (card.lines.contains(Cards.show_sockets)) memory.suggested.append(Options.sockets_name) else memory.suggested
@@ -97,11 +99,12 @@ Judge := [].{
 
 ## What the card is about, out of everything on screen. Someone who points at a quest item isn't asking
 ## about it, because the cursor is often there when the bag opens.
-topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom(Tooltip.Random), RandomItems, OpenWindow, StashTab, WhatToDo]
-topic = |subject, { pointed_at, random_item, sells_random, purpose, is_gear_shown, is_stash_open, .. }|
+topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom(Tooltip.Random), RandomItems, OpenWindow, StashTab, Skills, WhatToDo]
+topic = |subject, { pointed_at, random_item, sells_random, purpose, is_gear_shown, is_stash_open, is_skills_open, .. }|
 	match random_item {
 		Ok(random) if subject == InFocus => PointedAtRandom(random)
 		_ if subject == InFocus and pointed_at != Err(NoTooltip) and !(pointed_at.map_ok(Item.is_for_quest).ok_or(False)) => PointedAt
+		_ if subject == InFocus and is_skills_open => Skills
 		_ if subject == Status or !(is_gear_shown) => WhatToDo
 		_ if sells_random => RandomItems
 		_ if !(purpose.is_empty()) => OpenWindow
@@ -241,6 +244,19 @@ stash_tab_card = |known| {
 		|> outline_steps(to_use_in_steps(steps, known, { needs_both: True }), known)
 }
 
+## The card for the skills to use at the character's level, or what to do next when the build doesn't
+## say.
+skills_card : Known -> Overlay.Card
+skills_card = |known|
+	match planned_now(known) {
+		Ok(steps) => Cards.skills_to_use(steps, known.looked.memory.level) |> with_news(known)
+		Err(NothingPlanned) => to_do_card(known)
+	}
+
+planned_now : Known -> Try({ pack : List(Play.Step), boss : List(Play.Step) }, [NothingPlanned])
+planned_now = |{ looked: { memory, .. }, profile, .. }|
+	if (memory.level == Verdict.unknown_level) Err(NothingPlanned) else Play.now(profile.play, { level: memory.level, worn: memory.worn })
+
 ## The card for what to do next, whatever is on screen.
 to_do_card : Known -> Overlay.Card
 to_do_card = |known| {
@@ -248,7 +264,7 @@ to_do_card = |known| {
 	steps = Next.steps(known_for_steps(known), profile)
 	to_do = ["Identify", "Use", "Sell", "Disenchant", "Salvage", "Stash"].map(|action| { action, count: bag.count_if(|{ place, verdict, is_settled, .. }| is_settled and still_there.contains(place) and verdict.action == action) })
 	seen_now = if (!(seen.is_gear_shown)) Nothing else if (seen.pointed_at == Err(NoTooltip)) Everything({ free_squares: seen.free_squares }) else Part
-	Cards.status({ steps, to_do, not_for_build: not_for_build.len(), seen_now, level: memory.level, orbs: memory.orbs, look })
+	Cards.status({ steps, to_do, not_for_build: not_for_build.len(), seen_now, level: memory.level, orbs: memory.orbs, play: planned_now(known), look })
 		|> with_news(known)
 		|> suggest_sockets(steps, memory)
 		|> outline_steps(to_use_in_steps(steps, known, { needs_both: !(seen.is_gear_shown) }), known)
@@ -411,6 +427,7 @@ test_profile = {
 	weights: [{ stat: "#% more Spell Damage", weight: 1 }, { stat: "#% increased Mana Regeneration Rate", weight: 0.5 }, { stat: "#% increased Mana Recovery from Flasks", weight: 0.1 }],
 	skills: [],
 	plan: Reach.no_plan,
+	play: { sources: [], stages: [] },
 }
 
 new_memory : Memory
@@ -487,6 +504,14 @@ expect {
 	profile = { ..test_profile, skills: [{ name: "RavenousSwarm", note: "Your first Spirit gem." }] }
 	judged = Judge.screen(new_memory, { ..Sight.unreadable, width: 5120, lines }, { subject: InFocus, profile, trip: "", look: Look.defaults })
 	texts(judged) == ["Uncut Spirit Gem", "Ravenous Swarm", "Cut it from one of level 4 or higher. An Uncut Skill Gem lists it too, but can't make it.", "Your first Spirit gem."]
+}
+
+# With the skills window open, looking says which skills to use, unless the build doesn't say.
+expect {
+	window = { ..Sight.unreadable, width: 5120, lines: [{ text: "SUPPORT GEM CAPACITY:", left: 793, top: 2603, right: 1300, bottom: 2640, color: 0xd0c0a0 }] }
+	play = { sources: [], stages: [{ from_level: 1, pack: [{ skill: "Contagion", how: "First" }], boss: [] }] }
+	shown = |profile| texts(Judge.screen({ ..new_memory, level: 12 }, window, { subject: InFocus, profile, trip: "", look: Look.defaults }))
+	[shown({ ..test_profile, play }), shown(test_profile).take_first(1)] == [["Skills to use at level 12", "On a pack", "1. Contagion: First"], ["Nothing to do that I know of"]]
 }
 
 ## The outlines in the bag, which are all below the gear.

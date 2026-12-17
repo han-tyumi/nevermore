@@ -152,6 +152,7 @@ test_profile = {
 	weights: [],
 	skills: [],
 	plan: Reach.no_plan,
+	play: { sources: [], stages: [] },
 }
 
 Drop : { class : Str, traits : List(Str), area_level : U64 }

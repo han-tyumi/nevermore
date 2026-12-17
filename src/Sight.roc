@@ -47,6 +47,7 @@ Sight := [].{
 		purpose : Str,
 		sells_random : Bool,
 		is_stash_open : Bool,
+		is_skills_open : Bool,
 		is_salvage_bench_near : Bool,
 		is_gear_shown : Bool,
 
@@ -94,6 +95,7 @@ Sight := [].{
 			purpose,
 			sells_random: Window.sells_random(lines),
 			is_stash_open: Window.is_stash(lines),
+			is_skills_open: Window.is_skills(lines),
 			is_salvage_bench_near: lines.any(is_salvage_bench),
 			is_gear_shown,
 			covered,

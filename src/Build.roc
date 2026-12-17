@@ -1,6 +1,7 @@
 import Anything
 import Kind
 import Lenient
+import Play
 import Reach
 import Skill
 import Verdict
@@ -92,7 +93,15 @@ Build := [].{
 			Ok(level) => Ok(Lenient.usable(level, { place: "pure_energy_shield_after_level", should_be: "a whole number" })?)
 			Err(_) => Err(NotSet)
 		}
-		Ok({ slots, granted_skills, energy_shield_weight, pure_energy_shield_after_level, weights, skills: skills_in(text), plan: plan_in(text) })
+
+		plays : Try({ nevermore : Dict(Str, Lenient(RawPlay)) }, [InvalidJson(Str)])
+		plays = Json.parse(text)
+		{ nevermore: as_plays } = plays ? |_| not_an_object
+		play = match as_plays.get("play") {
+			Ok(raw) => read_play(Lenient.usable(raw, { place: "play", should_be: "an object" })?)?
+			Err(_) => { sources: [], stages: [] }
+		}
+		Ok({ slots, granted_skills, energy_shield_weight, pure_energy_shield_after_level, weights, skills: skills_in(text), plan: plan_in(text), play })
 	}
 }
 
@@ -108,7 +117,15 @@ needed_fields : List(Str)
 needed_fields = ["slots", "granted_skills", "energy_shield_weight", "weights"]
 
 optional_fields : List(Str)
-optional_fields = ["pure_energy_shield_after_level"]
+optional_fields = ["pure_energy_shield_after_level", "play"]
+
+## How the build is played, which only builds that say so have.
+RawPlay : {
+	sources : Lenient(List(Lenient({ skill : Lenient(Str), from : Lenient(Str) }))),
+	stages : Lenient(List(Lenient({ from_level : Lenient(U64), pack : Lenient(List(Lenient(RawStep))), boss : Lenient(List(Lenient(RawStep))) }))),
+}
+
+RawStep : { skill : Lenient(Str), how : Lenient(Str) }
 
 profile_from_file : Try(Str, [NotFound]) -> Try(Verdict.Profile, Build.Problem)
 profile_from_file = |file|
@@ -141,14 +158,45 @@ file_name : Str -> Str
 file_name = |path| path.split_last("/").map_ok(|parts| parts.after).ok_or(path)
 
 read_class : Lenient(Str), Str -> Try(Str, Build.Problem)
-read_class = |raw, place| {
-	class = Lenient.usable(raw, { place: "${place}: class", should_be: "text" })?
+read_class = |raw, place| known_class(Lenient.usable(raw, { place: "${place}: class", should_be: "text" })?, place)
+
+known_class : Str, Str -> Try(Str, Build.Problem)
+known_class = |class, place|
 	if Kind.is_class(class) {
 		Ok(class)
 	} else {
 		Err(UnknownClass({ place, class, meant: Kind.find_meant(class).map_err(|_| NoGuess) }))
 	}
+
+read_play = |raw|
+	Ok({
+		sources: Lenient.read_list(raw.sources, { list: "play: sources", each_is: "an object", read_entry: read_source })?,
+		stages: Lenient.read_list(raw.stages, { list: "play: stages", each_is: "an object", read_entry: read_stage })?,
+	})
+
+## A skill comes from a passive, an item of a class, or is cut from a gem.
+read_source = |source, place| {
+	from = match Lenient.usable(source.from, { place: "${place}: from", should_be: "text" })? {
+		"cut" => Cut
+		"passive" => Passive
+		class => Gear(known_class(class, "${place}: from")?)
+	}
+	Ok({ skill: Lenient.usable(source.skill, { place: "${place}: skill", should_be: "text" })?, from })
 }
+
+read_stage = |stage, place|
+	Ok({
+		from_level: Lenient.usable(stage.from_level, { place: "${place}: from_level", should_be: "a whole number" })?,
+		pack: Lenient.read_list(stage.pack, { list: "${place}: pack", each_is: "an object", read_entry: read_step })?,
+		boss: Lenient.read_list(stage.boss, { list: "${place}: boss", each_is: "an object", read_entry: read_step })?,
+	})
+
+read_step : { skill : Lenient(Str), how : Lenient(Str) }, Str -> Try(Play.Step, Build.Problem)
+read_step = |step, place|
+	Ok({
+		skill: Lenient.usable(step.skill, { place: "${place}: skill", should_be: "text" })?,
+		how: Lenient.usable(step.how, { place: "${place}: how", should_be: "text" })?,
+	})
 
 read_slot = |slot, place|
 	Ok({
@@ -223,6 +271,7 @@ expect Build.profile_in(test_build) == Ok({
 	weights: [{ stat: "+# to maximum Life", weight: 0.3 }],
 	skills: [{ name: "Contagion", note: "" }, { name: "Shockburst Shards", note: "" }, { name: "BoneCage", note: "Hits around you." }],
 	plan: { ascendancy: "Witch2", attribute_passives: ["strength89", "attributes33"], length: 3 },
+	play: { sources: [], stages: [] },
 })
 
 # A build without the section is one the game made, not a mistake.
@@ -250,6 +299,23 @@ with_optional = |field| test_build.replace_each("\"granted_skills\": [],", "\"gr
 expect Build.profile_in(with_optional("\"pure_energy_shield_after_level\": 16")).map_ok(|profile| profile.pure_energy_shield_after_level) == Ok(Ok(16))
 expect Build.profile_in(with_optional("\"pure_energy_shield_after\": 16")) == Err(UnknownField("pure_energy_shield_after"))
 expect ["\"16\"", "16.5", "-1", "null"].map(|level| Build.profile_in(with_optional("\"pure_energy_shield_after_level\": ${level}"))).all(|read| read == Err(WrongType({ place: "pure_energy_shield_after_level", should_be: "a whole number" })))
+
+# How the build is played is read when it's there.
+play_section =
+	\\"play": {
+	\\  "sources": [{ "skill": "Bone Blast", "from": "Wands" }, { "skill": "Exsanguinate", "from": "passive" }, { "skill": "Bone Cage", "from": "cut" }],
+	\\  "stages": [{ "from_level": 1, "pack": [{ "skill": "Contagion", "how": "First" }], "boss": [] }]
+	\\}
+
+expect Build.profile_in(with_optional(play_section)).map_ok(|profile| profile.play) == Ok({
+	sources: [{ skill: "Bone Blast", from: Gear("Wands") }, { skill: "Exsanguinate", from: Passive }, { skill: "Bone Cage", from: Cut }],
+	stages: [{ from_level: 1, pack: [{ skill: "Contagion", how: "First" }], boss: [] }],
+})
+expect Build.profile_in(with_optional(play_section.replace_each("\"Wands\"", "\"wand\""))) == Err(UnknownClass({ place: "play: sources entry 1: from", class: "wand", meant: Ok("Wands") }))
+expect Build.profile_in(with_optional(play_section.replace_each(", \"boss\": []", ""))) == Err(Missing({ place: "play: stages entry 1: boss", found_instead: Err(NothingElse) }))
+expect Build.profile_in(with_optional(play_section.replace_each("\"from_level\": 1", "\"from_level\": \"1\""))) == Err(WrongType({ place: "play: stages entry 1: from_level", should_be: "a whole number" }))
+expect Build.profile_in(with_optional(play_section.replace_each("\"how\": \"First\"", "\"how\": 1"))) == Err(WrongType({ place: "play: stages entry 1: pack entry 1: how", should_be: "text" }))
+expect Build.profile_in(with_optional("\"play\": []")) == Err(WrongType({ place: "play", should_be: "an object" }))
 
 # A value is the wrong kind.
 expect Build.profile_in(test_build.replace_each("\"energy_shield_weight\": 0.3", "\"energy_shield_weight\": \"0.3\"")) == Err(WrongType({ place: "energy_shield_weight", should_be: "a number" }))

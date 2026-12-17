@@ -36,7 +36,8 @@ Look with nothing pointed at and no window open, and it says what to do next, wi
 first: gear to point at, checked items that are better than yours, bag items to check, and an orb or
 rune to use. If you're too far below the level of the area you're in, or were last in, for full
 experience, it says which level to reach first. Then it counts the checked items to identify, use,
-sell, disenchant, salvage and stash. When nothing is left, it shows your level, free bag squares and orbs.
+sell, disenchant, salvage and stash. When nothing is left, it shows your level, free bag squares and orbs,
+and the skills your build says to use.
 
 With a controller, the cursor is nearly always on something. The `status` shortcut in the
 [settings](#settings) shows that card whatever is on screen. It can be a key of its own, or two quick
@@ -306,6 +307,23 @@ armour, helmet, gloves or boots are only worth a look if their base has energy s
 or evasion, whatever their slot says. The filter goes by the area's level. The cards go by yours, and
 still judge mixed armour you've identified by its stats. Leave it out if mixed armour is always worth
 a look.
+
+`play` says which skills to use, and is optional too. Each stage lasts from its level until the next
+stage's, and lists the skills to use on a pack and on a boss, in order, with a few words on how. Look
+with the game's skills window open to see them for your level. When there's nothing else to do, the
+card names them too. `sources` says where the skills that aren't cut from gems come from: `passive`, or
+the class of the item that grants it. A skill from an item is left out while you wear another one in
+its place.
+
+```json
+"play": {
+  "sources": [{ "skill": "Bone Blast", "from": "Wands" }, { "skill": "Exsanguinate", "from": "passive" }],
+  "stages": [
+    { "from_level": 1, "pack": [{ "skill": "Contagion", "how": "Cast it first" }], "boss": [] },
+    { "from_level": 14, "pack": [], "boss": [{ "skill": "Bonestorm", "how": "Keep casting it" }] }
+  ]
+}
+```
 
 Every other field is needed. A `class` is one of Amulets, Belts, Body Armours, Boots, Bows, Bucklers,
 Charms, Claws, Crest Shields, Crossbows, Daggers, Flails, Foci, Gloves, Helmets, Jewels, Life Flasks,

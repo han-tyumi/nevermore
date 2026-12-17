@@ -211,6 +211,7 @@ test_profile = {
 	weights: [{ stat: "#% more Spell Damage", weight: 1 }, { stat: "#% increased Mana Regeneration Rate", weight: 0.5 }, { stat: "#% increased Mana Recovery from Flasks", weight: 0.1 }],
 	skills: [],
 	plan: Reach.no_plan,
+	play: { sources: [], stages: [] },
 }
 
 new_memory : Memory

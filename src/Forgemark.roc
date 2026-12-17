@@ -166,6 +166,7 @@ test_profile = {
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "#% increased Cast Speed", weight: 5 }, { stat: "+# to maximum Life", weight: 1 }],
 	skills: [],
 	plan: Reach.no_plan,
+	play: { sources: [], stages: [] },
 }
 
 test_item : Str -> Item

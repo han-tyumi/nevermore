@@ -95,6 +95,7 @@ wands_and_boots = {
 	weights: [],
 	skills: [],
 	plan: Reach.no_plan,
+	play: { sources: [], stages: [] },
 }
 
 ## Which of them aren't for the build, when each of their squares is unchecked.

@@ -4,6 +4,7 @@ import Item
 import Kind
 import Look
 import Next
+import Play
 import Settings
 import Verdict
 import Worn
@@ -86,8 +87,8 @@ Cards := [].{
 	## Says what to do next and what the checked items are for, or how things are when there's nothing
 	## to do. The items that aren't for this build were never checked, so it isn't known what else to do
 	## with them.
-	status : { steps : List(Next.Step), to_do : List({ action : Str, count : U64 }), not_for_build : U64, seen_now : SeenNow, level : U64, orbs : Verdict.Orbs, look : Look.Choices } -> Overlay.Card
-	status = |{ steps, to_do, not_for_build, seen_now, level, orbs, look }| {
+	status : { steps : List(Next.Step), to_do : List({ action : Str, count : U64 }), not_for_build : U64, seen_now : SeenNow, level : U64, orbs : Verdict.Orbs, play : Try(Planned, [NothingPlanned]), look : Look.Choices } -> Overlay.Card
+	status = |{ steps, to_do, not_for_build, seen_now, level, orbs, play, look }| {
 		in_bag = you_have(to_do)
 		if !(steps.is_empty()) or !(in_bag.is_empty()) or not_for_build > 0 {
 			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
@@ -97,16 +98,29 @@ Cards := [].{
 				Everything({ free_squares }) => {
 					owned = counted(orbs)
 					known_level = if (level == Verdict.unknown_level) "I'll know your level once you level up" else "Level ${level.to_str()}"
-					card([
-						heading("Nothing to do right now"),
-						body("${known_level}, ${free_squares.to_str()} of 60 bag squares free", muted),
-						body(if (owned.is_empty()) "" else "Orbs last counted: ${owned}", muted),
-					])
+					card(
+						[
+							heading("Nothing to do right now"),
+							body("${known_level}, ${free_squares.to_str()} of 60 bag squares free", muted),
+							body(if (owned.is_empty()) "" else "Orbs last counted: ${owned}", muted),
+						].concat(play.map_ok(skills_in_short).ok_or([])),
+					)
 				}
 				Part => message("Nothing to do that I can see", "The tooltip is over some of your gear and bag.")
 				Nothing => message("Nothing to do that I know of", "Look again with just your inventory open to be sure.")
 			}
 		}
+	}
+
+	## The skills to use at a level, in order, on a pack and on a boss.
+	Planned : { pack : List(Play.Step), boss : List(Play.Step) }
+
+	## Says which skills to use, in order, and how.
+	skills_to_use : Planned, U64 -> Overlay.Card
+	skills_to_use = |{ pack, boss }, level| {
+		numbered = |title, steps|
+			if (steps.is_empty()) [] else [body(title, muted)].concat(steps.map_with_index(|{ skill, how }, index| body("${(index + 1).to_str()}. ${skill}${if (how.is_empty()) "" else ": ${how}"}", plain)))
+		card([heading("Skills to use at level ${level.to_str()}")].concat(numbered("On a pack", pack)).concat(numbered("On a boss", boss)))
 	}
 
 	## What can be told from a stash tab.
@@ -239,6 +253,13 @@ Cards := [].{
 	## Outlines the checked items in the bag in the colour of what to do with them.
 	mark_checked : Overlay.Card, List({ area : Overlay.ScreenArea, action : Str }), { look : Look.Choices } -> Overlay.Card
 	mark_checked = |shown, marks, { look }| { ..shown, outlines: shown.outlines.concat(marks.map(|{ area, action }| { area, color: action_color(action, look) })) }
+}
+
+## The skills to use, by name only.
+skills_in_short : Cards.Planned -> List(Overlay.Line)
+skills_in_short = |{ pack, boss }| {
+	in_order = |title, steps| body(if (steps.is_empty()) "" else "${title}: ${steps.map(|step| step.skill) |> Str.join_with(", then ")}", muted)
+	[in_order("On a pack", pack), in_order("On a boss", boss)]
 }
 
 describe : Build.Problem -> Str
@@ -478,7 +499,7 @@ expect {
 }
 
 shown_as_status : { steps : List(Next.Step), to_do : List((Str, U64)), not_for_build : U64, seen_now : Cards.SeenNow } -> List(Str)
-shown_as_status = |{ steps, to_do, not_for_build, seen_now }| Cards.status({ steps, to_do: to_do.map(|(action, count)| { action, count }), not_for_build, seen_now, level: 8, orbs: Verdict.no_orbs, look: Look.defaults }).lines.map(|line| line.text)
+shown_as_status = |{ steps, to_do, not_for_build, seen_now }| Cards.status({ steps, to_do: to_do.map(|(action, count)| { action, count }), not_for_build, seen_now, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look: Look.defaults }).lines.map(|line| line.text)
 
 # The counts come last, and are enough by themselves.
 expect {
@@ -502,6 +523,25 @@ expect [Everything({ free_squares: 27 }), Part, Nothing].map(|seen_now| shown_as
 	["Nothing to do right now", "Level 8, 27 of 60 bag squares free"],
 	["Nothing to do that I can see", "The tooltip is over some of your gear and bag."],
 	["Nothing to do that I know of", "Look again with just your inventory open to be sure."],
+]
+
+# With nothing to do, it says which skills to use, but not when something else comes first.
+expect {
+	play = Ok({ pack: [{ skill: "Contagion", how: "First" }, { skill: "Unearth", how: "" }], boss: [] })
+	shown = |steps| Cards.status({ steps, to_do: [], not_for_build: 0, seen_now: Everything({ free_squares: 27 }), level: 8, orbs: Verdict.no_orbs, play, look: Look.defaults }).lines.map(|line| line.text)
+	[shown([]), shown([CountOrbs])] == [
+		["Nothing to do right now", "Level 8, 27 of 60 bag squares free", "On a pack: Contagion, then Unearth"],
+		["What to do next", "Point at your orbs once, so I can say where to use them."],
+	]
+}
+
+expect Cards.skills_to_use({ pack: [{ skill: "Contagion", how: "First, on the pack" }, { skill: "Unearth", how: "" }], boss: [{ skill: "Bonestorm", how: "Keep casting it" }] }, 12).lines.map(|line| line.text) == [
+	"Skills to use at level 12",
+	"On a pack",
+	"1. Contagion: First, on the pack",
+	"2. Unearth",
+	"On a boss",
+	"1. Bonestorm: Keep casting it",
 ]
 
 # What isn't for this build is something to do, whether or not anything else is.

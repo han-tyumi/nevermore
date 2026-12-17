@@ -93,6 +93,7 @@ test_profile = {
 	weights: [{ stat: "#% increased Mana Regeneration Rate", weight: 1 }, { stat: "#% increased Mana Recovery from Flasks", weight: 0.1 }],
 	skills: [],
 	plan: Reach.no_plan,
+	play: { sources: [], stages: [] },
 }
 
 ## What's remembered after these were worn and checked, along with some orbs.

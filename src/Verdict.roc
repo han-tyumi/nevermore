@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Play
 import Reach
 import Skill
 
@@ -27,6 +28,7 @@ Verdict := {
 		## note on each.
 		skills : List({ name : Str, note : Str }),
 		plan : Reach.Plan,
+		play : Play.Plan,
 	}
 
 	## An orb to use, and how many there were when its stack was last read. Some can have been used
@@ -453,6 +455,7 @@ test_profile = {
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
 	skills: ["Contagion", "BoneCage", "AlchemistsBoon"].map(|name| { name, note: "" }),
 	plan: Reach.no_plan,
+	play: { sources: [], stages: [] },
 }
 
 test_player : Verdict.Player

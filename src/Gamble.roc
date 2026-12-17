@@ -136,6 +136,7 @@ test_profile = {
 	weights: [{ stat: "+# to maximum Life", weight: 1 }, { stat: "+# to maximum Mana", weight: 1 }, { stat: "Level # Bone Blast", weight: 15 }],
 	skills: [],
 	plan: Reach.no_plan,
+	play: { sources: [], stages: [] },
 }
 
 ## Something worn, with this many good stats.
