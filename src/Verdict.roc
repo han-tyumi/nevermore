@@ -87,6 +87,24 @@ Verdict := {
 		}
 	}
 
+	## Whether an item for sale is worth its price. What to do with it otherwise only matters once
+	## it's owned, so this doesn't say.
+	buy : Item, Dec, Profile, { player : Player, missing_gold : U64 } -> Verdict
+	buy = |item, worn_score, profile, { player, missing_gold }| {
+		# Being able to salvage leaves what to do until then out of the reason.
+		owned = decide(item, worn_score, profile, { ..player, can_salvage: True })
+		{ action, reason } = match owned.action {
+			"Wear" if missing_gold > 0 => { action: "Don't buy yet", reason: "It's better, but you need ${missing_gold.to_str()} more gold." }
+			"Wear" if player.level == unknown_level and item.level_needed > 0 => { action: "Buy", reason: "It's better than what you're wearing if you're level ${item.level_needed.to_str()}." }
+			"Wear" => { action: "Buy", reason: owned.reason }
+			"Stash" if Kind.is_gear(item.class) and item.rarity != "Unique" => { action: "Don't buy yet", reason: owned.reason }
+			"Stash" if item.rarity != "Unique" => { action: "Don't buy", reason: owned.reason }
+			"Stash" | "Keep" | "Identify" | "Use" => { action: "Your call", reason: "I can't tell if it's worth the gold." }
+			_ => { action: "Don't buy", reason: owned.reason }
+		}
+		{ ..owned, action, reason, orb_tip: no_orb_tip }
+	}
+
 	## Which orb to use on an item that's worth wearing, or nothing.
 	improve : Item, Profile, Orbs -> OrbTip
 	improve = |item, profile, orbs| if (item.is_corrupted or !(suits(item, profile))) no_orb_tip else orb_tip(item, count_good_stats(item, profile), orbs)
@@ -355,6 +373,23 @@ expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequi
 expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArmour: 20").action == "Disenchant"
 expect verdict_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nSockets: S").action == "Stash"
 expect verdict_for("Item Class: Bows\nRarity: Normal\nCrude Bow").action == "Sell"
+
+buying : Str, { worn_score : Dec, missing_gold : U64, level : U64 } -> { action : Str, reason : Str }
+buying = |text, { worn_score, missing_gold, level }| {
+	advice = Item.parse(text).map_ok(|item| Verdict.buy(item, worn_score, test_profile, { player: { ..test_player, level }, missing_gold }))
+	advice.map_ok(|{ action, reason, .. }| { action, reason }).ok_or({ action: "", reason: "" })
+}
+
+wand_for_sale = "Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: Level 8\n20% increased Spell Damage\nSockets: S"
+
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: 8 }) == { action: "Buy", reason: "It's better than what you're wearing." }
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: Verdict.unknown_level }) == { action: "Buy", reason: "It's better than what you're wearing if you're level 8." }
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 8 }) == { action: "Don't buy yet", reason: "It's better, but you need 340 more gold." }
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 7 }) == { action: "Don't buy yet", reason: "It's better, but needs level 8." }
+
+# It never says to salvage something that isn't owned.
+expect buying(wand_for_sale, { worn_score: 20, missing_gold: 340, level: 8 }) == { action: "Don't buy", reason: "It's no better than what you're wearing." }
+expect ["Bows\nRarity: Normal\nCrude Bow", "Skill Gems\nRarity: Gem\nSkeletal Sniper", "Stackable Currency\nRarity: Currency\nRegal Orb", "Belts\nRarity: Unique\nThing\nBelt"].map(|text| buying("Item Class: ${text}", { worn_score: 0, missing_gold: 0, level: 8 }).action) == ["Don't buy", "Don't buy", "Your call", "Your call"]
 
 action_at_level : U64, Str -> Str
 action_at_level = |level, text| Item.parse(text).map_ok(|item| Verdict.decide(item, 0, test_profile, { ..test_player, level }).action).ok_or("")

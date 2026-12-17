@@ -234,7 +234,7 @@ warning_color = 0xffb400
 action_color : Str, Look.Choices -> U32
 action_color = |action, look|
 	match action {
-		"Wear" | "Keep" => look.try_color
+		"Wear" | "Keep" | "Buy" => look.try_color
 		"Salvage" => look.salvage_color
 		_ => other_action_color(action)
 	}

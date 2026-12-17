@@ -80,20 +80,25 @@ Judge := [].{
 		tooltips = Tooltip.read(lines)
 		pointed_at = item_in(tooltips.pointed_at)
 		worn = item_in(tooltips.worn)
+		gold = Gear.gold(lines, panel_side)
+
+		# Nothing is remembered about an item for sale. Comparing it can leave just the worn one to read.
+		price = if (pointed_at == worn) NotForSale else Tooltip.price(lines)
+		owned = if (price == NotForSale) pointed_at else Err(NoTooltip)
 
 		# Disenchanting greys the gear out, which hides what's worn.
 		is_disenchanting = Window.purpose(lines) == "Disenchant"
 		seen = if (is_disenchanting) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
-		checked = Bag.sync(before.bag, { seen: if (is_disenchanting) Bag.without_greyed_out(bag, before.bag) else bag, moment: { gold: Gear.gold(lines, panel_side), trip }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
+		checked = Bag.sync(before.bag, { seen: if (is_disenchanting) Bag.without_greyed_out(bag, before.bag) else bag, moment: { gold, trip }, read: if (owned == worn) Err(NothingRead) else owned.map_err(|_| NothingRead) })
 		remembered_gear = { worn: before.worn, pictures: before.pictures }
 		looked = Gear.sync(remembered_gear, { read: worn.map_err(|_| NothingRead), seen }, profile)
 		in_bag_place = if (worn.is_ok()) Err(NotInBag) else Bag.pointed_at(bag)
-		synced = match swapped_in(before.worn, { gone: checked.gone, pointed_at, place: in_bag_place, unsure_of: looked.unsure_of }, profile) {
+		synced = match swapped_in(before.worn, { gone: checked.gone, pointed_at: owned, place: in_bag_place, unsure_of: looked.unsure_of }, profile) {
 			Ok({ item, worn: others }) if worn.is_err() => Gear.sync({ ..remembered_gear, worn: others }, { read: Ok(item), seen }, profile)
 			_ => looked
 		}
-		counted = pointed_at.map_ok(|item| Verdict.count_orbs(before.orbs, item)).ok_or(before.orbs)
-		orbs = match (worn, pointed_at) {
+		counted = owned.map_ok(|item| Verdict.count_orbs(before.orbs, item)).ok_or(before.orbs)
+		orbs = match (worn, owned) {
 			(Ok(item), _) if !(Worn.holds(before.worn, item, profile)) => Verdict.spend_orb(counted, { known: before.worn, now: item })
 			(Err(_), Ok(item)) => Verdict.spend_orb(counted, { known: before.bag.checked.map(|entry| entry.item), now: item })
 			_ => counted
@@ -150,6 +155,7 @@ Judge := [].{
 				(Err(ShowsRanges), _) => Cards.message("I can't read roll ranges", "Hide those first.")
 				(Err(Unclear), _) => Cards.message("I can't read all of it", "Move off it and back, then try again.")
 				(Ok(item), Ok(orb)) => crafting_card(item, orb, profile)
+				(Ok(item), Err(NotCrafting)) if price != NotForSale => sale_card(memory, item, { price, gold, profile, look })
 				(Ok(item), Err(NotCrafting)) if in_bag_place.is_ok() and Worn.holds(memory.worn, item, profile) => {
 					fitting = Kind.slots_for(item.class)
 					is_still_worn = seen.any(|entry| fitting.contains(entry.slot)) and !(synced.unsure_of.any(|slot| fitting.contains(slot)))
@@ -157,7 +163,7 @@ Judge := [].{
 				}
 				(Ok(item), Err(NotCrafting)) => item_card(memory, item, { profile, look, newly_worn: memory.worn != before.worn and worn == pointed_at })
 			}
-			orb = match (pointed_at, Tooltip.picked_orb(lines)) {
+			orb = match (owned, Tooltip.picked_orb(lines)) {
 				(Ok(item), Err(NotCrafting)) => suggested_orb(memory, item, profile)
 				_ => ""
 			}
@@ -221,6 +227,16 @@ item_card = |memory, item, { profile, look, newly_worn }|
 	} else {
 		Cards.verdict(item, decide(memory, item, profile), { look: look })
 	}
+
+sale_card : Judge.Memory, Item, { price : [NotForSale, Unclear, Gold(U64)], gold : Str, profile : Verdict.Profile, look : Look.Choices } -> Overlay.Card
+sale_card = |{ level, orbs, worn, can_salvage, .. }, item, { price, gold, profile, look }| {
+	missing_gold = match (price, U64.from_str(gold)) {
+		(Gold(needed), Ok(owned)) => needed.minus_saturated(owned)
+		_ => 0
+	}
+	advice = Verdict.buy(item, Worn.score_to_beat(worn, item, profile), profile, { player: { level, can_salvage, orbs }, missing_gold })
+	Cards.verdict(item, advice, { look: look })
+}
 
 ## The orb that the item's card says to use, or nothing.
 suggested_orb : Judge.Memory, Item, Verdict.Profile -> Str
@@ -459,6 +475,23 @@ look_with = |memory, text, { line }| {
 	screen = screen_from(text)
 	lines = screen.lines.append({ text: line, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })
 	Judge.screen(memory, { ..screen, lines }, { profile: test_profile, trip: "", look: Look.defaults })
+}
+
+## Lines above a button that buys something, with the price.
+sale_lines : List(Str) -> List(Tooltip.Line)
+sale_lines = |shown| shown.concat(["2,000", "Y Buy Item"]).map_with_index(|text, index| { text, left: 100, top: 600 + index.to_u32_wrap() * 100, right: 600, bottom: 640 + index.to_u32_wrap() * 100, color: 0xa3a3a3 })
+
+# The belt is for sale here, though the cursor is still where it was.
+expect {
+	screen = screen_from(linen_belt_text)
+	judged = Judge.screen(after_wand, { ..screen, lines: screen.lines.concat(sale_lines([])) }, { profile: test_profile, trip: "", look: Look.defaults })
+	texts(judged).take_first(3) == ["Don't buy yet", "Linen Belt", "It's better, but you need 1477 more gold."] and judged.memory.bag.checked == [] and judged.memory.worn == after_wand.worn
+}
+
+# Orbs for sale aren't owned.
+expect {
+	orbs_for_sale = { ..screen_from(""), lines: sale_lines(["REGAL ORB", "STACK SIZE: 3/20"]) }
+	Judge.screen(after_wand, orbs_for_sale, { profile: test_profile, trip: "", look: Look.defaults }).memory == after_wand
 }
 
 after_bench : Judge.Memory

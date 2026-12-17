@@ -42,6 +42,8 @@ Check an item again yourself after changing it, or when something that looks the
 since the last press. That can happen when you drop, use or sell one, or buy something with gold you
 only just got.
 
+Point at an item for sale to see whether to buy it.
+
 When an item's card says to use an orb, only the orb's stack is outlined, so it stands out. The card
 about what to do next outlines the gear to use it on too. That works for checked stacks in your bag,
 and for transmutation, augmentation and regal orbs in the stash's currency tab.

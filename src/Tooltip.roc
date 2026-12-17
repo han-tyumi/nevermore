@@ -1,4 +1,5 @@
 import Kind
+import Window
 
 ## The item a tooltip on screen describes, written the way the game would copy it.
 Tooltip := [].{
@@ -23,6 +24,22 @@ Tooltip := [].{
 		{
 			pointed_at: first_item_text(others.concat(worn), sockets),
 			worn: first_item_text(worn, if (others.is_empty()) sockets else []),
+		}
+	}
+
+	## What the item being pointed at costs. Its price is above the button that buys it.
+	price : List(Line) -> [NotForSale, Unclear, Gold(U64)]
+	price = |lines| {
+		rows = join_rows(lines)
+		match rows.find_first(|row| Window.is_button(row.text, "Buy Item")) {
+			Err(_) => NotForSale
+			Ok(button) => {
+				above = rows.keep_if(|row| row.bottom <= button.top and row.left < button.right and row.right > button.left).last()
+				match above {
+					Ok(row) if is_number(row.text) => U64.from_str(row.text.replace_each(",", "")).map_ok(|gold| Gold(gold)).ok_or(Unclear)
+					_ => Unclear
+				}
+			}
 		}
 	}
 
@@ -218,10 +235,12 @@ tooltip_at = |class_row, rows| {
 ## the number right above the button that pays it.
 is_worth : Tooltip.Line, List(Tooltip.Line) -> Bool
 is_worth = |row, inside| {
-	is_number = row.text.to_utf8().all(|byte| (byte >= '0' and byte <= '9') or byte == ',')
 	next = inside.find_first(|lower| lower.top > row.bottom)
-	row.text.ends_with("S FOR:") or (is_number and next.map_ok(|lower| is_button_hint(lower.text)).ok_or(False))
+	row.text.ends_with("S FOR:") or (is_number(row.text) and next.map_ok(|lower| is_button_hint(lower.text)).ok_or(False))
 }
+
+is_number : Str -> Bool
+is_number = |text| text.to_utf8().all(|byte| (byte >= '0' and byte <= '9') or byte == ',')
 
 off_center_limit : U32
 off_center_limit = 14
@@ -494,6 +513,7 @@ unique =
 expect read_test(unique) == Ok("Item Class: Gloves\nRarity: Unique\nFacebreaker\nStocky Mitts\n--------\nArmour: 15\n50% Increased Stun Buildup")
 expect read_test(greaves_to_disenchant) == Ok("Item Class: Boots\nRarity: Magic\nRough Greaves of the Newt\n--------\nArmour: 22\n1.2 Life Regeneration per Second")
 expect read_test(staff_to_buy).map_ok(|text| text.ends_with("\n17% More Spell Damage\n+46 to Maximum Mana")) == Ok(True)
+expect [staff_to_buy, staff_to_buy.replace_first("|597", "|1,597"), staff_to_buy.replace_first("|597", "|S97"), greaves_to_disenchant].map(|text| Tooltip.price(test_lines(text))) == [Gold(597), Gold(1597), Unclear, NotForSale]
 
 # A number is only a price right above a button. Anywhere else, the rest of its line is missing.
 expect read_test(staff_to_buy.replace_first("426|834|1047|880|162|162|241|17% MORE SPELL DAMAGE", "426|834|500|880|162|162|241|17")) == Err(Unclear)
