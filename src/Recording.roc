@@ -9,6 +9,7 @@ import Options
 import Ready
 import Settings
 import Sight
+import "screens/character.json" as character_text : Str
 import "screens/linen_belt.json" as linen_belt_text : Str
 
 ## Keeps what a press read, knew and showed, to find out later whether its card was right, and why.
@@ -274,6 +275,16 @@ expect {
 	press = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), state: Memory.to_saved(memory), builds: [{ path: "one.build", character: Ok("Ann"), text: Ok(build) }] }
 	suggests = |options| Recording.judge_again({ ..press, options }, press.reading).lines.contains(Cards.show_sockets)
 	[suggests(["always_show_sockets=false"]), suggests([])] == [True, False]
+}
+
+# Resistances read on the character screen are in what was read, and the one from before is in the
+# state, so the card is the same.
+expect {
+	screen : Try(Sight.Screen, [InvalidJson(Str)])
+	screen = Json.parse(character_text)
+	press = { ..recorded, reading: Showed(screen.ok_or(Sight.unreadable)), state: Memory.to_saved({ ..new_memory, resistances: [{ damage: "Cold", percent: 18 }] }) }
+	last_line = |known| Recording.judge_again(known, known.reading).lines.last().map_ok(|line| line.text)
+	read_back(press).map_ok(last_line) == Ok(Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning."))
 }
 
 # The file ends early, or is another one.

@@ -201,8 +201,9 @@ expect Resistances.unclear_rows([label_line, line("Fire Resistance", (50, 726, 4
 
 expect Resistances.update([{ damage: "Cold", percent: 18 }, { damage: "Fire", percent: 2 }], [{ damage: "Fire", percent: 6 }]) == [{ damage: "Fire", percent: 6 }, { damage: "Cold", percent: 18 }]
 
+# Chaos is never named as lowest, even when it's below the rest or the only one known.
 expect Resistances.lowest([{ damage: "Fire", percent: 6 }, { damage: "Cold", percent: 18 }, { damage: "Lightning", percent: 0 }, { damage: "Chaos", percent: -20 }]) == Ok({ damages: ["Lightning"], percent: 0 })
-expect Resistances.lowest([{ damage: "Fire", percent: 0 }, { damage: "Lightning", percent: 0 }]) == Ok({ damages: ["Fire", "Lightning"], percent: 0 })
 expect Resistances.lowest([{ damage: "Chaos", percent: 0 }]) == Err(NoneKnown)
+expect Resistances.lowest([{ damage: "Fire", percent: 0 }, { damage: "Lightning", percent: 0 }, { damage: "Chaos", percent: 0 }]) == Ok({ damages: ["Fire", "Lightning"], percent: 0 })
 
 expect [64, 65].map(|level| Resistances.target(level).percent) == [30, 75]
