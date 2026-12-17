@@ -88,12 +88,13 @@ Bag := [].{
 	}
 
 	## Brings what's remembered up to date with the bag on screen, and the item that was just read
-	## if there is one. Returns the checked items that can be seen, and whether there are others.
-	sync : Remembered, { seen : Seen, moment : Moment, read : Try(Item, [NothingRead]) } -> { remembered : Remembered, in_sight : List(Checked), has_unchecked : Bool }
+	## if there is one. Returns the checked items that can be seen, the ones that left their place,
+	## and whether there are unchecked ones.
+	sync : Remembered, { seen : Seen, moment : Moment, read : Try(Item, [NothingRead]) } -> { remembered : Remembered, in_sight : List(Checked), gone : List(Checked), has_unchecked : Bool }
 	sync = |before, { seen, moment, read }| {
 		{ squares, .. } = seen
 		if squares.is_empty() {
-			return { remembered: before, in_sight: [], has_unchecked: False }
+			return { remembered: before, in_sight: [], gone: [], has_unchecked: False }
 		}
 
 		# New items go in the squares that old ones left, and can look the same.
@@ -106,7 +107,7 @@ Bag := [].{
 			}
 			_ => []
 		}
-		is_replaced = |old| now_read.any(|new| overlap(old.place, new.place) and (old.place != new.place or old.item != new.item))
+		is_replaced = |old| now_read.any(|new| Bag.overlap(old.place, new.place) and (old.place != new.place or old.item != new.item))
 		gone = known.keep_if(|old| is_replaced(old) or has_left(squares, old))
 
 		# When one of two items that look the same is gone, there's no telling which is left.
@@ -121,9 +122,13 @@ Bag := [].{
 		{
 			remembered: { gold: moment.gold, trip: moment.trip, checked },
 			in_sight,
-			has_unchecked: places_like({ columns: 1, rows: 1 }).any(|place| is_filled(squares, place) and !(in_sight.any(|entry| overlap(entry.place, place)))),
+			gone,
+			has_unchecked: places_like({ columns: 1, rows: 1 }).any(|place| is_filled(squares, place) and !(in_sight.any(|entry| Bag.overlap(entry.place, place)))),
 		}
 	}
+
+	overlap : Place, Place -> Bool
+	overlap = |one, other| one.column < other.column + other.columns and other.column < one.column + one.columns and one.row < other.row + other.rows and other.row < one.row + one.rows
 
 	## Generous, because mistaking two items for one is worse than the other way around.
 	is_alike : Picture, Picture -> Bool
@@ -215,9 +220,6 @@ places_like = |{ columns, rows }| {
 	$places
 }
 
-overlap : Bag.Place, Bag.Place -> Bool
-overlap = |one, other| one.column < other.column + other.columns and other.column < one.column + one.columns and one.row < other.row + other.rows and other.row < one.row + one.rows
-
 ## Whether an empty square can be seen. A tooltip over one makes it darker.
 is_empty : Bag.Picture, Bag.Place -> Bool
 is_empty = |squares, place| {
@@ -242,7 +244,7 @@ is_in_place = |squares, { place, picture, .. }| matches(picture_of(squares, plac
 ## Whether something else, or nothing, can be seen where an item was. A tooltip doesn't count.
 has_left : Bag.Picture, Bag.Checked -> Bool
 has_left = |squares, entry| {
-	under = places_like({ columns: 1, rows: 1 }).keep_if(|square| overlap(square, entry.place))
+	under = places_like({ columns: 1, rows: 1 }).keep_if(|square| Bag.overlap(square, entry.place))
 	under.any(|square| is_empty(squares, square)) or (under.all(|square| is_filled(squares, square)) and !(is_in_place(squares, entry)))
 }
 
@@ -412,7 +414,7 @@ expect {
 	trip_after = |codes| Trip.current(codes.map(entering)).ok_or("")
 	without = |sold| {
 		square_at = |index| { column: index % 96 // cells, row: index // 96 // cells, columns: 1, rows: 1 }
-		{ ..full_bag, squares: full_bag.squares.map_with_index(|color, index| if (sold.any(|place| overlap(place, square_at(index)))) 0x050505 else color) }
+		{ ..full_bag, squares: full_bag.squares.map_with_index(|color, index| if (sold.any(|place| Bag.overlap(place, square_at(index)))) 0x050505 else color) }
 	}
 	other_place = { ..first_gem, column: 1 }
 	checked = { ..read_each(after_gems, [{ name: "other", place: other_place }]), trip: trip_after(["G9_town", "G9_4"]) }

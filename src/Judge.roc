@@ -80,8 +80,14 @@ Judge := [].{
 		pointed_at = item_in(tooltips.pointed_at)
 		worn = item_in(tooltips.worn)
 		seen = if (Gear.is_greyed_out(lines)) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
-		synced = Gear.sync({ worn: before.worn, pictures: before.pictures }, { read: worn.map_err(|_| NothingRead), seen }, profile)
 		checked = Bag.sync(before.bag, { seen: bag, moment: { gold: Gear.gold(lines, panel_side), trip }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
+		remembered_gear = { worn: before.worn, pictures: before.pictures }
+		looked = Gear.sync(remembered_gear, { read: worn.map_err(|_| NothingRead), seen }, profile)
+		in_bag_place = if (worn.is_ok()) Err(NotInBag) else Bag.pointed_at(bag)
+		synced = match swapped_in(before.worn, { gone: checked.gone, pointed_at, place: in_bag_place, unsure_of: looked.unsure_of }, profile) {
+			Ok({ item, worn: others }) if worn.is_err() => Gear.sync({ ..remembered_gear, worn: others }, { read: Ok(item), seen }, profile)
+			_ => looked
+		}
 		counted = pointed_at.map_ok(|item| Verdict.count_orbs(before.orbs, item)).ok_or(before.orbs)
 		orbs = match (worn, pointed_at) {
 			(Ok(item), _) if !(Worn.holds(before.worn, item, profile)) => Verdict.spend_orb(counted, { known: before.worn, now: item })
@@ -140,6 +146,11 @@ Judge := [].{
 				(Err(ShowsRanges), _) => Cards.message("I can't read roll ranges", "Hide those first.")
 				(Err(Unclear), _) => Cards.message("I can't read all of it", "Move off it and back, then try again.")
 				(Ok(item), Ok(orb)) => crafting_card(item, orb, profile)
+				(Ok(item), Err(NotCrafting)) if in_bag_place.is_ok() and Worn.holds(memory.worn, item, profile) => {
+					fitting = Kind.slots_for(item.class)
+					is_still_worn = seen.any(|entry| fitting.contains(entry.slot)) and !(synced.unsure_of.any(|slot| fitting.contains(slot)))
+					if (is_still_worn) Cards.verdict(item, decide(memory, item, profile), { look: look }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
+				}
 				(Ok(item), Err(NotCrafting)) => item_card(memory, item, { profile, look, newly_worn: memory.worn != before.worn and worn == pointed_at })
 			}
 			orb = match (pointed_at, Tooltip.picked_orb(lines)) {
@@ -161,6 +172,32 @@ Judge := [].{
 Saved : { level : U64, orbs : Verdict.Orbs, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, can_salvage : Bool }
 
 SavedBag : { gold : Str, trip : Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) }
+
+## The checked item that was put on since the last look, if that's clear, and what else is worn. The
+## one it replaces goes where it was in the bag.
+swapped_in : List(Item), { gone : List(Bag.Checked), pointed_at : Try(Item, Tooltip.Problem), place : Try(Bag.Place, [NotInBag]), unsure_of : List(Str) }, Verdict.Profile -> Try({ item : Item, worn : List(Item) }, [NoneSwapped])
+swapped_in = |worn, { gone, pointed_at, place, unsure_of }, profile| {
+	taken_off = match (pointed_at, place) {
+		(Ok(item), Ok(_)) if Worn.holds(worn, item, profile) => Ok(item)
+		_ => Err(NoneSwapped)
+	}
+	swapped = match (taken_off, place) {
+		(Ok(old), Ok(now_at)) => gone.find_first(|entry| Bag.overlap(entry.place, now_at) and Kind.compete(entry.item.class, old.class) and !(Worn.holds([old], entry.item, profile)))
+		_ => Err(NotFound)
+	}
+	match (swapped, taken_off) {
+		(Ok({ item, .. }), Ok(old)) => Ok({ item, worn: worn.drop_if(|other| Worn.holds([old], other, profile)) })
+		_ => {
+			# Reading an item again can give different text.
+			is_read_again = |entry| pointed_at.map_ok(|item| item.name.caseless_ascii_equals(entry.item.name)).ok_or(False)
+			fits = |entry| Kind.slots_for(entry.item.class).any(|slot| unsure_of.contains(slot))
+			match gone.keep_if(|entry| fits(entry) and !(is_read_again(entry))) {
+				[{ item, .. }] => Ok({ item, worn })
+				_ => Err(NoneSwapped)
+			}
+		}
+	}
+}
 
 ## The name over the bench. It's taken to show only once the bench can be used.
 is_salvage_bench : Tooltip.Line -> Bool
@@ -382,6 +419,29 @@ expect bag_outlines(look_at_belt(after_belt, { bag: tooltip_over_orb, stash: orb
 
 # It's judged afresh, against the belt that's worn now.
 expect bag_outlines(look(wear(after_belt, copied_belt).memory, full_bag_text)) == [{ area: belt_area, color: 0xdcbfb3 }]
+
+# The belt that was checked here is gone, and the one that was worn has its place, so they swapped.
+expect {
+	judged = look({ ..high_belt, worn: [worn_linen_belt].keep_oks(Item.parse) }, linen_belt_text)
+	judged.memory.worn.map(|item| item.name) == ["Good Belt"] and texts(judged).first() == Ok("Sell")
+}
+
+# Without a sign of what replaced it, it can't be judged.
+expect {
+	dressed = { ..after_wand, worn: [worn_linen_belt].keep_oks(Item.parse) }
+	screen = screen_from(linen_belt_text)
+	first_text = |slots| texts(Judge.screen({ ..dressed, pictures: slots }, { ..screen, slots }, { profile: test_profile, trip: "", look: Look.defaults })).first()
+	first_text([]) == Ok("You last had this on") and first_text(screen_from(full_bag_text).slots) == Ok("Sell")
+}
+
+# With nothing pointed at, a checked belt that left the bag is the one in the slot that changed.
+expect {
+	screen = screen_from(full_bag_text)
+	looked_different = screen.slots.map(|entry| if (entry.slot == "belt") { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry)
+	left_the_bag = { ..high_belt.bag, checked: high_belt.bag.checked.map(|entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }) }
+	worn_after = |pictures| look({ ..high_belt, worn: [worn_linen_belt].keep_oks(Item.parse), pictures, bag: left_the_bag }, full_bag_text).memory.worn.map(|item| item.name)
+	worn_after(looked_different) == ["Good Belt"] and worn_after(screen.slots) == ["Linen Belt"]
+}
 
 # The belt that was taken off can be in its place once it's worn.
 expect bag_outlines(look(wear(after_belt, worn_linen_belt).memory, full_bag_text)) == []

@@ -45,10 +45,12 @@ Gear := [].{
 	}
 
 	## Whether the gear panel is open, going by the gold under the bag. Inspecting an item and the
-	## crafting menu both change how the gear looks, and skill tooltips cover it.
+	## crafting menu both change how the gear looks, and skill tooltips cover it. Gear that's pointed
+	## at beside the skills comes with a button to put it on or take it off.
 	is_shown : List({ text : Str, left : U32, top : U32, .. }), U32 -> Bool
 	is_shown = |lines, panel_side| {
-		is_other_view = |line| line.text.starts_with("INSPECT MODE") or line.text.starts_with("CRAFTING TARGET") or (line.top < 400 and line.text.caseless_ascii_equals("Skills"))
+		is_on_gear = lines.any(|line| line.text.ends_with("Equip") or line.text.ends_with("Unequip") or line.text.starts_with("EQUIPPED"))
+		is_other_view = |line| line.text.starts_with("INSPECT MODE") or line.text.starts_with("CRAFTING TARGET") or (!(is_on_gear) and line.top < 400 and line.text.caseless_ascii_equals("Skills"))
 		!(Gear.gold(lines, panel_side).is_empty()) and !(lines.any(is_other_view))
 	}
 
@@ -229,4 +231,5 @@ expect [5468, 0].map(|panel_side| Gear.gold([{ text: "5,066", left: 4328, top: 2
 expect !(Gear.is_shown([{ text: "1,087", left: 3987, top: 2827 }, { text: "INSPECT MODE", left: 2322, top: 2906 }], 5120))
 expect !(Gear.is_shown([{ text: "414", left: 4872, top: 1010 }], 5120))
 expect !(Gear.is_shown([{ text: "414", left: 4006, top: 2827 }, { text: "SKILLS", left: 2470, top: 265 }], 5120))
+expect Gear.is_shown([{ text: "414", left: 4006, top: 2827 }, { text: "SKILLS", left: 2470, top: 265 }, { text: "X Equip", left: 3440, top: 1860 }], 5120)
 expect Gear.without_empty([shown("boots", 90), shown("belt", 20)]) == [shown("boots", 90)]
