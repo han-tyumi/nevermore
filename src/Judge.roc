@@ -14,6 +14,7 @@ import Memory
 import Next
 import Options
 import Play
+import Resistances
 import Sight
 import Skill
 import Stash
@@ -88,7 +89,7 @@ Judge := [].{
 					OpenWindow => window_card(known)
 					StashTab => stash_tab_card(known)
 					Skills => skills_card(known)
-					WhatToDo => to_do_card(known)
+					WhatToDo => to_do_card(known) |> with_resistances(known)
 				}
 				suggested = if (card.lines.contains(Cards.show_sockets)) memory.suggested.append(Options.sockets_name) else memory.suggested
 				{ memory: { ..memory, suggested }, card }
@@ -350,6 +351,17 @@ mark_bag = |card, items, { look, .. }| Cards.mark_checked(card, items.map(|{ are
 mark_not_for_build : Overlay.Card, Known -> Overlay.Card
 mark_not_for_build = |card, { seen, looked, .. }| Cards.mark_not_for_build(card, looked.not_for_build.map(|place| Bag.frame(place, seen.panel_side)))
 
+## Adds the resistances, if the character screen shows them.
+with_resistances : Overlay.Card, Known -> Overlay.Card
+with_resistances = |card, { seen, looked: { memory, .. }, .. }|
+	match seen.resistances {
+		Err(NotShown) => card
+		Ok(read) => {
+			unread = Resistances.damage_types.drop_if(|damage| read.any(|entry| entry.damage == damage))
+			Cards.with_resistances(card, { known: memory.resistances, unread, target: memory.area.map_ok(|area| Resistances.target(area.level)) })
+		}
+	}
+
 with_news : Overlay.Card, Known -> Overlay.Card
 with_news = |card, { before, looked, .. }| if (looked.memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(card) else card
 
@@ -468,7 +480,26 @@ expect look(after_wand, character_text).card.outlines.len() == 8
 expect texts(look({ ..new_memory, level: 8, pictures: screen_from(character_text).slots }, character_text)) == [
 	"What to do next",
 	"Point at the items in your bag to check them.",
+	"Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning.",
 ]
+
+# A card about an item is only about that.
+expect {
+	screen = screen_from(worn_wand_text)
+	label = { text: "RESISTANCES", left: 448, top: 1270, right: 706, bottom: 1305, color: 0xdaceb0 }
+	shown = Judge.screen(after_wand, { ..screen, lines: screen.lines.append(label) }, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })
+	texts(shown) == texts(look(after_wand, worn_wand_text))
+}
+
+# The number for cold couldn't be read here. What to aim for depends on the area's level.
+expect {
+	dressed = { ..new_memory, level: 8, pictures: screen_from(character_text).slots, resistances: [{ damage: "Cold", percent: 18 }] }
+	in_area = |level| look({ ..dressed, area: Ok({ level, is_there: True }) }, character_text).card.lines.last().map_ok(|line| line.text)
+	[in_area(14), in_area(70)] == [
+		Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning. Aim for 30% in the campaign."),
+		Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning. Aim for 75% in maps."),
+	]
+}
 
 expect texts(look(after_wand, linen_belt_text)) == [
 	"Wear",
@@ -668,8 +699,8 @@ expect {
 	empty_bag = { ..screen.bag, squares: screen.bag.squares.map(|_| 0x060606) }
 	shown = |memory| texts(Judge.screen({ ..memory, pictures: screen.slots }, { ..screen, bag: empty_bag }, { subject: InFocus, profile: { ..test_profile, play: test_play }, trip: "", look: Look.defaults }))
 	[shown(new_memory), shown({ ..new_memory, level: 12 })] == [
-		["Nothing to do right now", "I'll know your level once you level up, 60 of 60 bag squares free"],
-		["Nothing to do right now", "Level 12, 60 of 60 bag squares free", "On a pack: Contagion"],
+		["Nothing to do right now", "I'll know your level once you level up, 60 of 60 bag squares free", "Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning."],
+		["Nothing to do right now", "Level 12, 60 of 60 bag squares free", "On a pack: Contagion", "Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning."],
 	]
 }
 

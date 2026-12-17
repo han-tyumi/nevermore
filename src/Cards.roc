@@ -5,6 +5,7 @@ import Kind
 import Look
 import Next
 import Play
+import Resistances
 import Settings
 import Verdict
 import Worn
@@ -80,6 +81,33 @@ Cards := [].{
 			body(name, muted),
 			tip(use_orb(orb_tip)),
 		])
+
+	## Adds the resistances to a card, and which of fire, cold and lightning is lowest. One that couldn't
+	## be read now is the one last seen, with the same gear.
+	with_resistances : Overlay.Card, { known : Resistances.Known, unread : List(Str), target : Try({ percent : I64, place : Str }, [Unsure]) } -> Overlay.Card
+	with_resistances = |shown, { known, unread, target }| {
+		percents = Resistances.damage_types.map(
+			|damage| {
+				name = damage.with_ascii_lowercased()
+				match known.find_first(|entry| entry.damage == damage) {
+					Ok({ percent, .. }) if unread.contains(damage) => "${name} ${percent.to_str()}% last seen"
+					Ok({ percent, .. }) => "${name} ${percent.to_str()}%"
+					Err(_) => "${name} ?"
+				}
+			},
+		)
+		lowest = match Resistances.lowest(known) {
+			Err(NoneKnown) => ""
+			Ok({ damages, percent }) => {
+				aim = match target {
+					Ok(least) if percent < least.percent => " Aim for ${least.percent.to_str()}% ${least.place}."
+					_ => ""
+				}
+				" Lowest: ${Verdict.joined(damages.map(|damage| damage.with_ascii_lowercased()))}.${aim}"
+			}
+		}
+		{ ..shown, lines: shown.lines.append(body("Resistances: ${Str.join_with(percents, ", ")}.${lowest}", plain)) }
+	}
 
 	## How much of the gear and bag is on screen. A tooltip hides part of it.
 	SeenNow : [Everything({ free_squares : U64 }), Part, Nothing]
@@ -596,3 +624,10 @@ expect {
 		Ok("Use the outlined Augmentation on the Belt in your bag, then point there again."),
 	]
 }
+
+resistance_line : Resistances.Known -> Str
+resistance_line = |known| Cards.with_resistances(card([]), { known, unread: [], target: Ok({ percent: 30, place: "in the campaign" }) }).lines.map(|line| line.text) |> Str.join_with("")
+
+# Chaos isn't the lowest, and nothing more is needed when all three are high enough.
+expect resistance_line([{ damage: "Fire", percent: 40 }, { damage: "Cold", percent: 40 }, { damage: "Lightning", percent: 45 }, { damage: "Chaos", percent: -10 }]) == "Resistances: fire 40%, cold 40%, lightning 45%, chaos -10%. Lowest: fire and cold."
+expect resistance_line([]) == "Resistances: fire ?, cold ?, lightning ?, chaos ?."

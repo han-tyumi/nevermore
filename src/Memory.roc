@@ -8,6 +8,7 @@ import Options
 import Owned
 import Reach
 import Ready
+import Resistances
 import Sight
 import Stash
 import Tooltip
@@ -23,7 +24,8 @@ import "screens/worn_wand.json" as worn_wand_text : Str
 ## Everything that's remembered from one press to the next, and how it's saved. The level and area come
 ## from the game's log, and the options from its settings file. The area and options aren't saved,
 ## because each press reads them again. The options that a card has suggested are, so that's only once.
-Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, likenesses : List(Likeness.Known), can_salvage : Bool, options : Options, suggested : List(Str) }.{
+## Resistances come from gear, so they're forgotten when what's worn changes.
+Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, likenesses : List(Likeness.Known), can_salvage : Bool, options : Options, suggested : List(Str), resistances : Resistances.Known }.{
 	is_eq : _
 
 	## What a look at the screen leaves behind: what's remembered from then on, the gear slots that have
@@ -50,8 +52,9 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		likenesses = just_read.fold(before.likenesses, Likeness.remember)
 		not_for_build = Likeness.not_for_build(likenesses, { squares: in_bag.squares, unchecked: checked.unchecked }, profile)
 		{ orbs, in_stash } = owned_after(before, seen, { bag, crafted, profile })
+		still_true = if (gear.remembered.worn == before.worn) before.resistances else []
 		{
-			memory: { ..before, orbs, in_stash, worn: gear.remembered.worn, pictures: gear.remembered.pictures, bag, likenesses, can_salvage: before.can_salvage or seen.is_salvage_bench_near },
+			memory: { ..before, orbs, in_stash, worn: gear.remembered.worn, pictures: gear.remembered.pictures, bag, likenesses, can_salvage: before.can_salvage or seen.is_salvage_bench_near, resistances: Resistances.update(still_true, seen.resistances.ok_or([])) },
 			unsure_of: gear.unsure_of,
 			still_there: checked.still_there.map(|entry| entry.place),
 			in_sight,
@@ -69,7 +72,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		# Copied text doesn't say where the stack is.
 		stack = Ok({ item, is_in_bag: bag.any(|other| other.name == item.name) })
 		{ orbs, in_stash } = Owned.update({ orbs: before.orbs, in_stash: before.in_stash }, { tab: [], bag, stack, spent: if (wears) Verdict.spent_orb({ known: before.worn, now: item }) else "" })
-		{ ..before, worn: if (wears) Worn.wear(before.worn, item, profile) else before.worn, orbs, in_stash }
+		{ ..before, worn: if (wears) Worn.wear(before.worn, item, profile) else before.worn, orbs, in_stash, resistances: if (wears) [] else before.resistances }
 	}
 
 	## Where the bag had stacks of orbs, which count along with the ones in the currency tab.
@@ -78,9 +81,9 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 
 	## Items are saved as the text they were read from, so they're read afresh each time.
 	to_saved : Memory -> Str
-	to_saved = |{ level, orbs, in_stash, worn, pictures, bag, likenesses, can_salvage, suggested, .. }| {
+	to_saved = |{ level, orbs, in_stash, worn, pictures, bag, likenesses, can_salvage, suggested, resistances, .. }| {
 		saved : Saved
-		saved = { level, orbs, in_stash, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, likenesses, can_salvage, suggested }
+		saved = { level, orbs, in_stash, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, likenesses, can_salvage, suggested, resistances }
 		Json.to_str(saved)
 	}
 
@@ -105,6 +108,8 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		with_salvaging = Json.parse(text)
 		with_suggested : Try({ suggested : List(Str) }, [InvalidJson(Str)])
 		with_suggested = Json.parse(text)
+		with_resistances : Try({ resistances : Resistances.Known }, [InvalidJson(Str)])
+		with_resistances = Json.parse(text)
 
 		{ level, orbs, worn } = gear.ok_or({ level: Verdict.unknown_level, orbs: { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }, worn: [] })
 		bag = match with_bag {
@@ -119,11 +124,11 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 			(_, Ok({ in_stash: { orbs: stashed, runes, is_counted } })) => { orbs: stashed, runes, is_counted, has_seen_runes: !(runes.is_empty()) }
 			_ => { ..Owned.nothing.in_stash, orbs: others }
 		}
-		{ level, area: Err(Unsure), orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, likenesses: with_likenesses.map_ok(|known| known.likenesses).ok_or([]), can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False), options: Options.unknown, suggested: with_suggested.map_ok(|known| known.suggested).ok_or([]) }
+		{ level, area: Err(Unsure), orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, likenesses: with_likenesses.map_ok(|known| known.likenesses).ok_or([]), can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False), options: Options.unknown, suggested: with_suggested.map_ok(|known| known.suggested).ok_or([]), resistances: with_resistances.map_ok(|known| known.resistances).ok_or([]) }
 	}
 }
 
-Saved : { level : U64, orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, likenesses : List(Likeness.Known), can_salvage : Bool, suggested : List(Str) }
+Saved : { level : U64, orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, likenesses : List(Likeness.Known), can_salvage : Bool, suggested : List(Str), resistances : Resistances.Known }
 
 SavedBag : { gold : Str, trip : Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) }
 
@@ -260,7 +265,7 @@ after_orb = {
 	{ ..after_belt, bag: checked.remembered, orbs: { ..after_belt.orbs, transmutation: 1 } }
 }
 
-expect look(after_wand, character_text) == after_wand
+expect look(after_wand, character_text) == { ..after_wand, resistances: [{ damage: "Fire", percent: 6 }, { damage: "Lightning", percent: 0 }, { damage: "Chaos", percent: 0 }] }
 
 # There was less gold here, and the belt is gone.
 expect look(after_belt, character_text).bag.checked == []
@@ -478,6 +483,7 @@ expect Memory.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":
 	can_salvage: False,
 	options: Options.unknown,
 	suggested: [],
+	resistances: [],
 }
 
 # A seller greys out what can't be sold, such as a quest item, so that doesn't need checking there.
@@ -499,4 +505,35 @@ expect {
 	squares = screen.bag.squares.map_with_index(|color, index| if (index % 96 // 8 == 3 and index // 96 < 8) 0xc8c8c8 else color)
 	count_orbs = |lines| look_at(before, { ..screen, lines, bag: { ..screen.bag, squares } }).bag.checked.count_if(|{ place, .. }| place == under_tooltip)
 	[count_orbs(screen.lines), count_orbs(screen.lines.keep_if(|line| line.text == "523"))] == [1, 0]
+}
+
+## The character screen, with the row of cold resistance read by itself and its number found.
+cold_read_again : Sight.Screen
+cold_read_again = {
+	screen = screen_from(character_text)
+	{ ..screen, lines: screen.lines.map(|line| if (line.text == "(Uncapped Max 75%)") { ..line, text: "18% (Uncapped 18% Max 75%)" } else line) }
+}
+
+percents_of : Memory -> List(I64)
+percents_of = |memory| memory.resistances.map(|{ percent, .. }| percent)
+
+# A number that can't be read is the one from before, and the screen without them leaves them all.
+expect {
+	first = look_at(after_wand, cold_read_again)
+	[percents_of(look(after_wand, character_text)), percents_of(first), percents_of(look(first, character_text)), percents_of(look(first, worn_wand_text))] == [[6, 0, 0], [6, 18, 0, 0], [6, 18, 0, 0], [6, 18, 0, 0]]
+}
+
+# Resistances come from gear, so they're forgotten when it changes.
+expect {
+	known = look_at(after_wand, cold_read_again)
+	before_wand = look_at(new_memory, cold_read_again)
+	[copy(known, worn_linen_belt, { puts_on: False }), copy(known, worn_linen_belt, { puts_on: True }), before_wand, look(before_wand, worn_wand_text)].map(percents_of) == [[6, 18, 0, 0], [], [6, 18, 0, 0], []]
+}
+
+# Below 0 too, and from a file from before resistances were remembered.
+expect {
+	known = { ..after_belt, resistances: [{ damage: "Fire", percent: 6 }, { damage: "Chaos", percent: -5 }] }
+	text = Memory.to_saved(after_belt)
+	older = text.replace_first("\"resistances\":[],", "")
+	Memory.from_saved(Memory.to_saved(known)) == known and older != text and Memory.from_saved(older) == after_belt
 }

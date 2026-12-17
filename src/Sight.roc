@@ -3,6 +3,7 @@ import Crafting
 import Gear
 import Item
 import Panel
+import Resistances
 import Tooltip
 import Window
 
@@ -66,6 +67,9 @@ Sight := [].{
 		place_in_bag : Try(Bag.Place, [NotInBag]),
 		panel_side : U32,
 		stash : List(Bag.Picture),
+
+		## The resistances, if the character screen is open.
+		resistances : Try(Resistances.Known, [NotShown]),
 	}
 
 	of : Screen -> Seen
@@ -108,6 +112,7 @@ Sight := [].{
 			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Bag.pointed_at(bag),
 			panel_side,
 			stash,
+			resistances: Resistances.read(lines),
 		}
 	}
 }

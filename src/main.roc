@@ -17,6 +17,7 @@ import Options
 import Panel
 import Ready
 import Recording
+import Resistances
 import Settings
 import Sight
 import Stash
@@ -631,11 +632,11 @@ look_closer! = |read, memory| {
 	}
 }
 
-## Reads the parts of a tooltip with missing text again.
+## Reads the parts of a tooltip with missing text again, and the resistances with a missing number.
 clear_up! : List(Tooltip.Line) => List(Tooltip.Line)
 clear_up! = |lines| {
 	var $lines = lines
-	for area in Tooltip.unclear_areas(lines) {
+	for area in Tooltip.unclear_areas(lines).concat(Resistances.unclear_rows(lines)) {
 		$lines = Tooltip.replace_area($lines, area, Overlay.read_area!(area).map(Tooltip.mark_unmet))
 	}
 	$lines
