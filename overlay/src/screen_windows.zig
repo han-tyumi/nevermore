@@ -32,7 +32,8 @@ pub const Picture = struct {
     /// Where it was on the screen.
     source: Rect,
 
-    pub fn of(window: win32.HWND) !Picture {
+    /// The card and outlines are see-through windows, which are only copied when asked for.
+    pub fn of(window: win32.HWND, options: struct { with_card: bool }) !Picture {
         var area: Rect = undefined;
         var corner: win32.POINT = .{ .x = 0, .y = 0 };
         if (win32.GetClientRect(window, &area) == 0 or win32.ClientToScreen(window, &corner) == 0) return error.WindowGone;
@@ -42,7 +43,9 @@ pub const Picture = struct {
         var picture: Picture = try .blank(screen, area.right, area.bottom);
         errdefer picture.free();
         picture.source = .{ .left = corner.x, .top = corner.y, .right = corner.x + area.right, .bottom = corner.y + area.bottom };
-        if (win32.BitBlt(picture.canvas, 0, 0, area.right, area.bottom, screen, corner.x, corner.y, win32.SRCCOPY) == 0) return error.CaptureFailed;
+        var operation = win32.SRCCOPY;
+        operation.CAPTUREBLT = @intFromBool(options.with_card);
+        if (win32.BitBlt(picture.canvas, 0, 0, area.right, area.bottom, screen, corner.x, corner.y, operation) == 0) return error.CaptureFailed;
         _ = win32.GdiFlush();
         return picture;
     }

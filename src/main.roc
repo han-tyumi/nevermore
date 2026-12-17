@@ -344,7 +344,8 @@ record! = |recording| {
 recordings_folder! : {} => Str
 recordings_folder! = |{}| "${Overlay.app_folder!({ app_name: app_name })}/recordings"
 
-## Renames the last recording, so that it stands out and is kept longer.
+## Renames the last recording, so that it stands out and is kept longer, and adds how its card looks
+## over the game if that's still up. Marking it again would only show the card that says it's marked.
 mark_card! : Running => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 mark_card! = |running|
 	match running.last_recording {
@@ -358,6 +359,9 @@ mark_card! = |running|
 				Ok({}) => {
 					# A press that copied an item has no picture.
 					_ = Overlay.rename_file!({ from: "${folder}/${name}.png", to: "${folder}/${marked}.png" })
+					if marked != name {
+						Overlay.save_with_card!({ title: game_title, path: "${folder}/${Recording.card_picture(marked)}" })
+					}
 					{ model: { ..running, last_recording: Ok(marked) }, card: Ok(Cards.marked) }
 				}
 			}

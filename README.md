@@ -164,9 +164,10 @@ screen or copies an item saves:
 - your settings file and the build files picked in the game
 - the card it showed, and how long reading and judging took
 
-It never takes another picture, saves nothing between presses, and does its work once the card is up.
-When a card looks wrong, or you aren't sure about it, press `mark_card` before the next press. That
-puts `marked_` in front of the recording's name.
+It saves nothing between presses, and does its work once the card is up. When a card looks wrong, or you
+aren't sure about it, press `mark_card` before the next press. That puts `marked_` in front of the
+recording's name. If the card is still up, it also takes a picture of how the card and outlines look
+over the game, and saves it beside the recording with `_card` at the end of its name.
 
 Recordings are in `%LOCALAPPDATA%/Nevermore/recordings`, named by date and time. Each is a `.json` file,
 with a `.png` file beside it if there's a picture, of about 5 MB at 2560x1600. Past 2 GB, the oldest are

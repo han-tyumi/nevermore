@@ -148,6 +148,10 @@ pub fn hide() void {
     _ = win32.DwmFlush();
 }
 
+pub fn isCardUp() bool {
+    return win32.IsWindowVisible(handle) != 0 and !shows_sign;
+}
+
 /// Waits for a new press of a shortcut or a menu entry, keeping the card drawn and hiding it once its
 /// time is up or its shortcut is let go. Null means the window closed.
 pub fn nextChoice() ?Choice {

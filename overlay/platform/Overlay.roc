@@ -131,6 +131,11 @@ Overlay := [].{
 	save_picture! : Str => {}
 	save_picture! = |path| Host.save_picture!(path)
 
+	## Saves a picture of the window with this title to a PNG file, as it looks with the card and
+	## outlines over it. With no card up, or another window in front, there's just no file.
+	save_with_card! : { title : Str, path : Str } => {}
+	save_with_card! = |picture| Host.save_with_card!(picture)
+
 	ScreenArea : { left : U32, top : U32, right : U32, bottom : U32 }
 
 	## Looks again at part of what `read_screen!` just saw, which finds short words it missed.

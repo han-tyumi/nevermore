@@ -1207,6 +1207,52 @@ comptime {
     }
 }
 
+/// Element type for __AnonStruct_4c836eeacfe7b3a
+pub const __AnonStruct_4c836eeacfe7b3a = if (@sizeOf(usize) == 4) extern struct {
+    path: RocStr,
+    title: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.path.decref(roc_host);
+        value.title.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.path.incref(amount);
+        value.title.incref(amount);
+    }
+} else extern struct {
+    path: RocStr,
+    title: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.path.decref(roc_host);
+        value.title.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.path.incref(amount);
+        value.title.incref(amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(__AnonStruct_4c836eeacfe7b3a) != 48) @compileError("__AnonStruct_4c836eeacfe7b3a size mismatch");
+        if (@alignOf(__AnonStruct_4c836eeacfe7b3a) != 8) @compileError("__AnonStruct_4c836eeacfe7b3a alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(__AnonStruct_4c836eeacfe7b3a) != 24) @compileError("__AnonStruct_4c836eeacfe7b3a size mismatch");
+        if (@alignOf(__AnonStruct_4c836eeacfe7b3a) != 4) @compileError("__AnonStruct_4c836eeacfe7b3a alignment mismatch");
+    }
+}
+
 /// Element type for __AnonStruct_49ef13d5a1ba1ed5
 pub const __AnonStruct_49ef13d5a1ba1ed5 = if (@sizeOf(usize) == 4) extern struct {
     lines: RocList(__AnonStruct_96f40cad83fc03f2),
@@ -2354,6 +2400,54 @@ pub const HostSave_pictureArgs = extern struct {
     arg0: RocStr,
 };
 
+/// Arguments for Host.save_with_card!
+/// Roc signature: { path : Str, title : Str } => {}
+/// Refcounted fields are owned by the hosted function.
+pub const HostSave_with_cardArgs = if (@sizeOf(usize) == 4) extern struct {
+    path: RocStr,
+    title: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.path.decref(roc_host);
+        value.title.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.path.incref(amount);
+        value.title.incref(amount);
+    }
+} else extern struct {
+    path: RocStr,
+    title: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.path.decref(roc_host);
+        value.title.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.path.incref(amount);
+        value.title.incref(amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostSave_with_cardArgs) != 48) @compileError("HostSave_with_cardArgs size mismatch");
+        if (@alignOf(HostSave_with_cardArgs) != 8) @compileError("HostSave_with_cardArgs alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostSave_with_cardArgs) != 24) @compileError("HostSave_with_cardArgs size mismatch");
+        if (@alignOf(HostSave_with_cardArgs) != 4) @compileError("HostSave_with_cardArgs alignment mismatch");
+    }
+}
+
 /// Arguments for Host.show_card!
 /// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32 }), seconds : U32 } => {}
 /// Refcounted fields are owned by the hosted function.
@@ -2574,6 +2668,7 @@ pub const HostRead_screenOk = __AnonStruct_1de34dab2b5562c5;
 pub const HostRead_screenOkLines = __AnonStruct_ca941c367eb60afd;
 pub const HostRegister_shortcutArg0 = __AnonStruct_dffaa93267ee0100;
 pub const HostRename_fileArg0 = __AnonStruct_3068748d2edf1966;
+pub const HostSave_with_cardArg0 = __AnonStruct_4c836eeacfe7b3a;
 pub const HostShow_cardArg0 = __AnonStruct_49ef13d5a1ba1ed5;
 pub const HostShow_cardArg0Lines = __AnonStruct_96f40cad83fc03f2;
 pub const HostShow_cardArg0Outlines = __AnonStruct_19ea9cb58d6584b;
@@ -2838,6 +2933,12 @@ pub const __AnonStruct_3068748d2edf1966Release = struct {
     }
 };
 
+pub const __AnonStruct_4c836eeacfe7b3aRelease = struct {
+    pub fn release(value: __AnonStruct_4c836eeacfe7b3a, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
 pub const __AnonStruct_49ef13d5a1ba1ed5Release = struct {
     pub fn release(value: __AnonStruct_49ef13d5a1ba1ed5, roc_host: *RocHost) void {
         value.decref(roc_host);
@@ -2911,6 +3012,7 @@ fn rocReleasePolicy(comptime T: type) type {
     if (T == __AnonStruct_1de34dab2b5562c5) return __AnonStruct_1de34dab2b5562c5Release;
     if (T == HostRead_screenResult) return HostRead_screenResultRelease;
     if (T == __AnonStruct_3068748d2edf1966) return __AnonStruct_3068748d2edf1966Release;
+    if (T == __AnonStruct_4c836eeacfe7b3a) return __AnonStruct_4c836eeacfe7b3aRelease;
     if (T == __AnonStruct_49ef13d5a1ba1ed5) return __AnonStruct_49ef13d5a1ba1ed5Release;
     if (T == RocList(__AnonStruct_96f40cad83fc03f2)) return RocListRelease(RocList(__AnonStruct_96f40cad83fc03f2), __AnonStruct_96f40cad83fc03f2Release);
     if (T == __AnonStruct_96f40cad83fc03f2) return __AnonStruct_96f40cad83fc03f2Release;
@@ -3093,6 +3195,13 @@ pub extern fn overlay_rename_file(arg0: HostRename_fileArgs) callconv(.c) bool;
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);
 pub extern fn overlay_save_picture(arg0: RocStr) callconv(.c) void;
+
+/// Hosted symbol for Host.save_with_card!
+/// Roc signature: { path : Str, title : Str } => {}
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn overlay_save_with_card(arg0: HostSave_with_cardArgs) callconv(.c) void;
 
 /// Hosted symbol for Host.show_card!
 /// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32 }), seconds : U32 } => {}

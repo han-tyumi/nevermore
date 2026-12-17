@@ -30,6 +30,7 @@ platform ""
 		"overlay_register_shortcut": Host.register_shortcut!,
 		"overlay_rename_file": Host.rename_file!,
 		"overlay_save_picture": Host.save_picture!,
+		"overlay_save_with_card": Host.save_with_card!,
 		"overlay_show_card": Host.show_card!,
 		"overlay_show_icon": Host.show_icon!,
 		"overlay_unregister_shortcut": Host.unregister_shortcut!,

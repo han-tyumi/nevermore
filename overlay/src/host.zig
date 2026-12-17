@@ -120,7 +120,7 @@ fn linesOnScreen(title: []const u8) ![]screen.Line {
     const front = try programs.frontWindow(allocator, title);
     window.hide();
     forgetPicture();
-    last_original = try .of(front);
+    last_original = try .of(front, .{ .with_card = false });
 
     // Any sooner and it could be in the picture.
     window.showSign();
@@ -147,13 +147,28 @@ var last_save: ?std.Thread = null;
 /// Only used by the thread whose turn it is to save.
 var saving_io: std.Io.Threaded = .init_single_threaded;
 
-/// Hands the last picture over to a thread of its own, because writing one takes about a second.
 fn savePicture(path: abi.RocStr) callconv(.c) void {
     defer path.decref(&roc_host);
     const picture = last_original orelse return;
-    const owned_path = allocator.dupe(u8, path.asSlice()) catch return;
-    last_save = std.Thread.spawn(.{}, saveInTurn, .{ picture, owned_path, last_save }) catch return allocator.free(owned_path);
     last_original = null;
+    saveInBackground(picture, path.asSlice());
+}
+
+fn saveWithCard(picture: abi.HostSave_with_cardArgs) callconv(.c) void {
+    defer picture.decref(&roc_host);
+    if (!window.isCardUp()) return;
+    const front = programs.frontWindow(allocator, picture.title.asSlice()) catch return;
+    saveInBackground(screen.Picture.of(front, .{ .with_card = true }) catch return, picture.path.asSlice());
+}
+
+/// Hands a picture over to a thread of its own, because writing one takes about a second.
+fn saveInBackground(picture: screen.Picture, path: []const u8) void {
+    const owned_path = allocator.dupe(u8, path) catch return picture.free();
+    last_save = std.Thread.spawn(.{}, saveInTurn, .{ picture, owned_path, last_save }) catch {
+        allocator.free(owned_path);
+        picture.free();
+        return;
+    };
 }
 
 fn saveInTurn(picture: screen.Picture, path: []const u8, save_before: ?std.Thread) void {
@@ -392,6 +407,7 @@ comptime {
         .{ &readScreen, "overlay_read_screen" },
         .{ &renameFile, "overlay_rename_file" },
         .{ &savePicture, "overlay_save_picture" },
+        .{ &saveWithCard, "overlay_save_with_card" },
         .{ &registerShortcut, "overlay_register_shortcut" },
         .{ &nextChoice, "overlay_next_choice" },
         .{ &showCard, "overlay_show_card" },

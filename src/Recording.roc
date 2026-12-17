@@ -64,6 +64,10 @@ Recording := [].{
 	marked_name : Str -> Str
 	marked_name = |name| if (name.starts_with(mark)) name else "${mark}${name}"
 
+	## The file with a picture of how the card looked over the game, which only a marked press has.
+	card_picture : Str -> Str
+	card_picture = |name| "${name}${card_picture_end}"
+
 	## About 400 looks at a 2560x1600 screen, which take 5 MB each.
 	size_limit : U64
 	size_limit = 2_000_000_000
@@ -77,7 +81,7 @@ Recording := [].{
 		var $deleted = []
 		var $last_time = 0
 		for { name, bytes, time, .. } in recorded.drop_if(|file| file.is_marked).concat(recorded.keep_if(|file| file.is_marked)) {
-			# Both files of a press go together.
+			# All files of a press go together.
 			if $bytes_left > limit or time == $last_time {
 				$bytes_left = $bytes_left - bytes
 				$deleted = $deleted.append(name)
@@ -92,10 +96,13 @@ Recording := [].{
 mark : Str
 mark = "marked_"
 
+card_picture_end : Str
+card_picture_end = "_card.png"
+
 ## Reads the name of a recording's file, with its time as one number to sort by.
 time_in : Str -> Try({ time : U64, is_marked : Bool }, [NotARecording])
 time_in = |file| {
-	name = file.drop_suffix(".json").drop_suffix(".png")
+	name = file.drop_suffix(".json").drop_suffix(card_picture_end).drop_suffix(".png")
 	bytes = name.drop_prefix(mark).to_utf8()
 	pattern = "0000-00-00_00-00-00-000".to_utf8()
 	is_digit = |byte| byte >= '0' and byte <= '9'
@@ -118,7 +125,7 @@ copied_press = [{ name: "2026-12-15_21-07-00-000.json", bytes: 1 }]
 
 last_press = [{ name: "2026-12-16_09-00-00-000.json", bytes: 1 }, { name: "2026-12-16_09-00-00-000.png", bytes: 50 }]
 
-marked_press = [{ name: "marked_2026-12-14_09-00-00-000.json", bytes: 1 }, { name: "marked_2026-12-14_09-00-00-000.png", bytes: 50 }]
+marked_press = [{ name: "marked_2026-12-14_09-00-00-000.json", bytes: 1 }, { name: "marked_2026-12-14_09-00-00-000.png", bytes: 50 }, { name: Recording.card_picture("marked_2026-12-14_09-00-00-000"), bytes: 50 }]
 
 names : List({ name : Str, bytes : U64 }) -> List(Str)
 names = |files| files.map(|file| file.name)
@@ -133,12 +140,12 @@ expect {
 # A marked one is older, but it's the last to go.
 expect {
 	files = marked_press.concat(first_press).concat(last_press)
-	Recording.to_delete(files, { limit: 102 }) == names(first_press) and Recording.to_delete(files, { limit: 51 }) == names(first_press.concat(last_press)) and Recording.to_delete(files, { limit: 0 }) == names(first_press.concat(last_press).concat(marked_press))
+	Recording.to_delete(files, { limit: 152 }) == names(first_press) and Recording.to_delete(files, { limit: 101 }) == names(first_press.concat(last_press)) and Recording.to_delete(files, { limit: 0 }) == names(first_press.concat(last_press).concat(marked_press))
 }
 
 # Files that someone else put there are neither deleted nor counted.
 expect {
-	others = ["settings.json", "2026-12-15_21-06-10-042 - Copy.png", "2026-12-15_21-06-10-042.jpg", "2026-12-15_21-06-10-042", "2026-12-15 21-06-10-042.png", "2026-1x-15_21-06-10-042.png", "my_2026-12-15_21-06-10-042.json", "2694490_20261215210610_1.png", "marked_.png", ".json"]
+	others = ["settings.json", "2026-12-15_21-06-10-042 - Copy.png", "2026-12-15_21-06-10-042.jpg", "2026-12-15_21-06-10-042", "2026-12-15 21-06-10-042.png", "2026-1x-15_21-06-10-042.png", "my_2026-12-15_21-06-10-042.json", "2694490_20261215210610_1.png", "marked_.png", "marked_2026-12-15_21-06-10-042_card.jpg", "_card.png", ".json"]
 	Recording.to_delete(others.map(|name| { name, bytes: 1000 }).concat(last_press), { limit: 51 }) == [] and Recording.to_delete(others.map(|name| { name, bytes: 1000 }), { limit: 0 }) == []
 }
 
