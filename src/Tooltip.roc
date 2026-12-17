@@ -47,7 +47,8 @@ Tooltip := [].{
 		around_text = lines
 			.keep_if(|line| line.text.count_utf8_bytes() > 3)
 			.map(|line| { left: line.left.minus_saturated(text_margin), top: line.top.minus_saturated(text_margin), right: line.right + text_margin, bottom: line.bottom + text_margin })
-		find_tooltips(rows).map(|tooltip| covered_by(tooltip, rows)).concat(around_text)
+		boxes = find_tooltips(rows).map(|{ titles, details, center, .. }| { titles, details, center }).concat(find_other_boxes(rows))
+		boxes.map(|box| covered_by(box, rows)).concat(around_text)
 	}
 
 	## Swaps the lines in an area for the ones found by reading it again.
@@ -93,6 +94,19 @@ first_item_text = |tooltips, sockets| {
 ## Tooltips can be far wider than the text in them.
 widest_plain_reach : U32
 widest_plain_reach = 815
+
+## Tooltips that aren't about a known kind of item, such as a quest item's. Three rows centred under
+## each other are taken to be one.
+find_other_boxes = |rows|
+	rows
+		.map(
+			|row| {
+				center = center_of(row)
+				below = rows.keep_if(|lower| lower.top > row.bottom and lower.top < row.bottom + 300 and apart(center_of(lower), center) <= off_center_limit)
+				{ titles: [row], details: below, center }
+			},
+		)
+		.keep_if(|box| box.details.len() >= 2)
 
 covered_by = |tooltip, rows| {
 	reach = U32.max(reach_of(tooltip.titles.concat(tooltip.details), tooltip.center) + 150, widest_plain_reach)
@@ -406,6 +420,7 @@ expect read_test("${gloves}\n${helmet}") == read_test(helmet)
 expect Tooltip.read(test_lines("${gloves}\n${helmet}")).worn == read_test(gloves)
 expect Tooltip.read(test_lines(helmet)).worn == Err(NoTooltip)
 expect Tooltip.covered_areas(test_lines(helmet)).first() == Ok({ left: 1279, top: 928, right: 2909, bottom: 1642 })
+expect Tooltip.covered_areas(test_lines("2901|1418|3405|1466|70|230|70|CRIMSON COPPER\n3009|1531|3290|1582|150|150|150|QUEST ITEM\n2842|1597|3464|1642|150|150|150|MAXIMUM ITEM LEVEL: 35")).first() == Ok({ left: 2338, top: 1338, right: 3968, bottom: 1772 })
 regal =
 	\\1610|1008|1910|1055|172|160|131|REGAL ORB
 	\\1860|1120|1954|1174|223|220|210|1/20
