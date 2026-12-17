@@ -79,7 +79,7 @@ Judge := [].{
 		tooltips = Tooltip.read(lines)
 		pointed_at = item_in(tooltips.pointed_at)
 		worn = item_in(tooltips.worn)
-		seen = if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
+		seen = if (Gear.is_greyed_out(lines)) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
 		synced = Gear.sync({ worn: before.worn, pictures: before.pictures }, { read: worn.map_err(|_| NothingRead), seen }, profile)
 		checked = Bag.sync(before.bag, { seen: bag, moment: { gold: Gear.gold(lines, panel_side), trip }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
 		counted = pointed_at.map_ok(|item| Verdict.count_orbs(before.orbs, item)).ok_or(before.orbs)
@@ -429,6 +429,15 @@ expect wear(new_memory, "Item Class: Jewels\nRarity: Magic\nEmerald").memory == 
 expect texts(wear(new_memory, "hello")) == ["That isn't an item", "Point at an item first."]
 
 expect Judge.from_saved(Judge.to_saved(after_belt)) == after_belt
+
+# Disenchanting greys the gear out, which says nothing about what's worn.
+expect {
+	dressed = { ..after_belt, pictures: screen_from(character_text).slots }
+	grey = { ..screen_from(character_text), slots: dressed.pictures.map(|entry| { ..entry, picture: entry.picture.map(|_| 0x202020) }) }
+	disenchanting = { ..grey, lines: grey.lines.append({ text: "YOUR OFFER", left: 946, top: 1646, right: 1234, bottom: 1684, color: 0x735d36 }) }
+	after = |screen| Judge.screen(dressed, screen, { profile: test_profile, trip: "", look: Look.defaults }).memory
+	after(disenchanting).worn == dressed.worn and after(disenchanting).pictures == dressed.pictures and after(grey).worn != dressed.worn
+}
 
 # The last orb went into the wand, so there's no stack left to point at and count.
 expect {

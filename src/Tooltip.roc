@@ -175,9 +175,10 @@ tooltip_at = |class_row, rows| {
 	var $details = if (class == "Stackable Currency") [class_row] else []
 	var $bottom = class_row.bottom
 	var $is_worn = False
-	for row in rows.keep_if(|lower| lower.top > class_row.top + 16 and is_inside(lower)) {
+	inside = rows.keep_if(|lower| lower.top > class_row.top + 16 and is_inside(lower))
+	for row in inside {
 		$is_worn = $is_worn or row.text.starts_with("EQUIPPED")
-		if row.top > $bottom + 110 or row.text.starts_with("EQUIPPED") or row.text.starts_with("CRAFTING TARGET") or is_button_hint(row.text) or is_story(row) {
+		if row.top > $bottom + 110 or row.text.starts_with("EQUIPPED") or row.text.starts_with("CRAFTING TARGET") or is_button_hint(row.text) or is_story(row) or is_worth(row, inside) {
 			break
 		}
 
@@ -197,6 +198,15 @@ tooltip_at = |class_row, rows| {
 		is_worn: $is_worn,
 		shows_ranges: class_row.text.contains("ITEM LEVEL"),
 	})
+}
+
+## Whether a row starts what the item can be turned into: a price, or what's left of it. A price is
+## the number right above the button that pays it.
+is_worth : Tooltip.Line, List(Tooltip.Line) -> Bool
+is_worth = |row, inside| {
+	is_number = row.text.to_utf8().all(|byte| (byte >= '0' and byte <= '9') or byte == ',')
+	next = inside.find_first(|lower| lower.top > row.bottom)
+	row.text.ends_with("S FOR:") or (is_number and next.map_ok(|lower| is_button_hint(lower.text)).ok_or(False))
 }
 
 off_center_limit : U32
@@ -415,6 +425,32 @@ skill_gem =
 	\\1131|1103|1276|1137|113|159|156|Minion
 	\\971|1287|1113|1327|113|159|156|LEVEL:
 
+greaves_to_disenchant =
+	\\2798|1770|3672|1818|120|149|243|ROUGH GREAVES OF THE NEWT
+	\\3159|1883|3308|1923|161|161|161|BOOTS
+	\\3082|1948|3380|1989|225|223|212|ARMOUR: 22
+	\\2798|2040|3664|2082|163|163|242|1.2 LIFE REGENERATION PER SECOND
+	\\3005|2133|3461|2173|164|165|165|DISENCHANTS FOR:
+	\\3019|2216|3614|2258|203|189|154|TRANSMUTATION SHARD
+	\\3069|2342|3435|2388|221|210|74|Y Disenchant
+
+staff_to_buy =
+	\\349|452|1128|514|120|149|244|CONJUROR'S VOLTAIC STAFF
+	\\673|571|802|611|163|163|163|STAFF
+	\\523|636|957|685|223|220|210|REQUIRES: LEVEL 8
+	\\204|716|1270|796|157|160|241|A] GRANTS SKILL: LEVEL 4 LIGHTNING BOLT
+	\\426|834|1047|880|162|162|241|17% MORE SPELL DAMAGE
+	\\438|900|1038|946|162|162|241|+46 TO MAXIMUM MANA
+	\\770|1023|850|1066|198|184|150|597
+	\\601|1160|910|1216|223|211|63|Y Buy Item
+
+trap =
+	\\3565|1472|3856|1520|120|149|244|CLAY TRAP
+	\\3650|1585|3768|1624|161|161|161|TRAP
+	\\3425|1651|4000|1696|220|218|207|PHYSICAL DAMAGE: 8-14
+	\\3390|1974|4126|2016|162|162|241|GRANTS SKILL: SHRAPNEL TRAP
+	\\3540|2072|3880|2114|232|0|0|UNIDENTIFIED
+
 crafting =
 	\\1758|558|2980|612|120|149|243|APPRENTICE'S BONE WAND OF EXCITEMENT
 	\\2291|677|2446|717|165|165|165|WAND
@@ -441,6 +477,12 @@ unique =
 	\\2476|1770|3736|1821|200|113|34|"YOU THINK US SAVAGES?" MUSED THE RED WOLF, AS
 
 expect read_test(unique) == Ok("Item Class: Gloves\nRarity: Unique\nFacebreaker\nStocky Mitts\n--------\nArmour: 15\n50% Increased Stun Buildup")
+expect read_test(greaves_to_disenchant) == Ok("Item Class: Boots\nRarity: Magic\nRough Greaves of the Newt\n--------\nArmour: 22\n1.2 Life Regeneration per Second")
+expect read_test(staff_to_buy).map_ok(|text| text.ends_with("\n17% More Spell Damage\n+46 to Maximum Mana")) == Ok(True)
+
+# A number is only a price right above a button. Anywhere else, the rest of its line is missing.
+expect read_test(staff_to_buy.replace_first("426|834|1047|880|162|162|241|17% MORE SPELL DAMAGE", "426|834|500|880|162|162|241|17")) == Err(Unclear)
+expect read_test(trap).map_ok(|text| text.split_on("\n").first()) == Ok(Ok("Item Class: Traps"))
 expect read_test(regal) == Ok("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 1/20\nUpgrades a Magic Item to a Rare Item, Adding 1 Modifier")
 expect read_test(uncut_gem) == Ok("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)\n--------")
 expect read_test(skill_gem) == Ok("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper\n--------")
