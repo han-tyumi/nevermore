@@ -200,6 +200,10 @@ Cards := [].{
 	note_salvaging : Overlay.Card -> Overlay.Card
 	note_salvaging = |shown| { ..shown, lines: shown.lines.append(tip("You can salvage, so I'll say when to.")) }
 
+	## For a card that leaves it to you whether a socket is empty, while the game hides sockets.
+	show_sockets : Overlay.Line
+	show_sockets = tip("To see if a socket is empty, turn on Always Show Sockets in the game's options.")
+
 	## Outlines the gear that needs to be pointed at.
 	mark_gear : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
 	mark_gear = |shown, frames| { ..shown, outlines: shown.outlines.concat(frames.map(|area| { area, color: warning_color })) }

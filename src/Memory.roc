@@ -4,6 +4,7 @@ import Gear
 import Item
 import Kind
 import Likeness
+import Options
 import Owned
 import Reach
 import Ready
@@ -20,8 +21,9 @@ import "screens/stash_tabs.json" as stash_tabs_text : Str
 import "screens/worn_wand.json" as worn_wand_text : Str
 
 ## Everything that's remembered from one press to the next, and how it's saved. The level and area come
-## from the game's log. The area isn't saved, because each press reads it again.
-Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, likenesses : List(Likeness.Known), can_salvage : Bool }.{
+## from the game's log, and the options from its settings file. The area and options aren't saved,
+## because each press reads them again. The options that a card has suggested are, so that's only once.
+Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, likenesses : List(Likeness.Known), can_salvage : Bool, options : Options, suggested : List(Str) }.{
 	is_eq : _
 
 	## What a look at the screen leaves behind: what's remembered from then on, the gear slots that have
@@ -76,9 +78,9 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 
 	## Items are saved as the text they were read from, so they're read afresh each time.
 	to_saved : Memory -> Str
-	to_saved = |{ level, orbs, in_stash, worn, pictures, bag, likenesses, can_salvage, .. }| {
+	to_saved = |{ level, orbs, in_stash, worn, pictures, bag, likenesses, can_salvage, suggested, .. }| {
 		saved : Saved
-		saved = { level, orbs, in_stash, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, likenesses, can_salvage }
+		saved = { level, orbs, in_stash, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, likenesses, can_salvage, suggested }
 		Json.to_str(saved)
 	}
 
@@ -101,6 +103,8 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		with_likenesses = Json.parse(text)
 		with_salvaging : Try({ can_salvage : Bool }, [InvalidJson(Str)])
 		with_salvaging = Json.parse(text)
+		with_suggested : Try({ suggested : List(Str) }, [InvalidJson(Str)])
+		with_suggested = Json.parse(text)
 
 		{ level, orbs, worn } = gear.ok_or({ level: Verdict.unknown_level, orbs: { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }, worn: [] })
 		bag = match with_bag {
@@ -115,11 +119,11 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 			(_, Ok({ in_stash: { orbs: stashed, runes, is_counted } })) => { orbs: stashed, runes, is_counted, has_seen_runes: !(runes.is_empty()) }
 			_ => { ..Owned.nothing.in_stash, orbs: others }
 		}
-		{ level, area: Err(Unsure), orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, likenesses: with_likenesses.map_ok(|known| known.likenesses).ok_or([]), can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False) }
+		{ level, area: Err(Unsure), orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, likenesses: with_likenesses.map_ok(|known| known.likenesses).ok_or([]), can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False), options: Options.unknown, suggested: with_suggested.map_ok(|known| known.suggested).ok_or([]) }
 	}
 }
 
-Saved : { level : U64, orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, likenesses : List(Likeness.Known), can_salvage : Bool }
+Saved : { level : U64, orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, likenesses : List(Likeness.Known), can_salvage : Bool, suggested : List(Str) }
 
 SavedBag : { gold : Str, trip : Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) }
 
@@ -420,6 +424,15 @@ expect {
 	older != text and Memory.from_saved(older) == after_belt
 }
 
+# The options that were suggested are kept, and older files have none. The options themselves are read
+# again on each press.
+expect {
+	suggested = { ..after_belt, suggested: [Options.sockets_name], options: Options.from_lines(["always_show_sockets=false"]) }
+	text = Memory.to_saved(suggested)
+	older = text.replace_first(",\"suggested\":[\"always_show_sockets\"]", "")
+	older != text and [text, older].map(Memory.from_saved) == [{ ..suggested, options: Options.unknown }, after_belt]
+}
+
 # What the belt looks like outlasts the trip, unlike the belt, and isn't in older files.
 expect {
 	text = Memory.to_saved(after_belt)
@@ -462,6 +475,8 @@ expect Memory.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":
 	bag: Bag.nothing,
 	likenesses: [],
 	can_salvage: False,
+	options: Options.unknown,
+	suggested: [],
 }
 
 # A seller greys out what can't be sold, such as a quest item, so that doesn't need checking there.

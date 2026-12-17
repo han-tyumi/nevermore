@@ -13,6 +13,7 @@ import Judge
 import Level
 import Look
 import Memory
+import Options
 import Panel
 import Ready
 import Recording
@@ -356,46 +357,43 @@ update! = |running, shortcut|
 ## A second press goes by what the first one read. Once it has come, the first has nothing left to do.
 use_screen! : Running, Judge.Subject => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 use_screen! = |running, subject| {
+	options = read_options!({})
 	read = match running.first_reading {
 		Ok(seen) => Ok(seen)
-		Err(NotRead) => read_game!(running.memory)
+		Err(NotRead) => read_game!(running.memory, options)
 	}
 	match read {
 		Err(NotInFront) => { model: running, card: Err(NoCard) }
 		Ok(seen) => {
 			with_reading = { ..running, first_reading: Ok(seen) }
-			if read_setting!("hdr") == Ok("true") {
+			if Options.is_hdr_on(options) {
 				{ model: { ..running, last_recording: Err(NoCardYet) }, card: Ok(Cards.hdr_is_on) }
 			} else if Overlay.is_pressed_twice!({}) {
 				{ model: with_reading, card: Err(NoCard) }
 			} else {
-				judge_press!(with_reading, Showed(seen.screen), { subject, started: seen.started, read_at: seen.read_at })
+				judge_press!(with_reading, Showed(seen.screen), { subject, started: seen.started, read_at: seen.read_at, options })
 			}
 		}
 	}
 }
 
-read_game! : Memory => Try(Seen, [NotInFront])
-read_game! = |memory| {
+read_game! : Memory, Options => Try(Seen, [NotInFront])
+read_game! = |memory, options| {
 	started = Overlay.milliseconds!({})
 	screen = match Overlay.read_screen!(game_title) {
 		Err(NotInFront) => {
 			return Err(NotInFront)
 		}
 		Err(Unreadable) => Sight.unreadable
-		Ok(read) => look_closer!({ ..read, width: if (can_use_controller!({})) read.width else Panel.unknown_width }, memory)
+		Ok(read) => look_closer!({ ..read, width: if (Options.can_use_controller(options)) read.width else Panel.unknown_width }, memory)
 	}
 	Ok({ screen, started, read_at: Overlay.milliseconds!({}) })
 }
 
-## Whether the gear and bag can be where a controller's panels are, which is all that's known.
-can_use_controller! : {} => Bool
-can_use_controller! = |{}| read_setting!("user_input_mode").ok_or("gamepad") == "gamepad" or read_setting!("auto_input_method_switching") != Ok("false")
-
 ## Judges what a press read with the build picked in the game, read afresh because it can change, and
 ## saves what it changed.
-judge_press! : Running, Judge.Reading, { subject : Judge.Subject, started : U64, read_at : U64 } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
-judge_press! = |running, reading, { subject, started, read_at }| {
+judge_press! : Running, Judge.Reading, { subject : Judge.Subject, started : U64, read_at : U64, options : Options } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
+judge_press! = |running, reading, { subject, started, read_at, options }| {
 	judged_from = Overlay.milliseconds!({})
 	{ memory, settings, .. } = running
 	builds = read_builds!({})
@@ -411,7 +409,7 @@ judge_press! = |running, reading, { subject, started, read_at }| {
 		Showed(_) => Trip.current(log).ok_or("")
 		Copied(_) => ""
 	}
-	judged = Judge.press({ ..memory, level, area }, reading, { subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
+	judged = Judge.press({ ..memory, level, area, options }, reading, { subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
 	if judged.memory != memory {
 		match Overlay.save!({ app_name: app_name, text: Memory.to_saved(judged.memory) }) {
 			Ok({}) => {}
@@ -430,6 +428,7 @@ judge_press! = |running, reading, { subject, started, read_at }| {
 			level,
 			area,
 			trip,
+			options: Options.to_lines(options),
 			builds,
 			settings: settings.text,
 			card: judged.card,
@@ -506,9 +505,16 @@ game_files! = |{}| "${Overlay.documents_folder!({})}/My Games/Path of Exile 2"
 ## The game's settings have lines such as "item_filter=My filter.filter".
 read_setting! : Str => Try(Str, [NotFound])
 read_setting! = |name| {
-	lines = Overlay.lines_with!({ path: "${game_files!({})}/poe2_production_Config.ini", texts: ["${name}="] })
+	lines = Overlay.lines_with!({ path: game_settings_file!({}), texts: ["${name}="] })
 	lines.keep_if(|line| line.starts_with("${name}=")).last().map_ok(|line| line.drop_prefix("${name}=")).map_err(|_| NotFound)
 }
+
+## Reads the game's options that change what's on screen, and nothing else, in one go.
+read_options! : {} => Options
+read_options! = |{}| Options.from_lines(Overlay.lines_with!({ path: game_settings_file!({}), texts: Options.wanted }))
+
+game_settings_file! : {} => Str
+game_settings_file! = |{}| "${game_files!({})}/poe2_production_Config.ini"
 
 ## Brings the item filter picked in the game up to date with the build, and says how it went.
 update_filter! : {} => Try(Overlay.Card, Overlay.Card)
@@ -543,7 +549,7 @@ use_copy! : Running, { puts_on : Bool } => { model : Running, card : Try(Overlay
 use_copy! = |running, { puts_on }| {
 	started = Overlay.milliseconds!({})
 	copied = Overlay.copy_from!(game_title)
-	times = { subject: InFocus, started, read_at: Overlay.milliseconds!({}) }
+	times = { subject: InFocus, started, read_at: Overlay.milliseconds!({}), options: read_options!({}) }
 	match copied {
 		Err(NotInFront) => { model: running, card: Err(NoCard) }
 		Err(NothingCopied) => judge_press!(running, Copied({ text: "", puts_on }), times)

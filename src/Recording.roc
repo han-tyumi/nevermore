@@ -5,6 +5,7 @@ import Item
 import Judge
 import Look
 import Memory
+import Options
 import Ready
 import Settings
 import Sight
@@ -14,7 +15,7 @@ import "screens/linen_belt.json" as linen_belt_text : Str
 Recording := [].{
 
 	## What was remembered before the press is written like what's saved between runs, and the
-	## settings and builds are as they were in their files. Anything that follows from all this is
+	## settings, builds and the game's options are as they were in their files. Anything that follows from all this is
 	## left out: the item, its score and verdict, the build's profile, and what's remembered next.
 	## The picture is in a file beside this one.
 	Press : {
@@ -24,6 +25,7 @@ Recording := [].{
 		level : U64,
 		area : Try(Ready.Area, [Unsure]),
 		trip : Str,
+		options : List(Str),
 		builds : List(Build.File),
 		settings : Str,
 		card : Overlay.Card,
@@ -39,19 +41,20 @@ Recording := [].{
 		read : Str -> Try(Press, [InvalidJson(Str)])
 		read = |fields| Json.parse(with_stacks.replace_first("{", "{${fields}"))
 
-		# Older recordings don't have the stacks in the bag, or the area's level. The oldest don't say
-		# what the card is about either, because it was always what's in focus.
+		# Older recordings don't have the stacks in the bag, the game's options or the area's level. The
+		# oldest don't say what the card is about either, because it was always what's in focus.
 		no_area = "\"area\":${Json.to_str(no_area_known)},"
-		["", no_area, "\"subject\":\"InFocus\",${no_area}"].keep_oks(read).first().map_err(|_| NotARecording)
+		missing = ["", no_area, "\"subject\":\"InFocus\",${no_area}"]
+		missing.concat(missing.map(|fields| "\"options\":[],${fields}")).keep_oks(read).first().map_err(|_| NotARecording)
 	}
 
 	## The card the press gives now, going by what was known then. What it read can be read again
 	## from the picture.
 	judge_again : Press, Judge.Reading -> Overlay.Card
-	judge_again = |{ subject, state, level, area, trip, builds, settings, .. }, reading| {
+	judge_again = |{ subject, state, level, area, trip, options, builds, settings, .. }, reading| {
 		look = Settings.read(settings).map_ok(|chosen| chosen.look).ok_or(Look.defaults)
 		build = Build.profile_of(builds).map_ok(|picked| picked.profile)
-		Judge.press({ ..Memory.from_saved(state), level, area }, reading, { subject, build, trip, look }).card
+		Judge.press({ ..Memory.from_saved(state), level, area, options: Options.from_lines(options) }, reading, { subject, build, trip, look }).card
 	}
 
 	## Says how the card that was shown differs from this one, or nothing if it doesn't.
@@ -184,6 +187,7 @@ recorded_with = |{ worn_belt, build, settings }| {
 		level: 8,
 		area: Err(Unsure),
 		trip: "2026/12/15 21:06:10 30892781 2caa05ff [DEBUG",
+		options: [],
 		builds: [{ path: "gone.build", character: Err(Unnamed), text: Err(NotFound) }, { path: "one.build", character: Ok("Ann"), text: build }],
 		settings,
 		card: Cards.nothing,
@@ -251,6 +255,14 @@ expect {
 	text = Recording.to_text(recorded)
 	older = text.replace_first(",\"stacks\":[]", "")
 	older != text and Recording.from_text(older) == Ok(recorded)
+}
+
+# The game's options are kept, and a recording from before they were has none.
+expect {
+	with_options = { ..recorded, options: ["always_show_sockets=false"] }
+	text = Recording.to_text(recorded)
+	older = without_field(text, "\"options\":[]")
+	read_back(with_options) == Ok(with_options) and older != text and Recording.from_text(older) == Ok(recorded)
 }
 
 # The file ends early, or is another one.

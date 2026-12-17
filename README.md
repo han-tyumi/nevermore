@@ -114,7 +114,7 @@ for gear with two good stats and a socket. It has to be checked in your bag, or 
 Desert, Storm, Robust and Resolve runes, which are remembered once you look with the stash's rune tab
 open. If one of those could help and you've only had the currency tab open so far, the card asks for the
 rune tab. The screen doesn't say whether a socket is empty, so the card leaves that to you, unless you
-copied the item.
+copied the item. If the game's options hide sockets, the card says once how to show them.
 
 Point at a material that leaves a forgemark, and the card says what it does and which of your yellow
 items to use it on. Look again on the screen where you pick the modifier, and it says which one. It
@@ -126,7 +126,8 @@ Once you can salvage items, look once near the salvage bench, with its name on s
 the cards say when to salvage something, instead of stashing it for later.
 
 Looking only reads the screen, once per press, however long you hold it. The copy shortcuts in the
-settings send the game one Ctrl+C. Your level and the area's come from the game's log.
+settings send the game one Ctrl+C. Your level and the area's come from the game's log. From the game's
+settings file it reads only the build and filter you picked, and the options that change what's on screen.
 It does nothing to the game on its own, and never reads its memory.
 
 ## Settings
@@ -238,7 +239,8 @@ screen or copies an item saves:
 
 - the picture of the game that the press read, and the text and colours found in it, or the copied text
 - what Nevermore remembered before the press, and your level, area level and trip from the game's log
-- your settings file and the build files picked in the game
+- your settings file, the build files picked in the game, and the game's options that change what's
+  on screen
 - the card it showed, and how long reading and judging took
 
 It saves nothing between presses, and does its work once the card is up. When a card looks wrong, or you

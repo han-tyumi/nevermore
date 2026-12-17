@@ -12,6 +12,7 @@ import Kind
 import Look
 import Memory
 import Next
+import Options
 import Sight
 import Stash
 import Tooltip
@@ -86,7 +87,8 @@ Judge := [].{
 					StashTab => stash_tab_card(known)
 					WhatToDo => to_do_card(known)
 				}
-				{ memory, card }
+				suggested = if (card.lines.contains(Cards.show_sockets)) memory.suggested.append(Options.sockets_name) else memory.suggested
+				{ memory: { ..memory, suggested }, card }
 			}
 		}
 	}
@@ -227,6 +229,7 @@ stash_tab_card = |known| {
 	is_new = memory.orbs != before.orbs or memory.in_stash != before.in_stash
 	Cards.stash_tab({ found: found_in_tab(seen.stash, memory), is_new, steps, look })
 		|> with_news(known)
+		|> suggest_sockets(steps, memory)
 		|> outline_steps(to_use_in_steps(steps, known, { needs_both: True }), known)
 }
 
@@ -239,6 +242,7 @@ to_do_card = |known| {
 	seen_now = if (!(seen.is_gear_shown)) Nothing else if (seen.pointed_at == Err(NoTooltip)) Everything({ free_squares: seen.free_squares }) else Part
 	Cards.status({ steps, to_do, not_for_build: not_for_build.len(), seen_now, level: memory.level, orbs: memory.orbs, look })
 		|> with_news(known)
+		|> suggest_sockets(steps, memory)
 		|> outline_steps(to_use_in_steps(steps, known, { needs_both: !(seen.is_gear_shown) }), known)
 }
 
@@ -324,6 +328,17 @@ mark_not_for_build = |card, { seen, looked, .. }| Cards.mark_not_for_build(card,
 
 with_news : Overlay.Card, Known -> Overlay.Card
 with_news = |card, { before, looked, .. }| if (looked.memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(card) else card
+
+## Once, when a rune is to go in a socket that may not be empty, and the game hides sockets.
+suggest_sockets : Overlay.Card, List(Next.Step), Memory -> Overlay.Card
+suggest_sockets = |card, steps, { options, suggested, .. }| {
+	is_left_to_you = |step|
+		match step {
+			UseRune({ item, .. }) => item.socket != Empty
+			_ => False
+		}
+	if (steps.any(is_left_to_you) and Options.sockets(options) == Hidden and !(suggested.contains(Options.sockets_name))) { ..card, lines: card.lines.append(Cards.show_sockets) } else card
+}
 
 found_in_tab : List(Bag.Picture), Memory -> Cards.Found
 found_in_tab = |stash, { orbs, in_stash, .. }|
@@ -560,6 +575,22 @@ expect {
 		{ text: Ok("If the socket in your wand is empty, put the outlined Lesser Rune in it: 12% more Spell Damage. You can't take it back out."), outlines: 2 },
 		{ text: Ok("Put the outlined Lesser Rune in your wand: 12% more Spell Damage. You can't take it back out."), outlines: 2 },
 	]
+}
+
+# When that's left to you and the game hides sockets, the card says once how to show them.
+expect {
+	after_rune = after_stack("Lesser Rune\n--------\nWand or Staff: 12% more Spell Damage\nArmour: +10% to Fire Resistance")
+	wand = "Item Class: Wands\nRarity: Rare\nFoe Song\nBone Wand\n--------\nSockets: S\n--------\n15% increased Mana Regeneration Rate\n20% increased Mana Recovery from Flasks"
+	look_with = |memory, { shown, worn }| look_at_bag({ ..memory, options: Options.from_lines(["always_show_sockets=${shown}"]) }, { worn: [worn] })
+	suggests = |memory, seen| texts(look_with(memory, seen)).contains(Cards.show_sockets.text)
+	hidden = { shown: "false", worn: wand }
+	[
+		suggests(after_rune, hidden),
+		suggests(look_with(after_rune, hidden).memory, hidden),
+		suggests(after_rune, { ..hidden, shown: "true" }),
+		suggests(after_rune, { ..hidden, shown: "" }),
+		suggests(after_rune, { ..hidden, worn: "${wand}\n--------\nItem Level: 5" }),
+	] == [True, False, False, False, False]
 }
 
 # With nothing to do, it says how things are.
