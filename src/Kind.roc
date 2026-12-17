@@ -124,6 +124,7 @@ kinds = [
 	{ class: "Spears", shown: "SPEAR", use: Martial(OneHand) },
 	{ class: "Staves", shown: "STAFF", use: Caster(BothHands) },
 	{ class: "Talismans", shown: "TALISMAN", use: Martial(BothHands) },
+	{ class: "Traps", shown: "TRAP", use: Martial(BothHands) },
 	{ class: "Two Hand Axes", shown: "TWO HAND AXE", use: Martial(BothHands) },
 	{ class: "Two Hand Maces", shown: "TWO HAND MACE", use: Martial(BothHands) },
 	{ class: "Two Hand Swords", shown: "TWO HAND SWORD", use: Martial(BothHands) },
