@@ -555,7 +555,7 @@ look_closer! : { width : U32, lines : List(Overlay.ScreenLine) }, Memory => Sigh
 look_closer! = |read, memory| {
 	width = read.width
 	panel_side = Panel.side(width)
-	lines = clear_up!(read.lines.map(Tooltip.mark_unmet))
+	lines = find_gold!(clear_up!(read.lines.map(Tooltip.mark_unmet)), panel_side)
 	if Gear.is_shown(lines, panel_side) {
 		var $slots = []
 		for { slot, area, .. } in Gear.visible_slots(panel_side, Tooltip.covered_areas(lines)) {
@@ -591,6 +591,14 @@ clear_up! = |lines| {
 	}
 	$lines
 }
+
+## Reads the gold again if the first read missed it, because that tells whether the bag is showing.
+find_gold! : List(Tooltip.Line), U32 => List(Tooltip.Line)
+find_gold! = |lines, panel_side|
+	match Gear.missed_gold(lines, panel_side) {
+		Ok(area) => Tooltip.replace_area(lines, area, Overlay.read_area!(area).map(Tooltip.mark_unmet))
+		Err(NotMissed) => lines
+	}
 
 ## The lines in the game's log with any of these texts in them.
 logged! : List(Str) => List(Str)

@@ -2,6 +2,7 @@ import Item
 import Kind
 import Reach
 import Verdict
+import Window
 import Worn
 
 ## Keeps the remembered gear in step with the gear slots on screen.
@@ -37,6 +38,14 @@ Gear := [].{
 	## The gold shown under the bag, without the commas, or nothing if it isn't showing.
 	gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Str
 	gold = |lines, panel_side| lines.find_first(|line| is_gold(line, panel_side)).map_ok(|line| digits(line.text)).ok_or("")
+
+	## Where to read the gold again when it was missed. It's always there in the inventory, and beside a
+	## window for selling, disenchanting or stashing.
+	missed_gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Try(Area, [NotMissed])
+	missed_gold = |lines, panel_side| {
+		is_open = Window.purpose(lines) != "" or Window.is_stash(lines) or lines.any(|line| line.text == "INVENTORY")
+		if (panel_side > 0 and is_open and Gear.gold(lines, panel_side).is_empty()) Ok({ left: panel_side - 1250, top: 2800, right: panel_side - 900, bottom: 2900 }) else Err(NotMissed)
+	}
 
 	## Whether the gear panel is open, going by the gold under the bag. Inspecting an item and the
 	## crafting menu both change how the gear looks, and skill tooltips cover it. Gear that's pointed
@@ -231,6 +240,11 @@ gold_line : { text : Str, left : U32, top : U32, color : U32 }
 gold_line = { text: "1,087", left: 3987, top: 2827, color: 0xcaaf59 }
 
 expect Gear.is_shown([gold_line], 5120)
+expect {
+	title = { ..gold_line, text: "BUY OR SELL", left: 922, top: 592 }
+	missed = [([title], 5120), ([{ ..title, text: "INVENTORY" }], 5120), ([{ ..title, text: "Enter keywords here..." }], 5468), ([title, gold_line], 5120), ([{ ..title, text: "LIFE" }], 5120), ([title], 0)]
+	missed.map(|(lines, panel_side)| Gear.missed_gold(lines, panel_side).map_ok(|area| area.left)) == [Ok(3870), Ok(3870), Ok(4218), Err(NotMissed), Err(NotMissed), Err(NotMissed)]
+}
 
 # An explanation over the game dims everything behind it, so nothing can be told from the gear.
 expect !(Gear.is_shown([{ ..gold_line, color: 0x8e7b3c }], 5120))

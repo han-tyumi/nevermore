@@ -305,8 +305,11 @@ body = |text, color| { text, color, size: 14, bold: False }
 tip : Str -> Overlay.Line
 tip = |text| { text, color: tip_color, size: 14, bold: True }
 
+## A number with at most one decimal.
 short : Dec -> Str
-short = |number| number.to_str().drop_suffix(".0")
+short = |number| (Dec.round(number * 10) / 10).to_str().drop_suffix(".0")
+
+expect [103.333333333333333333, 14.55, 87.5, 12, 0].map(short) == ["103.3", "14.6", "87.5", "12", "0"]
 
 plain : U32
 plain = 0xf6e9df
