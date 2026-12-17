@@ -73,16 +73,21 @@ pub fn linesWith(allocator: Allocator, io: std.Io, path: []const u8, texts: []co
     const file = try Dir.cwd().openFile(io, path, .{});
     defer file.close(io);
     const length = try file.length(io);
-    const start = length -| largest_search;
+
+    // In a longer file, the byte before the search tells whether its first line is whole.
+    const is_cut = length > largest_search;
+    const start = if (is_cut) length - largest_search - 1 else 0;
     const buffer = try allocator.alloc(u8, @intCast(length - start));
     defer allocator.free(buffer);
+    var searched = buffer[0..try file.readPositionalAll(io, buffer, start)];
+    if (is_cut) searched = searched[if (std.mem.indexOfScalar(u8, searched, '\n')) |end| end + 1 else searched.len..];
 
     var found: std.ArrayList([]u8) = .empty;
     errdefer {
         for (found.items) |line| allocator.free(line);
         found.deinit(allocator);
     }
-    var lines = std.mem.splitScalar(u8, buffer[0..try file.readPositionalAll(io, buffer, start)], '\n');
+    var lines = std.mem.splitScalar(u8, searched, '\n');
     while (lines.next()) |line| {
         for (texts) |text| {
             if (std.mem.indexOf(u8, line, text) == null) continue;
@@ -107,6 +112,36 @@ test "a file that exists is never replaced by a new one" {
     const text = try read(std.testing.allocator, io, settings);
     defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("first", text);
+}
+
+test "a line that starts before the part of a log that's searched isn't found" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    var folder = std.testing.tmpDir(.{});
+    defer folder.cleanup();
+    const path = try folder.dir.realPathFileAlloc(io, ".", allocator);
+    defer allocator.free(path);
+    const log = try std.fs.path.join(allocator, &.{ path, "Client.txt" });
+    defer allocator.free(log);
+
+    const searched = try allocator.alloc(u8, largest_search);
+    defer allocator.free(searched);
+    @memset(searched, '-');
+    @memcpy(searched[0.."level 8\n".len], "level 8\n");
+    searched[searched.len - 1] = '\n';
+
+    for ([_][]const u8{ "level 4\n", "level 4 " }, [_][]const []const u8{ &.{"level 8"}, &.{} }) |before, expected| {
+        const text = try std.mem.concat(allocator, u8, &.{ before, searched });
+        defer allocator.free(text);
+        try save(io, log, text);
+        const found = try linesWith(allocator, io, log, &.{"level"});
+        defer {
+            for (found) |line| allocator.free(line);
+            allocator.free(found);
+        }
+        try std.testing.expectEqual(expected.len, found.len);
+        for (expected, found) |line, found_line| try std.testing.expectEqualStrings(line, found_line);
+    }
 }
 
 test "lists a folder's files with their sizes, and not what's deleted or the folders in it" {
