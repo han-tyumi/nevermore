@@ -121,6 +121,9 @@ fn linesOnScreen(title: []const u8) ![]screen.Line {
     window.hide();
     forgetPicture();
     last_original = try .of(front);
+
+    // Any sooner and it could be in the picture.
+    window.showSign();
     last_picture = try last_original.?.enlarged();
     return last_picture.?.read(allocator);
 }

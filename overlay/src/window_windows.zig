@@ -21,6 +21,14 @@ const padding = 16;
 const line_gap = 5;
 const outline_thickness = 3;
 
+/// The sign that a press was noticed is a row of dots.
+const sign_dots = 3;
+const sign_dot_size = 4;
+const sign_dot_gap = 6;
+const sign_padding = 10;
+const sign_background = 0x101010;
+const sign_color = 0xa0a0a0;
+
 const LineStyle = struct { color: u32, size: u32, bold: bool };
 const Line = struct { text: [:0]const u16, style: LineStyle };
 const Outline = struct { area: Rect, color: u32 };
@@ -36,6 +44,9 @@ var outlines: std.ArrayList(Outline) = .empty;
 var card_background: u32 = 0;
 var card_milliseconds: u32 = 0;
 var card_shown_at: u64 = 0;
+
+/// Whether the card's window has the sign in it instead.
+var shows_sign = false;
 
 /// The key of the last shortcut, and of the one that brought up the card.
 var pressed_key: u16 = 0;
@@ -122,6 +133,7 @@ pub fn showIcon(allocator: std.mem.Allocator, tooltip: []const u8) !void {
 
 /// Takes everything off the screen at once, so it can't cover what's being read.
 pub fn hide() void {
+    shows_sign = false;
     _ = win32.KillTimer(handle, hide_timer);
     _ = win32.KillTimer(handle, release_timer);
     _ = win32.ShowWindow(handle, win32.SW_HIDE);
@@ -133,6 +145,7 @@ pub fn hide() void {
 /// its key is let go. Null means the window closed.
 pub fn nextChoice() ?Choice {
     menu.leaveFront();
+    if (shows_sign) hide();
     var message: win32.MSG = undefined;
     while (win32.GetMessageW(&message, null, 0, 0) > 0) {
         if (message.message == win32.WM_HOTKEY) {
@@ -182,17 +195,29 @@ pub fn addOutline(outline: Outline) !void {
     try outlines.append(card_memory.allocator(), outline);
 }
 
+/// Shows that a press was noticed, where the card will be. Reading keeps this thread from drawing
+/// anything else, so this waits until the sign is on the screen.
+pub fn showSign() void {
+    shows_sign = true;
+    setBorder(sign_background);
+    const work_area = workArea();
+    const top = work_area.top + scaled(margin);
+    const right = work_area.right - scaled(margin);
+    const dots_width = sign_dots * (sign_dot_size + sign_dot_gap) - sign_dot_gap;
+    place(handle, .{ .left = right - scaled(dots_width + 2 * sign_padding), .top = top, .right = right, .bottom = top + scaled(sign_dot_size + 2 * sign_padding) });
+    _ = win32.DwmFlush();
+}
+
 pub fn show(style: CardStyle) void {
+    shows_sign = false;
     card_background = style.background;
-    const border = windowsColor(style.border);
-    _ = win32.DwmSetWindowAttribute(handle, win32.DWMWA_BORDER_COLOR, &border, @sizeOf(u32));
+    setBorder(style.border);
 
     const canvas = win32.GetDC(handle);
     const height = layOut(canvas, .measure);
     _ = win32.ReleaseDC(handle, canvas);
 
-    var work_area: Rect = undefined;
-    _ = win32.SystemParametersInfoW(win32.SPI_GETWORKAREA, 0, &work_area, .{});
+    const work_area = workArea();
     const top = work_area.top + scaled(margin);
     const corner: Rect = .{ .left = work_area.right - scaled(width + margin), .top = top, .right = work_area.right - scaled(margin), .bottom = top + height };
     place(handle, besideOutlines(corner, work_area));
@@ -206,6 +231,17 @@ pub fn show(style: CardStyle) void {
     } else {
         hideAfter(card_milliseconds);
     }
+}
+
+fn workArea() Rect {
+    var area: Rect = undefined;
+    _ = win32.SystemParametersInfoW(win32.SPI_GETWORKAREA, 0, &area, .{});
+    return area;
+}
+
+fn setBorder(color: u32) void {
+    const border = windowsColor(color);
+    _ = win32.DwmSetWindowAttribute(handle, win32.DWMWA_BORDER_COLOR, &border, @sizeOf(@TypeOf(border)));
 }
 
 fn hideAfter(milliseconds: u32) void {
@@ -296,7 +332,7 @@ fn handleMessage(window: win32.HWND, message: u32, w: win32.WPARAM, l: win32.LPA
             var info: win32.PAINTSTRUCT = undefined;
             const canvas = win32.BeginPaint(window, &info);
             defer _ = win32.EndPaint(window, &info);
-            if (window == outline_handle) drawOutlines(canvas) else drawCard(canvas);
+            if (window == outline_handle) drawOutlines(canvas) else if (shows_sign) drawSign(canvas) else drawCard(canvas);
             return 0;
         },
         win32.WM_ERASEBKGND => return 1,
@@ -321,6 +357,17 @@ fn drawOutlines(canvas: ?win32.HDC) void {
     if (outlines.items.len == 0) return;
     const bounds = outlineBounds();
     for (outlines.items) |outline| fill(canvas, within(bounds, outline.area), outline.color);
+}
+
+fn drawSign(canvas: ?win32.HDC) void {
+    var area: Rect = undefined;
+    _ = win32.GetClientRect(handle, &area);
+    fill(canvas, area, sign_background);
+    for (0..sign_dots) |index| {
+        const left = scaled(sign_padding + @as(i32, @intCast(index)) * (sign_dot_size + sign_dot_gap));
+        const top = scaled(sign_padding);
+        fill(canvas, .{ .left = left, .top = top, .right = left + scaled(sign_dot_size), .bottom = top + scaled(sign_dot_size) }, sign_color);
+    }
 }
 
 fn drawCard(canvas: ?win32.HDC) void {

@@ -9,7 +9,8 @@ It's an early test. It only runs on Windows, and it only reads English. Keeping 
 bag takes a controller and a 16:10 or 16:9 screen, and finding orbs in the stash a 16:10 one.
 
 Press F9 to look at the screen. That judges the item, counts a stack of orbs, and catches up with your
-gear. Hold it to keep the card and outlines up until you let go, or tap it to see them for a few
+gear. Three small dots show that the press was noticed, until the card takes their place about a second
+later. Hold it to keep the card and outlines up until you let go, or tap it to see them for a few
 seconds. [Settings](#settings) can change the key and add more shortcuts.
 
 While Nevermore runs, its icon is in the notification area, near the clock: a dark N on an amber tile.

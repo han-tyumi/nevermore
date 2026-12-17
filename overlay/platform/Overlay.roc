@@ -115,7 +115,8 @@ Overlay := [].{
 	## colour is written as 0xRRGGBB.
 	ScreenLine : { text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32 }
 
-	## Reads the text showing in the window with this title, without touching it.
+	## Reads the text showing in the window with this title, without touching it. Once it has the
+	## picture, a small sign shows that the press was noticed, where the card will be.
 	read_screen! : Str => Try({ width : U32, lines : List(ScreenLine) }, [NotInFront, Unreadable])
 	read_screen! = |window_title| Host.read_screen!(window_title)
 
