@@ -78,8 +78,17 @@ rune, so it goes to your weapon first, then to your armour in the same order.
 A good stat is taken to be worth what one usually is on the gear you're wearing, so this works better
 once you've pointed at all of it, and with a build that gives many stats a weight.
 
-An item for sale says "Buy to upgrade" if one more good stat is enough, you own the orb, and it costs less
-than a quarter of your gold.
+An item for sale says "Buy to upgrade" if one more good stat is enough, you own the orb, and it costs a
+quarter of your gold at most.
+
+Some sellers have random items, which only show their stats once you've bought them. Point at one to see
+whether it's worth the gold, or look with nothing pointed at to see what's worth a try there.
+
+- What you're wearing there has one good stat at most, and nothing better is in your bag.
+- It costs a quarter of your gold at most, because it can turn out to be no use.
+- It's only one kind at a time. Weapons and armour come before jewellery, which costs far more, and then
+  the slot with the fewest good stats.
+- It's never a kind that has to come with a certain skill, because a random one can have any.
 
 When an item's card says to use an orb, only the orb's stack is outlined, so it stands out. The card
 about what to do next outlines the gear to use it on too. That works for checked stacks in your bag,

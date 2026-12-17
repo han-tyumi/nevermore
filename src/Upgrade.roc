@@ -24,6 +24,10 @@ Upgrade := [].{
 	staying : Known, Verdict.Profile -> List(Item)
 	staying = |known, profile| staying_beside(next_worn(known, judge_each(known, profile), profile), known.worn, profile)
 
+	## The best item that was found for each slot, to wear now or soon.
+	replacements : Known, Verdict.Profile -> List(Item)
+	replacements = |known, profile| next_worn(known, judge_each(known, profile), profile).map(|{ item, .. }| item)
+
 	## What to do with each item that was found, in the same order. They share the orbs, so only as
 	## many are upgrades as those can serve.
 	judge : Known, Verdict.Profile -> List(Verdict)
@@ -53,12 +57,12 @@ Upgrade := [].{
 			.ok_or(Verdict.no_orb_tip)
 
 	## Whether an item for sale is worth its price as it is, or to use an orb on. That can go wrong, so
-	## one more good stat has to be enough, for less than a quarter of the gold.
+	## one more good stat has to be enough, for a quarter of the gold at most.
 	buy : Item, { price : Try(U64, [Unclear]), gold : Try(U64, [Unclear]) }, Known, Verdict.Profile -> Verdict
 	buy = |item, { price, gold }, known, profile| {
 		{ worn, found, level, can_salvage, orbs } = known
 		{ missing_gold, is_cheap } = match (price, gold) {
-			(Ok(cost), Ok(owned)) => { missing_gold: cost.minus_saturated(owned), is_cheap: cost * 4 < owned }
+			(Ok(cost), Ok(owned)) => { missing_gold: cost.minus_saturated(owned), is_cheap: cost <= Upgrade.gold_to_risk(owned) }
 			_ => { missing_gold: 0, is_cheap: False }
 		}
 		as_it_is = Verdict.buy(item, Worn.score_to_beat(worn, item, profile), profile, { player: { level, can_salvage, gear: Worn.beside(worn, item, profile) }, missing_gold })
@@ -71,6 +75,14 @@ Upgrade := [].{
 			_ => as_it_is
 		}
 	}
+
+	## The most gold to spend on something that can turn out to be no use.
+	gold_to_risk : U64 -> U64
+	gold_to_risk = |owned| owned // share_to_risk
+
+	## How much gold there has to be before a price isn't more than that.
+	gold_needed_to_risk : U64 -> U64
+	gold_needed_to_risk = |price| price * share_to_risk
 
 	## The gear to add a socket to with an Artificer's Orb, with the best first. A weapon gets the most
 	## out of a rune.
@@ -174,6 +186,10 @@ tip_for = |orb, orbs| { orb, last_count: Verdict.count_of(orbs, orb) }
 
 would_beat_yours : U64 -> Str
 would_beat_yours = |missing_stats| "${if (missing_stats == 1) "One more good stat" else "Two more good stats"} would beat yours."
+
+## It leaves enough for anything else that comes up.
+share_to_risk : U64
+share_to_risk = 4
 
 ## With this many of an orb, one can go on something less certain.
 several : U64
@@ -458,7 +474,7 @@ no_better = { action: "Don't buy", reason: "It's no better than what you're wear
 expect {
 	gloves = blue("Gloves", life(5))
 	near = wearing("Gloves", life(14))
-	[for_sale(gloves, { price: 24, about: near }), for_sale(gloves, { price: 25, about: near }), for_sale(gloves, { price: 24, about: { ..wearing("Gloves", life(24)), orbs: ten_each } }), for_sale(gloves, { price: 24, about: { ..near, orbs: Verdict.no_orbs } }), for_sale(gloves, { price: 24, about: { ..near, found: [blue("Gloves", life(6))] } })] == [{ action: "Buy to upgrade", reason: "One more good stat would beat yours.", orb: "Orb of Augmentation" }, no_better, no_better, no_better, no_better]
+	[for_sale(gloves, { price: 25, about: near }), for_sale(gloves, { price: 26, about: near }), for_sale(gloves, { price: 25, about: { ..wearing("Gloves", life(24)), orbs: ten_each } }), for_sale(gloves, { price: 25, about: { ..near, orbs: Verdict.no_orbs } }), for_sale(gloves, { price: 25, about: { ..near, found: [blue("Gloves", life(6))] } })] == [{ action: "Buy to upgrade", reason: "One more good stat would beat yours.", orb: "Orb of Augmentation" }, no_better, no_better, no_better, no_better]
 }
 expect for_sale(blue("Gloves", "Requires: Level 8\n+5 to maximum Life"), { price: 1, about: { ..wearing("Gloves", life(14)), level: Verdict.unknown_level } }).reason == "One more good stat would beat yours if you're level 8."
 expect for_sale(blue("Gloves", life(15)), { price: 100, about: wearing("Gloves", life(14)) }).action == "Buy"

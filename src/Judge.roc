@@ -5,6 +5,7 @@ import Bag
 import Build
 import Cards
 import Forgemark
+import Gamble
 import Gear
 import Item
 import Kind
@@ -14,6 +15,7 @@ import Next
 import Sight
 import Stash
 import Tooltip
+import Upgrade
 import Verdict
 import Worn
 import "screens/character.json" as character_text : Str
@@ -78,6 +80,8 @@ Judge := [].{
 				known = { before, seen, looked, bag: Advice.on_bag(memory, { unsure_of, profile }), profile, look }
 				card = match topic(subject, seen) {
 					PointedAt => item_card(known)
+					PointedAtRandom(random) => random_item_card(random, known)
+					RandomItems => random_items_card(known)
 					OpenWindow => window_card(known)
 					StashTab => stash_tab_card(known)
 					WhatToDo => to_do_card(known)
@@ -89,18 +93,16 @@ Judge := [].{
 }
 
 ## What the card is about, out of everything on screen.
-topic : Judge.Subject, Sight.Seen -> [PointedAt, OpenWindow, StashTab, WhatToDo]
-topic = |subject, { pointed_at, purpose, is_gear_shown, is_stash_open, .. }|
-	if subject == InFocus and pointed_at != Err(NoTooltip) {
-		PointedAt
-	} else if subject == Status or !(is_gear_shown) {
-		WhatToDo
-	} else if !(purpose.is_empty()) {
-		OpenWindow
-	} else if is_stash_open {
-		StashTab
-	} else {
-		WhatToDo
+topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom({ name : Str, class : Try(Str, [UnknownKind]) }), RandomItems, OpenWindow, StashTab, WhatToDo]
+topic = |subject, { pointed_at, random_item, sells_random, purpose, is_gear_shown, is_stash_open, .. }|
+	match random_item {
+		Ok(random) if subject == InFocus => PointedAtRandom(random)
+		_ if subject == InFocus and pointed_at != Err(NoTooltip) => PointedAt
+		_ if subject == Status or !(is_gear_shown) => WhatToDo
+		_ if sells_random => RandomItems
+		_ if !(purpose.is_empty()) => OpenWindow
+		_ if is_stash_open => StashTab
+		_ => WhatToDo
 	}
 
 ## Everything the card for a look at the screen can go by.
@@ -183,6 +185,29 @@ window_card = |known| {
 		|> Cards.point_out(if (is_waiting) unsure_frames(known) else [])
 		|> mark_bag(settled, known)
 }
+
+## The card for the random item that's pointed at.
+random_item_card : { name : Str, class : Try(Str, [UnknownKind]) }, Known -> Overlay.Card
+random_item_card = |{ name, class }, known| {
+	price = match known.seen.price {
+		Gold(amount) => Ok(amount)
+		_ => Err(Unclear)
+	}
+	advice = class.map_ok(|kind| Gamble.advise(kind, price, { known: known_for_gamble(known), profile: known.profile })).ok_or({ action: "Your call", reason: "I don't know this kind of item yet." })
+	Cards.random_item(name, advice, known.look) |> with_news(known) |> Cards.point_out(unsure_frames(known))
+}
+
+## The card for a seller's random items, when none is pointed at.
+random_items_card : Known -> Overlay.Card
+random_items_card = |known| {
+	{ looked: { unsure_of, has_unchecked, .. }, profile, .. } = known
+	about = known_for_gamble(known)
+	found = Gamble.best(about, profile).map_ok(|weak| { item: Gamble.a_random(weak.class), reason: Gamble.reason_for(weak), most_gold: Upgrade.gold_to_risk(about.gold.ok_or(0)) })
+	Cards.random_items(found, { is_sure: unsure_of.is_empty(), has_unchecked }) |> with_news(known) |> Cards.point_out(unsure_frames(known))
+}
+
+known_for_gamble : Known -> Gamble.Known
+known_for_gamble = |{ seen, looked: { memory, unsure_of, .. }, profile, .. }| { gear: Advice.known_to(memory, profile), gold: U64.from_str(seen.gold).map_err(|_| Unclear), unsure_of, seen_slots: seen.gear.map(|{ slot, .. }| slot) }
 
 ## The card for the stash tab that's open.
 stash_tab_card : Known -> Overlay.Card
@@ -829,3 +854,47 @@ expect {
 	] and look(worse, picking_modifier_text).memory == worse
 }
 expect texts(look(new_memory, picking_modifier_text)).last() == Ok(outline_reminder)
+
+## A seller's window with random items, next to the full bag with more gold, and maybe one that's pointed at.
+look_at_random : Memory, { pointed_at : List(Str) } -> Judge.Judged
+look_at_random = |memory, { pointed_at }| {
+	screen = screen_from(full_bag_text)
+	with_gold = screen.lines.map(|line| if (line.text == "523") { ..line, text: "2,175" } else line)
+	window = [("OBSCURITIES", 592), ("Enter keywords here...", 2594)].map(|(text, top)| { text, left: 917, top, right: 1265, bottom: top + 50, color: 0xedd58f })
+	tooltip = pointed_at.map_with_index(|text, index| { text, left: 1547, top: 800 + index.to_u32_wrap() * 140, right: 1856, bottom: 847 + index.to_u32_wrap() * 140, color: 0xaca082 })
+	Judge.screen({ ..memory, pictures: screen.slots }, { ..screen, lines: with_gold.concat(window).concat(tooltip) }, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })
+}
+
+with_plain_belt : Memory
+with_plain_belt = { ..after_wand, worn: [worn_linen_belt, "Item Class: Wands\nRarity: Magic\nThing\n--------\n9% more Spell Damage\n9% increased Mana Regeneration Rate"].keep_oks(Item.parse) }
+
+# A random item is judged by its price and what's worn in its place, not as something to sell.
+expect ["543", "635"].map(|price| texts(look_at_random(with_plain_belt, { pointed_at: ["RANDOM BELT", price, "Y Buy Item"] }))) == [
+	["Worth a try", "Random Belt", "What you're wearing there has no good stats."],
+	["Don't buy yet", "Random Belt", "It could help, but it's too much gold to risk. Wait until you have 2540."],
+]
+expect ["RANDOM BOW", "RANDOM HAT"].map(|name| texts(look_at_random(with_plain_belt, { pointed_at: [name, "635", "Y Buy Item"] }))) == [
+	["Don't buy", "Random Bow", "This build doesn't use it."],
+	["Your call", "Random Hat", "I don't know this kind of item yet."],
+]
+
+# With nothing pointed at, it says what to look for. The window has a search box, but it isn't a stash.
+expect texts(look_at_random(with_plain_belt, { pointed_at: [] })) == ["One thing is worth a try", "Buy a random belt if the price is 543 gold or less.", "What you're wearing there has no good stats.", unchecked_warning]
+expect {
+	copied = [copied_belt, "Item Class: Wands\nRarity: Magic\nThing\n--------\n9% more Spell Damage\n9% increased Mana Regeneration Rate"].keep_oks(Item.parse)
+	good_belt = ["Item Class: Belts\nRarity: Rare\nGood Belt\n--------\n40% increased Mana Recovery from Flasks\n9% more Spell Damage"].keep_oks(Item.parse)
+	dressed = { ..with_plain_belt, worn: good_belt.concat(copied.drop_first(1)) }
+	texts(look_at_random(dressed, { pointed_at: [] })).first() == Ok("Nothing is worth a try here")
+}
+
+# Until the changed belt has been read again, there's no telling.
+expect {
+	screen = screen_from(full_bag_text)
+	changed = { ..with_plain_belt, pictures: screen.slots.map(|entry| if (entry.slot == "belt") { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry) }
+	lines = screen.lines.append({ text: "OBSCURITIES", left: 917, top: 592, right: 1265, bottom: 642, color: 0xedd58f })
+	judged = Judge.screen(changed, { ..screen, lines }, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })
+	texts(judged) == ["Nothing is worth a try yet", "I have to know what you're wearing first.", outline_reminder]
+}
+
+# Asking for the status there is still about what to do next.
+expect texts(Judge.screen(with_plain_belt, { ..Sight.unreadable, lines: ["RANDOM BELT", "635", "Y Buy Item"].map_with_index(|text, index| { text, left: 1547, top: 800 + index.to_u32_wrap() * 140, right: 1856, bottom: 847 + index.to_u32_wrap() * 140, color: 0xaca082 }) }, { subject: Status, profile: test_profile, trip: "", look: Look.defaults })).first().map_ok(|text| text.contains("from memory")) == Ok(True)

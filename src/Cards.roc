@@ -140,7 +140,7 @@ Cards := [].{
 		card([
 			{ ..heading(title), color: if (count > 0) action_color(action, look) else plain },
 			body(if (count > 0) "" else others, plain),
-			body(if (has_unchecked) "Some items aren't checked. Point at them first, because one could be an upgrade." else "", plain),
+			body(if (has_unchecked) unchecked_warning else "", plain),
 		])
 	}
 
@@ -170,6 +170,30 @@ Cards := [].{
 			body(about, muted),
 			body(reason, plain),
 		])
+
+	## Says whether a random item that's for sale is worth the gold.
+	random_item : Str, { action : Str, reason : Str }, Look.Choices -> Overlay.Card
+	random_item = |name, { action, reason }, look|
+		card([
+			headline(action, action_color(action, look)),
+			body(name, muted),
+			body(reason, plain),
+		])
+
+	## Says which of a seller's random items is worth a try, if any. The prices can't be seen until one is
+	## pointed at.
+	random_items : Try({ item : Str, reason : Str, most_gold : U64 }, [NoneWeak]), { is_sure : Bool, has_unchecked : Bool } -> Overlay.Card
+	random_items = |found, { is_sure, has_unchecked }|
+		match found {
+			Ok({ item, reason, most_gold }) =>
+				card([
+					heading("One thing is worth a try"),
+					body("Buy ${item} if the price is ${most_gold.to_str()} gold or less.", plain),
+					body(reason, muted),
+					body(if (has_unchecked) unchecked_warning else "", plain),
+				])
+			Err(NoneWeak) => if (is_sure) message("Nothing is worth a try here", "A random item isn't likely to beat what you're wearing.") else message("Nothing is worth a try yet", "I have to know what you're wearing first.")
+		}
 
 	note_salvaging : Overlay.Card -> Overlay.Card
 	note_salvaging = |shown| { ..shown, lines: shown.lines.append(tip("You can salvage, so I'll say when to.")) }
@@ -202,6 +226,9 @@ describe = |problem|
 		UnknownField(field) => "I don't know the field \"${field}\". The README lists them."
 		_ => ""
 	}
+
+unchecked_warning : Str
+unchecked_warning = "Some items aren't checked. Point at them first, because one could be an upgrade."
 
 point_at_gear : Overlay.Line
 point_at_gear = { text: "Point at the outlined gear you're wearing so I can update it.", color: warning_color, size: 14, bold: True }
@@ -330,7 +357,7 @@ warning_color = 0xffb400
 action_color : Str, Look.Choices -> U32
 action_color = |action, look|
 	match action {
-		"Wear" | "Keep" | "Buy" | "Buy to upgrade" => look.try_color
+		"Wear" | "Keep" | "Buy" | "Buy to upgrade" | "Worth a try" | "Only for Intelligence" => look.try_color
 		"Salvage" => look.salvage_color
 		_ => other_action_color(action)
 	}

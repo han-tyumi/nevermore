@@ -43,6 +43,7 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   - `Verdict` scores an item and decides what to do with it.
   - `Reach` tells whether the build can get to the attributes an item needs.
   - `Upgrade` decides which gear to use orbs on.
+  - `Gamble` decides whether to buy a random item from a seller.
   - `Forgemark` decides which item and modifier to reforge.
   - `Next` decides what to do next, and in which order to say it.
   - `Worn` and `Gear` remember what you're wearing.

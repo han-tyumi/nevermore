@@ -30,10 +30,14 @@ Sight := [].{
 		owned : Try(Item, Tooltip.Problem),
 		price : [NotForSale, Unclear, Gold(U64)],
 		gold : Str,
+
+		## The random item that's pointed at, which is for sale without showing its stats.
+		random_item : Try({ name : Str, class : Try(Str, [UnknownKind]) }, [NotRandom]),
 		orb_in_use : Try({ name : Str, refusal : Str }, [NotCrafting]),
 
 		## What the open window is for, as `Window` says it.
 		purpose : Str,
+		sells_random : Bool,
 		is_stash_open : Bool,
 		is_salvage_bench_near : Bool,
 		is_gear_shown : Bool,
@@ -62,7 +66,7 @@ Sight := [].{
 		is_gear_shown = Gear.is_shown(lines, panel_side)
 
 		# Comparing an item for sale can leave just the worn one to read.
-		price = if (pointed_at == worn) NotForSale else Tooltip.price(lines)
+		price = if (pointed_at.is_ok() and pointed_at == worn) NotForSale else Tooltip.price(lines)
 		{
 			picking: Tooltip.picking(lines).map_ok(|{ effect, item, choices }| { effect, item: item_in(item), choices }),
 			pointed_at,
@@ -70,8 +74,10 @@ Sight := [].{
 			owned: if (price == NotForSale) pointed_at else Err(NoTooltip),
 			price,
 			gold: Gear.gold(lines, panel_side),
+			random_item: Tooltip.random_item(lines),
 			orb_in_use: Tooltip.picked_orb(lines),
 			purpose,
+			sells_random: Window.sells_random(lines),
 			is_stash_open: Window.is_stash(lines),
 			is_salvage_bench_near: lines.any(is_salvage_bench),
 			is_gear_shown,

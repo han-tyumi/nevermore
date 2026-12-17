@@ -35,9 +35,14 @@ Advice := [].{
 	on_sale : Item, { price : Try(U64, [Unclear]), gold : Try(U64, [Unclear]) }, Memory, Verdict.Profile -> Verdict
 	on_sale = |item, cost, memory, profile| Upgrade.buy(item, cost, known_beside(item, memory, profile), profile)
 
+	## What `Upgrade` has to know about what's remembered. When a checked item is put on, the old one takes
+	## its place in the bag and can look the same, so the ones that are worn are left out.
+	known_to : Memory, Verdict.Profile -> Upgrade.Known
+	known_to = |{ level, orbs, worn, bag, can_salvage, .. }, profile| { worn, found: bag.checked.map(|entry| entry.item).drop_if(|item| Worn.holds(worn, item, profile)), level, can_salvage, orbs }
+
 	## The orb to use next on an item that's worn.
 	on_worn : Item, Memory, Verdict.Profile -> Verdict.OrbTip
-	on_worn = |item, memory, profile| Upgrade.improve(item, known_to(memory, profile), profile)
+	on_worn = |item, memory, profile| Upgrade.improve(item, Advice.known_to(memory, profile), profile)
 
 	## Whether to use an orb on an item in the crafting menu.
 	on_orb : Str, Item, Memory, Verdict.Profile -> { action : Str, reason : Str }
@@ -57,7 +62,7 @@ Advice := [].{
 ## Says where to use an Artificer's Orb, if that's what it is.
 with_place_for : Verdict, Item, Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> Verdict
 with_place_for = |verdict, item, memory, { unsure_of, profile }|
-	match Upgrade.without_socket(known_to(memory, profile), profile).find_first(|gear| !(Next.is_unsure(gear, unsure_of))) {
+	match Upgrade.without_socket(Advice.known_to(memory, profile), profile).find_first(|gear| !(Next.is_unsure(gear, unsure_of))) {
 		Ok(gear) if item.name == "Artificer's Orb" => { ..verdict, reason: "You have ${item.stack_size.to_str()}. Use one on ${if (memory.worn.contains(gear)) Worn.your(gear) else gear.name}, for a rune." }
 		_ => verdict
 	}
@@ -65,22 +70,17 @@ with_place_for = |verdict, item, memory, { unsure_of, profile }|
 judge_bag : Memory, Verdict.Profile -> List({ item : Item, place : Bag.Place, verdict : Verdict })
 judge_bag = |memory, profile| {
 	found = memory.bag.checked.drop_if(|{ item, .. }| Worn.holds(memory.worn, item, profile))
-	List.map2(found, Upgrade.judge(known_to(memory, profile), profile), |{ item, place, .. }, verdict| { item, place, verdict })
+	List.map2(found, Upgrade.judge(Advice.known_to(memory, profile), profile), |{ item, place, .. }, verdict| { item, place, verdict })
 }
 
 ## What's worn and can be relied on to stay, without what's outlined or has something better in the bag.
 staying_worn : Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> List(Item)
-staying_worn = |memory, { unsure_of, profile }| Upgrade.staying(known_to(memory, profile), profile).drop_if(|item| Next.is_unsure(item, unsure_of))
-
-## What `Upgrade` has to know about what's remembered. When a checked item is put on, the old one takes
-## its place in the bag and can look the same, so the ones that are worn are left out.
-known_to : Memory, Verdict.Profile -> Upgrade.Known
-known_to = |{ level, orbs, worn, bag, can_salvage, .. }, profile| { worn, found: bag.checked.map(|entry| entry.item).drop_if(|item| Worn.holds(worn, item, profile)), level, can_salvage, orbs }
+staying_worn = |memory, { unsure_of, profile }| Upgrade.staying(Advice.known_to(memory, profile), profile).drop_if(|item| Next.is_unsure(item, unsure_of))
 
 ## The same for judging one item, leaving out that item itself, which can be a checked one.
 known_beside : Item, Memory, Verdict.Profile -> Upgrade.Known
 known_beside = |item, memory, profile| {
-	known = known_to(memory, profile)
+	known = Advice.known_to(memory, profile)
 	{ ..known, found: known.found.drop_if(|other| Worn.holds([item], other, profile)) }
 }
 

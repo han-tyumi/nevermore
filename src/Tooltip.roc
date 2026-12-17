@@ -74,6 +74,18 @@ Tooltip := [].{
 		}
 	}
 
+	## The random item being pointed at, if that's for sale. Its class is in the name, next to which kind of
+	## armour it is.
+	random_item : List(Line) -> Try({ name : Str, class : Try(Str, [UnknownKind]) }, [NotRandom])
+	random_item = |lines|
+		match lines.find_first(|line| line.text.with_ascii_uppercased().starts_with("RANDOM ")) {
+			Ok(line) if Tooltip.price(lines) != NotForSale => {
+				letters = line.text.with_ascii_uppercased().to_utf8().map(|byte| if (is_letter(byte)) byte else ' ') |> Str.from_utf8_lossy
+				Ok({ name: tidy(line.text), class: Kind.find_shown(|shown| " ${letters} ".contains(" ${shown} ")).map_err(|_| UnknownKind) })
+			}
+			_ => Err(NotRandom)
+		}
+
 	## Where text is missing from the tooltips, and worth reading again.
 	unclear_areas : List(Line) -> List(Area)
 	unclear_areas = |lines|
@@ -895,3 +907,18 @@ expect Tooltip.picking(test_lines("${picking_screen}\n2588|1948|2735|1996|163|16
 	choices: ["+1 to Level of All Physical Spell Skills", "17% Increased Mana Regeneration Rate", "8(8-12)% Increased Mana Regeneration Rate"],
 })
 expect Tooltip.picking(test_lines(crafting)) == Err(NotPicking)
+
+## A seller's random item, with its price above the button.
+random_tooltip : Str -> List(Tooltip.Line)
+random_tooltip = |name| [
+	{ text: "Jewellery", left: 1468, top: 694, right: 1702, bottom: 754, color: 0xe1cb96 },
+	{ text: name, left: 1434, top: 800, right: 1935, bottom: 847, color: 0xaca082 },
+	{ text: "3,914", left: 1712, top: 941, right: 1790, bottom: 986, color: 0xe40000 },
+	{ text: "Y Buy Item", left: 1547, top: 1080, right: 1856, bottom: 1136, color: 0xdfd33f },
+]
+
+expect ["RANDOM SCEPTRE", "RANDOM CROSSBOW", "RANDOM BODY ARMOUR (INT)", "RANDOM HAT"].map(|name| Tooltip.random_item(random_tooltip(name)).map_ok(|random| random.class)) == [Ok(Ok("Sceptres")), Ok(Ok("Crossbows")), Ok(Ok("Body Armours")), Ok(Err(UnknownKind))]
+expect Tooltip.random_item(random_tooltip("RANDOM AMULET")).map_ok(|random| random.name) == Ok("Random Amulet") and Tooltip.price(random_tooltip("RANDOM AMULET")) == Gold(3914)
+
+# Anything else that starts this way isn't for sale.
+expect Tooltip.random_item(random_tooltip("RANDOM SCEPTRE").drop_last(1)) == Err(NotRandom)

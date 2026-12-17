@@ -16,6 +16,10 @@ Window := [].{
 		}
 	}
 
+	## Whether this is the window of a seller with random items.
+	sells_random : List({ text : Str, .. }) -> Bool
+	sells_random = |lines| lines.any(|line| line.text.caseless_ascii_equals("Obscurities"))
+
 	## Whether a stash is open, going by the box under it that searches it.
 	is_stash : List({ text : Str, .. }) -> Bool
 	is_stash = |lines| lines.any(|line| line.text.with_ascii_lowercased().starts_with("enter keywords here"))
@@ -32,6 +36,9 @@ purpose_of = |texts| Window.purpose(texts.map(|text| { text, left: 0 }))
 expect purpose_of(["BUY OR SELL", "LI", "Buyback", "Enter keywords here..."]) == "Sell"
 expect ["Y Buy Item", "Sell Item"].map(|button| purpose_of(["Enter keywords here...", button])) == ["Sell", "Sell"]
 expect ["YOUR OFFER", "DISENCHANTS FOR:"].map(|text| purpose_of([text, "ACCEPT"])) == ["Disenchant", "Disenchant"]
+
+# The way there has the name in it too.
+expect ["OBSCURITIES", "Buy Obscurities"].map(|text| Window.sells_random([{ text, left: 0 }])) == [True, False]
 
 # Notes a player has over the game, and the rest of what's on screen, aren't windows.
 expect purpose_of(["INVENTORY", "4. Blue or yellow name? Disenchant it.", "5. Plain white: sell it.", "SALVAGE BENCH", "ACCEPT"]) == ""
