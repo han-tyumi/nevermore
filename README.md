@@ -54,6 +54,12 @@ A rune can't be taken back out, so one is only suggested for yellow gear with tw
 socket. It has to be checked in your bag. The screen doesn't say whether a socket is empty, so the
 card leaves that to you, unless you copied the item.
 
+Point at a material that leaves a forgemark, and the card says what it does and which of your yellow
+items to use it on. Look again on the screen where you pick the modifier, and it says which one. It
+warns you there if yours is better than the item, because an item can only be reforged once. A
+material is never suggested for shields, foci, bucklers or sceptres. Gear that was reforged before
+Nevermore knew about this has to be pointed at once more.
+
 Once you can salvage items, look once near the salvage bench, with its name on screen. From then on
 the cards say when to salvage something, instead of stashing it for later.
 

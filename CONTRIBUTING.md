@@ -36,6 +36,7 @@ the card has changed. A screenshot is judged by what your own Nevermore remember
   - `Tooltip` finds the item in the text on screen, and `Item` reads that or copied text.
   - `Judge` decides what to say and what to remember, and `Cards` words it.
   - `Verdict` scores an item and decides what to do with it.
+  - `Forgemark` decides which item and modifier to reforge.
   - `Next` decides what to do next, and in which order to say it.
   - `Worn` and `Gear` remember what you're wearing.
   - `Bag` remembers which items in your bag you've checked.

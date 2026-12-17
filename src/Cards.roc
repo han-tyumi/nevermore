@@ -131,11 +131,14 @@ Cards := [].{
 		)
 
 	crafting : { orb : Str, item : Str, advice : { action : Str, reason : Str } } -> Overlay.Card
-	crafting = |{ orb, item, advice }|
+	crafting = |{ orb, item, advice }| Cards.advise("${orb} on ${item}", advice)
+
+	advise : Str, { action : Str, reason : Str, .. } -> Overlay.Card
+	advise = |about, { action, reason, .. }|
 		card([
-			headline(advice.action, other_action_color(advice.action)),
-			body("${orb} on ${item}", muted),
-			body(advice.reason, plain),
+			headline(action, other_action_color(action)),
+			body(about, muted),
+			body(reason, plain),
 		])
 
 	note_salvaging : Overlay.Card -> Overlay.Card
@@ -279,8 +282,8 @@ action_color = |action, look|
 other_action_color : Str -> U32
 other_action_color = |action|
 	match action {
-		"Disenchant" => 0xffb400
-		"Identify" | "Use" | "Use it" => 0x78b4ff
+		"Disenchant" | "It's worse than yours" | "This build doesn't use it" => 0xffb400
+		"Identify" | "Use" | "Use it" | "Pick this" => 0x78b4ff
 		"Stash" | "Save it" => 0x14f0f0
 		_ => muted
 	}

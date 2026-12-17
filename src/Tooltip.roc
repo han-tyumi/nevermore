@@ -16,7 +16,7 @@ Tooltip := [].{
 	## the worn item next to the one being pointed at.
 	read : List(Line) -> { pointed_at : Try(Str, Problem), worn : Try(Str, Problem) }
 	read = |lines| {
-		rows = join_rows(lines)
+		rows = rows_in(lines)
 		tooltips = find_tooltips(rows)
 		worn = tooltips.keep_if(|tooltip| tooltip.is_worn)
 		others = tooltips.drop_if(|tooltip| tooltip.is_worn)
@@ -25,6 +25,21 @@ Tooltip := [].{
 			pointed_at: first_item_text(others.concat(worn), sockets),
 			worn: first_item_text(worn, if (others.is_empty()) sockets else []),
 		}
+	}
+
+	## The item on the screen for picking one of its modifiers, what happens to the one that's picked,
+	## and the ones the game lets you pick. It dims the rest.
+	picking : List(Line) -> Try({ effect : [Upgrades, Swaps, Unknown], item : Try(Str, Problem), choices : List(Str) }, [NotPicking])
+	picking = |lines| {
+		title = lines.find_first(is_picking_title) ? |_| NotPicking
+		after = title.text.with_ascii_lowercased()
+		tooltips = find_tooltips(rows_in(lines))
+		details = tooltips.first().map_ok(|tooltip| tooltip.details).ok_or([])
+		Ok({
+			effect: if (after.contains("upgrade")) Upgrades else if (after.contains("replace")) Swaps else Unknown,
+			item: first_item_text(tooltips, []),
+			choices: details.keep_if(|row| is_modifier(row) and row.color % 0x100 > 160).map(|row| tidy(row.text)),
+		})
 	}
 
 	## What the item being pointed at costs. Its price is above the button that buys it.
@@ -46,13 +61,16 @@ Tooltip := [].{
 	## Where text is missing from the tooltips, and worth reading again.
 	unclear_areas : List(Line) -> List(Area)
 	unclear_areas = |lines|
-		find_tooltips(join_rows(lines)).join_map(
+		find_tooltips(rows_in(lines)).join_map(
 			|tooltip| {
 				center = tooltip.center
 				reach = reach_of(tooltip.titles.concat(tooltip.details), center) + 60
-				tooltip.details
-					.drop_if(|row| is_whole(row, tooltip))
-					.map(|row| { left: center.minus_saturated(reach), top: row.top.minus_saturated(16), right: center + reach, bottom: row.bottom + 16 })
+				unclear = tooltip.details.drop_if(|row| is_whole(row, tooltip))
+				if lines.any(is_picking_title) {
+					unclear.map(before_row).concat(dimmed_areas([tooltip.class_row].concat(tooltip.details), { left: center.minus_saturated(reach), right: center + reach }))
+				} else {
+					unclear.map(|row| { left: center.minus_saturated(reach), top: row.top.minus_saturated(16), right: center + reach, bottom: row.bottom + 16 })
+				}
 			},
 		)
 
@@ -90,6 +108,58 @@ Tooltip := [].{
 text_margin : U32
 text_margin = 120
 
+is_picking_title : Tooltip.Line -> Bool
+is_picking_title = |line| line.text.with_ascii_lowercased().contains("modifier you wish to")
+
+## The rows of text, without what's beside the modifiers on the screen for picking one.
+rows_in : List(Tooltip.Line) -> List(Tooltip.Line)
+rows_in = |lines|
+	if lines.any(is_picking_title) {
+		rows = join_rows(lines.drop_if(|line| line.text == "PREFIX" or line.text == "SUFFIX"))
+		rows.map(|row| mend_number(row, rows)).keep_if(has_letters)
+	} else {
+		join_rows(lines)
+	}
+
+## Puts back a number such as "17(10-19)%" that was read by itself. What follows it here is always a
+## percentage.
+mend_number : Tooltip.Line, List(Tooltip.Line) -> Tooltip.Line
+mend_number = |row, rows| {
+	is_before = |other| apart(other.top, row.top) < 16 and other.right <= row.left and row.left - other.right < 200
+	leading_digits = |text| text.drop_prefix("+").split_first("(").map_ok(|parts| parts.before).ok_or("")
+	match rows.find_first(|other| is_before(other) and U64.from_str(leading_digits(other.text)).is_ok()) {
+		Ok(number) if follows_percentage(row.text) => { ..row, left: number.left, text: "${leading_digits(number.text)}% ${row.text}" }
+		_ => row
+	}
+}
+
+has_letters : Tooltip.Line -> Bool
+has_letters = |row| row.text.to_utf8().any(|byte| (byte >= 'A' and byte <= 'Z') or (byte >= 'a' and byte <= 'z'))
+
+follows_percentage : Str -> Bool
+follows_percentage = |text| ["INCREASED ", "REDUCED ", "MORE ", "LESS "].any(|word| text.starts_with(word))
+
+## Where the number missing from the start of a row is. It's only found without the row, and is
+## surest without its own end.
+before_row : Tooltip.Line -> Tooltip.Area
+before_row = |row| { left: row.left.minus_saturated(428), top: row.top.minus_saturated(14), right: row.left.minus_saturated(128), bottom: row.bottom + 18 }
+
+## Where there's room for rows that are too dim to be found at first, such as a skill the item grants.
+dimmed_areas : List(Tooltip.Line), { left : U32, right : U32 } -> List(Tooltip.Area)
+dimmed_areas = |rows, { left, right }|
+	List.map2(rows, rows.drop_first(1), |above, below| { left, top: above.bottom + 8, right, bottom: below.top.minus_saturated(8) }).keep_if(|{ top, bottom, .. }| bottom > top + 90)
+
+## A line about what an item does, and not one such as "QUALITY: +5%" or the skill it grants.
+is_modifier : Tooltip.Line -> Bool
+is_modifier = |row| !(row.text.contains(":")) and (rarity_of(row.color) == "Magic" or is_fractured(row))
+
+## A reforged modifier is gold instead of blue.
+is_fractured : Tooltip.Line -> Bool
+is_fractured = |row| {
+	green = row.color // 0x100 % 0x100
+	rarity_of(row.color) == "Rare" and green > 100
+}
+
 find_tooltips = |rows| rows.map(|row| tooltip_at(row, rows)).concat(rows.map(|row| gem_at(row, rows))).keep_oks(|tooltip| tooltip)
 
 first_item_text = |tooltips, sockets| {
@@ -101,10 +171,26 @@ first_item_text = |tooltips, sockets| {
 			["Item Class: ${tooltip.class}", "Rarity: ${tooltip.rarity}"]
 				.concat(tooltip.titles.map(|row| tidy(row.text)))
 				.append("--------")
-				.concat(tooltip.details.map(|row| tidy(mend_property(row.text))))
+				.concat(tooltip.details.map(|row| "${tidy(mend_property(row.text))}${tag_of(row, tooltip)}"))
 				.concat(sockets)
 				|> Str.join_with("\n"),
 		)
+	}
+}
+
+## Marks what can't be changed the way copied text does, going by the colour and by the divider that
+## keeps a yellow item's own modifiers below the rest.
+tag_of = |row, { rarity, details, .. }| {
+	modifiers = details.keep_if(is_modifier)
+	has_divider_below = List.map2(modifiers, modifiers.drop_first(1), |above, below| above.top >= row.top and below.top > above.bottom + 36).any(|found| found)
+	if rarity != "Rare" or !(is_modifier(row)) {
+		""
+	} else if is_fractured(row) {
+		" (fractured)"
+	} else if has_divider_below {
+		" (implicit)"
+	} else {
+		""
 	}
 }
 
@@ -172,6 +258,7 @@ gem_at = |name_row, rows| {
 		class: gem.class,
 		rarity: gem.rarity,
 		center: center_of(name_row),
+		class_row: name_row,
 		titles: [name_row],
 		details: [],
 		is_worn: False,
@@ -187,7 +274,8 @@ tooltip_at = |class_row, rows| {
 	if class_row.top > name_row.bottom + 110 {
 		return Err(NotFound)
 	}
-	class = class_named(class_row, name_row.text)?
+	is_forgemark = class_row.text == "QUEST ITEM" and rows.any(|row| row.top > class_row.bottom and row.top < class_row.bottom + 300 and apart(center_of(row), center) <= off_center_limit and row.text.contains("FORGEMARK"))
+	class = if (is_forgemark) "Stackable Currency" else class_named(class_row, name_row.text)?
 	rarity = if (class == "Stackable Currency") "Currency" else rarity_of(name_row.color)
 
 	# Rare and unique items show their own name above the name of their base.
@@ -203,18 +291,19 @@ tooltip_at = |class_row, rows| {
 
 	is_story = |row| rarity == "Unique" and rarity_of(row.color) == "Unique"
 
-	var $details = if (class == "Stackable Currency") [class_row] else []
+	var $details = if (class == "Stackable Currency" and !(is_forgemark)) [class_row] else []
 	var $bottom = class_row.bottom
 	var $is_worn = False
 	inside = rows.keep_if(|lower| lower.top > class_row.top + 16 and is_inside(lower))
+	longest_gap = if (rows.any(is_picking_title)) 400 else 110
 	for row in inside {
 		$is_worn = $is_worn or row.text.starts_with("EQUIPPED")
-		if row.top > $bottom + 110 or row.text.starts_with("EQUIPPED") or row.text.starts_with("CRAFTING TARGET") or is_button_hint(row.text) or is_story(row) or is_worth(row, inside) {
+		if row.top > $bottom + longest_gap or row.text.starts_with("EQUIPPED") or row.text.starts_with("CRAFTING TARGET") or is_button_hint(row.text) or is_story(row) or is_worth(row, inside) {
 			break
 		}
 
 		# Besides what it does, currency explains how to use it.
-		if class != "Stackable Currency" or rarity_of(row.color) == "Magic" {
+		if class != "Stackable Currency" or rarity_of(row.color) == "Magic" or row.text.starts_with("MAXIMUM ITEM LEVEL") {
 			$details = $details.append(row)
 		}
 		$bottom = row.bottom
@@ -224,6 +313,7 @@ tooltip_at = |class_row, rows| {
 		class,
 		rarity,
 		center,
+		class_row,
 		titles,
 		details: $details,
 		is_worn: $is_worn,
@@ -533,3 +623,56 @@ expect read_test(bow) == Ok("Item Class: Bows\nRarity: Normal\nSuperior Shortbow
 expect read_test(ring) == Ok("Item Class: Rings\nRarity: Rare\nHavoc Loop\nIron Ring\n--------\n+1 to Maximum Life")
 expect read_test(orbs) == Ok("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 3/40")
 expect read_test("2404|262|2720|310|235|235|192|INVENTORY") == Err(NoTooltip)
+
+reforged_wand =
+	\\2240|564|2502|612|243|221|83|PAIN CRY
+	\\2194|632|2548|680|243|221|83|BONE WAND
+	\\2291|743|2446|783|165|165|165|WAND
+	\\2155|808|2588|857|224|221|210|REQUIRES: LEVEL 9
+	\\1998|908|2840|954|163|163|242|GRANTS SKILL: LEVEL 3 BONE BLAST
+	\\1869|1007|2872|1047|166|148|98|+2 TO LEVEL OF ALL PHYSICAL SPELL SKILLS
+	\\2004|1072|2736|1114|164|164|243|GAIN 6 LIFE PER ENEMY KILLED
+	\\2080|1204|2576|1246|223|198|128|EQUIPPED: WEAPON SET
+
+# A modifier that's locked is told by its colour, and one of the base by the divider below it.
+expect read_test(reforged_wand).map_ok(|text| text.split_on("\n").take_last(2)) == Ok(["+2 to Level of All Physical Spell Skills (fractured)", "Gain 6 Life per Enemy Killed"])
+expect {
+	yellow_ring = ring.replace_each("2200|764|2600|806|162|162|242|+I TO MAXIMUM LIFE", "2200|764|2600|806|162|162|242|+9% TO FIRE RESISTANCE\n2200|855|2600|897|162|162|242|+5 TO MAXIMUM LIFE\n2200|921|2600|963|162|162|242|+6 TO STRENGTH")
+	read_test(yellow_ring).map_ok(|text| text.split_on("\n").take_last(3)) == Ok(["+9% to Fire Resistance (implicit)", "+5 to Maximum Life", "+6 to Strength"])
+}
+
+copper =
+	\\2901|1418|3405|1466|70|231|52|CRIMSON COPPER
+	\\3009|1531|3290|1582|163|163|163|QUEST ITEM
+	\\2842|1597|3464|1642|219|216|206|MAXIMUM ITEM LEVEL: 35
+	\\2334|1688|3963|1730|162|162|242|APPLY AN UPGRADING FORGEMARK TO A MODIFIER OF YOUR CHOICE
+	\\2332|1754|3970|1803|162|162|241|ON A WEAPON OR QUIVER, ALLOWING YOU TO UPGRADE THE TIER OF
+	\\2650|1820|3646|1862|163|163|242|THE MODIFIER AT THE REFORGING BENCH
+	\\2600|1917|3806|1959|163|169|158|TO USE, THEN A ONA RARE WEAPON TO APPLY/T.
+
+expect read_test(copper) == Ok("Item Class: Stackable Currency\nRarity: Currency\nCrimson Copper\n--------\nMaximum Item Level: 35\nApply An Upgrading Forgemark to a Modifier of Your Choice\nOn a Weapon or Quiver, Allowing You to Upgrade the Tier of\nThe Modifier At the Reforging Bench")
+
+# Any other quest item is left alone.
+expect read_test(copper.replace_first("FORGEMARK", "LETTER")) == Err(NoTooltip)
+
+picking_screen =
+	\\2660|1330|3622|1389|236|221|149|Select the modifier you wish to upgrade
+	\\3012|1432|3274|1480|243|221|83|PAIN CRY
+	\\2966|1500|3320|1548|243|221|83|BONE WAND
+	\\2891|1610|3393|1652|223|220|210|WAND: ITEM LEVEL 8
+	\\2927|1676|3360|1725|223|221|210|REQUIRES: LEVEL 6
+	\\2230|1877|2359|1910|172|173|173|PREFIX
+	\\2690|1880|3694|1921|152|150|232|+1 TO LEVEL OF ALL PHYSICAL SPELL SKILLS
+	\\2228|1946|2357|1981|171|171|172|SUFFIX
+	\\2868|1950|3807|1992|163|163|242|INCREASED MANA REGENERATION RATE
+	\\2606|2020|3779|2074|163|163|242|8(8-12)% INCREASED MANA REGENERATION RATE
+
+# What's missing is the number before a row, and the skill that's dimmed because it can't be picked.
+expect Tooltip.unclear_areas(test_lines(picking_screen)) == [{ left: 2440, top: 1936, right: 2740, bottom: 2010 }, { left: 2417, top: 1733, right: 3867, bottom: 1872 }]
+expect Tooltip.picking(test_lines(picking_screen)).map_ok(|{ item, .. }| item) == Ok(Err(ShowsRanges))
+expect Tooltip.picking(test_lines("${picking_screen}\n2588|1948|2735|1996|163|163|242|17(10-\n2770|1778|3612|1824|62|62|104|GRANTS SKILL: LEVEL 3 BONE BLAST")) == Ok({
+	effect: Upgrades,
+	item: Ok("Item Class: Wands\nRarity: Rare\nPain Cry\nBone Wand\n--------\nRequires: Level 6\nGrants Skill: Level 3 Bone Blast\n+1 to Level of All Physical Spell Skills\n17% Increased Mana Regeneration Rate\n8(8-12)% Increased Mana Regeneration Rate"),
+	choices: ["+1 to Level of All Physical Spell Skills", "17% Increased Mana Regeneration Rate", "8(8-12)% Increased Mana Regeneration Rate"],
+})
+expect Tooltip.picking(test_lines(crafting)) == Err(NotPicking)

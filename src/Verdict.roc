@@ -107,16 +107,38 @@ Verdict := {
 
 	## Which orb to use on an item that's worth wearing, or nothing.
 	improve : Item, Profile, Orbs -> OrbTip
-	improve = |item, profile, orbs| if (item.is_corrupted or !(suits(item, profile))) no_orb_tip else orb_tip(item, count_good_stats(item, profile), orbs)
+	improve = |item, profile, orbs| if (item.is_corrupted or !(Verdict.suits(item, profile))) no_orb_tip else orb_tip(item, count_good_stats(item, profile), orbs)
 
 	count_good_stats : Item, Profile -> U64
 	count_good_stats = |item, profile| item.stats.count_if(|stat| is_good(stat.pattern, profile))
+
+	## Whether this build uses the item.
+	suits : Item, Profile -> Bool
+	suits = |item, profile|
+		profile.slots.any(|slot| slot.class == item.class and (!(slot.needs_energy_shield) or item.energy_shield > 0)) and missing_skill(item, profile).is_err()
+
+	## Whether it's worth something that can't be undone.
+	is_keeper : Item, Profile -> Bool
+	is_keeper = |item, profile| item.rarity == "Rare" and Verdict.suits(item, profile) and Verdict.count_good_stats(item, profile) >= 2
+
+	## What one modifier adds to the item's score. One about the item's own energy shield is already in
+	## that number.
+	worth_of : Str, Item, Profile -> Dec
+	worth_of = |modifier, item, profile| {
+		{ pattern, value } = Item.stat_of(modifier)
+		if item.energy_shield > 0 and pattern.with_ascii_lowercased().ends_with("energy shield") {
+			added = if (pattern.contains("%")) item.energy_shield * value / (100 + value) else value
+			added * profile.energy_shield_weight
+		} else {
+			value * weight_of(pattern, profile)
+		}
+	}
 
 	## The rune that does the most for gear that's being worn. A rune can't be taken back out, so it
 	## only goes on yellow gear with two good stats, like the sockets from Artificer's Orbs.
 	best_rune : { runes : List(Item), worn : List(Item), level : U64 }, Profile -> Try({ rune : Item, item : Item, stat : Str }, [NoneFits])
 	best_rune = |{ runes, worn, level }, profile| {
-		keepers = worn.keep_if(|item| (item.socket == Empty or item.socket == Unsure) and !(item.is_corrupted) and is_keeper(item, profile))
+		keepers = worn.keep_if(|item| (item.socket == Empty or item.socket == Unsure) and !(item.is_corrupted) and Verdict.is_keeper(item, profile))
 		var $best = { worth: 0, found: Err(NoneFits) }
 		for rune in runes.keep_if(|known| known.level_needed <= level) {
 			for { gear, stat } in rune.rune_effects {
@@ -140,7 +162,7 @@ Verdict := {
 	craft : Item, Str, Profile -> { action : Str, reason : Str }
 	craft = |item, orb, profile| {
 		good_stat_count = Verdict.count_good_stats(item, profile)
-		if !(suits(item, profile)) {
+		if !(Verdict.suits(item, profile)) {
 			{ action: "Save it", reason: "This build doesn't use the item." }
 		} else {
 			match orb {
@@ -148,7 +170,7 @@ Verdict := {
 				"Orb of Augmentation" if good_stat_count > 0 => { action: "Use it", reason: "It adds a second stat." }
 				"Regal Orb" if good_stat_count >= 2 => { action: "Use it", reason: "Both stats are good, and it adds a third." }
 				"Exalted Orb" if good_stat_count >= 3 => { action: "Use it", reason: "It has ${good_stat_count.to_str()} good stats, and this adds another." }
-				"Artificer's Orb" if is_keeper(item, profile) => { action: "Use it", reason: "It adds a socket for a rune." }
+				"Artificer's Orb" if Verdict.is_keeper(item, profile) => { action: "Use it", reason: "It adds a socket for a rune." }
 				"Artificer's Orb" => { action: "Save it", reason: "Use it on a yellow item you'll keep for a while." }
 				"Orb of Augmentation" | "Regal Orb" | "Exalted Orb" => { action: "Save it", reason: "The item has too few good stats." }
 				_ => { action: "Your call", reason: "I don't know this one yet." }
@@ -156,10 +178,6 @@ Verdict := {
 		}
 	}
 }
-
-## Whether it's worth something that can't be undone.
-is_keeper : Item, Verdict.Profile -> Bool
-is_keeper = |item, profile| item.rarity == "Rare" and suits(item, profile) and Verdict.count_good_stats(item, profile) >= 2
 
 is_good : Str, Verdict.Profile -> Bool
 is_good = |pattern, profile| weight_of(pattern, profile) > 0
@@ -183,7 +201,7 @@ choose = |{ item, item_score, worn_score, profile, player }|
 	} else if !(Kind.is_gear(item.class)) {
 		# Nothing else is ever recommended for recycling, so a jewel or a quest item is safe.
 		{ action: "Keep", reason: "I can't judge this kind of item yet." }
-	} else if !(suits(item, profile)) {
+	} else if !(Verdict.suits(item, profile)) {
 		recycle(item, player, missing_skill(item, profile).map_ok(|skill| "This build wants one with ${skill}.").ok_or("This build doesn't use it."))
 	} else if !(item.is_identified) and is_outgrown(item, profile, player.level) {
 		recycle(item, player, "This build only wants pure energy shield armour by now.")
@@ -261,10 +279,6 @@ currency_uses = [
 	{ name: "Arcanist's Etcher", use: "They improve a wand, staff or sceptre." },
 	{ name: "Scroll of Wisdom", use: "They identify items." },
 ]
-
-suits : Item, Verdict.Profile -> Bool
-suits = |item, profile|
-	profile.slots.any(|slot| slot.class == item.class and (!(slot.needs_energy_shield) or item.energy_shield > 0)) and missing_skill(item, profile).is_err()
 
 ## Whether it's a kind of armour that has stopped being worth a look. The filter goes by the area's
 ## level and this by the player's, which are close.

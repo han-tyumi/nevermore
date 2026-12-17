@@ -17,6 +17,14 @@ Worn := [].{
 		others.drop_if(|other| replaced.contains(other)).append(item)
 	}
 
+	## Puts the latest reading of a worn item in place of one that didn't tell which of its stats can't
+	## be changed.
+	read_again : List(Item), Item, Verdict.Profile -> List(Item)
+	read_again = |worn, item, profile| {
+		tells_more = |other| item.modifiers.len() < other.modifiers.len() and item.stats.len() == other.stats.len()
+		worn.map(|other| if (is_same_item(other, item, profile) and tells_more(other)) item else other)
+	}
+
 	## The score of everything an item would replace, or 0 for an empty slot.
 	score_to_beat : List(Item), Item, Verdict.Profile -> Dec
 	score_to_beat = |worn, item, profile| replaced_by(worn, item, profile).map(|other| Verdict.score(other, profile)).sum()
@@ -97,6 +105,10 @@ expect Worn.holds([sceptre("3", "33")], item_from("Item Class: Sceptres\nRarity:
 expect {
 	flask = |charges| item_from("Item Class: Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nRecovers 90 Life over 5 Seconds\nCurrently has ${charges} Charges")
 	Worn.holds([flask("65")], flask("10"), test_profile)
+}
+expect {
+	reforged = item_from("Item Class: Wands\nRarity: Magic\nThing\n--------\n+3 to maximum Life (fractured)")
+	Worn.read_again([ring("5"), wand], reforged, test_profile) == [ring("5"), reforged] and Worn.read_again([reforged], wand, test_profile) == [reforged]
 }
 expect Worn.score_to_beat([ring("9"), ring("5"), wand], ring("50"), test_profile) == 5
 expect Worn.score_to_beat([ring("9"), wand], ring("50"), test_profile) == 0

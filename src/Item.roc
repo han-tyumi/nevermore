@@ -7,6 +7,10 @@ Item := {
 	name : Str,
 	base : Str,
 	level_needed : U64,
+
+	## The least its item level can be. The screen doesn't show that, but it's never below the level
+	## the item needs.
+	lowest_item_level : U64,
 	stack_size : U64,
 	energy_shield : Dec,
 	has_armour_or_evasion : Bool,
@@ -17,6 +21,13 @@ Item := {
 	is_identified : Bool,
 	granted_skill : Str,
 	stats : List({ pattern : Str, value : Dec }),
+
+	## The lines about what it does that could still be changed, without any ranges. Runes and what
+	## every item of its base has are left out, as far as the text marks them.
+	modifiers : List(Str),
+
+	## Whether it was reforged, which can't be done twice.
+	is_fractured : Bool,
 	rune_effects : List({ gear : Str, stat : Str }),
 }.{
 	is_eq : _
@@ -34,6 +45,14 @@ Item := {
 		first == second or is_misread(first, second)
 	}
 
+	## Turns "17(10-19)% increased Spell Damage" into "17% increased Spell Damage".
+	without_ranges : Str -> Str
+	without_ranges = |line|
+		match line.split_on("(") {
+			[start, .. as rest] => rest.fold(start, |text, part| "${text}${part.split_first(")").map_ok(|parts| parts.after).ok_or("")}")
+			_ => line
+		}
+
 	parse : Str -> Try(Item, [NotAnItem])
 	parse = |text| {
 		sections = split_sections(text)
@@ -43,6 +62,8 @@ Item := {
 		titles = header.drop_if(|line| is_property(line))
 		name = titles.first() ? |_| NotAnItem
 		lines = sections.drop_first(1).join_map(|section| section)
+		level_needed = property(lines, "Requires").map_ok(required_level).ok_or(0)
+		effects = lines.drop_if(|line| is_property(line) or is_note(line))
 
 		Ok({
 			text,
@@ -50,7 +71,8 @@ Item := {
 			rarity,
 			name,
 			base: titles.last().ok_or(name),
-			level_needed: property(lines, "Requires").map_ok(required_level).ok_or(0),
+			level_needed,
+			lowest_item_level: property(lines, "Item Level").map_ok(|shown| first_number(shown).to_u64_wrap()).ok_or(level_needed),
 			stack_size: property(lines, "Stack Size").map_ok(stack_count).ok_or(1),
 			energy_shield: property(lines, "Energy Shield").map_ok(first_number).ok_or(0),
 			has_armour_or_evasion: ["Armour", "Evasion Rating"].any(|defence| property(lines, defence).is_ok()),
@@ -60,7 +82,9 @@ Item := {
 			is_corrupted: lines.contains("Corrupted"),
 			is_identified: !(lines.contains("Unidentified")),
 			granted_skill: lines.map(granted_skill).find_first(|skill| !(skill.is_empty())).ok_or(""),
-			stats: lines.drop_if(|line| is_property(line) or is_note(line)).map(to_stat),
+			stats: effects.map(to_stat),
+			modifiers: effects.drop_if(|line| [" (implicit)", " (rune)", " (enchant)", " (fractured)"].any(|tag| line.ends_with(tag))).map(Item.without_ranges),
+			is_fractured: effects.any(|line| line.ends_with(" (fractured)")),
 			rune_effects: if (name.ends_with(" Rune")) sections.join_map(rune_effects) else [],
 		})
 	}
@@ -289,3 +313,5 @@ expect required_level("11 Int") == 0
 expect stack_count("3/40") == 3
 expect recovery_strength("Recovers 90 Life over 5 Seconds") == 108
 expect recovery_strength("Recovers 70 Mana over 2.50 (augmented) Seconds") == 98
+expect Item.without_ranges("1(1-2) to 3(3-4) Physical Thorns damage") == "1 to 3 Physical Thorns damage"
+expect Item.parse("Item Class: Rings\nRarity: Rare\nThing\nIron Ring\n--------\nItem Level: 12\n--------\n+8% to Cold Resistance (implicit)\n--------\n+2 to Strength (fractured)\n+6(5-9) to maximum Life").map_ok(|item| { modifiers: item.modifiers, is_fractured: item.is_fractured, lowest_item_level: item.lowest_item_level }) == Ok({ modifiers: ["+6 to maximum Life"], is_fractured: True, lowest_item_level: 12 })

@@ -2,6 +2,7 @@ import pf.Overlay
 import Bag
 import Build
 import Cards
+import Forgemark
 import Gear
 import Item
 import Kind
@@ -14,8 +15,10 @@ import Verdict
 import Window
 import Worn
 import "screens/character.json" as character_text : Str
+import "screens/forgemark_material.json" as forgemark_material_text : Str
 import "screens/full_bag.json" as full_bag_text : Str
 import "screens/linen_belt.json" as linen_belt_text : Str
+import "screens/picking_modifier.json" as picking_modifier_text : Str
 import "screens/regal_orb.json" as regal_orb_text : Str
 import "screens/worn_wand.json" as worn_wand_text : Str
 
@@ -87,13 +90,24 @@ Judge := [].{
 				wears = puts_on and Kind.is_gear(item.class)
 				worn = if (wears) Worn.wear(before.worn, item, profile) else before.worn
 				memory = { ..before, worn, orbs: Verdict.count_orbs(before.orbs, item) |> Verdict.spend_orb({ known: if (wears) before.worn else [], now: item }) }
-				{ memory, card: item_card(memory, item, { profile, look, newly_worn: wears, purpose: "" }) }
+				card = match Forgemark.material(item) {
+					Ok(material) => forgemark_card(item, Forgemark.advise(material, { worn: memory.worn, level: memory.level }, profile))
+					Err(NotAMaterial) => item_card(memory, item, { profile, look, newly_worn: wears, purpose: "" })
+				}
+				{ memory, card }
 			}
 		}
 
-	## Brings everything remembered up to date with the screen, then judges the item pointed at.
+	## Brings everything remembered up to date with the screen, then judges the item pointed at. While
+	## a modifier is being picked, nothing has changed yet, so it's all left as it was.
 	screen : Memory, Screen, { profile : Verdict.Profile, trip : Str, look : Look.Choices } -> Judged
 	screen = |before, { width, lines, slots, bag, stash }, { profile, trip, look }| {
+		match Tooltip.picking(lines) {
+			Ok(picking) => {
+				return { memory: before, card: picking_card(before, { width, lines, slots, bag, stash }, picking, profile) }
+			}
+			Err(NotPicking) => {}
+		}
 		panel_side = Panel.side(width)
 		tooltips = Tooltip.read(lines)
 		pointed_at = item_in(tooltips.pointed_at)
@@ -142,6 +156,8 @@ Judge := [].{
 		mark_bag = |card, used| mark_items(card, in_bag, used)
 		with_news = |shown| if (memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(shown) else shown
 
+		frame_of = |item| visible_slots.keep_if(|{ slot, .. }| Kind.slots_for(item.class) == [slot]).map(|{ frame, .. }| frame)
+
 		nothing_pointed_at = pointed_at == Err(NoTooltip) and Gear.is_shown(lines, panel_side)
 		card = if nothing_pointed_at and !(purpose.is_empty()) {
 			for_window = in_bag.keep_if(|{ verdict, .. }| verdict.action == purpose)
@@ -177,7 +193,6 @@ Judge := [].{
 				},
 				profile,
 			)
-			frame_of = |item| visible_slots.keep_if(|{ slot, .. }| Kind.slots_for(item.class) == [slot]).map(|{ frame, .. }| frame)
 			used = steps.join_map(
 				|step|
 					match step {
@@ -192,6 +207,10 @@ Judge := [].{
 				|> mark_bag(used)
 				|> Cards.mark_use(used)
 		} else {
+			forgemark = match (owned, Tooltip.picked_orb(lines)) {
+				(Ok(item), Err(NotCrafting)) => Forgemark.material(item).map_ok(|material| Forgemark.advise(material, { worn: staying_worn(memory.worn, in_bag, synced.unsure_of), level: memory.level }, profile))
+				_ => Err(NotAMaterial)
+			}
 			shown = match (pointed_at, Tooltip.picked_orb(lines)) {
 				(Err(NoTooltip), _) => Cards.nothing
 				(Err(ShowsRanges), _) => Cards.message("I can't read roll ranges", "Hide those first.")
@@ -203,7 +222,11 @@ Judge := [].{
 					is_still_worn = seen.any(|entry| fitting.contains(entry.slot)) and !(synced.unsure_of.any(|slot| fitting.contains(slot)))
 					if (is_still_worn) verdict_card(memory, item, { profile, look, purpose }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
 				}
-				(Ok(item), Err(NotCrafting)) => item_card(memory, item, { profile, look, newly_worn: memory.worn != before.worn and worn == pointed_at, purpose })
+				(Ok(item), Err(NotCrafting)) =>
+					match forgemark {
+						Ok(advice) => forgemark_card(item, advice)
+						Err(NotAMaterial) => item_card(memory, item, { profile, look, newly_worn: memory.worn != before.worn and worn == pointed_at, purpose })
+					}
 			}
 			orb = match (owned, Tooltip.picked_orb(lines)) {
 				(Ok(item), Err(NotCrafting)) => suggested_orb(memory, item, profile)
@@ -211,11 +234,12 @@ Judge := [].{
 			}
 			with_gear = shown |> with_news |> Cards.point_out(unsure_frames)
 
-			# The stack to use stands out when nothing else in the bag is outlined.
-			match find(orb) {
-				Ok(area) => Cards.mark_use(with_gear, [area])
-				Err(NotInSight) => mark_bag(with_gear, [])
+			# What to use, or to use it on, stands out when nothing else in the bag is outlined.
+			used = match forgemark {
+				Ok({ target: Ok(item), .. }) => frame_of(item)
+				_ => find(orb).map_ok(|area| [area]).ok_or([])
 			}
+			if (used.is_empty()) mark_bag(with_gear, []) else Cards.mark_use(with_gear, used)
 		}
 		{ memory, card }
 	}
@@ -285,6 +309,31 @@ sale_card = |{ level, orbs, worn, can_salvage, .. }, item, { price, gold, profil
 	advice = Verdict.buy(item, Worn.score_to_beat(worn, item, profile), profile, { player: { level, can_salvage, orbs }, missing_gold })
 	Cards.verdict(item, advice, { look, is_for_window: False })
 }
+
+## What's worn and can be relied on to stay, without what's outlined or has something better in the bag.
+staying_worn : List(Item), List({ item : Item, verdict : Verdict, .. }), List(Str) -> List(Item)
+staying_worn = |worn, in_bag, unsure_of| worn.drop_if(|item| Next.is_unsure(item, unsure_of) or in_bag.any(|{ item: other, verdict, .. }| verdict.action == "Wear" and Kind.compete(item.class, other.class)))
+
+forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Str, reason : Str } -> Overlay.Card
+forgemark_card = |material, { target, action, reason }|
+	match target {
+		Ok(item) => Cards.crafting({ orb: material.name, item: item.name, advice: { action, reason } })
+		Err(NoneFits) => Cards.advise(material.name, { action, reason })
+	}
+
+## Says which modifier to pick, and asks for what's worn in the item's place if that has changed.
+picking_card : Judge.Memory, Judge.Screen, { effect : [Upgrades, Swaps, Unknown], item : Try(Str, Tooltip.Problem), choices : List(Str) }, Verdict.Profile -> Overlay.Card
+picking_card = |{ worn, pictures, .. }, { width, lines, slots, .. }, { effect, item: tooltip, choices }, profile|
+	match item_in(tooltip) {
+		Err(_) => Cards.message("I can't read all of it", "Go back, then try again.")
+		Ok(item) => {
+			unsure_of = Gear.sync({ worn, pictures }, { read: Err(NothingRead), seen: Gear.without_empty(slots) }, profile).unsure_of
+			frames = Gear.visible_slots(Panel.side(width), Tooltip.covered_areas(lines))
+				.keep_if(|{ slot, .. }| unsure_of.contains(slot) and Kind.slots_for(item.class).contains(slot))
+				.map(|{ frame, .. }| frame)
+			Cards.advise(item.name, Forgemark.pick({ effect, choices, worn_score: Worn.score_to_beat(worn, item, profile) }, item, profile)) |> Cards.point_out(frames)
+		}
+	}
 
 ## The orb that the item's card says to use, or nothing.
 suggested_orb : Judge.Memory, Item, Verdict.Profile -> Str
@@ -652,3 +701,32 @@ expect Judge.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":0
 	bag: Bag.nothing,
 	can_salvage: False,
 }
+
+## Wearing a yellow wand, which is what's in its slot on these screens.
+with_yellow_wand : Str -> Judge.Memory
+with_yellow_wand = |stats| { ..new_memory, worn: ["Item Class: Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n${stats}"].keep_oks(Item.parse), pictures: screen_from(forgemark_material_text).slots }
+
+# The wand is outlined, and the material counts as checked from then on.
+expect {
+	judged = look(with_yellow_wand("20% increased Mana Regeneration Rate"), forgemark_material_text)
+	texts(judged) == ["Use it", "Crimson Copper on Doom Song", "Mark its 20% increased Mana Regeneration Rate. Reforging raises that a tier. An item can only be reforged once, so look again before you pick."] and judged.card.outlines == [{ area: { left: 3285, top: 524, right: 3608, bottom: 1138 }, color: 0x78b4ff }] and judged.memory.bag.checked.map(|entry| entry.item.name) == ["Crimson Copper"]
+}
+
+# What's worn may have changed, so it isn't suggested.
+expect {
+	changed = with_yellow_wand("20% increased Mana Regeneration Rate")
+	judged = look({ ..changed, pictures: changed.pictures.map(|entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }) }, forgemark_material_text)
+	texts(judged).first() == Ok("Save it") and texts(judged).last() == Ok(outline_reminder)
+}
+
+# Picking a modifier changes nothing that's remembered. The item scores the same as in its ordinary
+# tooltip, where the two that regenerate mana are added up.
+expect {
+	worse = with_yellow_wand("26% increased Mana Regeneration Rate")
+	better = with_yellow_wand("25% increased Mana Regeneration Rate")
+	[worse, better].map(|memory| texts(look(memory, picking_modifier_text))) == [
+		["It's worse than yours", "Pain Cry", "Score 12.5, yours 13. An item can only be reforged once. If you still want to, pick 17% Increased Mana Regeneration Rate."],
+		["Pick this", "Pain Cry", "17% Increased Mana Regeneration Rate. It's worth the most to this build."],
+	] and look(worse, picking_modifier_text).memory == worse
+}
+expect texts(look(new_memory, picking_modifier_text)).last() == Ok(outline_reminder)
