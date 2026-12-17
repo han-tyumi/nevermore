@@ -53,6 +53,7 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   - `Level` and `Trip` read the game's log for your level and when you last left a town.
   - `Ready` tells whether your level is too low for the last area.
   - `Kind` lists every kind of item and where it goes.
+  - `Skill` tells which skill an id in the build file is.
   - `Build` reads the game's build file, and `Filter` writes item filter rules from it.
   - `Recording` keeps what a press read, knew and showed, and judges it again.
   - `Settings` reads the settings file, and `Look` holds the colours, sizes and sounds it can choose

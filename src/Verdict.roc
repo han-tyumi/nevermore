@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Skill
 
 ## What to do with an item, given a build profile and what's worn in that slot.
 Verdict := {
@@ -21,7 +22,7 @@ Verdict := {
 		pure_energy_shield_after_level : Try(U64, [NotSet]),
 		weights : List({ stat : Str, weight : Dec }),
 
-		## Written without spaces, such as "BoneCage".
+		## By name, which can be without spaces and punctuation, such as "BoneCage".
 		skills : List(Str),
 	}
 
@@ -212,7 +213,7 @@ choose = |{ item, item_score, worn_score, profile, player }|
 ## Whether the build has the skill as a gem, or wants it from the gear that grants it.
 uses_skill : Str, Verdict.Profile -> Bool
 uses_skill = |name, profile| {
-	has_gem = profile.skills.any(|skill| skill.caseless_ascii_equals(name.replace_each(" ", "")))
+	has_gem = profile.skills.any(|skill| Skill.is_same(skill, name))
 	has_gem or profile.granted_skills.any(|wanted| contains_name(name, wanted.skill)) or weight_of("Level # ${name}", profile) > 0
 }
 
@@ -353,7 +354,7 @@ test_profile = {
 	energy_shield_weight: 0.5,
 	pure_energy_shield_after_level: Ok(16),
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
-	skills: ["Contagion", "BoneCage"],
+	skills: ["Contagion", "BoneCage", "AlchemistsBoon"],
 }
 
 test_player : Verdict.Player
@@ -435,6 +436,7 @@ expect verdict_for("Item Class: Wands\nRarity: Unique\nThing\nBone Wand\n-------
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nContagion").action == "Keep"
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nBone Cage").action == "Keep"
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper").action == "Stash"
+expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nAlchemist's Boon").action == "Keep"
 
 # The skills panel also shows the skills that come from gear.
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Warrior Minion").action == "Keep"

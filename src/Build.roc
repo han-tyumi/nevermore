@@ -1,6 +1,7 @@
 import Anything
 import Kind
 import Lenient
+import Skill
 import Verdict
 
 ## The game's own build files, which can have a "nevermore" section with what items are worth.
@@ -175,7 +176,7 @@ skills_in = |text|
 		.split_on("\"")
 		.keep_if(|part| part.starts_with("Metadata/Items/"))
 		.keep_oks(|id| id.split_first("/SkillGem"))
-		.map(|parts| parts.after)
+		.map(|parts| Skill.name_of(parts.after))
 
 test_build =
 	\\{
@@ -183,6 +184,7 @@ test_build =
 	\\  "passives": ["strength89", { "id": "spells18", "level_interval": [0, 100] }],
 	\\  "skills": [
 	\\    "Metadata/Items/Gems/SkillGemContagion",
+	\\    "Metadata/Items/Gem/SkillGemGalvanicShards",
 	\\    { "id": "Metadata/Items/Gem/SkillGemBoneCage", "support_skills": ["Metadata/Items/Gems/SupportGemMobility"] }
 	\\  ],
 	\\  "nevermore": {
@@ -199,7 +201,7 @@ expect Build.profile_in(test_build) == Ok({
 	energy_shield_weight: 0.3,
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 0.3 }],
-	skills: ["Contagion", "BoneCage"],
+	skills: ["Contagion", "Shockburst Shards", "BoneCage"],
 })
 
 # A build without the section is one the game made, not a mistake.
