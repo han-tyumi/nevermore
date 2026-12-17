@@ -76,6 +76,30 @@ Kind := [].{
 			_ => False
 		}
 
+	## Whether a rune's name for some gear, such as "Wand or Staff" or "Body Armours", is for this
+	## class. Shields, foci and bucklers aren't counted as armour, because it isn't known whether they
+	## are.
+	is_named : Str, Str -> Bool
+	is_named = |gear, class|
+		gear.with_ascii_lowercased().split_on(", ").join_map(|part| part.split_on(" or ")).any(
+			|part|
+				match part {
+					"all equipment" => is_gear(class)
+					"weapon" => is_martial(class) or is_caster(class)
+					"martial weapon" => is_martial(class)
+					"caster weapon" => is_caster(class)
+					"armour" => is_armour(class)
+					"shields" => ["Bucklers", "Crest Shields", "Targes", "Tower Shields"].contains(class)
+					"parrying shields" => ["Bucklers", "Targes"].contains(class)
+					"sword" => ["One Hand Swords", "Two Hand Swords"].contains(class)
+					_ => find_meant(part) == Ok(class)
+				},
+		)
+
+	## Whether a rune can call some gear this.
+	is_gear_name : Str -> Bool
+	is_gear_name = |name| kinds.any(|kind| is_named(name, kind.class))
+
 	## Whether two kinds compete for the same slots. A bow needs both hands, but leaves room for
 	## a quiver.
 	compete : Str, Str -> Bool
@@ -142,6 +166,20 @@ needs_both_hands = |class|
 		Martial(BothHands) | Caster(BothHands) => True
 		_ => False
 	}
+
+## The classes that a rune's effect is for, going by the words of version 1.0 of the game.
+classes_named : Str -> List(Str)
+classes_named = |gear| kinds.map(|kind| kind.class).keep_if(|class| Kind.is_named(gear, class))
+
+expect classes_named("Wand Or Staff") == ["Staves", "Wands"]
+expect classes_named("Caster Weapon") == ["Staves", "Wands"]
+expect classes_named("Armour") == ["Body Armours", "Boots", "Gloves", "Helmets"]
+expect classes_named("Shields") == ["Bucklers", "Crest Shields", "Targes", "Tower Shields"]
+expect classes_named("Crossbow, Bow or Spear") == ["Bows", "Crossbows", "Spears"]
+expect classes_named("One Hand Mace, Two Hand Mace or Talisman") == ["One Hand Maces", "Talismans", "Two Hand Maces"]
+expect ["Sceptres", "Body Armours", "Foci", "Staves", "Quarterstaves"].all(|gear| classes_named(gear) == [gear])
+expect Kind.is_named("Weapon", "Bows") and Kind.is_named("Weapon", "Wands") and !(Kind.is_named("Weapon", "Sceptres"))
+expect ["Stack Size", "Requires", "Limited to", "Bonded"].all(|name| !(Kind.is_gear_name(name)))
 
 expect ["Wands", "Sceptres", "Rings"].map(Kind.is_held) == [True, True, False]
 expect Kind.compete("Staves", "Bucklers")

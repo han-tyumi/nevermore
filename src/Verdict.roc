@@ -145,7 +145,7 @@ Verdict := {
 				{ pattern, value } = Item.stat_of(stat)
 
 				# A stat that's already there can be from a rune.
-				fitting = keepers.keep_if(|item| goes_in(gear, item.class) and (item.socket == Empty or !(item.stats.any(|known| Item.is_same_stat(known.pattern, pattern)))))
+				fitting = keepers.keep_if(|item| Kind.is_named(gear, item.class) and (item.socket == Empty or !(item.stats.any(|known| Item.is_same_stat(known.pattern, pattern)))))
 				for item in fitting {
 					worth = worth_of_adding({ pattern, value }, item, profile)
 					if worth > $best.worth {
@@ -263,7 +263,7 @@ currency_advice : Item, Verdict.Profile -> { action : Str, reason : Str }
 currency_advice = |item, profile| {
 	count = "You have ${item.stack_size.to_str()}."
 	is_wanted = |pattern| weight_of(pattern, profile) > 0 or (profile.energy_shield_weight > 0 and increases_energy_shield(pattern))
-	useful = item.rune_effects.keep_if(|effect| fits_gear(effect.gear, profile) and is_wanted(Item.stat_of(effect.stat).pattern))
+	useful = item.rune_effects.keep_if(|effect| profile.slots.any(|slot| Kind.is_named(effect.gear, slot.class)) and is_wanted(Item.stat_of(effect.stat).pattern))
 	if contains_name(item.name, "Uncut Support Gem") {
 		{ action: "Use", reason: "Make a support gem from your build." }
 	} else if item.class == "Uncut Gems" {
@@ -274,34 +274,12 @@ currency_advice = |item, profile| {
 		use = currency_uses.find_first(|known| known.name == item.name).map_ok(|known| known.use).ok_or("")
 		{ action: "Keep", reason: "${count} ${use}".trim() }
 	} else if useful.is_empty() {
-		{ action: "Stash", reason: "It doesn't help this build." }
+		{ action: "Stash", reason: "It has no stats this build wants." }
 	} else {
 		effects = useful.map(|effect| "${effect.gear}: ${effect.stat}.") |> Str.join_with(" ")
 		{ action: "Keep", reason: "${effects} It can't be taken back out, so use it on gear you'll keep." }
 	}
 }
-
-fits_gear : Str, Verdict.Profile -> Bool
-fits_gear = |gear, profile| {
-	uses = |is_kind| profile.slots.any(|slot| is_kind(slot.class))
-	match gear.with_ascii_lowercased() {
-		"martial weapon" => uses(Kind.is_martial)
-		"wand or staff" => uses(Kind.is_caster)
-		_ => True
-	}
-}
-
-## Whether an effect for some kind of gear, as a rune names it, is for this class. Shields, foci and
-## bucklers are left out, because it isn't known whether they count as armour.
-goes_in : Str, Str -> Bool
-goes_in = |gear, class|
-	match gear.with_ascii_lowercased() {
-		"martial weapon" => Kind.is_martial(class)
-		"wand or staff" => Kind.is_caster(class)
-		"armour" => Kind.is_armour(class)
-		"all equipment" => True
-		_ => False
-	}
 
 currency_uses : List({ name : Str, use : Str })
 currency_uses = [
@@ -523,6 +501,9 @@ expect {
 	reason = |energy_shield_weight| Item.parse(iron_rune).map_ok(|item| Verdict.decide(item, 0, { ..test_profile, energy_shield_weight }, test_player).reason.split_on(". It can't").first())
 	[0.5, 0].map(reason) == [Ok(Ok("Wand or Staff: 25% Increased Spell Damage. Armour: 14% Increased Armour, Evasion and Energy Shield")), Ok(Ok("Wand or Staff: 25% Increased Spell Damage"))]
 }
+
+# A rune can be for one kind of armour, or for something that this build doesn't use.
+expect ["Gloves", "Body Armours", "Weapon", "Shields"].map(|gear| verdict_for("Item Class: Stackable Currency\nRarity: Currency\nRune of Testing\n--------\n${gear}: +10% to Fire Resistance").action) == ["Keep", "Stash", "Keep", "Stash"]
 
 # What it adds goes by the energy shield from before any increases: 10.5 to the plain gloves, and half
 # of 10.15 to the others. The other rune adds 10.

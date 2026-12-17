@@ -1,3 +1,5 @@
+import Kind
+
 ## An item, read from the text the game puts on the clipboard.
 Item := {
 	## What it was read from.
@@ -112,7 +114,7 @@ Item := {
 			modifiers: own_modifiers.drop_if(is_locked).map(Item.without_ranges),
 			modifier_lines: own_modifiers.len(),
 			is_fractured: own_modifiers.any(is_locked),
-			rune_effects: if (name.ends_with(" Rune")) sections.join_map(rune_effects) else [],
+			rune_effects: if (rarity == "Currency" and name.contains("Rune")) sections.join_map(rune_effects) else [],
 		})
 	}
 }
@@ -148,7 +150,7 @@ rune_effects = |lines|
 		[],
 		|effects, line|
 			match line.split_first(": ") {
-				Ok({ before, after }) if rune_gear.any(|gear| gear.caseless_ascii_equals(before)) => effects.append({ gear: before, stat: after })
+				Ok({ before, after }) if Kind.is_gear_name(before) => effects.append({ gear: before, stat: after })
 				_ =>
 					match effects.last() {
 						Ok(effect) => effects.drop_last(1).append({ ..effect, stat: "${effect.stat} ${line}" })
@@ -156,9 +158,6 @@ rune_effects = |lines|
 					}
 			},
 	)
-
-rune_gear : List(Str)
-rune_gear = ["All Equipment", "Armour", "Martial Weapon", "Wand or Staff"]
 
 split_sections : Str -> List(List(Str))
 split_sections = |text|
@@ -309,6 +308,8 @@ expect Item.parse("${wand}\n+10% to Fire Resistance (rune)").map_ok(|item| item.
 expect ["", "\nSockets: S"].map(|sockets| Item.parse("Item Class: Boots\nRarity: Normal\nRough Greaves\n--------\nArmour: 22${sockets}").map_ok(|item| item.socket)) == [Ok(NoSocket), Ok(Unsure)]
 expect Item.parse("hello").is_err()
 expect rune_effects(["Stack Size: 2/10", "Wand Or Staff: Gain 12% of Damage As Extra Lightning", "Damage", "All Equipment: +6 to Strength"]) == [{ gear: "Wand Or Staff", stat: "Gain 12% of Damage As Extra Lightning Damage" }, { gear: "All Equipment", stat: "+6 to Strength" }]
+expect Item.parse("Item Class: Stackable Currency\nRarity: Currency\nRune of Vitality\n--------\nStack Size: 1/10\nRequires: Level 15\nWeapon: +80 to maximum Life\nShields: Recover 15 Life when you Block").map_ok(|item| item.rune_effects) == Ok([{ gear: "Weapon", stat: "+80 to maximum Life" }, { gear: "Shields", stat: "Recover 15 Life when you Block" }])
+expect Item.parse("Item Class: Body Armours\nRarity: Normal\nRuneforged Rusted Cuirass\n--------\nArmour: 45").map_ok(|item| item.rune_effects) == Ok([])
 expect to_stat("35(25-40)% increased Spell Damage") == { pattern: "#% increased Spell Damage", value: 35 }
 expect to_stat("Adds 2 to 6 Physical Damage") == { pattern: "Adds # to # Physical Damage", value: 4 }
 expect to_stat("+12.5% to Fire Resistance (implicit)") == { pattern: "+#% to Fire Resistance", value: 12.5 }
