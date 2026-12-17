@@ -236,13 +236,12 @@ fn watchDouble() void {
     _ = win32.SetThreadPriority(win32.GetCurrentThread(), win32.THREAD_PRIORITY_HIGHEST);
     const ticker: keys.Ticker = keys.Ticker.start() catch return;
     defer ticker.stop();
+    const clock: keys.Clock = .start();
     while (!stops_watching.load(.acquire) and !double.has_second.load(.acquire)) {
+        const asked_at = clock.now();
+        if (double.isTooLate(asked_at)) return;
         const is_down = keys.isDown(double.shortcut.key);
-
-        // Asking for the time afterwards can only make the key seem to be up for less long.
-        const now = win32.GetTickCount64();
-        if (double.isTooLate(now)) return;
-        double.check(now, is_down);
+        double.check(is_down, asked_at, clock.now());
         ticker.wait();
     }
 }

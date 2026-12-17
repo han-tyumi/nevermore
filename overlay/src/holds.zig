@@ -1,8 +1,9 @@
 //! Tells a new press of a shortcut from one that's still held, and the second press of a double one
 //! from both.
 //!
-//! Some controllers send a held button as a string of presses, about 48 or 295 milliseconds down,
-//! depending on their settings, and 13 to 32 up, for as long as it's held.
+//! Some controllers send a held button as a string of presses for as long as it's held. Depending on
+//! their settings, each is down for about 48 milliseconds with 13 to 23 in between, or for about 295
+//! with 15 to 32.
 const std = @import("std");
 
 pub const Shortcut = struct { modifiers: u32, key: u32 };
@@ -10,9 +11,14 @@ pub const Shortcut = struct { modifiers: u32, key: u32 };
 /// A key has to be seen up for this long to have been let go.
 const longest_gap_milliseconds = 100;
 
-/// For a double press, the key has to be up for this long in between. That's more than twice as long as
-/// the gaps in a hold, and shorter than the time between two quick presses.
-const shortest_break_milliseconds = 70;
+/// For a double press, the key has to be up for this long in between. After a short press, that only has
+/// to be longer than the gaps in a hold, because two quick clicks can be just 31 milliseconds apart.
+const shortest_break_milliseconds = struct {
+    const after_short_press = 27;
+    const after_long_press = 70;
+};
+
+const longest_short_press_milliseconds = 100;
 
 /// The second press of a double one starts this soon after the first. The third part of a hold doesn't.
 const longest_double_milliseconds = 600;
@@ -40,6 +46,7 @@ pub const DoublePress = struct {
     shortcut: Shortcut,
     pressed_at: u64,
     checked_at: u64,
+    down_since: u64,
     up_since: ?u64 = null,
 
     /// When it was certain that the key was let go, or 0 until then.
@@ -47,21 +54,25 @@ pub const DoublePress = struct {
     has_second: std.atomic.Value(bool) = .init(false),
 
     pub fn of(shortcut: Shortcut, pressed_at: u64) DoublePress {
-        return .{ .shortcut = shortcut, .pressed_at = pressed_at, .checked_at = pressed_at };
+        return .{ .shortcut = shortcut, .pressed_at = pressed_at, .checked_at = pressed_at, .down_since = pressed_at };
     }
 
-    /// Takes in whether the key was down just before now.
-    pub fn check(double: *DoublePress, now: u64, is_down: bool) void {
-        defer double.checked_at = now;
+    /// Takes in whether the key was down at some moment between the two times. The key counts as up for
+    /// no longer than it must have been, so a wait between asking and the answer can't make a break.
+    pub fn check(double: *DoublePress, is_down: bool, asked_at: u64, answered_at: u64) void {
+        defer double.checked_at = answered_at;
         if (is_down) {
+            if (double.up_since != null) double.down_since = asked_at;
             double.up_since = null;
-            if (double.isSecond(now)) double.has_second.store(true, .release);
+            if (double.isSecond(asked_at)) double.has_second.store(true, .release);
             return;
         }
-        if (now - double.checked_at > longest_unseen_milliseconds) double.up_since = null;
-        const up_since = double.up_since orelse now;
+        if (asked_at -| double.checked_at > longest_unseen_milliseconds) double.up_since = null;
+        const up_since = double.up_since orelse answered_at;
         double.up_since = up_since;
-        if (now - up_since >= shortest_break_milliseconds and double.let_go_at.load(.acquire) == 0) double.let_go_at.store(now, .release);
+        const was_short = up_since -| double.down_since <= longest_short_press_milliseconds;
+        const shortest_break: u64 = if (was_short) shortest_break_milliseconds.after_short_press else shortest_break_milliseconds.after_long_press;
+        if (asked_at -| up_since >= shortest_break and double.let_go_at.load(.acquire) == 0) double.let_go_at.store(asked_at, .release);
     }
 
     /// Whether a press at this time is the second one.
@@ -161,7 +172,7 @@ const Outcome = struct {
     fn pass(outcome: *Outcome, presses: []const Press, milliseconds: u64) void {
         for (0..milliseconds) |_| {
             outcome.now += 1;
-            if (outcome.double) |*double| double.check(outcome.now, isDown(presses, double.shortcut, outcome.now));
+            if (outcome.double) |*double| double.check(isDown(presses, double.shortcut, outcome.now), outcome.now, outcome.now);
         }
     }
 
@@ -173,22 +184,24 @@ const Outcome = struct {
     }
 };
 
-/// What a controller sends for a button held this long, with the gaps going from 15 to 32.
+/// What a controller sends for a button held this long.
 fn heldButton(comptime milliseconds: u64) []const Press {
-    return sentAs(295, milliseconds);
+    return sentAs(.{ .press = 295, .shortest_gap = 15, .longest_gap = 32 }, milliseconds);
 }
 
 /// The same from one that's set to send short presses.
 fn heldShortButton(comptime milliseconds: u64) []const Press {
-    return sentAs(48, milliseconds);
+    return sentAs(.{ .press = 48, .shortest_gap = 13, .longest_gap = 23 }, milliseconds);
 }
 
-fn sentAs(comptime press_milliseconds: u64, comptime milliseconds: u64) []const Press {
+const Timing = struct { press: u64, shortest_gap: u64, longest_gap: u64 };
+
+fn sentAs(comptime timing: Timing, comptime milliseconds: u64) []const Press {
     return comptime sent: {
         var presses: []const Press = &.{};
         var down: u64 = 0;
-        while (down < milliseconds) : (down += press_milliseconds + 15 + presses.len * 5 % 18) {
-            presses = presses ++ .{Press{ .down = down, .up = down + press_milliseconds }};
+        while (down < milliseconds) : (down += timing.press + timing.shortest_gap + presses.len * 5 % (timing.longest_gap + 1 - timing.shortest_gap)) {
+            presses = presses ++ .{Press{ .down = down, .up = down + timing.press }};
         }
         break :sent presses;
     };
@@ -288,6 +301,30 @@ test "two clicks that a controller sends as short presses are a double one" {
     try expectCards(&.{ .single, .double }, &(first ++ second), 100);
 }
 
+test "two quick clicks are a double one, however short the break a controller leaves between them" {
+    const click = [_]Press{ .{ .down = 0, .up = 48 }, .{ .down = 65, .up = 113 } };
+    for ([_]u64{ 31, 40, 43, 49, 58, 64, 80, 100 }) |pause| {
+        const again = click[1].up + pause;
+        var presses = click ++ click;
+        for (presses[2..], click) |*press, part| press.* = .{ .down = part.down + again, .up = part.up + again };
+        try expectCards(&.{.double}, &presses, 700);
+    }
+}
+
+test "a wait between asking for the key and the answer isn't a break" {
+    var double: DoublePress = .of(look, 0);
+    double.check(false, 48, 49);
+    double.check(false, 67, 80);
+    double.check(true, 82, 83);
+    try std.testing.expect(!double.has_second.raw);
+
+    double = .of(look, 0);
+    double.check(false, 48, 64);
+    double.check(false, 76, 77);
+    double.check(true, 79, 80);
+    try std.testing.expect(!double.has_second.raw);
+}
+
 test "two clicks that a controller stretches are a hold, unless there's a clear break between them" {
     const first: Press = .{ .down = 0, .up = 295 };
     try expectCards(&.{.single}, &.{ first, .{ .down = 327, .up = 622 } }, 700);
@@ -308,23 +345,23 @@ test "another shortcut isn't the second press" {
 
 test "a key that wasn't watched for a while may have been held" {
     var double: DoublePress = .of(look, 0);
-    double.check(300, false);
-    double.check(615, false);
-    double.check(625, true);
+    double.check(false, 300, 300);
+    double.check(false, 615, 615);
+    double.check(true, 625, 625);
     try std.testing.expect(!double.has_second.raw);
 
     double = .of(look, 0);
-    double.check(40, false);
-    double.check(300, false);
-    double.check(312, true);
+    double.check(false, 40, 40);
+    double.check(false, 300, 300);
+    double.check(true, 312, 312);
     try std.testing.expect(!double.has_second.raw);
 
     // A short press fits between these checks.
     double = .of(look, 0);
-    double.check(60, false);
-    double.check(72, false);
-    double.check(121, false);
-    double.check(133, false);
-    double.check(141, true);
+    double.check(false, 60, 60);
+    double.check(false, 72, 72);
+    double.check(false, 121, 121);
+    double.check(false, 133, 133);
+    double.check(true, 141, 141);
     try std.testing.expect(!double.has_second.raw);
 }

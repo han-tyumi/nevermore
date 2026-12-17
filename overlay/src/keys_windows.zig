@@ -30,6 +30,31 @@ pub const Ticker = struct {
     }
 };
 
+/// Goes on from the time Windows gives messages, which is in steps of up to 16 milliseconds, with steps
+/// of one.
+pub const Clock = struct {
+    started_at: u64,
+    count_at_start: i64,
+    counts_per_second: i64,
+
+    pub fn start() Clock {
+        var counts_per_second: win32.LARGE_INTEGER = undefined;
+        _ = win32.QueryPerformanceFrequency(&counts_per_second);
+        return .{ .started_at = win32.GetTickCount64(), .count_at_start = count(), .counts_per_second = counts_per_second.QuadPart };
+    }
+
+    pub fn now(clock: Clock) u64 {
+        const passed: u64 = @intCast(@divTrunc((count() - clock.count_at_start) * std.time.ms_per_s, clock.counts_per_second));
+        return clock.started_at + passed;
+    }
+
+    fn count() i64 {
+        var counted: win32.LARGE_INTEGER = undefined;
+        _ = win32.QueryPerformanceCounter(&counted);
+        return counted.QuadPart;
+    }
+};
+
 /// Waits until a key is down, or until it's up.
 pub fn waitFor(key: u32, is_down: bool) !void {
     const ticker: Ticker = try .start();
