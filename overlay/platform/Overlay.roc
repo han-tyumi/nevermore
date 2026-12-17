@@ -135,8 +135,8 @@ Overlay := [].{
 	copy_from! = |window_title| Host.copy_from!(window_title)
 
 	## Text found on screen. Positions are measured as if the window were 3200 pixels tall, and the
-	## colour is written as 0xRRGGBB.
-	ScreenLine : { text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32 }
+	## colour is written as 0xRRGGBB. Each of its words has a colour of its own too.
+	ScreenLine : { text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32, word_colors : List(U32) }
 
 	## Reads the text showing in the window with this title, without touching it. Once it has the
 	## picture, a small sign shows that the press was noticed, where the card will be.

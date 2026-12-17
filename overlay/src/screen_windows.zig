@@ -9,7 +9,20 @@ const Object = *anyopaque;
 const Box = extern struct { left: f32, top: f32, width: f32, height: f32 };
 
 pub const Area = struct { left: u32, top: u32, right: u32, bottom: u32 };
-pub const Line = struct { text: []u8, left: u32, top: u32, right: u32, bottom: u32, color: u32 };
+pub const Line = struct {
+    text: []u8,
+    left: u32,
+    top: u32,
+    right: u32,
+    bottom: u32,
+    color: u32,
+    word_colors: []u32,
+
+    fn free(line: Line, allocator: Allocator) void {
+        allocator.free(line.text);
+        allocator.free(line.word_colors);
+    }
+};
 
 /// Small text reads better enlarged, and a fixed height makes every screen size look alike.
 const read_height = 3200;
@@ -199,12 +212,12 @@ pub const Picture = struct {
     }
 
     /// The average of the brightest pixels, which are the insides of the letters.
-    fn textColor(picture: Picture, line: Line) u32 {
+    fn textColor(picture: Picture, area: Area) u32 {
         var brightest: u32 = 0;
-        for (line.top..line.bottom) |row| {
-            for (picture.rowOf(row, line.left, line.right)) |pixel| brightest = @max(brightest, brightness(pixel));
+        for (area.top..area.bottom) |row| {
+            for (picture.rowOf(row, area.left, area.right)) |pixel| brightest = @max(brightest, brightness(pixel));
         }
-        return picture.averageColor(.{ .left = line.left, .top = line.top, .right = line.right, .bottom = line.bottom }, brightest * 4 / 5);
+        return picture.averageColor(area, brightest * 4 / 5);
     }
 
     fn averageColor(picture: Picture, area: Area, dimmest: u32) u32 {
@@ -223,7 +236,7 @@ pub const Picture = struct {
 };
 
 pub fn freeLines(allocator: Allocator, lines: []Line) void {
-    for (lines) |line| allocator.free(line.text);
+    for (lines) |line| line.free(allocator);
     allocator.free(lines);
 }
 
@@ -309,32 +322,31 @@ fn recognize(allocator: Allocator, shades: []const u8, picture: Picture, area: A
 
     var lines: std.ArrayList(Line) = .empty;
     errdefer {
-        for (lines.items) |line| allocator.free(line.text);
+        for (lines.items) |line| line.free(allocator);
         lines.deinit(allocator);
     }
     for (0..try lengthOf(found)) |index| {
         const found_line = try itemOf(found, index);
         defer release(found_line);
-        var line = try outline(found_line, area);
-        line.color = picture.textColor(line);
+        var line = try outline(allocator, found_line, picture, area);
+        errdefer line.free(allocator);
         line.text = try textOf(allocator, found_line);
-        errdefer allocator.free(line.text);
         try lines.append(allocator, line);
     }
     return lines.toOwnedSlice(allocator);
 }
 
-/// The smallest box around all of a line's words, which are placed within the area that was read.
-fn outline(found_line: Object, area: Area) !Line {
+/// The smallest box around all of a line's words, and their colours.
+fn outline(allocator: Allocator, found_line: Object, picture: Picture, area: Area) !Line {
     const words = try child(found_line, slot.line_words);
     defer release(words);
-    const width: f32 = @floatFromInt(area.right - area.left);
-    const height: f32 = @floatFromInt(area.bottom - area.top);
-    var left = width;
-    var top = height;
+    const word_colors = try allocator.alloc(u32, try lengthOf(words));
+    errdefer allocator.free(word_colors);
+    var left: f32 = @floatFromInt(area.right - area.left);
+    var top: f32 = @floatFromInt(area.bottom - area.top);
     var right: f32 = 0;
     var bottom: f32 = 0;
-    for (0..try lengthOf(words)) |index| {
+    for (word_colors, 0..) |*word_color, index| {
         const word = try itemOf(words, index);
         defer release(word);
         var box: Box = undefined;
@@ -343,16 +355,29 @@ fn outline(found_line: Object, area: Area) !Line {
         top = @min(top, box.top);
         right = @max(right, box.left + box.width);
         bottom = @max(bottom, box.top + box.height);
+        word_color.* = picture.textColor(placed(box.left, box.top, box.left + box.width, box.top + box.height, area));
     }
-    right = @max(left, @min(right, width));
-    bottom = @max(top, @min(bottom, height));
+    const whole = placed(left, top, right, bottom, area);
     return .{
         .text = &.{},
-        .left = area.left + @as(u32, @trunc(@max(0, left))),
-        .top = area.top + @as(u32, @trunc(@max(0, top))),
-        .right = area.left + @as(u32, @trunc(right)),
-        .bottom = area.top + @as(u32, @trunc(bottom)),
-        .color = 0,
+        .left = whole.left,
+        .top = whole.top,
+        .right = whole.right,
+        .bottom = whole.bottom,
+        .color = picture.textColor(whole),
+        .word_colors = word_colors,
+    };
+}
+
+/// Where a box is in the picture, when it was found in part of it.
+fn placed(left: f32, top: f32, right: f32, bottom: f32, area: Area) Area {
+    const width: f32 = @floatFromInt(area.right - area.left);
+    const height: f32 = @floatFromInt(area.bottom - area.top);
+    return .{
+        .left = area.left + @as(u32, @trunc(std.math.clamp(left, 0, width))),
+        .top = area.top + @as(u32, @trunc(std.math.clamp(top, 0, height))),
+        .right = area.left + @as(u32, @trunc(std.math.clamp(@max(left, right), 0, width))),
+        .bottom = area.top + @as(u32, @trunc(std.math.clamp(@max(top, bottom), 0, height))),
     };
 }
 

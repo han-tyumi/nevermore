@@ -12,6 +12,22 @@ Tooltip := [].{
 
 	Problem : [NoTooltip, ShowsRanges, Unclear]
 
+	## Marks what the character lacks in a line such as "REQUIRES: 9 STRENGTH, 8 INT" the way copied text
+	## does. The game shows just those numbers in red.
+	mark_unmet : { text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32, word_colors : List(U32) } -> Line
+	mark_unmet = |{ text, left, top, right, bottom, color, word_colors }| {
+		texts = text.split_on(" ")
+		words = List.map2(texts, word_colors, |word, word_color| { word, color: word_color })
+		marked = words.map_with_index(
+			|{ word, color: word_color }, index|
+				match words.get(index + 1) {
+					Ok(next) if is_number(word) and is_attribute(next.word) and is_unmet_red(word_color) and !(is_unmet_red(next.color)) => "${word} (UNMET)"
+					_ => word
+				},
+		)
+		{ text: if (texts.len() == word_colors.len()) Str.join_with(marked, " ") else text, left, top, right, bottom, color }
+	}
+
 	## Finds the item being pointed at, and the worn one, which can be the same. Comparing shows
 	## the worn item next to the one being pointed at.
 	read : List(Line) -> { pointed_at : Try(Str, Problem), worn : Try(Str, Problem) }
@@ -329,6 +345,14 @@ is_worth = |row, inside| {
 	row.text.ends_with("S FOR:") or (is_number(row.text) and next.map_ok(|lower| is_button_hint(lower.text)).ok_or(False))
 }
 
+is_attribute : Str -> Bool
+is_attribute = |word| ["STR", "DEX", "INT", "STRENGTH", "DEXTERITY", "INTELLIGENCE"].contains(word.drop_suffix(",").with_ascii_uppercased())
+
+## Whether a word is surely in the red of a requirement that isn't met. Anything dimmed, or with
+## something else showing through, isn't.
+is_unmet_red : U32 -> Bool
+is_unmet_red = |color| color // 0x10000 > 200 and color // 0x100 % 0x100 < 30 and color % 0x100 < 30
+
 is_number : Str -> Bool
 is_number = |text| text.to_utf8().all(|byte| (byte >= '0' and byte <= '9') or byte == ',')
 
@@ -630,6 +654,41 @@ expect Tooltip.picked_orb(crafting.split_on("\n").keep_oks(test_line)) == Ok({ n
 expect Tooltip.picked_orb(regal.split_on("\n").keep_oks(test_line)) == Err(NotCrafting)
 expect read_test(robe_with_ranges) == Ok("Item Class: Body Armours\nRarity: Magic\nThorny Feathered Robe\n--------\nEnergy Shield: 35\nRequires: Level 5, 11 Int\n1(1-2) to 3(3-4) Physical Thorns Damage")
 expect read_test(wand_with_ranges) == Err(ShowsRanges)
+
+## The line of a requirement, with the colours of its words written like "228,0,0".
+requirement : Str, List(Str) -> Tooltip.Line
+requirement = |text, colors| {
+	color_of = |shown|
+		match shown.split_on(",").keep_oks(U32.from_str) {
+			[red, green, blue] => red * 0x10000 + green * 0x100 + blue
+			_ => 0
+		}
+	Tooltip.mark_unmet({ text, left: 487, top: 1734, right: 1238, bottom: 1783, color: 0xdfc6bc, word_colors: colors.map(color_of) })
+}
+
+grey = "163,163,163"
+
+white = "220,217,207"
+
+# These are the colours the game showed, with one requirement lacking, then both, and then none.
+expect [
+	requirement("REQUIRES: LEVEL 5, 9 STR, 8 INT", [grey, "224,222,211", "218,215,205", "228,0,0", white, "220,218,207", "223,220,210"]),
+	requirement("REQUIRES: 9 STRENGTH, 8 DEX", ["163,164,164", "228,0,0", "222,220,209", "229,0,0", "222,219,209"]),
+	requirement("REQUIRES: LEVEL 5, 11 INT", [grey, "224,221,211", "218,215,205", "220,218,207", "223,221,210"]),
+].map(|line| line.text) == ["REQUIRES: LEVEL 5, 9 (UNMET) STR, 8 INT", "REQUIRES: 9 (UNMET) STRENGTH, 8 (UNMET) DEX", "REQUIRES: LEVEL 5, 11 INT"]
+
+# These are the colours of a refusal, of a unique item's name and of red mixed with white, and the red
+# dimmed as much as a skill that can't be picked. With any of them, or all of it red, it isn't clear.
+expect ["210,91,91", "237,104,21", "224,136,129", "87,0,0"].all(|color| requirement("REQUIRES: 9 STR", [grey, color, white]).text == "REQUIRES: 9 STR")
+expect requirement("REQUIRES: 9 STR", List.repeat("228,0,0", 3)).text == "REQUIRES: 9 STR"
+
+# Other red text isn't about an attribute, and one colour too few says nothing.
+expect requirement("STR (2/1), DEX", [white, "229,0,0", white]).text == "STR (2/1), DEX"
+expect requirement("9 CHARGES", ["228,0,0", white]).text == "9 CHARGES"
+expect requirement("REQUIRES: 9 STR", [grey, "228,0,0"]).text == "REQUIRES: 9 STR"
+
+# It's read the way copied text is written.
+expect read_test(robe_with_ranges.replace_first("LEVEL 5, 11 INT", "LEVEL 5, 11 (UNMET) INT")).map_ok(|text| text.contains("\nRequires: Level 5, 11 (unmet) Int\n")) == Ok(True)
 expect read_test(crown) == Err(Unclear)
 expect Tooltip.unclear_areas(crown.split_on("\n").keep_oks(test_line)) == [armour_area]
 expect Tooltip.read(reread_crown).pointed_at == Ok("Item Class: Helmets\nRarity: Magic\nBlessed Iron Crown of the Newt\n--------\nArmour: 41\nEnergy Shield: 19")

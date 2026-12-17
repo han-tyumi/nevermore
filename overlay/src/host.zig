@@ -106,6 +106,7 @@ fn handOverLines(lines: []screen.Line) abi.RocList(abi.HostRead_screenOkLines) {
     const elements = roc_lines.elements_ptr orelse return roc_lines;
     for (elements[0..lines.len], lines) |*element, line| {
         element.* = .{
+            .word_colors = .fromSlice(line.word_colors, &roc_host),
             .text = abi.RocStr.fromSlice(line.text, &roc_host),
             .left = line.left,
             .top = line.top,

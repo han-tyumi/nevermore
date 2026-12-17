@@ -549,7 +549,7 @@ look_closer! : { width : U32, lines : List(Overlay.ScreenLine) }, Memory => Sigh
 look_closer! = |read, memory| {
 	width = read.width
 	panel_side = Panel.side(width)
-	lines = clear_up!(read.lines)
+	lines = clear_up!(read.lines.map(Tooltip.mark_unmet))
 	if Gear.is_shown(lines, panel_side) {
 		var $slots = []
 		for { slot, area, .. } in Gear.visible_slots(panel_side, Tooltip.covered_areas(lines)) {
@@ -577,11 +577,11 @@ look_closer! = |read, memory| {
 }
 
 ## Reads the parts of a tooltip with missing text again.
-clear_up! : List(Overlay.ScreenLine) => List(Overlay.ScreenLine)
+clear_up! : List(Tooltip.Line) => List(Tooltip.Line)
 clear_up! = |lines| {
 	var $lines = lines
 	for area in Tooltip.unclear_areas(lines) {
-		$lines = Tooltip.replace_area($lines, area, Overlay.read_area!(area))
+		$lines = Tooltip.replace_area($lines, area, Overlay.read_area!(area).map(Tooltip.mark_unmet))
 	}
 	$lines
 }
