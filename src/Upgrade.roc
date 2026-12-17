@@ -14,7 +14,7 @@ Upgrade := [].{
 	## many are upgrades as those can serve.
 	judge : Known, Verdict.Profile -> List(Verdict)
 	judge = |known, profile| {
-		judged = known.found.map(|item| { item, verdict: judge_alone(item, known, profile) })
+		judged = judge_each(known, profile)
 		chosen = choose(known, judged, profile)
 		judged.map_with_index(
 			|{ item, verdict }, place|
@@ -33,6 +33,27 @@ Upgrade := [].{
 	## The orb to use next on an item that's worn, or is about to be.
 	improve : Item, Verdict.Profile, Verdict.Orbs -> Verdict.OrbTip
 	improve = |item, profile, orbs| tip_for(next_orb(item, profile, orbs), orbs)
+
+	## Whether an item for sale is worth its price as it is, or to use an orb on. That can go wrong, so
+	## one more good stat has to be enough, for less than a quarter of the gold.
+	buy : Item, { price : Try(U64, [Unclear]), gold : Try(U64, [Unclear]) }, Known, Verdict.Profile -> Verdict
+	buy = |item, { price, gold }, known, profile| {
+		{ worn, found, level, can_salvage, orbs } = known
+		{ missing_gold, is_cheap } = match (price, gold) {
+			(Ok(cost), Ok(owned)) => { missing_gold: cost.minus_saturated(owned), is_cheap: cost * 4 < owned }
+			_ => { missing_gold: 0, is_cheap: False }
+		}
+		as_it_is = Verdict.buy(item, Worn.score_to_beat(worn, item, profile), profile, { player: { level, can_salvage }, missing_gold })
+		with_others = { ..known, found: found.append(item) }
+		upgrade = choose(with_others, judge_each(with_others, profile), profile).find_first(|{ place, missing_stats, .. }| place == found.len() and missing_stats == 1)
+		match upgrade {
+			Ok({ orb, .. }) if is_cheap => {
+				level_to_check = if (level == Verdict.unknown_level and item.level_needed > 0) " if you're level ${item.level_needed.to_str()}" else ""
+				{ ..as_it_is, action: "Buy to upgrade", reason: "One more good stat would beat yours${level_to_check}.", orb_tip: tip_for(orb, orbs) }
+			}
+			_ => as_it_is
+		}
+	}
 
 	## Whether to use an orb on an item in the crafting menu.
 	craft : Str, Item, Known, Verdict.Profile -> { action : Str, reason : Str }
@@ -67,6 +88,10 @@ Upgrade := [].{
 			}
 		}
 }
+
+## What to do with each item that was found, without any orbs.
+judge_each : Upgrade.Known, Verdict.Profile -> List({ item : Item, verdict : Verdict })
+judge_each = |known, profile| known.found.map(|item| { item, verdict: judge_alone(item, known, profile) })
 
 judge_alone : Item, Upgrade.Known, Verdict.Profile -> Verdict
 judge_alone = |item, { worn, level, can_salvage, .. }, profile| Verdict.decide(item, Worn.score_to_beat(worn, item, profile), profile, { level, can_salvage })
@@ -275,6 +300,25 @@ expect {
 	actions([find], with_ring) == ["Disenchant"] and actions([find, better_belt], well_dressed) == ["Disenchant", "Wear"] and actions([blue("Belts", life(14)), better_belt], { ..well_dressed, orbs: ten_each }) == ["Disenchant", "Wear"]
 }
 expect advice(blue("Belts", life(15)), well_dressed) == ("Wear", "Orb of Augmentation")
+
+## What the card says about some gloves for sale, with 100 gold.
+for_sale : Item, { price : U64, about : Upgrade.Known } -> { action : Str, reason : Str, orb : Str }
+for_sale = |item, { price, about }| {
+	{ action, reason, orb_tip, .. } = Upgrade.buy(item, { price: Ok(price), gold: Ok(100) }, about, test_profile)
+	{ action, reason, orb: orb_tip.orb }
+}
+
+no_better = { action: "Don't buy", reason: "It's no better than what you're wearing.", orb: "" }
+
+# Only a cheap item is worth the risk, when one stat is enough and the orb is there to be used.
+expect {
+	gloves = blue("Gloves", life(5))
+	near = wearing("Gloves", life(14))
+	[for_sale(gloves, { price: 24, about: near }), for_sale(gloves, { price: 25, about: near }), for_sale(gloves, { price: 24, about: { ..wearing("Gloves", life(24)), orbs: ten_each } }), for_sale(gloves, { price: 24, about: { ..near, orbs: Verdict.no_orbs } }), for_sale(gloves, { price: 24, about: { ..near, found: [blue("Gloves", life(6))] } })] == [{ action: "Buy to upgrade", reason: "One more good stat would beat yours.", orb: "Orb of Augmentation" }, no_better, no_better, no_better, no_better]
+}
+expect for_sale(blue("Gloves", "Requires: Level 8\n+5 to maximum Life"), { price: 1, about: { ..wearing("Gloves", life(14)), level: Verdict.unknown_level } }).reason == "One more good stat would beat yours if you're level 8."
+expect for_sale(blue("Gloves", life(15)), { price: 100, about: wearing("Gloves", life(14)) }).action == "Buy"
+expect Upgrade.buy(blue("Gloves", life(5)), { price: Err(Unclear), gold: Ok(100) }, wearing("Gloves", life(14)), test_profile).action == "Don't buy"
 
 suggested_for : Str -> Str
 suggested_for = |text| Upgrade.improve(test_item(text), test_profile, { ..one_each, exalted: 2 }).orb

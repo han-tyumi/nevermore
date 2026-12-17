@@ -346,12 +346,12 @@ verdict_card : Item, Verdict, { look : Look.Choices, purpose : Str } -> Overlay.
 verdict_card = |item, verdict, { look, purpose }| Cards.verdict(item, verdict, { look, is_for_window: verdict.action == purpose })
 
 sale_card : Judge.Memory, Item, { price : [NotForSale, Unclear, Gold(U64)], gold : Str, profile : Verdict.Profile, look : Look.Choices } -> Overlay.Card
-sale_card = |{ level, worn, can_salvage, .. }, item, { price, gold, profile, look }| {
-	missing_gold = match (price, U64.from_str(gold)) {
-		(Gold(needed), Ok(owned)) => needed.minus_saturated(owned)
-		_ => 0
+sale_card = |memory, item, { price, gold, profile, look }| {
+	cost = match price {
+		Gold(amount) => Ok(amount)
+		_ => Err(Unclear)
 	}
-	advice = Verdict.buy(item, Worn.score_to_beat(worn, item, profile), profile, { player: { level, can_salvage }, missing_gold })
+	advice = Upgrade.buy(item, { price: cost, gold: U64.from_str(gold).map_err(|_| Unclear) }, known_to(memory, others_found(memory, item, profile)), profile)
 	Cards.verdict(item, advice, { look, is_for_window: False })
 }
 
@@ -751,6 +751,15 @@ expect {
 	screen = screen_from(linen_belt_text)
 	judged = Judge.screen(after_wand, { ..screen, lines: screen.lines.concat(sale_lines([])) }, { profile: test_profile, trip: "", look: Look.defaults })
 	texts(judged).take_first(3) == ["Don't buy yet", "Linen Belt", "It's better, but you need 1477 more gold."] and judged.memory.bag.checked == [] and judged.memory.worn == after_wand.worn
+}
+
+# With an orb for it, a cheap one is worth buying even if it's worse than the one that's worn. The orb
+# isn't outlined, because it's only for later.
+expect {
+	screen = screen_from(linen_belt_text)
+	lines = screen.lines.map(|line| if (line.text == "523") { ..line, text: "8,001" } else line).concat(sale_lines([]))
+	judged = Judge.screen({ ..after_orb, worn: [copied_belt].keep_oks(Item.parse) }, { ..screen, lines }, { profile: test_profile, trip: "", look: Look.defaults })
+	texts(judged).take_first(3) == ["Buy to upgrade", "Linen Belt", "One more good stat would beat yours."] and !(judged.card.outlines.any(|outline| outline.color == 0x78b4ff))
 }
 
 # Orbs for sale aren't owned.

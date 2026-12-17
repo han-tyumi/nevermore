@@ -61,6 +61,9 @@ adds is up to chance, so look at the item again afterwards.
 A good stat is taken to be worth what one usually is on the gear you're wearing, so this works better
 once you've pointed at all of it, and with a build that gives many stats a weight.
 
+An item for sale says "Buy to upgrade" if one more good stat is enough, you own the orb, and it costs less
+than a quarter of your gold.
+
 When an item's card says to use an orb, only the orb's stack is outlined, so it stands out. The card
 about what to do next outlines the gear to use it on too. That works for checked stacks in your bag,
 and for transmutation, augmentation, regal and exalted orbs in the stash's currency tab.
