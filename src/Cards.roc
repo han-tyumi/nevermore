@@ -294,7 +294,7 @@ Cards := [].{
 		is_said = |{ text, color, .. }| shown.lines.concat(written).any(|line| line.color == color and line.text.with_ascii_lowercased().contains(text.with_ascii_lowercased()))
 		outlined = |word| shown.row.find_first(|line| line.text == word).map_ok(|line| { line, count: shown.row.count_if(|other| other.text == word) })
 		key = key_words.keep_oks(outlined).drop_if(|{ line, .. }| is_said(line)).map(|{ line, count }| { ..line, text: "${count.to_str()} to ${line.text.with_ascii_lowercased()}" })
-		{ ..shown, row: if (look.color_key) written.concat(key) else written }
+		{ ..shown, row: if (look.color_key) written.concat(key).sort_by(place_in_key) else written }
 	}
 }
 
@@ -307,7 +307,16 @@ skills_in_short = |{ pack, boss }| {
 
 ## The words for what the outlines' colours mean, in the order they're said.
 key_words : List(Str)
-key_words = ["Wear", "Keep", "Identify", "Use", "Upgrade", "Stash", "Salvage", "Disenchant", "Sell", "Point at"]
+key_words = ["Wear", "Keep", "Identify", "Use", "Upgrade", "Sell", "Disenchant", "Salvage", "Stash", "Point at"]
+
+## Where a count such as "2 to sell" goes in the row, so every card has them in the same order.
+place_in_key : Overlay.Line -> U64
+place_in_key = |line|
+	key_words
+		.map_with_index(|word, place| { word, place })
+		.find_first(|{ word, .. }| line.text.ends_with(" to ${word.with_ascii_lowercased()}"))
+		.map_ok(|{ place, .. }| place)
+		.ok_or(key_words.len())
 
 key_word : Str -> Str
 key_word = |action| if (action == "Quest item") "Keep" else action
@@ -574,10 +583,17 @@ expect {
 	key = |shown, look| Cards.with_key(Cards.mark_checked(shown, marks, { look: look }) |> Cards.mark_not_for_build([area]), look).row.map(|line| (line.text, line.color))
 	sell = Cards.advise("Linen Belt", { action: "Sell", reason: "It's no better than what you're wearing." })
 	[key(Cards.nothing, Look.defaults), key(sell, Look.defaults), key(Cards.nothing, { ..Look.defaults, color_key: False })] == [
-		[("1 to wear", 0xcd5aff), ("1 to keep", 0xcd5aff), ("1 to stash", 0xff3344), ("2 to sell", 0x808080), ("1 to point at", 0xffffff)],
+		[("1 to wear", 0xcd5aff), ("1 to keep", 0xcd5aff), ("2 to sell", 0x808080), ("1 to stash", 0xff3344), ("1 to point at", 0xffffff)],
 		[("1 to wear", 0xcd5aff), ("1 to keep", 0xcd5aff), ("1 to stash", 0xff3344), ("1 to point at", 0xffffff)],
 		[],
 	]
+}
+
+# The counts a card came with and the ones for its other outlines are in one order.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	status = Cards.status({ steps: [], to_do: [{ action: "Sell", count: 2 }, { action: "Stash", count: 1 }], not_for_build: 0, seen_now: Part, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look: Look.defaults })
+	Cards.with_key(Cards.mark_checked(status, [{ area, action: "Quest item" }], { look: Look.defaults }), Look.defaults).row.map(|line| line.text) == ["1 to keep", "2 to sell", "1 to stash"]
 }
 
 # Every two colours of outlines look different, also with each of the common kinds of colour
