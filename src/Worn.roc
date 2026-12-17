@@ -25,6 +25,10 @@ Worn := [].{
 		worn.map(|other| if (is_same_item(other, item, profile) and tells_more(other)) item else other)
 	}
 
+	## What to call a worn item in a sentence. Two rings can be worn, so a ring goes by its name.
+	your : Item -> Str
+	your = |item| if (Kind.slots_for(item.class).len() == 1) "your ${Kind.called(item.class)}" else item.name
+
 	## Rings have two slots, so a new one replaces the weaker.
 	replaced_by : List(Item), Item, Verdict.Profile -> List(Item)
 	replaced_by = |worn, item, profile| {

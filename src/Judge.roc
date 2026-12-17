@@ -57,7 +57,7 @@ Judge := [].{
 				card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
 					Ok(advice) => forgemark_card(item, advice)
 					Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: puts_on and Kind.is_gear(item.class) })
-					Err(NotAMaterial) => verdict_card(item, Advice.on_item(item, memory, profile), { look, purpose: "" })
+					Err(NotAMaterial) => verdict_card(item, Advice.on_item(item, memory, { unsure_of: [], profile }), { look, purpose: "" })
 				}
 				{ memory, card }
 			}
@@ -159,7 +159,7 @@ verdict_on : Item, Known -> Verdict
 verdict_on = |item, { seen, looked, bag, profile, .. }|
 	match bag.find_first(|entry| entry.item == item and Ok(entry.place) == seen.place_in_bag) {
 		Ok({ verdict, .. }) => verdict
-		Err(_) => Advice.on_item(item, looked.memory, profile)
+		Err(_) => Advice.on_item(item, looked.memory, { unsure_of: looked.unsure_of, profile })
 	}
 
 ## The card for the window that's open, which is only about what it's for.

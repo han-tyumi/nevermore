@@ -71,15 +71,24 @@ Upgrade := [].{
 		}
 	}
 
+	## The gear to add a socket to with an Artificer's Orb, with the best first. A weapon gets the most
+	## out of a rune.
+	without_socket : Known, Verdict.Profile -> List(Item)
+	without_socket = |known, profile| {
+		gear = gear_to_keep(known, next_worn(known, judge_each(known, profile), profile), profile)
+			.map(|{ item, .. }| item)
+			.keep_if(|item| item.socket == NoSocket and !(item.is_corrupted) and Verdict.is_keeper(item, profile))
+		weapons = gear.keep_if(|item| Kind.is_martial(item.class) or Kind.is_caster(item.class))
+		weapons.concat(gear.keep_if(|item| Kind.is_armour(item.class)))
+	}
+
 	## Whether to use an orb on an item in the crafting menu.
 	craft : Str, Item, Known, Verdict.Profile -> { action : Str, reason : Str }
 	craft = |orb, item, known, profile|
 		if !(Verdict.suits(item, profile)) {
 			{ action: "Save it", reason: "This build doesn't use the item." }
-		} else if orb == "Artificer's Orb" and Verdict.is_keeper(item, profile) {
-			{ action: "Use it", reason: "It adds a socket for a rune." }
 		} else if orb == "Artificer's Orb" {
-			{ action: "Save it", reason: "Use it on an item with two good stats." }
+			add_socket(item, known, profile)
 		} else if !(Verdict.orb_names.contains(orb)) {
 			{ action: "Your call", reason: "I don't know this one yet." }
 		} else {
@@ -103,6 +112,27 @@ Upgrade := [].{
 				_ => { action: "Save it", reason: why_not(target, about, { all_uses, orb }, profile) }
 			}
 		}
+}
+
+## Whether to use an Artificer's Orb on an item. How many there are is only known from a stack in the
+## bag, so otherwise it counts as the only one.
+add_socket : Item, Upgrade.Known, Verdict.Profile -> { action : Str, reason : Str }
+add_socket = |item, known, profile| {
+	is_same = |other| Worn.holds([other], item, profile)
+	about = if (known.worn.any(is_same)) known else { ..known, found: known.found.append(item) }
+	waiting = Upgrade.without_socket(about, profile)
+	count = U64.max(1, known.found.keep_if(|other| other.name == "Artificer's Orb").map(|stack| stack.stack_size).sum())
+	is_kept = gear_to_keep(about, next_worn(about, judge_each(about, profile), profile), profile).any(|gear| is_same(gear.item))
+	if !(Verdict.is_keeper(item, profile)) {
+		{ action: "Save it", reason: "Use it on an item with two good stats." }
+	} else if !(is_kept) {
+		{ action: "Save it", reason: if (known.worn.any(is_same)) "There's a better one in your bag." else judge_alone(item, known, profile).reason }
+	} else {
+		match waiting.first() {
+			Ok(first) if waiting.find_first_index(is_same).ok_or(waiting.len()) >= count => { action: "Save it", reason: "${needs({ item: first, is_worn: known.worn.contains(first) })} it more." }
+			_ => { action: "Use it", reason: "It adds a socket for a rune." }
+		}
+	}
 }
 
 ## Why an orb that suits an item goes to something else.
@@ -490,4 +520,36 @@ expect {
 	gloves = blue("Gloves", life(5))
 	saved_for = |other, augmentation| crafting("Orb of Augmentation", gloves, { ..known, worn: [gloves, other], orbs: { ..Verdict.no_orbs, augmentation } }).reason
 	[saved_for(blue("Boots", life(9)), 1), saved_for(blue("Belts", life(9)), 1), saved_for(blue("Rings", life(9)), 1), saved_for(blue("Belts", life(9)), 2)] == ["Your boots need it more.", "Your belt needs it more.", "Thing of Skill needs it more.", "It adds a second stat."]
+}
+
+## Gear with two good stats, with or without a socket.
+keeper : Str, { life : U64, others : Str } -> Item
+keeper = |class, stats| blue(class, "${stats.others}+${stats.life.to_str()} to maximum Life\n+1 to maximum Mana")
+
+# An Artificer's Orb goes on a weapon first, then on the armour that's worth the most. Anything else
+# can't have a socket, and one is enough.
+expect {
+	wand = keeper("Wands", { life: 3, others: "" })
+	gloves = keeper("Gloves", { life: 5, others: "" })
+	boots = keeper("Boots", { life: 9, others: "" })
+	about = { ..known, worn: [gloves, keeper("Rings", { life: 30, others: "" }), boots, wand] }
+	open_gloves = keeper("Gloves", { life: 5, others: "Sockets: S\n--------\n" })
+	Upgrade.without_socket(about, test_profile) == [wand, boots, gloves] and Upgrade.without_socket({ ..known, worn: [open_gloves, blue("Boots", life(5)), keeper("Wands", { life: 5, others: "Corrupted\n" })] }, test_profile) == []
+}
+
+# The menu goes by the same order, and by how many there are in the bag.
+expect {
+	gloves = keeper("Gloves", { life: 5, others: "" })
+	boots = keeper("Boots", { life: 9, others: "" })
+	stack = test_item("Stackable Currency\nRarity: Currency\nArtificer's Orb\n--------\nStack Size: 2/20")
+	about = { ..known, worn: [gloves, boots] }
+	better_gloves = keeper("Gloves", { life: 50, others: "" })
+	add_to = |item, found| crafting("Artificer's Orb", item, { ..about, found })
+	[add_to(boots, []), add_to(gloves, []), add_to(gloves, [stack]), add_to(gloves, [stack, better_gloves]), add_to(blue("Gloves", life(50)), [])] == [
+		{ action: "Use it", reason: "It adds a socket for a rune." },
+		{ action: "Save it", reason: "Your boots need it more." },
+		{ action: "Use it", reason: "It adds a socket for a rune." },
+		{ action: "Save it", reason: "There's a better one in your bag." },
+		{ action: "Save it", reason: "Use it on an item with two good stats." },
+	]
 }

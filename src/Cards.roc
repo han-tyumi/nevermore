@@ -6,6 +6,7 @@ import Look
 import Next
 import Settings
 import Verdict
+import Worn
 
 ## The wording and colours of the cards.
 Cards := [].{
@@ -210,7 +211,7 @@ step_line = |step, look|
 			which = if (is_in_sight) "the outlined ${short_orb(orb)}" else an_orb(orb)
 			count = if (is_in_sight) "" else " You last had ${last_count.to_str()}."
 			target = match item_place {
-				Worn => your(item)
+				Worn => Worn.your(item)
 				InSight => "the outlined ${item.name}"
 				InBag => "the ${item.name} in your bag"
 			}
@@ -222,7 +223,7 @@ step_line = |step, look|
 				InBag => "the ${rune.name} from your bag"
 				InStash => "a ${rune.name} from your stash"
 			}
-			put_in = if (item.socket == Empty) "Put ${which} in ${your(item)}" else "If the socket in ${your(item)} is empty, put ${which} in it"
+			put_in = if (item.socket == Empty) "Put ${which} in ${Worn.your(item)}" else "If the socket in ${Worn.your(item)} is empty, put ${which} in it"
 			tip("${put_in}: ${stat}. You can't take it back out.")
 		}
 		LevelUp({ level, area, level_to_reach }) => {
@@ -256,10 +257,6 @@ name_to_wear = |{ name, level_to_check }|
 		Ok(level) => "${name} if you're level ${level.to_str()}"
 		Err(LevelIsFine) => name
 	}
-
-## Two rings can be worn, so a ring goes by its name.
-your : Item -> Str
-your = |item| if (Kind.slots_for(item.class).len() == 1) "your ${Kind.called(item.class)}" else item.name
 
 joined : List(Str) -> Str
 joined = |names|

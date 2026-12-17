@@ -70,7 +70,8 @@ adds is up to chance, so look at the item again afterwards.
   many items say "Upgrade" as your orbs can serve.
 - Gear gets no orbs or runes when something better is in your bag, to wear now or within two levels.
 
-The cards, the next step and the crafting menu all go by that.
+The cards, the next step and the crafting menu all go by that. An Artificer's Orb adds a socket for a
+rune, so it goes to your weapon first, then to your armour in the same order.
 
 A good stat is taken to be worth what one usually is on the gear you're wearing, so this works better
 once you've pointed at all of it, and with a build that gives many stats a weight.
