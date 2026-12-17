@@ -55,8 +55,8 @@ Judge := [].{
 			Err(NotAnItem) => { memory: before, card: Cards.message("That isn't an item", "Point at an item first.") }
 			Ok(item) => {
 				memory = Memory.after_copy(before, item, { profile, puts_on })
-				card = match Forgemark.material(item) {
-					Ok(material) => forgemark_card(item, Forgemark.advise(material, { worn: memory.worn, level: memory.level }, profile))
+				card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
+					Ok(advice) => forgemark_card(item, advice)
 					Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: puts_on and Kind.is_gear(item.class) })
 					Err(NotAMaterial) => verdict_card(item, Advice.on_item(item, memory, profile), { look, purpose: "" })
 				}
@@ -752,6 +752,16 @@ expect {
 ## Wearing a yellow wand, which is what's in its slot on these screens.
 with_yellow_wand : Str -> Memory
 with_yellow_wand = |stats| { ..new_memory, worn: ["Item Class: Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n${stats}"].keep_oks(Item.parse), pictures: screen_from(forgemark_material_text).slots }
+
+# A copied material isn't for a wand with a better one in the bag, just like one that's looked at.
+expect {
+	material = "Item Class: Stackable Currency\nRarity: Currency\nCrimson Copper\n--------\nMaximum Item Level: 35\nApply an Upgrading Forgemark to a modifier of your choice\non a Weapon or Quiver, allowing you to upgrade the tier of\nthe modifier at the Reforging Bench"
+	worn = { ..with_yellow_wand("20% increased Mana Regeneration Rate"), level: 20 }
+	better_wand = Item.parse("Item Class: Wands\nRarity: Rare\nGale Song\nBone Wand\n--------\n30% increased Mana Regeneration Rate")
+	checked = [better_wand].keep_oks(|item| item).map(|item| { item, place: { column: 0, row: 0, columns: 1, rows: 3 }, picture: [], lookalikes: 1 })
+	names_wand = |memory| texts(Judge.copy(memory, material, { profile: test_profile, puts_on: False, look: Look.defaults })).any(|line| line.contains("Doom Song"))
+	[worn, { ..worn, bag: { ..worn.bag, checked } }].map(names_wand) == [True, False]
+}
 
 # The wand is outlined, and the material counts as checked from then on.
 expect {
