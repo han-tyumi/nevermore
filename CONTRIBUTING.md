@@ -15,7 +15,7 @@ mise run setup
 | `mise run check`  | Runs every check CI does: formatting, spelling, types and tests          |
 | `mise run format` | Formats everything                                                       |
 | `mise run build`  | Builds `nevermore.exe`. Quit the running one first                       |
-| `mise run replay` | Prints the card each screenshot you name gives                           |
+| `mise run replay` | Prints the card each screenshot or recording you name gives              |
 | `mise run glue`   | Regenerates the Zig bindings, after changing `overlay/platform/Host.roc` |
 
 `mise run setup` adds Git hooks that format what you commit, check its message, and run the checks
@@ -24,6 +24,10 @@ before a push.
 `mise run replay --save <folder> <screenshot>...` also saves what it read from each one, so a test can
 use a real screen without the picture, like the ones in `src/screens/`. Take out chat, character
 names and area names before you commit any of it.
+
+A recording, which the README explains, is the surest way to repeat a mistake, because it's judged by
+the state, settings and build saved in it. Replaying one reads its picture again, and says when that or
+the card has changed. A screenshot is judged by what your own Nevermore remembers.
 
 ## How it fits together
 
@@ -41,6 +45,7 @@ names and area names before you commit any of it.
   - `Level` and `Trip` read the game's log for your level and when you last left a town.
   - `Kind` lists every kind of item and where it goes.
   - `Build` reads the game's build file, and `Filter` writes item filter rules from it.
+  - `Recording` keeps what a press read, knew and showed, and judges it again.
   - `Settings` reads the settings file, and `Look` holds the colours, sizes and sounds it can choose
     for the filter and cards. `Lenient` finds what's wrong in that or the build file.
 - `overlay/platform/` is the Roc platform: what any overlay app can ask for.
@@ -66,7 +71,7 @@ and breaking them could cost someone their account.
   works with our pinned versions, then pin it.
 - A test should catch a mistake someone could really make. Prefer text the game really showed.
 - Names should explain the code. A comment says what the code can't, about the code as it is now.
-- Keep screenshots, character names and anything else personal out of the repository.
+- Keep screenshots, recordings, character names and anything else personal out of the repository.
 
 ## Commits and versions
 

@@ -1,0 +1,203 @@
+import pf.Overlay
+import Build
+import Cards
+import Item
+import Judge
+import Look
+import Settings
+import "screens/linen_belt.json" as linen_belt_text : Str
+
+## Keeps what a press read, knew and showed, to find out later why its card was wrong.
+Recording := [].{
+
+	## What was remembered before the press is written like what's saved between runs, and the
+	## settings and builds are as they were in their files. Anything that follows from all this is
+	## left out: the item, its score and verdict, the build's profile, and what's remembered next.
+	## The picture is in a file beside this one.
+	Press : {
+		reading : Judge.Reading,
+		state : Str,
+		level : U64,
+		trip : Str,
+		builds : List(Build.File),
+		settings : Str,
+		card : Overlay.Card,
+		milliseconds : { reading : U64, judging : U64 },
+	}
+
+	to_text : Press -> Str
+	to_text = |press| Json.to_str(press)
+
+	from_text : Str -> Try(Press, [NotARecording])
+	from_text = |text| {
+		press : Try(Press, [InvalidJson(Str)])
+		press = Json.parse(text)
+		press.map_err(|_| NotARecording)
+	}
+
+	## The card the press gives now, going by what was known then. What it read can be read again
+	## from the picture.
+	judge_again : Press, Judge.Reading -> Overlay.Card
+	judge_again = |{ state, level, trip, builds, settings, .. }, reading| {
+		look = Settings.read(settings).map_ok(|chosen| chosen.look).ok_or(Look.defaults)
+		build = Build.profile_of(builds).map_ok(|picked| picked.profile)
+		Judge.press({ ..Judge.from_saved(state), level }, reading, { build, trip, look }).card
+	}
+
+	## Says how the card that was shown differs from this one, or nothing if it doesn't.
+	compare : Press, Overlay.Card -> List(Str)
+	compare = |{ card: shown, .. }, card| {
+		texts = shown.lines.map(|line| line.text)
+		if card == shown {
+			[]
+		} else if card.lines.map(|line| line.text) == texts {
+			["The card that was shown had the same text, but other outlines or colours."]
+		} else {
+			["The card that was shown was different:"].concat(texts.map(|text| "  ${text}"))
+		}
+	}
+
+	## The name for both files of a press at a time such as "2026-12-15 21:06:10.042".
+	name_at : Str -> Str
+	name_at = |time| time.replace_first(" ", "_").replace_each(":", "-").replace_first(".", "-")
+
+	marked_name : Str -> Str
+	marked_name = |name| if (name.starts_with(mark)) name else "${mark}${name}"
+
+	## About 400 looks at a 2560x1600 screen, which take 5 MB each.
+	size_limit : U64
+	size_limit = 2_000_000_000
+
+	## The files to delete to stay within a limit, starting with the oldest. Marked ones only go
+	## once there's nothing else left, and any file that isn't a recording is left alone.
+	to_delete : List({ name : Str, bytes : U64 }), { limit : U64 } -> List(Str)
+	to_delete = |files, { limit }| {
+		recorded = files.keep_oks(|{ name, bytes }| time_in(name).map_ok(|{ time, is_marked }| { name, bytes, time, is_marked })).sort_by(|file| file.time)
+		var $bytes_left = recorded.map(|file| file.bytes).sum()
+		var $deleted = []
+		var $last_time = 0
+		for { name, bytes, time, .. } in recorded.drop_if(|file| file.is_marked).concat(recorded.keep_if(|file| file.is_marked)) {
+			# Both files of a press go together.
+			if $bytes_left > limit or time == $last_time {
+				$bytes_left = $bytes_left - bytes
+				$deleted = $deleted.append(name)
+				$last_time = time
+			}
+		}
+		$deleted
+	}
+}
+
+## Puts marked recordings together in the folder.
+mark : Str
+mark = "wrong_"
+
+## Reads the name of a recording's file, with its time as one number to sort by.
+time_in : Str -> Try({ time : U64, is_marked : Bool }, [NotARecording])
+time_in = |file| {
+	name = file.drop_suffix(".json").drop_suffix(".png")
+	bytes = name.drop_prefix(mark).to_utf8()
+	pattern = "0000-00-00_00-00-00-000".to_utf8()
+	is_digit = |byte| byte >= '0' and byte <= '9'
+	fits = List.map2(bytes, pattern, |byte, expected| if (expected == '0') is_digit(byte) else byte == expected)
+	if name == file or bytes.len() != pattern.len() or fits.contains(False) {
+		return Err(NotARecording)
+	}
+	time = U64.from_str(bytes.keep_if(is_digit) |> Str.from_utf8_lossy) ? |_| NotARecording
+	Ok({ time, is_marked: name.starts_with(mark) })
+}
+
+expect Recording.name_at("2026-12-15 21:06:10.042") == "2026-12-15_21-06-10-042"
+expect Recording.marked_name("2026-12-15_21-06-10-042") == "wrong_2026-12-15_21-06-10-042"
+expect Recording.marked_name("wrong_2026-12-15_21-06-10-042") == "wrong_2026-12-15_21-06-10-042"
+expect time_in("${Recording.marked_name(Recording.name_at("2026-12-15 21:06:10.042"))}.png") == Ok({ time: 20261215210610042, is_marked: True })
+
+first_press = [{ name: "2026-12-15_21-06-10-042.json", bytes: 1 }, { name: "2026-12-15_21-06-10-042.png", bytes: 50 }]
+
+copied_press = [{ name: "2026-12-15_21-07-00-000.json", bytes: 1 }]
+
+last_press = [{ name: "2026-12-16_09-00-00-000.json", bytes: 1 }, { name: "2026-12-16_09-00-00-000.png", bytes: 50 }]
+
+marked_press = [{ name: "wrong_2026-12-14_09-00-00-000.json", bytes: 1 }, { name: "wrong_2026-12-14_09-00-00-000.png", bytes: 50 }]
+
+names : List({ name : Str, bytes : U64 }) -> List(Str)
+names = |files| files.map(|file| file.name)
+
+# Nothing goes until the limit is passed. Then the oldest do, with their picture, however the
+# folder lists them.
+expect {
+	files = last_press.concat(copied_press).concat(first_press)
+	Recording.to_delete(files, { limit: 103 }) == [] and Recording.to_delete(files, { limit: 102 }) == names(first_press) and Recording.to_delete(files, { limit: 51 }) == names(first_press.concat(copied_press))
+}
+
+# A marked one is older, but it's the last to go.
+expect {
+	files = marked_press.concat(first_press).concat(last_press)
+	Recording.to_delete(files, { limit: 102 }) == names(first_press) and Recording.to_delete(files, { limit: 51 }) == names(first_press.concat(last_press)) and Recording.to_delete(files, { limit: 0 }) == names(first_press.concat(last_press).concat(marked_press))
+}
+
+# Files that someone else put there are neither deleted nor counted.
+expect {
+	others = ["settings.json", "2026-12-15_21-06-10-042 - Copy.png", "2026-12-15_21-06-10-042.jpg", "2026-12-15_21-06-10-042", "2026-12-15 21-06-10-042.png", "2026-1x-15_21-06-10-042.png", "my_2026-12-15_21-06-10-042.json", "2694490_20261215210610_1.png", "wrong_.png", ".json"]
+	Recording.to_delete(others.map(|name| { name, bytes: 1000 }).concat(last_press), { limit: 51 }) == [] and Recording.to_delete(others.map(|name| { name, bytes: 1000 }), { limit: 0 }) == []
+}
+
+test_build = "{ \"nevermore\": { \"slots\": [{ \"class\": \"Belts\", \"needs_energy_shield\": false }], \"granted_skills\": [], \"energy_shield_weight\": 0, \"weights\": [{ \"stat\": \"#% increased Mana Recovery from Flasks\", \"weight\": 0.1 }] } }"
+
+belt_screen : Judge.Reading
+belt_screen = {
+	screen : Try(Judge.Screen, [InvalidJson(Str)])
+	screen = Json.parse(linen_belt_text)
+	Showed(screen.ok_or(Judge.unreadable))
+}
+
+new_memory : Judge.Memory
+new_memory = Judge.from_saved("")
+
+## A look at a belt, while remembering another one.
+recorded_with : { worn_belt : Str, build : Try(Str, [NotFound]), settings : Str } -> Recording.Press
+recorded_with = |{ worn_belt, build, settings }| {
+	unshown = {
+		reading: belt_screen,
+		state: Judge.to_saved({ ..new_memory, worn: [worn_belt].keep_oks(Item.parse) }),
+		level: 8,
+		trip: "2026/12/15 21:06:10 30892781 2caa05ff [DEBUG",
+		builds: [{ path: "gone.build", character: Err(Unnamed), text: Err(NotFound) }, { path: "one.build", character: Ok("Ann"), text: build }],
+		settings,
+		card: Cards.nothing,
+		milliseconds: { reading: 700, judging: 30 },
+	}
+	{ ..unshown, card: Recording.judge_again(unshown, unshown.reading) }
+}
+
+worse_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n20% increased Mana Recovery from Flasks"
+
+better_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased Mana Recovery from Flasks"
+
+recorded : Recording.Press
+recorded = recorded_with({ worn_belt: worse_belt, build: Ok(test_build), settings: "{ \"filter\": { \"try_color\": \"#FF8800\" } }" })
+
+read_back : Recording.Press -> Try(Recording.Press, [NotARecording])
+read_back = |press| Recording.from_text(Recording.to_text(press))
+
+# It's judged by the state, build and settings it was saved with.
+expect recorded.card.lines.first().map_ok(|line| (line.text, line.color)) == Ok(("Wear", 0xff8800))
+expect recorded_with({ worn_belt: better_belt, build: Ok(test_build), settings: "{}" }).card.lines.first().map_ok(|line| line.text) == Ok("Sell")
+expect recorded_with({ worn_belt: better_belt, build: Err(NotFound), settings: "{}" }).card == Cards.build_failure(Unusable({ file: "gone.build", problem: NoFile }))
+
+# Everything is there after saving it, and gives the same card.
+expect read_back(recorded) == Ok(recorded)
+expect read_back(recorded).map_ok(|press| Recording.compare(press, Recording.judge_again(press, press.reading))) == Ok([])
+expect {
+	copied = { ..recorded, reading: Copied({ text: "\"Quoted\"\r\nSmørrebrød", puts_on: True }), builds: [] }
+	read_back(copied) == Ok(copied)
+}
+
+# The file ends early, or is another one.
+expect Recording.from_text(Recording.to_text(recorded).drop_suffix("}")) == Err(NotARecording)
+expect Recording.from_text(linen_belt_text) == Err(NotARecording)
+expect Recording.from_text("") == Err(NotARecording)
+
+expect Recording.compare(recorded, Cards.nothing).first() == Ok("The card that was shown was different:")
+expect Recording.compare(recorded, Cards.nothing).get(1) == Ok("  Wear")
+expect Recording.compare(recorded, { ..recorded.card, outlines: [] }) == ["The card that was shown had the same text, but other outlines or colours."]

@@ -1,5 +1,6 @@
 import pf.Overlay
 import Bag
+import Build
 import Cards
 import Gear
 import Item
@@ -26,6 +27,13 @@ Judge := [].{
 	## Everything read from the screen for one press. The gear, bag and stash are empty if they
 	## weren't showing.
 	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Bag.Seen, stash : List(Bag.Picture) }
+
+	## What's read from a screen that has no text, or can't be read.
+	unreadable : Screen
+	unreadable = { width: 0, lines: [], slots: [], bag: Bag.hidden, stash: [] }
+
+	## What one press read: the screen, or an item the game copied, which is empty without one.
+	Reading : [Showed(Screen), Copied({ text : Str, puts_on : Bool })]
 
 	## What's remembered next, and the card to show.
 	Judged : { memory : Memory, card : Overlay.Card }
@@ -59,6 +67,16 @@ Judge := [].{
 		}
 		{ level, orbs, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False) }
 	}
+
+	## Judges whatever a press read.
+	press : Memory, Reading, { build : Try(Verdict.Profile, Build.Failure), trip : Str, look : Look.Choices } -> Judged
+	press = |before, reading, { build, trip, look }|
+		match (reading, build) {
+			(Copied({ text: "", .. }), _) => { memory: before, card: Cards.nothing }
+			(_, Err(failure)) => { memory: before, card: Cards.build_failure(failure) }
+			(Showed(shown), Ok(profile)) => Judge.screen(before, shown, { profile, trip, look })
+			(Copied({ text, puts_on }), Ok(profile)) => Judge.copy(before, text, { profile, puts_on, look })
+		}
 
 	## Judges an item the game copied, which may be one that's being put on.
 	copy : Memory, Str, { profile : Verdict.Profile, puts_on : Bool, look : Look.Choices } -> Judged
@@ -302,7 +320,7 @@ screen_from : Str -> Judge.Screen
 screen_from = |text| {
 	screen : Try(Judge.Screen, [InvalidJson(Str)])
 	screen = Json.parse(text)
-	screen.ok_or({ width: 0, lines: [], slots: [], bag: Bag.hidden, stash: [] })
+	screen.ok_or(Judge.unreadable)
 }
 
 look : Judge.Memory, Str -> Judge.Judged

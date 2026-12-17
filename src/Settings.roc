@@ -7,9 +7,10 @@ import Look
 ## ask to open it and there's none yet, and then with every default in it.
 Settings := [].{
 
-	Action : [LookAtScreen, JudgeCopy, WearCopy, UpdateFilter, Quit]
+	Action : [LookAtScreen, JudgeCopy, WearCopy, MarkWrong, UpdateFilter, Quit]
 
-	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }), look : Look.Choices }
+	## The text is the whole file, to keep with what was judged by it.
+	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }), look : Look.Choices, record_presses : Bool, text : Str }
 
 	## Places are worded the way they're written in the file, such as "shortcuts: look entry 2".
 	Problem : [
@@ -33,7 +34,7 @@ Settings := [].{
 	with_defaults = {
 		section = |name, fields| "  \"${name}\": {\n${fields.map(|field| "    \"${field.name}\": ${field.value}") |> Str.join_with(",\n")}\n  }"
 		shortcuts = actions.map(|{ name, default_keys, .. }| { name, value: "[${default_keys.map(quoted) |> Str.join_with(", ")}]" })
-		"{\n${[section("shortcuts", shortcuts), section("filter", default_look)] |> Str.join_with(",\n")}\n}\n"
+		"{\n${[section("shortcuts", shortcuts), section("filter", default_look), "  \"record_presses\": false"] |> Str.join_with(",\n")}\n}\n"
 	}
 
 	## Anything left out keeps its default. Each section is read by itself, so adding one means
@@ -49,12 +50,12 @@ Settings := [].{
 		names = sections ? |_| WrongType({ place: "everything", should_be: "inside { and }" })
 		Lenient.check_field_names(names.keys(), { needed: [], optional: section_names })?
 
-		Ok({ shortcuts: read_shortcuts(text)?, look: read_look(text)? })
+		Ok({ shortcuts: read_shortcuts(text)?, look: read_look(text)?, record_presses: read_record_presses(text)?, text })
 	}
 }
 
 section_names : List(Str)
-section_names = ["shortcuts", "filter"]
+section_names = ["shortcuts", "filter", "record_presses"]
 
 ## F9 is on any keyboard, and the game doesn't use it.
 actions : List({ name : Str, message : Settings.Action, default_keys : List(Str) })
@@ -62,6 +63,7 @@ actions = [
 	{ name: "look", message: LookAtScreen, default_keys: ["F9"] },
 	{ name: "judge_copy", message: JudgeCopy, default_keys: [] },
 	{ name: "wear_copy", message: WearCopy, default_keys: [] },
+	{ name: "mark_wrong", message: MarkWrong, default_keys: [] },
 	{ name: "update_filter", message: UpdateFilter, default_keys: [] },
 	{ name: "quit", message: Quit, default_keys: [] },
 ]
@@ -128,6 +130,16 @@ default_look = {
 
 quoted : Str -> Str
 quoted = |text| "\"${text}\""
+
+read_record_presses : Str -> Try(Bool, Settings.Problem)
+read_record_presses = |text| {
+	flags : Try(Dict(Str, Lenient(Bool)), [InvalidJson(Str)])
+	flags = Json.parse(text)
+	match flags.ok_or(Dict.empty()).get("record_presses") {
+		Ok(flag) => Ok(Lenient.usable(flag, { place: "record_presses", should_be: "true or false" })?)
+		Err(_) => Ok(False)
+	}
+}
 
 ## The filter section has text, numbers and true or false in it, so it's read once for each kind, to
 ## tell which value is the wrong kind.
@@ -206,6 +218,7 @@ expect shortcuts_in("{ \"shortcuts\": { \"quit\": [\"Ctrl+Alt+Q\"] } }") == Ok([
 # The file to start from has every setting in it, and reads back as the defaults.
 expect shortcuts_in(Settings.with_defaults) == shortcuts_in(Settings.without_file)
 expect look_in(Settings.with_defaults) == Ok(Look.defaults)
+expect records(Settings.with_defaults) == Ok(False) and Settings.with_defaults.contains("\n  \"record_presses\": ")
 expect {
 	lines = Settings.with_defaults.split_on("\n")
 	lines.take_first(4) == ["{", "  \"shortcuts\": {", "    \"look\": [\"F9\"],", "    \"judge_copy\": [],"]
@@ -279,6 +292,20 @@ expect look_in(filter_with("\"blue_size\": 17")) == Err(OutOfRange({ place: "fil
 expect look_in(filter_with("\"high_tier_size\": 46")) == Err(OutOfRange({ place: "filter: high_tier_size", found: 46, least: 18, most: 45 }))
 expect look_in(filter_with("\"last_area_level\": 0")) == Err(OutOfRange({ place: "filter: last_area_level", found: 0, least: 1, most: 100 }))
 expect look_in(filter_with("\"last_area_level\": 101")) == Err(OutOfRange({ place: "filter: last_area_level", found: 101, least: 1, most: 100 }))
+
+records : Str -> Try(Bool, Settings.Problem)
+records = |text| Settings.read(text).map_ok(|chosen| chosen.record_presses)
+
+# Nothing is recorded unless someone asks for it.
+expect records(Settings.without_file) == Ok(False)
+expect records("{ \"shortcuts\": { \"mark_wrong\": [\"F14\"] }, \"filter\": {} }") == Ok(False)
+expect records("{ \"record_presses\": true, \"shortcuts\": { \"mark_wrong\": [\"F14\"] }, \"filter\": { \"beams\": false } }") == Ok(True)
+expect records("{ \"record_presses\": false }") == Ok(False)
+
+# It's misspelled, in the wrong place, or the wrong kind.
+expect records("{ \"record_press\": true }") == Err(UnknownField("record_press"))
+expect records("{ \"filter\": { \"record_presses\": true } }") == Err(UnknownField("record_presses"))
+expect ["\"true\"", "1", "null", "{}"].all(|value| records("{ \"record_presses\": ${value} }") == Err(WrongType({ place: "record_presses", should_be: "true or false" })))
 
 # The shortcuts still work beside it, and a mistake in either is found.
 expect Settings.read("{ \"shortcuts\": { \"look\": [\"F13\"] }, \"filter\": { \"beams\": false } }").map_ok(|chosen| (chosen.shortcuts.len(), chosen.look.beams)) == Ok((1, False))

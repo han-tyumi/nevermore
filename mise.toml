@@ -26,7 +26,7 @@ dir = "overlay"
 run = "zig build -Doptimize=ReleaseSafe"
 
 [tasks.replay]
-description = "Print the card each screenshot gives: mise run replay [--save <folder>] <screenshot>..."
+description = "Print the card each screenshot or recording gives: mise run replay [--save <folder>] <path>..."
 depends = ["host"]
 dir = "{{cwd}}"
 run = "roc \"{{config_root}}/src/main.roc\" replay"

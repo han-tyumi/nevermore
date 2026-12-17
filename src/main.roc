@@ -11,6 +11,7 @@ import Judge
 import Level
 import Look
 import Panel
+import Recording
 import Settings
 import Stash
 import Tooltip
@@ -41,10 +42,10 @@ main! = |arguments|
 		[] => wait_for_shortcuts!({})
 		["filter"] => print_outcome!(update_filter!({}))
 		["quit"] => quit!({})
-		["replay", "--save", folder, .. as screenshots] if !(screenshots.is_empty()) => replay!(screenshots, { save_to: Ok(folder) })
-		["replay", .. as screenshots] if !(screenshots.is_empty()) and screenshots.first() != Ok("--save") => replay!(screenshots, { save_to: Err(NotSaving) })
+		["replay", "--save", folder, .. as paths] if !(paths.is_empty()) => replay!(paths, { save_to: Ok(folder) })
+		["replay", .. as paths] if !(paths.is_empty()) and paths.first() != Ok("--save") => replay!(paths, { save_to: Err(NotSaving) })
 		_ => {
-			Overlay.log!("Usage: nevermore [filter | quit | replay [--save <folder>] <screenshot>...]")
+			Overlay.log!("Usage: nevermore [filter | quit | replay [--save <folder>] <screenshot or recording>...]")
 			Err(Exit(2))
 		}
 	}
@@ -54,22 +55,19 @@ wait_for_shortcuts! = |{}|
 	match read_settings!({}) {
 		Err(problem) => fail_to_start!(Cards.settings_failure(problem, "open Nevermore again"))
 		Ok(settings) =>
-			match Overlay.run!({ title: app_name, menu, shortcuts: |running| running.settings.shortcuts.map(|{ keys, message }| { keys, message: Act(message) }), init!: |{}| { memory: load_memory!({}), settings }, update!: act! }) {
+			match Overlay.run!({ title: app_name, menu, shortcuts: |running| running.settings.shortcuts.map(|{ keys, message }| { keys, message: Act(message) }), init!: |{}| { memory: load_memory!({}), settings, last_recording: Err(NoCardYet) }, update!: act! }) {
 				Err(AlreadyRunning) => fail_to_start!(Cards.already_running)
 				Err(ShortcutUnavailable(keys)) => fail_to_start!(Cards.shortcut_taken(keys, "open Nevermore again"))
 				Ok({}) => Ok({})
 			}
 	}
 
-Running : { memory : Judge.Memory, settings : Settings.Chosen }
+Running : { memory : Judge.Memory, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable) }
 
 act! : Running, MenuAction => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 act! = |running, chosen|
 	match chosen {
-		Act(shortcut) => {
-			{ model, card } = update!(running.memory, { shortcut, look: running.settings.look })
-			{ model: { ..running, memory: model }, card }
-		}
+		Act(shortcut) => update!(running, shortcut)
 		OpenSettings =>
 			match Overlay.open_settings!({ app_name: app_name, to_start_from: Settings.with_defaults }) {
 				Ok({}) => { model: running, card: Err(NoCard) }
@@ -135,10 +133,11 @@ quit! = |{}|
 
 ## Prints the card each screenshot gives, as if a shortcut had been pressed on one after another.
 ## What's remembered carries on from one to the next, but only in here. A picture doesn't say which
-## trip it's from, so the bag marks don't outlast a change of gold. It can also save what it read, so
-## a test can use a real screen without the picture.
+## trip it's from, so the bag marks don't outlast a change of gold. A recording has all that with it,
+## so nothing carries over to or from one. It can also save what it read, so a test can use a real
+## screen without the picture.
 replay! : List(Str), { save_to : Try(Str, [NotSaving]) } => Try({}, [Exit(I32)])
-replay! = |screenshots, { save_to }| {
+replay! = |paths, { save_to }| {
 	look = match read_settings!({}) {
 		Ok(chosen) => chosen.look
 		Err(_) => {
@@ -148,41 +147,96 @@ replay! = |screenshots, { save_to }| {
 	}
 	var $memory = load_memory!({})
 	var $all_read = True
-	for path in screenshots {
+	for path in paths {
 		Overlay.log!(path)
-		match Overlay.read_picture!(path) {
-			Err(Unreadable) => {
-				Overlay.log!("  I can't read this picture")
-				$all_read = False
-			}
-			Ok(read) => {
-				screen = look_closer!(read)
-				match save_to {
-					Ok(folder) =>
-						match Overlay.write_file!({ path: "${folder}/${file_name(path)}.json", text: Json.to_str(screen) }) {
-							Ok({}) => {}
-							Err(NotWritten) => {
-								Overlay.log!("  I can't save to ${folder}")
-								$all_read = False
-							}
-						}
-					Err(NotSaving) => {}
+		if path.ends_with(".json") {
+			$all_read = replay_recording!(path, { save_to: save_to }) and $all_read
+		} else {
+			match Overlay.read_picture!(path) {
+				Err(Unreadable) => {
+					Overlay.log!("  I can't read this picture")
+					$all_read = False
 				}
-				judged = match read_profile!({}) {
-					Err(failure) => { memory: $memory, card: Cards.build_failure(failure) }
-					Ok(profile) => Judge.screen($memory, screen, { profile, trip: "", look })
-				}
-				$memory = judged.memory
-				for line in judged.card.lines {
-					Overlay.log!("  ${line.text}")
-				}
-				if !(judged.card.outlines.is_empty()) {
-					Overlay.log!("  outlines: ${judged.card.outlines.len().to_str()}")
+				Ok(read) => {
+					screen = look_closer!(read)
+					$all_read = save_screen!(screen, path, { save_to: save_to }) and $all_read
+					judged = Judge.press($memory, Showed(screen), { build: read_profile!({}), trip: "", look })
+					$memory = judged.memory
+					print_judged!(judged.card)
 				}
 			}
 		}
 	}
 	if ($all_read) Ok({}) else Err(Exit(1))
+}
+
+## Judges a recorded press again, after reading its picture again, and says whether the card is still
+## the one that was shown. Returns whether the recording could be used.
+replay_recording! : Str, { save_to : Try(Str, [NotSaving]) } => Bool
+replay_recording! = |path, { save_to }|
+	match Recording.from_text(Overlay.read_file!(path).ok_or("")) {
+		Err(NotARecording) => {
+			Overlay.log!("  I can't read this recording")
+			False
+		}
+		Ok(recording) => {
+			reading = match recording.reading {
+				Copied(_) => recording.reading
+				Showed(recorded_screen) => Showed(read_again!(path, recorded_screen))
+			}
+			is_saved = match reading {
+				Copied(_) => True
+				Showed(screen) => save_screen!(screen, path, { save_to: save_to })
+			}
+			card = Recording.judge_again(recording, reading)
+			print_judged!(card)
+			for line in Recording.compare(recording, card) {
+				Overlay.log!("  ${line}")
+			}
+			is_saved
+		}
+	}
+
+## Reads the picture beside a recording, or makes do with what was read from it before.
+read_again! : Str, Judge.Screen => Judge.Screen
+read_again! = |path, recorded_screen|
+	match Overlay.read_picture!("${path.drop_suffix(".json")}.png") {
+		Err(Unreadable) => {
+			Overlay.log!("  I can't read its picture, so this goes by the text saved with it")
+			recorded_screen
+		}
+		Ok(read) => {
+			screen = look_closer!(read)
+			if screen != recorded_screen {
+				Overlay.log!("  Its picture is read differently now")
+			}
+			screen
+		}
+	}
+
+## Saves what was read from a picture if that was asked for, and returns whether that went well.
+save_screen! : Judge.Screen, Str, { save_to : Try(Str, [NotSaving]) } => Bool
+save_screen! = |screen, path, { save_to }|
+	match save_to {
+		Err(NotSaving) => True
+		Ok(folder) =>
+			match Overlay.write_file!({ path: "${folder}/${file_name(path)}.json", text: Json.to_str(screen) }) {
+				Ok({}) => True
+				Err(NotWritten) => {
+					Overlay.log!("  I can't save to ${folder}")
+					False
+				}
+			}
+	}
+
+print_judged! : Overlay.Card => {}
+print_judged! = |card| {
+	for line in card.lines {
+		Overlay.log!("  ${line.text}")
+	}
+	if !(card.outlines.is_empty()) {
+		Overlay.log!("  outlines: ${card.outlines.len().to_str()}")
+	}
 }
 
 ## The name of a file without its folder or ending.
@@ -199,60 +253,127 @@ expect file_name("shots/one") == "one"
 load_memory! : {} => Judge.Memory
 load_memory! = |{}| Judge.from_saved(Overlay.load!({ app_name: app_name }))
 
-update! : Judge.Memory, { shortcut : Settings.Action, look : Look.Choices } => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
-update! = |memory, { shortcut, look }|
+update! : Running, Settings.Action => { model : Running, card : Try(Overlay.Card, [NoCard]) }
+update! = |running, shortcut|
 	match shortcut {
-		LookAtScreen =>
+		LookAtScreen => {
+			started = Overlay.milliseconds!({})
 			match Overlay.read_screen!(game_title) {
-				Err(NotInFront) => { model: memory, card: Err(NoCard) }
-				Err(Unreadable) => { model: memory, card: Ok(Cards.nothing) }
-				Ok(read) => {
-					screen = look_closer!(read)
-					trip = Trip.current(logged!(Trip.line_parts)).ok_or("")
-					follow_build!(memory, |before, profile| Judge.screen(before, screen, { profile, trip, look }))
-				}
+				Err(NotInFront) => { model: running, card: Err(NoCard) }
+				Err(Unreadable) => judge_press!(running, Showed(Judge.unreadable), { started: started })
+				Ok(read) => judge_press!(running, Showed(look_closer!(read)), { started: started })
 			}
-		JudgeCopy => use_copy!(memory, { puts_on: False, look })
-		WearCopy => use_copy!(memory, { puts_on: True, look })
+		}
+		JudgeCopy => use_copy!(running, { puts_on: False })
+		WearCopy => use_copy!(running, { puts_on: True })
+		MarkWrong => mark_wrong!(running)
 		UpdateFilter =>
 			match update_filter!({}) {
-				Ok(card) | Err(card) => { model: memory, card: Ok(card) }
+				Ok(card) | Err(card) => { model: running, card: Ok(card) }
 			}
 		Quit => {
 			Overlay.close!({})
-			{ model: memory, card: Err(NoCard) }
+			{ model: running, card: Err(NoCard) }
 		}
 	}
 
-## Handles a shortcut with the build picked in the game, read afresh because it can change, and
+## Judges what a press read with the build picked in the game, read afresh because it can change, and
 ## saves what it changed.
-follow_build! : Judge.Memory, (Judge.Memory, Verdict.Profile -> Judge.Judged) => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
-follow_build! = |memory, judge|
-	match read_build!({}) {
-		Err(failure) => { model: memory, card: Ok(Cards.build_failure(failure)) }
-		Ok({ profile, character }) => {
-			judged = judge({ ..memory, level: current_level!(character, memory.level) }, profile)
-			if judged.memory != memory {
-				match Overlay.save!({ app_name: app_name, text: Judge.to_saved(judged.memory) }) {
-					Ok({}) => {}
-					Err(NotWritten) => Overlay.log!("What I remember couldn't be saved")
+judge_press! : Running, Judge.Reading, { started : U64 } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
+judge_press! = |running, reading, { started }| {
+	read_at = Overlay.milliseconds!({})
+	{ memory, settings, .. } = running
+	builds = read_builds!({})
+	build = Build.profile_of(builds)
+	level = match build {
+		Ok({ character, .. }) => current_level!(character, memory.level)
+		Err(_) => memory.level
+	}
+	trip = match reading {
+		Showed(_) => Trip.current(logged!(Trip.line_parts)).ok_or("")
+		Copied(_) => ""
+	}
+	judged = Judge.press({ ..memory, level }, reading, { build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
+	if judged.memory != memory {
+		match Overlay.save!({ app_name: app_name, text: Judge.to_saved(judged.memory) }) {
+			Ok({}) => {}
+			Err(NotWritten) => Overlay.log!("What I remember couldn't be saved")
+		}
+	}
+	if settings.record_presses {
+		judged_at = Overlay.milliseconds!({})
+
+		# The card is up before any of the work of recording starts.
+		Overlay.show!(judged.card)
+		recording = {
+			reading,
+			state: Judge.to_saved(memory),
+			level,
+			trip,
+			builds,
+			settings: settings.text,
+			card: judged.card,
+			milliseconds: { reading: read_at - started, judging: judged_at - read_at },
+		}
+		{ model: { memory: judged.memory, settings, last_recording: record!(recording) }, card: Err(NoCard) }
+	} else {
+		{ model: { memory: judged.memory, settings, last_recording: Err(NoCardYet) }, card: Ok(judged.card) }
+	}
+}
+
+## Saves a press with the picture it read, after making room for it. Returns its name.
+record! : Recording.Press => Try(Str, Cards.Unmarkable)
+record! = |recording| {
+	folder = recordings_folder!({})
+	for old in Recording.to_delete(Overlay.files_in!(folder), { limit: Recording.size_limit }) {
+		Overlay.delete_file!("${folder}/${old}")
+	}
+	name = Recording.name_at(Overlay.local_time!({}))
+	match Overlay.write_file!({ path: "${folder}/${name}.json", text: Recording.to_text(recording) }) {
+		Ok({}) => {
+			match recording.reading {
+				Showed(_) => Overlay.save_picture!("${folder}/${name}.png")
+				Copied(_) => {}
+			}
+			Ok(name)
+		}
+		Err(NotWritten) => Err(NotRecorded)
+	}
+}
+
+recordings_folder! : {} => Str
+recordings_folder! = |{}| "${Overlay.app_folder!({ app_name: app_name })}/recordings"
+
+## Renames the last recording, so that it stands out and is kept longer.
+mark_wrong! : Running => { model : Running, card : Try(Overlay.Card, [NoCard]) }
+mark_wrong! = |running|
+	match running.last_recording {
+		_ if !(running.settings.record_presses) => { model: running, card: Ok(Cards.mark_failure(RecordingIsOff)) }
+		Err(problem) => { model: running, card: Ok(Cards.mark_failure(problem)) }
+		Ok(name) => {
+			folder = recordings_folder!({})
+			marked = Recording.marked_name(name)
+			match Overlay.rename_file!({ from: "${folder}/${name}.json", to: "${folder}/${marked}.json" }) {
+				Err(NotRenamed) => { model: running, card: Ok(Cards.mark_failure(NotRecorded)) }
+				Ok({}) => {
+					# A press that copied an item has no picture.
+					_ = Overlay.rename_file!({ from: "${folder}/${name}.png", to: "${folder}/${marked}.png" })
+					{ model: { ..running, last_recording: Ok(marked) }, card: Ok(Cards.marked_wrong) }
 				}
 			}
-			{ model: judged.memory, card: Ok(judged.card) }
 		}
 	}
 
 read_profile! : {} => Try(Verdict.Profile, Build.Failure)
-read_profile! = |{}| read_build!({}).map_ok(|picked| picked.profile)
+read_profile! = |{}| Build.profile_of(read_builds!({})).map_ok(|picked| picked.profile)
 
-## The profile of the first usable build picked in the game, with the character it is for.
-read_build! : {} => Try({ profile : Verdict.Profile, character : Try(Str, [Unnamed]) }, Build.Failure)
-read_build! = |{}| {
+read_builds! : {} => List(Build.File)
+read_builds! = |{}| {
 	var $builds = []
 	for build in Build.active_builds(read_setting!("active_builds").ok_or("")) {
 		$builds = $builds.append({ path: build.path, character: build.character, text: Overlay.read_file!(build.path) })
 	}
-	Build.profile_of($builds)
+	$builds
 }
 
 game_files! : {} => Str
@@ -294,13 +415,15 @@ update_filter_for! = |{ look }| {
 	}
 }
 
-use_copy! : Judge.Memory, { puts_on : Bool, look : Look.Choices } => { model : Judge.Memory, card : Try(Overlay.Card, [NoCard]) }
-use_copy! = |memory, { puts_on, look }|
+use_copy! : Running, { puts_on : Bool } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
+use_copy! = |running, { puts_on }| {
+	started = Overlay.milliseconds!({})
 	match Overlay.copy_from!(game_title) {
-		Err(NotInFront) => { model: memory, card: Err(NoCard) }
-		Err(NothingCopied) => { model: memory, card: Ok(Cards.nothing) }
-		Ok(text) => follow_build!(memory, |before, profile| Judge.copy(before, text, { profile, puts_on, look }))
+		Err(NotInFront) => { model: running, card: Err(NoCard) }
+		Err(NothingCopied) => judge_press!(running, Copied({ text: "", puts_on }), { started: started })
+		Ok(text) => judge_press!(running, Copied({ text, puts_on }), { started: started })
 	}
+}
 
 ## Looks again at what the first read can miss, and at the gear and bag if they're showing.
 look_closer! : { width : U32, lines : List(Overlay.ScreenLine) } => Judge.Screen

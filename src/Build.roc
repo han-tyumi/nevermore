@@ -21,6 +21,9 @@ Build := [].{
 	## Why no build could be used.
 	Failure : [NoBuildPicked, Unusable({ file : Str, problem : Problem })]
 
+	## A picked build, with what's in its file.
+	File : { path : Str, character : Try(Str, [Unnamed]), text : Try(Str, [NotFound]) }
+
 	## Finds the files of the builds picked in the game, in its setting about them, with the
 	## character each is for when the setting says.
 	active_builds : Str -> List({ path : Str, character : Try(Str, [Unnamed]) })
@@ -38,7 +41,7 @@ Build := [].{
 	## Takes the profile from the first build that has a usable one, with the character it is for.
 	## When none does, it reports the problem of the build that got furthest, since that's the one
 	## being worked on.
-	profile_of : List({ path : Str, character : Try(Str, [Unnamed]), text : Try(Str, [NotFound]) }) -> Try({ profile : Verdict.Profile, character : Try(Str, [Unnamed]) }, Failure)
+	profile_of : List(File) -> Try({ profile : Verdict.Profile, character : Try(Str, [Unnamed]) }, Failure)
 	profile_of = |builds| {
 		var $failure = NoBuildPicked
 		for build in builds {
