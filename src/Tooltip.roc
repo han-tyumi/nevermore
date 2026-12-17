@@ -179,11 +179,11 @@ first_item_text = |tooltips, sockets| {
 }
 
 ## Marks what can't be changed the way copied text does, going by the colour and by the divider that
-## keeps a yellow item's own modifiers below the rest.
+## keeps an item's own modifiers below the rest.
 tag_of = |row, { rarity, details, .. }| {
 	modifiers = details.keep_if(is_modifier)
 	has_divider_below = List.map2(modifiers, modifiers.drop_first(1), |above, below| above.top >= row.top and below.top > above.bottom + 36).any(|found| found)
-	if rarity != "Rare" or !(is_modifier(row)) {
+	if !(["Magic", "Rare"].contains(rarity)) or !(is_modifier(row)) {
 		""
 	} else if is_fractured(row) {
 		" (fractured)"
@@ -638,7 +638,8 @@ reforged_wand =
 expect read_test(reforged_wand).map_ok(|text| text.split_on("\n").take_last(2)) == Ok(["+2 to Level of All Physical Spell Skills (fractured)", "Gain 6 Life per Enemy Killed"])
 expect {
 	yellow_ring = ring.replace_each("2200|764|2600|806|162|162|242|+I TO MAXIMUM LIFE", "2200|764|2600|806|162|162|242|+9% TO FIRE RESISTANCE\n2200|855|2600|897|162|162|242|+5 TO MAXIMUM LIFE\n2200|921|2600|963|162|162|242|+6 TO STRENGTH")
-	read_test(yellow_ring).map_ok(|text| text.split_on("\n").take_last(3)) == Ok(["+9% to Fire Resistance (implicit)", "+5 to Maximum Life", "+6 to Strength"])
+	blue_ring = yellow_ring.replace_each("255|255|119", "120|149|243")
+	[yellow_ring, blue_ring].map(|shown| read_test(shown).map_ok(|text| text.split_on("\n").take_last(3))) == List.repeat(Ok(["+9% to Fire Resistance (implicit)", "+5 to Maximum Life", "+6 to Strength"]), 2)
 }
 
 copper =

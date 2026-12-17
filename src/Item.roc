@@ -26,6 +26,9 @@ Item := {
 	## every item of its base has are left out, as far as the text marks them.
 	modifiers : List(Str),
 
+	## How many lines its modifiers take up, with the reforged one.
+	modifier_lines : U64,
+
 	## Whether it was reforged, which can't be done twice.
 	is_fractured : Bool,
 	rune_effects : List({ gear : Str, stat : Str }),
@@ -39,6 +42,18 @@ Item := {
 		text: item.text.replace_first("Stack Size: ${item.stack_size.to_str()}/", "Stack Size: ${count.to_str()}/"),
 		stack_size: count,
 	}
+
+	## Whether an orb can surely add a modifier. A blue item has room for one that adds to the start of
+	## its name and one that adds "of" something to the end, and a yellow one for six. A modifier can
+	## take up two lines, so an item that may be full is taken to be.
+	has_room : Item -> Bool
+	has_room = |item|
+		match item.rarity {
+			"Normal" => True
+			"Magic" => item.modifier_lines == 1 or (item.modifier_lines > 1 and !(item.name.with_ascii_lowercased().contains(" of ")))
+			"Rare" => item.modifier_lines > 0 and item.modifier_lines < 6
+			_ => False
+		}
 
 	## Splits a line such as "+12% to Fire Resistance" into its pattern and number.
 	stat_of : Str -> { pattern : Str, value : Dec }
@@ -73,6 +88,9 @@ Item := {
 		level_needed = property(lines, "Requires").map_ok(required_level).ok_or(0)
 		effects = lines.drop_if(|line| is_property(line) or is_note(line))
 
+		# A white item has nothing else than what comes from its base, which the screen doesn't mark.
+		own_modifiers = if (rarity == "Normal") [] else effects.drop_if(|line| [" (implicit)", " (rune)", " (enchant)"].any(|tag| line.ends_with(tag)))
+
 		Ok({
 			text,
 			class,
@@ -91,12 +109,17 @@ Item := {
 			is_identified: !(lines.contains("Unidentified")),
 			granted_skill: lines.map(granted_skill).find_first(|skill| !(skill.is_empty())).ok_or(""),
 			stats: effects.map(to_stat),
-			modifiers: effects.drop_if(|line| [" (implicit)", " (rune)", " (enchant)", " (fractured)"].any(|tag| line.ends_with(tag))).map(Item.without_ranges),
-			is_fractured: effects.any(|line| line.ends_with(" (fractured)")),
+			modifiers: own_modifiers.drop_if(is_locked).map(Item.without_ranges),
+			modifier_lines: own_modifiers.len(),
+			is_fractured: own_modifiers.any(is_locked),
 			rune_effects: if (name.ends_with(" Rune")) sections.join_map(rune_effects) else [],
 		})
 	}
 }
+
+## Reforging locks a modifier.
+is_locked : Str -> Bool
+is_locked = |line| line.ends_with(" (fractured)")
 
 ## Copied text marks what a rune added. A tooltip doesn't, or say whether a socket is empty. Copied
 ## text always has an item level, and a tooltip's is left out.
@@ -329,3 +352,23 @@ expect recovery_strength("Recovers 90 Life over 5 Seconds") == 108
 expect recovery_strength("Recovers 70 Mana over 2.50 (augmented) Seconds") == 98
 expect Item.without_ranges("1(1-2) to 3(3-4) Physical Thorns damage") == "1 to 3 Physical Thorns damage"
 expect Item.parse("Item Class: Rings\nRarity: Rare\nThing\nIron Ring\n--------\nItem Level: 12\n--------\n+8% to Cold Resistance (implicit)\n--------\n+2 to Strength (fractured)\n+6(5-9) to maximum Life").map_ok(|item| { modifiers: item.modifiers, is_fractured: item.is_fractured, lowest_item_level: item.lowest_item_level }) == Ok({ modifiers: ["+6 to maximum Life"], is_fractured: True, lowest_item_level: 12 })
+
+room_in : Str -> Try(Bool, [NotAnItem])
+room_in = |text| Item.parse("Item Class: Rings\nRarity: ${text}").map_ok(Item.has_room)
+
+fire_ring = "Magic\nRuby Ring of Skill\n--------\nItem Level: 12\n--------\n+25% to Fire Resistance (implicit)\n--------\n9% increased Cast Speed"
+
+# What every item of a base has takes no room, and nor does a rune.
+expect [fire_ring, "${fire_ring}\n+9 to maximum Life", fire_ring.replace_first(" (implicit)", ""), fire_ring.replace_first("(implicit)", "(rune)")].map(room_in) == [Ok(True), Ok(False), Ok(False), Ok(True)]
+
+# Without "of" in its name, both lines are from one modifier.
+expect room_in("Magic\nBeetle's Gloves\n--------\n10% increased Armour\n+9 to maximum Life") == Ok(True)
+expect room_in("Magic\nGloves\n--------\nUnidentified") == Ok(False)
+
+expect Item.parse("Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\nHas 1 Charm Slot").map_ok(|item| item.modifiers) == Ok([])
+
+# A reforged modifier takes room too.
+expect {
+	yellow = |count| room_in("Rare\nThing\nRuby Ring\n--------\n+25% to Fire Resistance (implicit)\n--------\n+2 to Strength (fractured)\n${Str.join_with(List.repeat("+9 to maximum Life", count), "\n")}")
+	[yellow(4), yellow(5)] == [Ok(True), Ok(False)]
+}

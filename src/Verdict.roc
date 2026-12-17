@@ -353,9 +353,9 @@ orb_tip : Item, U64, Verdict.Orbs -> Verdict.OrbTip
 orb_tip = |item, good_stat_count, orbs|
 	match item.rarity {
 		"Normal" if orbs.transmutation > 0 => { orb: "Orb of Transmutation", last_count: orbs.transmutation }
-		"Magic" if item.stats.len() < 2 and good_stat_count > 0 and orbs.augmentation > 0 => { orb: "Orb of Augmentation", last_count: orbs.augmentation }
+		"Magic" if Item.has_room(item) and good_stat_count > 0 and orbs.augmentation > 0 => { orb: "Orb of Augmentation", last_count: orbs.augmentation }
 		"Magic" if good_stat_count >= 2 and !(Kind.is_flask(item.class)) and orbs.regal > 0 => { orb: "Regal Orb", last_count: orbs.regal }
-		"Rare" if good_stat_count >= 3 and item.stats.len() < 6 and orbs.exalted > 1 => { orb: "Exalted Orb", last_count: orbs.exalted }
+		"Rare" if good_stat_count >= 3 and Item.has_room(item) and orbs.exalted > 1 => { orb: "Exalted Orb", last_count: orbs.exalted }
 		_ => no_orb_tip
 	}
 
@@ -460,9 +460,12 @@ suggested_for = |text| Item.parse(text).map_ok(|item| Verdict.improve(item, { ..
 
 two_good_stats = "20% increased Spell Damage\n+10% to Fire Resistance"
 
-expect suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n${two_good_stats}") == "Regal Orb"
-expect suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n${two_good_stats}\n--------\nCorrupted") == ""
-expect suggested_for("Item Class: Mana Flasks\nRarity: Magic\nFlask\n--------\n${two_good_stats}") == ""
+expect suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand of Skill\n--------\n${two_good_stats}") == "Regal Orb"
+expect suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand of Skill\n--------\n${two_good_stats}\n--------\nCorrupted") == ""
+expect suggested_for("Item Class: Mana Flasks\nRarity: Magic\nFlask of Skill\n--------\n${two_good_stats}") == ""
+
+# What a base comes with leaves room for an orb, once it's known to be that.
+expect ["", " (implicit)"].map(|tag| suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand of Skill\n--------\n+9 to Strength${tag}\n--------\n20% increased Spell Damage")) == ["", "Orb of Augmentation"]
 expect suggested_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nArmour: 20") == ""
 
 storm_rune = "Item Class: Stackable Currency\nRarity: Currency\nStorm Rune\n--------\nMartial Weapon: Adds 1 to 10 Lightning Damage\nWand or Staff: 25% increased Spell Damage\nArmour: +10% to Fire Resistance"
