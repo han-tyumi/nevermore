@@ -5,7 +5,8 @@ const win32 = @import("win32").everything;
 const Allocator = std.mem.Allocator;
 const Dir = std.Io.Dir;
 
-const largest_file = 1024 * 1024;
+/// Leaves room for large item filters, the largest files read whole.
+const largest_file = 16 * 1024 * 1024;
 
 /// Bounds how much of a huge log is read each time.
 const largest_search = 16 * 1024 * 1024;
@@ -112,6 +113,25 @@ test "a file that exists is never replaced by a new one" {
     const text = try read(std.testing.allocator, io, settings);
     defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("first", text);
+}
+
+test "reads a file of a few megabytes, such as a large item filter" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    var folder = std.testing.tmpDir(.{});
+    defer folder.cleanup();
+    const path = try folder.dir.realPathFileAlloc(io, ".", allocator);
+    defer allocator.free(path);
+    const filter = try std.fs.path.join(allocator, &.{ path, "large.filter" });
+    defer allocator.free(filter);
+
+    const written = try allocator.alloc(u8, 3 * 1024 * 1024);
+    defer allocator.free(written);
+    @memset(written, '#');
+    try save(io, filter, written);
+    const text = try read(allocator, io, filter);
+    defer allocator.free(text);
+    try std.testing.expectEqual(written.len, text.len);
 }
 
 test "a line that starts before the part of a log that's searched isn't found" {
