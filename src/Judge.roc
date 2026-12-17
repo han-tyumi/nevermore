@@ -366,6 +366,16 @@ expect texts(look(after_wand, linen_belt_text)) == [
 ]
 expect texts(look(wear(after_wand, copied_belt).memory, linen_belt_text)).first() == Ok("Sell")
 
+unidentified_belt_text : Str
+unidentified_belt_text = linen_belt_text.replace_each("31% INCREASED MANA RECOVERY FROM FLASKS", "UNIDENTIFIED")
+
+expect texts(look(wear(after_wand, copied_belt).memory, unidentified_belt_text)) == [
+	"Identify",
+	"Linen Belt",
+	"It could suit this build.",
+	outline_reminder,
+]
+
 ## The outlines in the bag, which are all below the gear.
 bag_outlines : Judge.Judged -> List(Overlay.Outline)
 bag_outlines = |judged| judged.card.outlines.keep_if(|outline| outline.area.top >= Bag.area(5120).top)
