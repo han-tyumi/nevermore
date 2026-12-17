@@ -181,7 +181,7 @@ choose = |{ item, item_score, worn_score, profile, player }|
 	} else if item.rarity == "Currency" {
 		currency_advice(item, profile)
 	} else if item.class == "Skill Gems" {
-		if profile.skills.any(|skill| skill.caseless_ascii_equals(item.name.replace_each(" ", ""))) {
+		if uses_skill(item.name, profile) {
 			{ action: "Keep", reason: "This build uses it." }
 		} else {
 			{ action: "Stash", reason: "This build doesn't use it." }
@@ -202,6 +202,13 @@ choose = |{ item, item_score, worn_score, profile, player }|
 	} else {
 		{ action: "Wear", reason: "It's better than what you're wearing." }
 	}
+
+## Whether the build has the skill as a gem, or wants it from the gear that grants it.
+uses_skill : Str, Verdict.Profile -> Bool
+uses_skill = |name, profile| {
+	has_gem = profile.skills.any(|skill| skill.caseless_ascii_equals(name.replace_each(" ", "")))
+	has_gem or profile.granted_skills.any(|wanted| contains_name(name, wanted.skill)) or weight_of("Level # ${name}", profile) > 0
+}
 
 ## A unique's special effects can't be scored, so this never says to wear or recycle one.
 unique_advice : Item, Verdict.Profile -> { action : Str, reason : Str }
@@ -413,6 +420,14 @@ expect verdict_for("Item Class: Wands\nRarity: Unique\nThing\nBone Wand\n-------
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nContagion").action == "Keep"
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nBone Cage").action == "Keep"
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper").action == "Stash"
+
+# The skills panel also shows the skills that come from gear.
+expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Warrior Minion").action == "Keep"
+expect {
+	weighted = { ..test_profile, weights: [{ stat: "Level # Bone Blast", weight: 15 }] }
+	skills = ["Bone Blast", "Bone Storm"].map(|name| Item.parse("Item Class: Skill Gems\nRarity: Gem\n${name}"))
+	skills.keep_oks(|skill| skill).map(|skill| Verdict.decide(skill, 0, weighted, test_player).action) == ["Keep", "Stash"]
+}
 expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)").action == "Use"
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 10/40").reason == "You have 10. Use them on white gear you'd wear."
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Desert Rune\n--------\nMartial Weapon: Adds 4 to 6 Fire Damage\nArmour: +10% to Fire Resistance").reason == "Armour: +10% to Fire Resistance. It can't be taken back out, so use it on gear you'll keep."
