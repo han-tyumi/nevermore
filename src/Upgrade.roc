@@ -63,7 +63,7 @@ Upgrade := [].{
 		} else if orb == "Artificer's Orb" and Verdict.is_keeper(item, profile) {
 			{ action: "Use it", reason: "It adds a socket for a rune." }
 		} else if orb == "Artificer's Orb" {
-			{ action: "Save it", reason: "Use it on a yellow item you'll keep for a while." }
+			{ action: "Save it", reason: "Use it on an item with two good stats." }
 		} else if !(Verdict.orb_names.contains(orb)) {
 			{ action: "Your call", reason: "I don't know this one yet." }
 		} else {

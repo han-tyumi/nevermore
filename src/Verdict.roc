@@ -118,24 +118,27 @@ Verdict := {
 		{ ..owned, action, reason }
 	}
 
+	## How many of its own stats are good. Every item of its base has the rest, so those are no reason to
+	## put anything into this one.
 	count_good_stats : Item, Profile -> U64
-	count_good_stats = |item, profile| item.stats.count_if(|stat| worth_to(stat, item, profile) > 0)
+	count_good_stats = |item, profile| item.own_stats.count_if(|stat| worth_to(stat, item, profile) > 0)
 
 	## Whether this build uses the item.
 	suits : Item, Profile -> Bool
 	suits = |item, profile|
 		profile.slots.any(|slot| slot.class == item.class and (!(slot.needs_energy_shield) or item.energy_shield > 0)) and missing_skill(item, profile).is_err()
 
-	## Whether it's worth something that can't be undone.
+	## Whether it's worth something that can't be undone. A blue item with two good stats lasts about as
+	## long as a yellow one.
 	is_keeper : Item, Profile -> Bool
-	is_keeper = |item, profile| item.rarity == "Rare" and Verdict.suits(item, profile) and Verdict.count_good_stats(item, profile) >= 2
+	is_keeper = |item, profile| (item.rarity == "Magic" or item.rarity == "Rare") and Verdict.suits(item, profile) and Verdict.count_good_stats(item, profile) >= 2
 
 	## What one modifier adds to the item's score.
 	worth_of : Str, Item, Profile -> Dec
 	worth_of = |modifier, item, profile| worth_to(Item.stat_of(modifier), item, profile)
 
 	## The rune that does the most for gear that's being worn. A rune can't be taken back out, so it
-	## only goes on yellow gear with two good stats, like the sockets from Artificer's Orbs.
+	## only goes on gear with two good stats, like the sockets from Artificer's Orbs.
 	best_rune : { runes : List(Item), worn : List(Item), level : U64 }, Profile -> Try({ rune : Item, item : Item, stat : Str }, [NoneFits])
 	best_rune = |{ runes, worn, level }, profile| {
 		keepers = worn.keep_if(|item| (item.socket == Empty or item.socket == Unsure) and !(item.is_corrupted) and Verdict.is_keeper(item, profile))
@@ -253,7 +256,7 @@ unique_advice : Item, Verdict.Profile -> { action : Str, reason : Str }
 unique_advice = |item, profile|
 	if !(item.is_identified) {
 		{ action: "Identify", reason: "Uniques are always worth a look." }
-	} else if Verdict.count_good_stats(item, profile) > 0 {
+	} else if item.stats.any(|stat| worth_to(stat, item, profile) > 0) {
 		{ action: "Keep", reason: "It's unique and has stats this build wants. Read its other effects before you wear it." }
 	} else {
 		{ action: "Stash", reason: "It's unique, but has no stats this build wants. Keep it for another character." }
@@ -287,7 +290,7 @@ currency_uses = [
 	{ name: "Orb of Augmentation", use: "Use them on blue gear with room for another stat." },
 	{ name: "Regal Orb", use: "Use them on blue gear with two good stats." },
 	{ name: "Exalted Orb", use: "Save them for yellow gear with three good stats." },
-	{ name: "Artificer's Orb", use: "Save them for yellow gear you'll keep." },
+	{ name: "Artificer's Orb", use: "Save them for gear with two good stats." },
 	{ name: "Blacksmith's Whetstone", use: "They only improve martial weapons." },
 	{ name: "Armourer's Scrap", use: "They improve armour." },
 	{ name: "Arcanist's Etcher", use: "They improve a wand, staff or sceptre." },
@@ -491,7 +494,8 @@ expect rune_for([rare_gloves, "${rare_wand}\nItem Level: 5"]) == Ok("Wands: 25% 
 expect rune_for([rare_gloves, rare_wand]) == Ok("Gloves: +10% to Fire Resistance")
 expect rune_for([rare_gloves.replace_first("\nSockets: S", "")]) == Err(NoneFits)
 expect rune_for(["${rare_gloves}\n+10% to Cold Resistance (rune)"]) == Err(NoneFits)
-expect rune_for([rare_gloves.replace_first("Rare", "Magic")]) == Err(NoneFits)
+expect rune_for([rare_gloves.replace_first("Rare", "Magic")]) == Ok("Gloves: +10% to Fire Resistance")
+expect rune_for([rare_gloves.replace_first("6% increased Spell Damage", "6% increased Spell Damage (implicit)")]) == Err(NoneFits)
 expect rune_for([rare_gloves.replace_first("\n6% increased Spell Damage", "")]) == Err(NoneFits)
 
 iron_rune = "Item Class: Stackable Currency\nRarity: Currency\nLesser Iron Rune\n--------\nMartial Weapon: 14% Increased Physical Damage\nWand or Staff: 25% Increased Spell Damage\nArmour: 14% Increased Armour, Evasion and Energy Shield"

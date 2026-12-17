@@ -222,7 +222,8 @@ step_line = |step, look|
 				InBag => "the ${rune.name} from your bag"
 				InStash => "a ${rune.name} from your stash"
 			}
-			tip(if (item.socket == Empty) "Put ${which} in ${your(item)} for good: ${stat}." else "If the socket in ${your(item)} is empty, fill it for good with ${which}: ${stat}.")
+			put_in = if (item.socket == Empty) "Put ${which} in ${your(item)}" else "If the socket in ${your(item)} is empty, put ${which} in it"
+			tip("${put_in}: ${stat}. You can't take it back out.")
 		}
 		LevelUp({ level, area, level_to_reach }) => {
 			area_level = if (area.is_there) "this area is level ${area.level.to_str()}" else "the last area was level ${area.level.to_str()}"

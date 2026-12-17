@@ -81,11 +81,12 @@ Look with the currency tab open, and it counts those orbs without you pointing a
 no tooltip is in the way. The total is what the tab last showed and the checked stacks in your bag.
 The numbers can only be read on a screen 1600 pixels tall. On another one, point at your orbs.
 
-A rune can't be taken back out, so one is only suggested for yellow gear with two good stats and a
-socket. It has to be checked in your bag, or be one of the Lesser Desert, Storm, Robust and Resolve
-runes, which are remembered once you look with the stash's rune tab open. If one of those could help
-and you've only had the currency tab open so far, the card asks for the rune tab. The screen doesn't
-say whether a socket is empty, so the card leaves that to you, unless you copied the item.
+A rune can't be taken back out, and putting another in its place destroys it. So one is only suggested
+for gear with two good stats and a socket. It has to be checked in your bag, or be one of the Lesser
+Desert, Storm, Robust and Resolve runes, which are remembered once you look with the stash's rune tab
+open. If one of those could help and you've only had the currency tab open so far, the card asks for the
+rune tab. The screen doesn't say whether a socket is empty, so the card leaves that to you, unless you
+copied the item.
 
 Point at a material that leaves a forgemark, and the card says what it does and which of your yellow
 items to use it on. Look again on the screen where you pick the modifier, and it says which one. It

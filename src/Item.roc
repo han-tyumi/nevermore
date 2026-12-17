@@ -24,6 +24,10 @@ Item := {
 	granted_skill : Str,
 	stats : List({ pattern : Str, value : Dec }),
 
+	## The same without what runes and its base add, as far as the text marks them. Nothing on a white
+	## item is its own.
+	own_stats : List({ pattern : Str, value : Dec }),
+
 	## The lines about what it does that could still be changed, without any ranges. Runes and what
 	## every item of its base has are left out, as far as the text marks them.
 	modifiers : List(Str),
@@ -111,6 +115,7 @@ Item := {
 			is_identified: !(lines.contains("Unidentified")),
 			granted_skill: lines.map(granted_skill).find_first(|skill| !(skill.is_empty())).ok_or(""),
 			stats: effects.map(to_stat),
+			own_stats: own_modifiers.map(to_stat),
 			modifiers: own_modifiers.drop_if(is_locked).map(Item.without_ranges),
 			modifier_lines: own_modifiers.len(),
 			is_fractured: own_modifiers.any(is_locked),
@@ -365,6 +370,9 @@ expect [fire_ring, "${fire_ring}\n+9 to maximum Life", fire_ring.replace_first("
 # Without "of" in its name, both lines are from one modifier.
 expect room_in("Magic\nBeetle's Gloves\n--------\n10% increased Armour\n+9 to maximum Life") == Ok(True)
 expect room_in("Magic\nGloves\n--------\nUnidentified") == Ok(False)
+
+# A stat from its base is still shown and scored, and a reforged one is its own.
+expect Item.parse("Item Class: Rings\nRarity: ${fire_ring}\n+2 to Strength (fractured)").map_ok(|item| { all: item.stats.len(), own: item.own_stats }) == Ok({ all: 3, own: [{ pattern: "#% increased Cast Speed", value: 9 }, { pattern: "+# to Strength", value: 2 }] })
 
 expect Item.parse("Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\nHas 1 Charm Slot").map_ok(|item| item.modifiers) == Ok([])
 

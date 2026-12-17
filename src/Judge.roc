@@ -515,8 +515,8 @@ expect {
 		{ text: texts(judged).last(), outlines: judged.card.outlines.count_if(|outline| outline.color == 0x78b4ff) }
 	}
 	[wand, "${wand}\n--------\nItem Level: 5"].map(advice) == [
-		{ text: Ok("If the socket in your wand is empty, fill it for good with the outlined Lesser Rune: 12% more Spell Damage."), outlines: 2 },
-		{ text: Ok("Put the outlined Lesser Rune in your wand for good: 12% more Spell Damage."), outlines: 2 },
+		{ text: Ok("If the socket in your wand is empty, put the outlined Lesser Rune in it: 12% more Spell Damage. You can't take it back out."), outlines: 2 },
+		{ text: Ok("Put the outlined Lesser Rune in your wand: 12% more Spell Damage. You can't take it back out."), outlines: 2 },
 	]
 }
 
@@ -571,8 +571,8 @@ expect {
 		{ text: texts(judged).last(), is_outlined: judged.card.outlines.any(|{ area, .. }| Ok(area) == rune_area) }
 	}
 	[tabs.runes, []].map(advice) == [
-		{ text: Ok("Put the outlined Lesser Desert Rune in your wand for good: Gain 12% of Damage as Extra Fire Damage."), is_outlined: True },
-		{ text: Ok("Put a Lesser Desert Rune from your stash in your wand for good: Gain 12% of Damage as Extra Fire Damage."), is_outlined: False },
+		{ text: Ok("Put the outlined Lesser Desert Rune in your wand: Gain 12% of Damage as Extra Fire Damage. You can't take it back out."), is_outlined: True },
+		{ text: Ok("Put a Lesser Desert Rune from your stash in your wand: Gain 12% of Damage as Extra Fire Damage. You can't take it back out."), is_outlined: False },
 	]
 }
 
