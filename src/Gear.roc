@@ -35,23 +35,18 @@ Gear := [].{
 
 	## The gold shown under the bag, without the commas, or nothing if it isn't showing.
 	gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Str
-	gold = |lines, panel_side| {
-		digits = |text| text.to_utf8().keep_if(|byte| byte >= '0' and byte <= '9') |> Str.from_utf8_lossy
-		is_gold = |line| {
-			from_right = panel_side.minus_saturated(line.left)
-			from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880 and !(digits(line.text).is_empty())
-		}
-		lines.find_first(is_gold).map_ok(|line| digits(line.text)).ok_or("")
-	}
+	gold = |lines, panel_side| lines.find_first(|line| is_gold(line, panel_side)).map_ok(|line| digits(line.text)).ok_or("")
 
 	## Whether the gear panel is open, going by the gold under the bag. Inspecting an item and the
 	## crafting menu both change how the gear looks, and skill tooltips cover it. Gear that's pointed
-	## at beside the skills comes with a button to put it on or take it off.
-	is_shown : List({ text : Str, left : U32, top : U32, .. }), U32 -> Bool
+	## at beside the skills comes with a button to put it on or take it off. The game's explanations
+	## can dim everything behind them, and the gold along with it.
+	is_shown : List({ text : Str, left : U32, top : U32, color : U32, .. }), U32 -> Bool
 	is_shown = |lines, panel_side| {
 		is_on_gear = lines.any(|line| line.text.ends_with("Equip") or line.text.ends_with("Unequip") or line.text.starts_with("EQUIPPED"))
 		is_other_view = |line| line.text.starts_with("INSPECT MODE") or line.text.starts_with("CRAFTING TARGET") or (!(is_on_gear) and line.top < 400 and line.text.caseless_ascii_equals("Skills"))
-		!(Gear.gold(lines, panel_side).is_empty()) and !(lines.any(is_other_view))
+		is_lit = |line| brightness(line.color) > 170
+		lines.any(|line| is_gold(line, panel_side) and is_lit(line)) and !(lines.any(is_other_view))
 	}
 
 	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
@@ -92,6 +87,15 @@ Gear := [].{
 		}
 	}
 }
+
+is_gold : { text : Str, left : U32, top : U32, .. }, U32 -> Bool
+is_gold = |line, panel_side| {
+	from_right = panel_side.minus_saturated(line.left)
+	from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880 and !(digits(line.text).is_empty())
+}
+
+digits : Str -> Str
+digits = |text| text.to_utf8().keep_if(|byte| byte >= '0' and byte <= '9') |> Str.from_utf8_lossy
 
 ## The left and right are measured from the panel's right side. Each area leaves out the slot's
 ## border and the glow inside it when it's pointed at, and the margin reaches from there to the
@@ -221,11 +225,18 @@ expect look({ worn: [test_item("Rings", "5"), test_item("Rings", "7")], pictures
 expect Gear.visible_slots(5120, [{ left: 0, top: 0, right: 4000, bottom: 3200 }]).map(|entry| entry.slot) == ["off hand", "amulet", "right ring", "boots", "mana flask"]
 expect slots.all(|slot| Kind.all_slots.contains(slot.name)) and Kind.all_slots.all(|name| slots.any(|slot| slot.name == name))
 expect Gear.visible_slots(5120, []).find_first(|entry| entry.slot == "belt").map_ok(|entry| entry.frame) == Ok({ left: 3856, top: 1323, right: 4180, bottom: 1507 })
-expect Gear.is_shown([{ text: "1,087", left: 3987, top: 2827 }], 5120)
+
+gold_line : { text : Str, left : U32, top : U32, color : U32 }
+gold_line = { text: "1,087", left: 3987, top: 2827, color: 0xcaaf59 }
+
+expect Gear.is_shown([gold_line], 5120)
+
+# An explanation over the game dims everything behind it, so nothing can be told from the gear.
+expect !(Gear.is_shown([{ ..gold_line, color: 0x8e7b3c }], 5120))
 expect Gear.gold([{ text: "414", left: 4872, top: 1010 }, { text: "1,087", left: 3987, top: 2827 }], 5120) == "1087"
 expect [5468, 0].map(|panel_side| Gear.gold([{ text: "5,066", left: 4328, top: 2829 }], panel_side)) == ["5066", ""]
-expect !(Gear.is_shown([{ text: "1,087", left: 3987, top: 2827 }, { text: "INSPECT MODE", left: 2322, top: 2906 }], 5120))
-expect !(Gear.is_shown([{ text: "414", left: 4872, top: 1010 }], 5120))
-expect !(Gear.is_shown([{ text: "414", left: 4006, top: 2827 }, { text: "SKILLS", left: 2470, top: 265 }], 5120))
-expect Gear.is_shown([{ text: "414", left: 4006, top: 2827 }, { text: "SKILLS", left: 2470, top: 265 }, { text: "X Equip", left: 3440, top: 1860 }], 5120)
+expect !(Gear.is_shown([gold_line, { ..gold_line, text: "INSPECT MODE", left: 2322, top: 2906 }], 5120))
+expect !(Gear.is_shown([{ ..gold_line, left: 4872, top: 1010 }], 5120))
+expect !(Gear.is_shown([gold_line, { ..gold_line, text: "SKILLS", left: 2470, top: 265 }], 5120))
+expect Gear.is_shown([gold_line, { ..gold_line, text: "SKILLS", left: 2470, top: 265 }, { ..gold_line, text: "X Equip", left: 3440, top: 1860 }], 5120)
 expect Gear.without_empty([shown("boots", 90), shown("belt", 20)]) == [shown("boots", 90)]
