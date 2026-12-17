@@ -51,6 +51,10 @@ An item has to be checked again when:
 - you buy something, or anything else leaves you with less gold
 - you log back in, or leave an area where Nevermore can't tell if there's a stash
 
+Look at a quest item once, and it's known for as long as it stays in its place, on later trips too. A
+stack, such as orbs, has a number on it and never has to be checked, but Nevermore only knows what's in
+it once you have.
+
 Check an item again yourself after changing it, or when something that looks the same took its place
 since the last press. That can happen when you drop, use or sell one, or buy something with gold you
 only just got.

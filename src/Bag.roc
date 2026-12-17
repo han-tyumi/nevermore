@@ -20,8 +20,8 @@ Bag := [].{
 	Area : { left : U32, top : U32, right : U32, bottom : U32 }
 
 	## The whole bag, and both edges of every column, where the game draws the cursor. They're empty
-	## if the bag wasn't showing.
-	Seen : { squares : Picture, edges : Picture }
+	## if the bag wasn't showing. The stacks are the squares with a number on them.
+	Seen : { squares : Picture, edges : Picture, stacks : List(Place) }
 
 	## An item that was read, and the most items that were seen to look like it, counting itself.
 	Checked : { item : Item, place : Place, picture : Picture, lookalikes : U64 }
@@ -37,7 +37,7 @@ Bag := [].{
 	nothing = { gold: "", trip: "", checked: [] }
 
 	hidden : Seen
-	hidden = { squares: [], edges: [] }
+	hidden = { squares: [], edges: [], stacks: [] }
 
 	## Where the bag is, measured on a picture 3200 pixels tall.
 	area : U32 -> Area
@@ -69,8 +69,11 @@ Bag := [].{
 		{ left, top, right: left + columns.to_u32_wrap() * square_size, bottom: top + rows.to_u32_wrap() * square_size }
 	}
 
+	all_squares : List(Place)
+	all_squares = places_like({ columns: 1, rows: 1 })
+
 	count_free : Seen -> U64
-	count_free = |{ squares, .. }| places_like({ columns: 1, rows: 1 }).count_if(|place| is_empty(squares, place))
+	count_free = |{ squares, .. }| Bag.all_squares.count_if(|place| is_empty(squares, place))
 
 	## The squares the cursor is around, if it's in the bag.
 	pointed_at : Seen -> Try(Place, [NotInBag])
@@ -88,17 +91,18 @@ Bag := [].{
 		}
 	}
 
-	## Leaves out what the game greys out while disenchanting, as if a tooltip were over it: what
-	## can't be disenchanted, and what's already in the offer. It looks different from when it was
-	## checked, but it's still there. A checked item that looks the same isn't greyed out.
+	## Leaves out what the game greys out while disenchanting or selling, as if a tooltip were over it:
+	## what can't be disenchanted or sold, and what's already in the offer. It looks different from when
+	## it was checked, but it's still there. A checked item that looks the same isn't greyed out.
 	without_greyed_out : Seen, Remembered -> Seen
 	without_greyed_out = |seen, { checked, .. }| {
-		{ squares, edges } = seen
+		{ squares, edges, .. } = seen
 		is_grey = |place| picture_of(squares, place).all(is_colorless)
 		under_cursor = Bag.pointed_at(seen).map_ok(|place| [place]).ok_or([])
 		in_color = checked.keep_if(|entry| is_in_place(squares, entry)).map(|entry| entry.place).concat(under_cursor.drop_if(is_grey))
-		greyed_out = places_like({ columns: 1, rows: 1 }).keep_if(|square| is_filled(squares, square) and is_grey(square) and !(in_color.any(|place| overlap(place, square))))
+		greyed_out = Bag.all_squares.keep_if(|square| is_filled(squares, square) and is_grey(square) and !(in_color.any(|place| overlap(place, square))))
 		{
+			..seen,
 			squares: cover(squares, greyed_out),
 			edges: if (under_cursor.any(is_grey)) [] else edges,
 		}
@@ -117,23 +121,29 @@ Bag := [].{
 			{ left, top, right, bottom } = frame(place, panel_side)
 			texts.any(|line| line.left + margin < right and left + margin < line.right and line.top + margin < bottom and top + margin < line.bottom)
 		}
-		covered = places_like({ columns: 1, rows: 1 }).keep_if(|square| is_under_text(square) and !(under_cursor.any(|place| Bag.overlap(place, square))))
+		covered = Bag.all_squares.keep_if(|square| is_under_text(square) and !(under_cursor.any(|place| Bag.overlap(place, square))))
 		{ ..seen, squares: cover(seen.squares, covered) }
 	}
 
 	## Brings what's remembered up to date with the bag on screen, and the item that was just read
 	## if there is one. Returns the checked items that should still be there, the ones of those that
-	## can be seen, the ones that left their place, and whether unchecked ones can be seen.
-	sync : Remembered, { seen : Seen, moment : Moment, read : Try(Item, [NothingRead]) } -> { remembered : Remembered, still_there : List(Checked), in_sight : List(Checked), gone : List(Checked), has_unchecked : Bool }
-	sync = |before, { seen, moment, read }| {
-		{ squares, .. } = seen
+	## can be seen, the ones that left their place, and whether unchecked ones can be seen that could
+	## matter. A stack can't be better than what's worn, so it doesn't.
+	##
+	## The covered areas are where tooltips could be, which can be more than they cover.
+	sync : Remembered, { seen : Seen, covered : { areas : List(Area), panel_side : U32 }, moment : Moment, read : Try(Item, [NothingRead]) } -> { remembered : Remembered, still_there : List(Checked), in_sight : List(Checked), gone : List(Checked), has_unchecked : Bool }
+	sync = |before, { seen, covered, moment, read }| {
+		{ squares, stacks, .. } = seen
 		if squares.is_empty() {
 			# The bag is emptied between trips.
 			return { remembered: before, still_there: if (before.trip == moment.trip) before.checked.keep_if(|entry| is_sure(before.checked, entry)) else [], in_sight: [], gone: [], has_unchecked: False }
 		}
 
-		# New items go in the squares that old ones left, and can look the same.
-		known = if (is_same_trip(before, moment)) before.checked else []
+		# New items go in the squares that old ones left, and can look the same. Nothing looks like a quest
+		# item, which can stay in the bag for many trips, so that's remembered until something else is read
+		# in its place.
+		known = if (is_same_trip(before, moment)) before.checked else before.checked.keep_if(|entry| Item.is_for_quest(entry.item))
+		in_view = { squares, uncovered: without_covered(squares, covered) }
 
 		now_read = match (read, Bag.pointed_at(seen)) {
 			(Ok(item), Ok(place)) => {
@@ -143,7 +153,7 @@ Bag := [].{
 			_ => []
 		}
 		is_replaced = |old| now_read.any(|new| Bag.overlap(old.place, new.place) and (old.place != new.place or old.item != new.item))
-		gone = known.keep_if(|old| is_replaced(old) or has_left(squares, old))
+		gone = known.keep_if(|old| is_replaced(old) or (!(Item.is_for_quest(old.item)) and has_left(in_view, old)))
 
 		# When one of two items that look the same is gone, there's no telling which is left.
 		checked = known
@@ -151,14 +161,14 @@ Bag := [].{
 			.concat(now_read)
 			.map(|entry| { ..entry, lookalikes: U64.max(entry.lookalikes, count_alike(squares, entry)) })
 
-		still_there = checked.keep_if(|entry| is_sure(checked, entry))
-		in_sight = still_there.keep_if(|entry| is_in_place(squares, entry))
+		still_there = checked.keep_if(|entry| is_sure(checked, entry) and !(has_left(in_view, entry)))
+		in_sight = still_there.keep_if(|{ place, picture, .. }| Bag.matches(without_blue(picture_of(squares, place)), without_blue(picture), 6))
 		{
 			remembered: { gold: moment.gold, trip: moment.trip, checked },
 			still_there,
 			in_sight,
 			gone,
-			has_unchecked: places_like({ columns: 1, rows: 1 }).any(|place| is_filled(squares, place) and !(in_sight.any(|entry| Bag.overlap(entry.place, place)))),
+			has_unchecked: Bag.all_squares.any(|place| is_filled(squares, place) and !(stacks.contains(place)) and !(still_there.any(|entry| Bag.overlap(entry.place, place)))),
 		}
 	}
 
@@ -183,10 +193,14 @@ Bag := [].{
 	## Whether two pictures agree wherever both were seen, as long as that's most of them.
 	matches : Picture, Picture, U32 -> Bool
 	matches = |one, other, tolerance| {
-		seen = List.map2(one, other, |first, second| { first, second }).drop_if(|{ first, second }| first == unseen or second == unseen)
-		one.len() == other.len() and seen.len() * 2 > one.len() and seen.all(|{ first, second }| color_apart(first, second) <= tolerance)
+		seen = List.map2(one, other, |first, second| first != unseen and second != unseen).count_if(|is_seen| is_seen)
+		one.len() == other.len() and seen * 2 > one.len() and agree(one, other, tolerance)
 	}
 }
+
+## Whether two pictures agree wherever both were seen.
+agree : Bag.Picture, Bag.Picture, U32 -> Bool
+agree = |one, other, tolerance| List.map2(one, other, |first, second| first == unseen or second == unseen or color_apart(first, second) <= tolerance).all(|agrees| agrees)
 
 ## Whether this is the same trip, with nothing bought. Squares are mostly emptied by selling and
 ## stashing, and filled again by buying something or on the next trip. More gold was found, or came
@@ -277,12 +291,13 @@ places_like = |{ columns, rows }| {
 	$places
 }
 
-## Whether an empty square can be seen. A tooltip over one makes it darker.
+## Whether an empty square can be seen. They all look the same. A tooltip over one makes it darker, and
+## over an item some of its red or blue background shines through.
 is_empty : Bag.Picture, Bag.Place -> Bool
-is_empty = |squares, place| {
-	picture = picture_of(squares, place)
-	!(picture.is_empty()) and picture.all(|color| brightness(color) >= 3 and brightness(color) <= 10)
-}
+is_empty = |squares, place| Bag.matches(picture_of(squares, place), empty_picture, 4)
+
+empty_picture : Bag.Picture
+empty_picture = [5, 4, 4, 5, 8, 5, 4, 8, 5, 7, 7, 5, 5, 7, 8, 5, 7, 5, 5, 8].map(|grey| grey * 0x10101)
 
 ## Whether an item can be seen in a square. The coloured background shows nearly everywhere the item
 ## doesn't, unless a tooltip is over it.
@@ -295,14 +310,34 @@ is_filled = |squares, { column, row, .. }| {
 	$bright >= 52
 }
 
+## An item glows blue for a while after an orb was used on it. Another item differs in red or green too.
+without_blue : Bag.Picture -> Bag.Picture
+without_blue = |picture| picture.map(|color| if (color == unseen) unseen else color - color % 0x100)
+
+## Leaves out every cell that a tooltip could be over.
+without_covered : Bag.Picture, { areas : List(Bag.Area), panel_side : U32 } -> Bag.Picture
+without_covered = |squares, { areas, panel_side }| {
+	{ left, top, .. } = Bag.area(panel_side)
+	size = square_size.to_u64() // cells
+	squares.map_with_index(
+		|color, index| {
+			cell_left = left.to_u64() + index % (bag_columns * cells) * size
+			cell_top = top.to_u64() + index // (bag_columns * cells) * size
+			is_covered = areas.any(|area| area.left.to_u64() < cell_left + size and cell_left < area.right.to_u64() and area.top.to_u64() < cell_top + size and cell_top < area.bottom.to_u64())
+			if (is_covered) unseen else color
+		},
+	)
+}
+
 is_in_place : Bag.Picture, Bag.Checked -> Bool
 is_in_place = |squares, { place, picture, .. }| Bag.matches(picture_of(squares, place), picture, 6)
 
-## Whether something else, or nothing, can be seen where an item was. A tooltip doesn't count.
-has_left : Bag.Picture, Bag.Checked -> Bool
-has_left = |squares, entry| {
-	under = places_like({ columns: 1, rows: 1 }).keep_if(|square| Bag.overlap(square, entry.place))
-	under.any(|square| is_empty(squares, square)) or (under.all(|square| is_filled(squares, square)) and !(is_in_place(squares, entry)))
+## Whether something else, or nothing, can be seen where an item was. Something else only counts where
+## no tooltip could be.
+has_left : { squares : Bag.Picture, uncovered : Bag.Picture }, Bag.Checked -> Bool
+has_left = |{ squares, uncovered }, { place, picture, .. }| {
+	under = Bag.all_squares.keep_if(|square| Bag.overlap(square, place))
+	under.any(|square| is_empty(squares, square)) or (under.all(|square| is_filled(uncovered, square)) and !(agree(without_blue(picture_of(uncovered, place)), without_blue(picture), 6)))
 }
 
 ## Whether everything that looks like a checked item is checked too. Otherwise an unchecked one could
@@ -354,6 +389,9 @@ second_gem = { column: 4, row: 3, columns: 1, rows: 1 }
 
 empty_square = { column: 8, row: 4, columns: 1, rows: 1 }
 
+no_tooltips : { areas : List(Bag.Area), panel_side : U32 }
+no_tooltips = { areas: [], panel_side: 5120 }
+
 in_field : Bag.Moment
 in_field = { gold: "523", trip: "" }
 
@@ -386,14 +424,14 @@ read_each = |before, reads|
 			is_edge = |edge| edge == place.column * 2 or edge == (place.column + place.columns) * 2 - 1
 			is_beside = |index| is_edge(index // 20) and index % 20 // 4 >= place.row and index % 20 // 4 < place.row + place.rows
 			edges = full_bag.edges.map_with_index(|color, index| if (is_beside(index)) 0xebd37f else color)
-			Bag.sync(remembered, { seen: { ..full_bag, edges }, moment: in_field, read: Ok(test_item(name)) }).remembered
+			Bag.sync(remembered, { seen: { ..full_bag, edges }, covered: no_tooltips, moment: in_field, read: Ok(test_item(name)) }).remembered
 		},
 	)
 
 marked : Bag.Remembered, Bag.Seen -> List(Str)
-marked = |remembered, seen| Bag.sync(remembered, { seen, moment: in_field, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
+marked = |remembered, seen| Bag.sync(remembered, { seen, covered: no_tooltips, moment: in_field, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
 
-after_belt = Bag.sync(Bag.nothing, { seen: belt_bag, moment: in_field, read: Ok(test_item("belt")) })
+after_belt = Bag.sync(Bag.nothing, { seen: belt_bag, covered: no_tooltips, moment: in_field, read: Ok(test_item("belt")) })
 
 after_first_gem = read_each(after_belt.remembered, [{ name: "first gem", place: first_gem }])
 
@@ -408,7 +446,7 @@ expect Bag.count_free(full_bag) == 27
 expect after_belt.in_sight.map(|entry| entry.place) == [belt_place]
 expect marked(after_belt.remembered, full_bag) == ["belt"]
 expect after_belt.has_unchecked
-expect !(Bag.sync(Bag.nothing, { seen: { ..full_bag, squares: full_bag.squares.map(|_| 0x050505) }, moment: in_field, read: Err(NothingRead) }).has_unchecked)
+expect !(Bag.sync(Bag.nothing, { seen: { ..full_bag, squares: full_bag.squares.map(|_| 0x050505) }, covered: no_tooltips, moment: in_field, read: Err(NothingRead) }).has_unchecked)
 
 # Neither gem is marked until both are checked, because either could be in the other's square.
 expect marked(after_first_gem, full_bag) == ["belt"]
@@ -422,12 +460,12 @@ expect {
 expect marked(after_gems, full_bag) == ["belt", "first gem", "second gem"]
 
 # One of them left, then one that looks the same is back in its square.
-one_gem_left = Bag.sync(after_gems, { seen: copied({ from: empty_square, to: first_gem }), moment: in_field, read: Err(NothingRead) })
+one_gem_left = Bag.sync(after_gems, { seen: copied({ from: empty_square, to: first_gem }), covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
 expect one_gem_left.in_sight.map(|entry| entry.item.name) == ["belt"]
 expect marked(one_gem_left.remembered, full_bag) == ["belt"]
 
 # An unchecked one that looks the same takes the place of the checked one.
-expect marked(Bag.sync(after_first_gem, { seen: full_bag, moment: in_field, read: Err(NothingRead) }).remembered, copied({ from: empty_square, to: second_gem })) == ["belt"]
+expect marked(Bag.sync(after_first_gem, { seen: full_bag, covered: no_tooltips, moment: in_field, read: Err(NothingRead) }).remembered, copied({ from: empty_square, to: second_gem })) == ["belt"]
 
 # Another item that looks the same is in a checked one's square, so the other could have moved too.
 expect marked(read_each(after_gems, [{ name: "new gem", place: first_gem }]), full_bag) == ["belt"]
@@ -437,9 +475,68 @@ expect marked(after_gems, copied({ from: { ..first_gem, column: 1 }, to: first_g
 
 # The tooltip over the gems doesn't mean they've left.
 expect {
-	{ remembered, still_there, in_sight, .. } = Bag.sync(after_gems, { seen: belt_bag, moment: in_field, read: Err(NothingRead) })
+	{ remembered, still_there, in_sight, .. } = Bag.sync(after_gems, { seen: belt_bag, covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
 	all = ["belt", "first gem", "second gem"]
 	marked(remembered, full_bag) == all and still_there.map(|entry| entry.item.name) == all and in_sight.map(|entry| entry.item.name) == ["belt", "second gem"]
+}
+
+## The full bag with some cells drawn over, counting them from the left and top of the bag.
+drawn_over : { color : U32, is_under : { across : U64, down : U64 } -> Bool } -> Bag.Seen
+drawn_over = |{ color, is_under }| { ..full_bag, squares: full_bag.squares.map_with_index(|before, index| if (is_under({ across: index % 96, down: index // 96 })) color else before) }
+
+# A tooltip over part of an item can be as dark as an empty square, or have a bright edge. Only what's
+# beside it tells whether something else is there, but an empty square is one wherever it is. An item
+# that hasn't left doesn't need checking.
+expect {
+	over_left_square = |{ across, down }| across < 8 and down >= 24 and down < 32
+	over_top = |{ across, down }| across < 16 and down >= 24 and down < 26
+	over_belt = |{ across, down }| across < 16 and down >= 24 and down < 32
+	cells_at = |{ right, bottom }| { areas: [{ left: 2900, top: 2000, right: 3070 + right * 20, bottom: 1956 + bottom * 20 }], panel_side: 5120 }
+	look = |seen, covered| {
+		{ remembered, still_there, has_unchecked, .. } = Bag.sync(after_belt.remembered, { seen: { ..seen, stacks: Bag.all_squares.drop_if(|square| Bag.overlap(square, belt_place)) }, covered, moment: in_field, read: Err(NothingRead) })
+		(remembered.checked.len(), still_there.len(), has_unchecked)
+	}
+	dark = drawn_over({ color: 0x050001, is_under: over_left_square })
+	empty = drawn_over({ color: 0x050505, is_under: over_left_square })
+	bright = drawn_over({ color: 0xc8c8c8, is_under: over_top })
+	replaced = drawn_over({ color: 0xc8c8c8, is_under: over_belt })
+	[
+		look(dark, cells_at({ right: 8, bottom: 32 })),
+		look(bright, cells_at({ right: 16, bottom: 26 })),
+		look(replaced, cells_at({ right: 8, bottom: 32 })),
+		look(empty, cells_at({ right: 16, bottom: 32 })),
+		look(bright, no_tooltips),
+		look(replaced, cells_at({ right: 16, bottom: 32 })),
+	] == [(1, 1, False), (1, 1, False), (0, 0, True), (0, 0, True), (0, 0, True), (1, 1, False)]
+}
+
+# The glow of an orb that was just used fades after the item was checked.
+expect {
+	glowing = after_belt.remembered.checked.map(|entry| { ..entry, picture: entry.picture.map(|color| if (color % 0x100 < 0x80) color + 0x40 else color) })
+	{ in_sight, gone, .. } = Bag.sync({ ..after_belt.remembered, checked: glowing }, { seen: full_bag, covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
+	in_sight.len() == 1 and gone.is_empty()
+}
+
+# A quest item is known for good once it was read, even when it was out of sight for a while. Anything
+# new in its place still has to be checked.
+expect {
+	only_belt = drawn_over({ color: 0x050505, is_under: |{ across, down }| across >= 16 or down < 24 or down >= 32 })
+	nothing_left = drawn_over({ color: 0x050505, is_under: |_| True })
+	something_new = { ..only_belt, squares: only_belt.squares.map(|color| if (color == 0x050505) color else 0xc8c8c8) }
+	remember_as = |class| {
+		checked = after_belt.remembered.checked.map(|entry| { ..entry, item: Item.parse("Item Class: ${class}\nRarity: Normal\nOld Key").ok_or(entry.item) })
+		later = |remembered, seen| Bag.sync(remembered, { seen, covered: no_tooltips, moment: { gold: "900", trip: "later" }, read: Err(NothingRead) })
+		without = later({ ..after_belt.remembered, checked }, nothing_left).remembered
+		[only_belt, something_new].map(|seen| later(without, seen).has_unchecked)
+	}
+	[remember_as("Quest Items"), remember_as("Belts")] == [[False, True], [True, True]]
+}
+
+# A stack doesn't need checking, but anything else beside it does.
+expect {
+	only_gem = drawn_over({ color: 0x050505, is_under: |{ across, down }| across >= 8 or down >= 8 })
+	has_unchecked = |seen| Bag.sync(Bag.nothing, { seen, covered: no_tooltips, moment: in_field, read: Err(NothingRead) }).has_unchecked
+	[only_gem, { ..only_gem, stacks: [first_gem] }, { ..full_bag, stacks: [first_gem] }].map(has_unchecked) == [True, False, True]
 }
 
 # Bright text over an empty square isn't an item, and over a checked one doesn't mean it has left.
@@ -447,7 +544,7 @@ expect {
 	text_over = |{ column, row, .. }| { text: "ARMOUR: 22", left: 3070 + column.to_u32_wrap() * 160, top: 1976 + row.to_u32_wrap() * 160, right: 3230 + column.to_u32_wrap() * 160, bottom: 2096 + row.to_u32_wrap() * 160 }
 	look = |place| {
 		bright = { ..full_bag, squares: full_bag.squares.map_with_index(|color, index| if (index % 96 // cells == place.column and index // 96 // cells == place.row) 0xc8c8c8 else if (index % 96 // cells == 0 and index // 96 // cells == 0) color else 0x050505) }
-		read = |seen| Bag.sync({ ..after_gems, checked: after_gems.checked.keep_if(|entry| entry.place == first_gem).map(|entry| { ..entry, lookalikes: 1 }) }, { seen, moment: in_field, read: Err(NothingRead) })
+		read = |seen| Bag.sync({ ..after_gems, checked: after_gems.checked.keep_if(|entry| entry.place == first_gem).map(|entry| { ..entry, lookalikes: 1 }) }, { seen, covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
 		[bright, Bag.without_text(bright, [text_over(place)], 5120)].map(read).map(|{ remembered, has_unchecked, .. }| (remembered.checked.len(), has_unchecked))
 	}
 	[look(empty_square), look(first_gem)] == [[(1, True), (1, False)], [(0, True), (1, False)]]
@@ -456,14 +553,14 @@ expect {
 # With the bag closed, they're taken to be there until the next trip, unless one could be another item
 # that looks the same.
 expect {
-	still_there = |remembered, trip| Bag.sync(remembered, { seen: Bag.hidden, moment: { gold: "", trip }, read: Err(NothingRead) }).still_there.map(|entry| entry.item.name)
+	still_there = |remembered, trip| Bag.sync(remembered, { seen: Bag.hidden, covered: no_tooltips, moment: { gold: "", trip }, read: Err(NothingRead) }).still_there.map(|entry| entry.item.name)
 	[still_there(after_gems, ""), still_there(after_gems, "second"), still_there(after_first_gem, "")] == [["belt", "first gem", "second gem"], [], ["belt"]]
 }
 
 # Without knowing the trip, items could have been swapped for ones that look the same once the gold
 # is different.
-expect Bag.sync(after_gems, { seen: full_bag, moment: { ..in_field, gold: "530" }, read: Err(NothingRead) }).remembered == { gold: "530", trip: "", checked: [] }
-expect Bag.sync(after_gems, { seen: Bag.hidden, moment: { ..in_field, gold: "" }, read: Err(NothingRead) }).remembered == after_gems
+expect Bag.sync(after_gems, { seen: full_bag, covered: no_tooltips, moment: { ..in_field, gold: "530" }, read: Err(NothingRead) }).remembered == { gold: "530", trip: "", checked: [] }
+expect Bag.sync(after_gems, { seen: Bag.hidden, covered: no_tooltips, moment: { ..in_field, gold: "" }, read: Err(NothingRead) }).remembered == after_gems
 
 # Using some of a stack changes its number, but another item in its square is still noticed.
 expect {
@@ -472,7 +569,7 @@ expect {
 		Err(NotAnItem) => crash "This should be an item"
 	}
 	edges = full_bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
-	after_stack = Bag.sync(Bag.nothing, { seen: { ..full_bag, edges }, moment: in_field, read: Ok(stack) }).remembered
+	after_stack = Bag.sync(Bag.nothing, { seen: { ..full_bag, edges }, covered: no_tooltips, moment: in_field, read: Ok(stack) }).remembered
 	with_number = |{ rows }| { ..full_bag, squares: full_bag.squares.map_with_index(|color, index| if (index // 96 >= 1 and index // 96 <= rows and index % 96 >= 10 and index % 96 < 12) 0xffffff else color) }
 	marked(after_stack, with_number({ rows: 2 })) == ["Orb of Transmutation"] and marked(after_stack, with_number({ rows: 3 })) == []
 }
@@ -489,9 +586,9 @@ expect {
 			},
 		)
 		edges = full_bag.edges.map_with_index(|color, index| if (with_cursor and index // 20 // 2 == place.column and index % 20 // 4 == place.row) 0xebd37f else color)
-		{ squares, edges }
+		{ squares, edges, stacks: [] }
 	}
-	sync = |before, seen, read| Bag.sync(before, { seen: Bag.without_greyed_out(seen, before), moment: in_field, read })
+	sync = |before, seen, read| Bag.sync(before, { seen: Bag.without_greyed_out(seen, before), covered: no_tooltips, moment: in_field, read })
 	offered = greyed({ place: first_gem, with_cursor: False })
 	read_there = sync(after_gems, greyed({ place: first_gem, with_cursor: True }), Ok(test_item("first gem")))
 	in_sight = sync(after_gems, offered, Err(NothingRead)).in_sight.map(|entry| entry.item.name)
@@ -514,11 +611,12 @@ expect {
 		{
 			squares: full_bag.squares.map_with_index(|_, index| if (is_inside(index)) picture.get(index // 96 * 16 + index % 96 - 24).ok_or(0) else 0x050505),
 			edges: full_bag.edges.map_with_index(|_, index| if (is_beside(index)) 0xebd37f else 0x050505),
+			stacks: [],
 		}
 	}
-	read_in = |picture, remembered, name| Bag.sync(remembered, { seen: bag_with(picture), moment: in_field, read: Ok(test_item(name)) }).remembered
+	read_in = |picture, remembered, name| Bag.sync(remembered, { seen: bag_with(picture), covered: no_tooltips, moment: in_field, read: Ok(test_item(name)) }).remembered
 	look_again = |before, after| {
-		{ in_sight, still_there, has_unchecked, .. } = Bag.sync(read_in(before, Bag.nothing, "boots"), { seen: bag_with(after), moment: in_field, read: Err(NothingRead) })
+		{ in_sight, still_there, has_unchecked, .. } = Bag.sync(read_in(before, Bag.nothing, "boots"), { seen: bag_with(after), covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
 		(in_sight.len(), still_there.len(), has_unchecked)
 	}
 	read_twice = read_in(usable, read_in(unusable, Bag.nothing, "unmet"), "met")
@@ -531,7 +629,7 @@ expect {
 marked_later : Bag.Moment, Bag.Moment -> List(Str)
 marked_later = |moment, later| {
 	before = { ..after_gems, gold: moment.gold, trip: moment.trip }
-	Bag.sync(before, { seen: full_bag, moment: later, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
+	Bag.sync(before, { seen: full_bag, covered: no_tooltips, moment: later, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
 }
 
 # They outlast finding and selling things, but not buying, or going out again even if the gold is the
@@ -570,7 +668,7 @@ expect {
 	var $remembered = checked
 	var $marked = []
 	for { codes, gold, sold } in presses {
-		synced = Bag.sync($remembered, { seen: without(sold), moment: { gold, trip: trip_after(codes) }, read: Err(NothingRead) })
+		synced = Bag.sync($remembered, { seen: without(sold), covered: no_tooltips, moment: { gold, trip: trip_after(codes) }, read: Err(NothingRead) })
 		$remembered = synced.remembered
 		$marked = $marked.append(synced.in_sight.map(|entry| entry.item.name))
 	}
@@ -581,6 +679,6 @@ expect {
 # A hint such as "Compare" hangs over the top right of the item that's being read.
 expect {
 	covered = belt_bag.squares.map_with_index(|color, index| if (index // 96 >= 24 and index // 96 < 29 and index % 96 >= 12) 0x050505 else color)
-	read = Bag.sync(Bag.nothing, { seen: { ..belt_bag, squares: covered }, moment: in_field, read: Ok(test_item("belt")) })
+	read = Bag.sync(Bag.nothing, { seen: { ..belt_bag, squares: covered }, covered: no_tooltips, moment: in_field, read: Ok(test_item("belt")) })
 	marked(read.remembered, full_bag) == ["belt"]
 }

@@ -92,12 +92,13 @@ Judge := [].{
 	}
 }
 
-## What the card is about, out of everything on screen.
+## What the card is about, out of everything on screen. Someone who points at a quest item isn't asking
+## about it, because the cursor is often there when the bag opens.
 topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom(Tooltip.Random), RandomItems, OpenWindow, StashTab, WhatToDo]
 topic = |subject, { pointed_at, random_item, sells_random, purpose, is_gear_shown, is_stash_open, .. }|
 	match random_item {
 		Ok(random) if subject == InFocus => PointedAtRandom(random)
-		_ if subject == InFocus and pointed_at != Err(NoTooltip) => PointedAt
+		_ if subject == InFocus and pointed_at != Err(NoTooltip) and !(pointed_at.map_ok(Item.is_for_quest).ok_or(False)) => PointedAt
 		_ if subject == Status or !(is_gear_shown) => WhatToDo
 		_ if sells_random => RandomItems
 		_ if !(purpose.is_empty()) => OpenWindow
@@ -480,7 +481,7 @@ unchecked_reminder = "Point at the bag items without an outline to check them."
 high_belt : Memory
 high_belt = {
 	belt = Item.parse("Item Class: Belts\nRarity: Magic\nGood Belt\n--------\nRequires: Level 9\n40% increased Mana Recovery from Flasks").map_err(|_| NothingRead)
-	{ ..after_wand, bag: Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, moment: { gold: "523", trip: "" }, read: belt }).remembered }
+	{ ..after_wand, bag: Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: belt }).remembered }
 }
 
 expect [8, 9, Verdict.unknown_level].map(|level| texts(look_at_bag({ ..high_belt, level }, { worn: [worn_linen_belt] })).drop_first(1)) == [
@@ -499,7 +500,7 @@ after_stack = |text| {
 	stack = Item.parse("Item Class: Stackable Currency\nRarity: Currency\n${text}").map_err(|_| NothingRead)
 	bag = screen_from(full_bag_text).bag
 	edges = bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
-	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, moment: { gold: "523", trip: "" }, read: stack })
+	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: stack })
 	{ ..after_belt, bag: checked.remembered }
 }
 
@@ -676,6 +677,18 @@ expect look_in_window({ title: "BUY OR SELL", worn: copied_belt }).card.outlines
 expect texts(look_in_window({ title: "YOUR OFFER", worn: copied_belt })) == ["Nothing to disenchant yet", "You have 1 to sell.", unchecked_warning]
 expect look_in_window({ title: "YOUR OFFER", worn: copied_belt }).card.outlines == []
 
+# The cursor can be on a quest item without it being what the card is about.
+expect {
+	screen = screen_from(full_bag_text)
+	tooltip = [
+		{ text: "OLD KEY", left: 2786, top: 1568, right: 3677, bottom: 1622, color: 0x46e734 },
+		{ text: "QUEST ITEM", left: 3089, top: 1687, right: 3370, bottom: 1738, color: 0xa3a3a3 },
+	]
+	first_text = |lines| texts(Judge.screen(after_belt, { ..screen, lines: screen.lines.concat(lines) }, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })).first()
+	window = { text: "BUY OR SELL", left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff }
+	[first_text(tooltip), first_text(tooltip.append(window))] == [first_text([]), first_text([window])]
+}
+
 # The belt is better than nothing, so it isn't for selling.
 expect texts(look_in_window({ title: "BUY OR SELL", worn: "" })) == ["Nothing to sell yet", unchecked_warning]
 
@@ -740,7 +753,7 @@ expect [after_belt, after_bench].map(|memory| texts(look_with(memory, full_bag_t
 # A checked item's outline follows, as well as the card.
 expect {
 	superior_belt = Item.parse("Item Class: Belts\nRarity: Normal\nSuperior Belt\n--------\nQuality: +5%").map_err(|_| NothingRead)
-	checked = Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, moment: { gold: "523", trip: "" }, read: superior_belt }).remembered
+	checked = Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: superior_belt }).remembered
 	colors = |can_salvage| bag_outlines(look({ ..after_wand, bag: checked, can_salvage }, full_bag_text)).map(|outline| outline.color)
 	colors(False) == [0x14f0f0] and colors(True) == [0x46dc5f]
 }

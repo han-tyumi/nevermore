@@ -36,9 +36,9 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 			(Ok(InBag(place)), Ok(item)) => { ..before.bag, checked: before.bag.checked.map(|entry| if (entry.place == place) { ..entry, item } else entry) }
 			_ => before.bag
 		}
-		in_bag = if (seen.purpose == "Disenchant") Bag.without_greyed_out(seen.bag, bag_before) else seen.bag
+		in_bag = if (["Disenchant", "Sell"].contains(seen.purpose)) Bag.without_greyed_out(seen.bag, bag_before) else seen.bag
 		read = if (seen.owned == seen.worn) Err(NothingRead) else seen.owned.map_err(|_| NothingRead)
-		checked = Bag.sync(bag_before, { seen: in_bag, moment: { gold: seen.gold, trip }, read })
+		checked = Bag.sync(bag_before, { seen: in_bag, covered: { areas: seen.covered, panel_side: seen.panel_side }, moment: { gold: seen.gold, trip }, read })
 		in_sight = checked.in_sight.map(|entry| entry.place)
 		bag = Bag.recount(checked.remembered, numbers_on_stacks(before, seen.stash).keep_if(|{ place, .. }| in_sight.contains(place)))
 		gear = gear_after(before, seen, { gone: checked.gone, profile })
@@ -243,7 +243,7 @@ after_orb = {
 	stack = Item.parse("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 1/40").map_err(|_| NothingRead)
 	bag = screen_from(full_bag_text).bag
 	edges = bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
-	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, moment: { gold: "523", trip: "" }, read: stack })
+	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: stack })
 	{ ..after_belt, bag: checked.remembered, orbs: { ..after_belt.orbs, transmutation: 1 } }
 }
 
@@ -255,7 +255,7 @@ expect look(after_belt, character_text).bag.checked == []
 # With nothing pointed at, a checked belt that left the bag is the one in the slot that changed.
 expect {
 	belt = Item.parse("Item Class: Belts\nRarity: Magic\nGood Belt\n--------\nRequires: Level 9\n40% increased Mana Recovery from Flasks").map_err(|_| NothingRead)
-	checked = Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, moment: { gold: "523", trip: "" }, read: belt }).remembered
+	checked = Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: belt }).remembered
 	left_the_bag = { ..checked, checked: checked.checked.map(|entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }) }
 	screen = screen_from(full_bag_text)
 	looked_different = screen.slots.map(|entry| if (entry.slot == "belt") { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry)
@@ -317,7 +317,7 @@ crafting_screen = |{ framed }| {
 	{
 		..screen,
 		slots: [{ slot: "weapon", picture: List.repeat(if (framed == Weapon) cyan else dark, 8) }],
-		bag: { squares: [], edges: List.repeat(dark, 13 * 5).map_with_index(|color, index| if (framed == SquaresInBag and is_beside(index)) cyan else color) },
+		bag: { squares: [], stacks: [], edges: List.repeat(dark, 13 * 5).map_with_index(|color, index| if (framed == SquaresInBag and is_beside(index)) cyan else color) },
 	}
 }
 
@@ -438,4 +438,25 @@ expect Memory.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":
 	pictures: [],
 	bag: Bag.nothing,
 	can_salvage: False,
+}
+
+# A seller greys out what can't be sold, such as a quest item, so that doesn't need checking there.
+expect {
+	screen = screen_from(full_bag_text)
+	grey = { ..screen.bag, squares: screen.bag.squares.map(|color| if (color // 0x10000 > 10 or color // 0x100 % 0x100 > 10 or color % 0x100 > 10) 0x1e1e3c else color) }
+	has_unchecked_with = |lines| {
+		texts = lines.map(|text| { text, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })
+		Memory.after_look(new_memory, Sight.of({ ..screen, lines: screen.lines.concat(texts), bag: grey }), { profile: test_profile, trip: "" }).has_unchecked
+	}
+	[has_unchecked_with([]), has_unchecked_with(["Buy or Sell"])] == [True, False]
+}
+
+# The tooltip is over the orb here, with something bright in it. Without it, the orb is gone.
+expect {
+	screen = screen_from(linen_belt_text)
+	under_tooltip = { column: 3, row: 0, columns: 1, rows: 1 }
+	before = { ..after_orb, bag: { ..after_orb.bag, checked: after_orb.bag.checked.keep_if(|{ item, .. }| item.class == "Stackable Currency").map(|entry| { ..entry, place: under_tooltip }) } }
+	squares = screen.bag.squares.map_with_index(|color, index| if (index % 96 // 8 == 3 and index // 96 < 8) 0xc8c8c8 else color)
+	count_orbs = |lines| look_at(before, { ..screen, lines, bag: { ..screen.bag, squares } }).bag.checked.count_if(|{ place, .. }| place == under_tooltip)
+	[count_orbs(screen.lines), count_orbs(screen.lines.keep_if(|line| line.text == "523"))] == [1, 0]
 }

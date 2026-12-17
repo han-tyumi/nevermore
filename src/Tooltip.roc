@@ -203,9 +203,9 @@ missing_rows = |{ class, center, class_row, titles, details, next_row, .. }| {
 	if (is_gear(class)) areas_between(rows, { left: center.minus_saturated(reach), right: center + reach }, { more_than: 75 }) else []
 }
 
-## Gems and currency say what they are by their name alone.
+## Gems, currency and quest items say what they are by their name alone.
 is_gear : Str -> Bool
-is_gear = |class| !(["Stackable Currency", "Uncut Gems", "Skill Gems"].contains(class))
+is_gear = |class| !(["Stackable Currency", "Uncut Gems", "Skill Gems", "Quest Items"].contains(class))
 
 ## A line about what an item does, and not one such as "QUALITY: +5%" or the skill it grants.
 is_modifier : Tooltip.Line -> Bool
@@ -381,8 +381,8 @@ tooltip_at = |class_row, rows| {
 			break
 		}
 
-		# Besides what it does, currency explains how to use it.
-		if class != "Stackable Currency" or rarity_of(row.color) == "Magic" or ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start)) {
+		# Besides what it does, currency explains how to use it. A quest item only has a story.
+		if !(["Stackable Currency", "Quest Items"].contains(class)) or rarity_of(row.color) == "Magic" or ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start)) {
 			$details = $details.append(row)
 		}
 		$bottom = row.bottom
@@ -528,6 +528,8 @@ class_named = |row, name| {
 	class = row.text.split_first(":").map_ok(|parts| parts.before).ok_or(row.text).with_ascii_uppercased()
 	if class == "STACK SIZE" {
 		Ok("Stackable Currency")
+	} else if class == "QUEST ITEM" {
+		Ok("Quest Items")
 	} else if class == "FLASK" {
 		Ok(if (name.contains("MANA")) "Mana Flasks" else "Life Flasks")
 	} else {
@@ -695,7 +697,7 @@ expect read_test("${gloves}\n${helmet}") == read_test(helmet)
 expect Tooltip.read(test_lines("${gloves}\n${helmet}")).worn == read_test(gloves)
 expect Tooltip.read(test_lines(helmet)).worn == Err(NoTooltip)
 expect Tooltip.covered_areas(test_lines(helmet)).first() == Ok({ left: 1279, top: 928, right: 2909, bottom: 1642 })
-expect Tooltip.covered_areas(test_lines("2901|1418|3405|1466|70|230|70|CRIMSON COPPER\n3009|1531|3290|1582|150|150|150|QUEST ITEM\n2842|1597|3464|1642|150|150|150|MAXIMUM ITEM LEVEL: 35")).first() == Ok({ left: 2338, top: 1338, right: 3968, bottom: 1772 })
+expect Tooltip.covered_areas(test_lines("2901|1418|3405|1466|70|230|70|CRIMSON COPPER\n3009|1531|3290|1582|150|150|150|RELIC\n2842|1597|3464|1642|150|150|150|MAXIMUM ITEM LEVEL: 35")).first() == Ok({ left: 2338, top: 1338, right: 3968, bottom: 1772 })
 regal =
 	\\1610|1008|1910|1055|172|160|131|REGAL ORB
 	\\1860|1120|1954|1174|223|220|210|1/20
@@ -933,8 +935,11 @@ copper =
 
 expect read_test(copper) == Ok("Item Class: Stackable Currency\nRarity: Currency\nCrimson Copper\n--------\nMaximum Item Level: 35\nApply An Upgrading Forgemark to a Modifier of Your Choice\nOn a Weapon or Quiver, Allowing You to Upgrade the Tier of\nThe Modifier At the Reforging Bench")
 
-# Any other quest item is left alone.
-expect read_test(copper.replace_first("FORGEMARK", "LETTER")) == Err(NoTooltip)
+# Any other quest item is known by its name. Its story is left out, however it was read.
+expect {
+	old_key = "2786|1568|3677|1622|70|231|52|OLD KEY\n3089|1687|3370|1738|163|163|163|QUEST ITEM\n2520|1760|3786|1794|199|113|34|/T OPENS A DOOR.\n3057|1862|3445|1918|61|111|226|X Show Quest"
+	read_test(old_key) == Ok("Item Class: Quest Items\nRarity: Normal\nOld Key\n--------")
+}
 
 picking_screen =
 	\\2660|1330|3622|1389|236|221|149|Select the modifier you wish to upgrade

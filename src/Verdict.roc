@@ -251,8 +251,10 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 		} else {
 			{ action: "Stash", reason: "This build doesn't use it." }
 		}
+	} else if Item.is_for_quest(item) {
+		{ action: "Quest item", reason: "Keep it until its quest is done." }
 	} else if !(Kind.is_gear(item.class)) {
-		# Nothing else is ever recommended for recycling, so a jewel or a quest item is safe.
+		# Nothing else is ever recommended for recycling, so a jewel is safe.
 		{ action: "Keep", reason: "I can't judge this kind of item yet." }
 	} else if !(Verdict.suits(item, profile)) {
 		recycle(item, player, missing_skill(item, profile).map_ok(|skill| "This build wants one with ${skill}.").ok_or("This build doesn't use it."))
@@ -632,7 +634,7 @@ expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUNCUT SUPPORT GEM 
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 10/40").reason == "You have 10. Use them on white gear you'd wear."
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Desert Rune\n--------\nMartial Weapon: Adds 4 to 6 Fire Damage\nArmour: +10% to Fire Resistance").reason == "Armour: +10% to Fire Resistance. It can't be taken back out, so use it on gear you'll keep."
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Robust Rune\n--------\nAll Equipment: +6 to Strength").action == "Stash"
-expect verdict_for("Item Class: Jewels\nRarity: Magic\nEmerald").action == "Keep"
+expect ["Jewels", "Quest Items"].map(|class| verdict_for("Item Class: ${class}\nRarity: Magic\nEmerald").action) == ["Keep", "Quest item"]
 
 storm_rune = "Item Class: Stackable Currency\nRarity: Currency\nStorm Rune\n--------\nMartial Weapon: Adds 1 to 10 Lightning Damage\nWand or Staff: 25% increased Spell Damage\nArmour: +10% to Fire Resistance"
 

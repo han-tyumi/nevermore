@@ -35,11 +35,12 @@ Recording := [].{
 
 	from_text : Str -> Try(Press, [NotARecording])
 	from_text = |text| {
+		with_stacks = if (text.contains("\"stacks\":")) text else text.replace_first("\"bag\":{", "\"bag\":{\"stacks\":[],")
 		read : Str -> Try(Press, [InvalidJson(Str)])
-		read = |fields| Json.parse(text.replace_first("{", "{${fields}"))
+		read = |fields| Json.parse(with_stacks.replace_first("{", "{${fields}"))
 
-		# Older recordings don't have the area's level. The oldest don't say what the card is about
-		# either, because it was always what's in focus.
+		# Older recordings don't have the stacks in the bag, or the area's level. The oldest don't say
+		# what the card is about either, because it was always what's in focus.
 		no_area = "\"area\":${Json.to_str(no_area_known)},"
 		["", no_area, "\"subject\":\"InFocus\",${no_area}"].keep_oks(read).first().map_err(|_| NotARecording)
 	}
@@ -243,6 +244,13 @@ expect {
 	says_so = |press| Recording.judge_again(press, press.reading).lines.any(|line| line.text.starts_with("You're level 8 and this area is level 14."))
 	older = without_field(Recording.to_text({ ..behind, area: Err(Unsure) }), "\"area\":${Json.to_str(no_area_known)}")
 	read_back(behind) == Ok(behind) and says_so(behind) and Recording.from_text(older) == Ok({ ..behind, area: Err(Unsure) })
+}
+
+# A recording from before stacks were looked for has none.
+expect {
+	text = Recording.to_text(recorded)
+	older = text.replace_first(",\"stacks\":[]", "")
+	older != text and Recording.from_text(older) == Ok(recorded)
 }
 
 # The file ends early, or is another one.

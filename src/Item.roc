@@ -46,6 +46,10 @@ Item := {
 
 	AttributeNeeded : { name : Str, amount : U64, is_unmet : Bool }
 
+	## Whether it's only there for a quest, so there's nothing to decide about it.
+	is_for_quest : Item -> Bool
+	is_for_quest = |item| item.class == "Quest Items"
+
 	## The same stack with another number of items in it.
 	with_stack_size : Item, U64 -> Item
 	with_stack_size = |item, count| {

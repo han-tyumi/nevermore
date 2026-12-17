@@ -578,7 +578,13 @@ look_closer! = |read, memory| {
 				$stash = $stash.append(Overlay.colors_in!(Digits.area(Bag.frame(place, panel_side)), Digits.grid))
 			}
 		}
-		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Bag.area(panel_side), Bag.grid), edges: $edges }, stash: $stash }
+		var $stacks = []
+		for square in Bag.all_squares {
+			if Digits.read(Overlay.colors_in!(Digits.area(Bag.frame(square, panel_side)), Digits.grid)).is_ok() {
+				$stacks = $stacks.append(square)
+			}
+		}
+		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Bag.area(panel_side), Bag.grid), edges: $edges, stacks: $stacks }, stash: $stash }
 	} else if Crafting.is_open(lines) and panel_side > 0 {
 		var $slots = []
 		for visible in Gear.visible_slots(panel_side, []) {
@@ -592,7 +598,7 @@ look_closer! = |read, memory| {
 		for line in Crafting.lines_in_bag(panel_side) {
 			$edges = $edges.concat(Overlay.colors_in!(line, Crafting.line_grid))
 		}
-		{ width, lines, slots: $slots, bag: { squares: [], edges: $edges }, stash: [] }
+		{ width, lines, slots: $slots, bag: { squares: [], edges: $edges, stacks: [] }, stash: [] }
 	} else {
 		{ width, lines, slots: [], bag: Bag.hidden, stash: [] }
 	}
