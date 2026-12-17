@@ -162,9 +162,9 @@ socket_in = |lines|
 	}
 
 ## Finds "Level 2 Bone Blast" in "Grants Skill: Level 2 Bone Blast". On screen there's a symbol
-## before it, which can be read as letters.
+## before it, which can be read as letters, or as part of the first word. That gives the word a small "g".
 granted_skill : Str -> Str
-granted_skill = |line| line.split_first("Grants Skill: ").map_ok(|parts| parts.after).ok_or("")
+granted_skill = |line| line.split_first("rants Skill: ").map_ok(|parts| parts.after).ok_or("")
 
 ## Finds what a rune does to each kind of gear, such as "Armour: +10% to Fire Resistance".
 ## A long effect carries on over the next line.
@@ -377,7 +377,7 @@ robe =
 expect Item.parse(robe).map_ok(|item| item.level_needed) == Ok(5)
 expect Item.parse(robe).map_ok(|item| item.energy_shield) == Ok(35)
 expect Item.parse(robe).map_ok(|item| item.stats) == Ok([{ pattern: "# to # Physical Thorns damage", value: 2 }])
-expect granted_skill("[O Grants Skill: Level 3 Discipline") == "Level 3 Discipline"
+expect ["Grants", "[O Grants", "@grants"].map(|start| granted_skill("${start} Skill: Level 3 Discipline")) == ["Level 3 Discipline", "Level 3 Discipline", "Level 3 Discipline"]
 expect granted_skill("Spirit: 100") == ""
 expect required_level("11 Int") == 0
 expect required_level("Level 60 (unmet), 9 (unmet) Str") == 60
