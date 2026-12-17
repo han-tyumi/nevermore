@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Ready
 import Stash
 import Upgrade
 import Verdict
@@ -12,6 +13,7 @@ Next := [].{
 		CheckBag({ some_are_checked : Bool }),
 		UseOrb({ orb : Str, item : Item, item_place : ItemPlace, last_count : U64, is_in_sight : Bool }),
 		UseRune({ rune : Item, item : Item, stat : Str, rune_place : RunePlace }),
+		LevelUp({ level : U64, area : Ready.Area, level_to_reach : U64 }),
 		CountOrbs,
 		SeeRunes,
 	]
@@ -29,6 +31,7 @@ Next := [].{
 		checked : List({ item : Item, verdict : Verdict, is_in_sight : Bool }),
 		has_unchecked : Bool,
 		level : U64,
+		area : Try(Ready.Area, [Unsure]),
 		orbs : Verdict.Orbs,
 		has_counted_orbs : Bool,
 		orbs_in_sight : List(Str),
@@ -52,6 +55,7 @@ Next := [].{
 			.concat(wear)
 			.concat(bag)
 			.concat(improvement(known, kept, profile))
+			.concat(levelling(known))
 			.concat(if (known.orbs == Verdict.no_orbs and !(known.has_counted_orbs) and could_use_orbs(known, kept, profile)) [CountOrbs] else [])
 			.concat(if (can_see_runes) [SeeRunes] else [])
 			.take_first(3)
@@ -73,6 +77,14 @@ better_items = |{ checked, unsure_of, .. }|
 		.keep_if(|{ item, verdict, .. }| verdict.action == "Wear" and !(Next.is_unsure(item, unsure_of)))
 		.sort_by(|{ verdict, .. }| verdict.worn_score - verdict.score)
 		.fold([], |better, { item, .. }| if (better.any(|other| Kind.compete(item.class, other.class))) better else better.append(item))
+
+## Going back for a few levels, when the last area is too far above the character.
+levelling : Next.Known -> List(Next.Step)
+levelling = |{ level, area, .. }|
+	match area {
+		Ok(last) if level < Ready.level_for(last.level) => [LevelUp({ level, area: last, level_to_reach: Ready.level_for(last.level) })]
+		_ => []
+	}
 
 ## One orb or rune to use. What's in sight comes first, because it can be used now. An orb comes
 ## before a rune, which can't be taken back out.
@@ -163,7 +175,7 @@ rune = test_item("Stackable Currency\nRarity: Currency\nDesert Rune\n--------\nA
 
 ## Nothing is left to do here.
 all_done : Next.Known
-all_done = { worn: [], unsure_of: [], checked: [], has_unchecked: False, level: 8, orbs: Verdict.no_orbs, has_counted_orbs: False, orbs_in_sight: [], stashed_runes: [], has_seen_runes: True }
+all_done = { worn: [], unsure_of: [], checked: [], has_unchecked: False, level: 8, area: Err(Unsure), orbs: Verdict.no_orbs, has_counted_orbs: False, orbs_in_sight: [], stashed_runes: [], has_seen_runes: True }
 
 next_steps : Next.Known -> List(Next.Step)
 next_steps = |known| Next.steps(known, test_profile)
@@ -182,6 +194,7 @@ names = |found|
 				CheckBag(_) => "bag"
 				UseOrb({ orb, item, .. }) => "${orb} on ${item.name}"
 				UseRune({ rune: used, item, .. }) => "${used.name} in ${item.name}"
+				LevelUp({ level_to_reach, .. }) => "reach ${level_to_reach.to_str()}"
 				CountOrbs => "count"
 				SeeRunes => "see runes"
 			},
@@ -195,6 +208,17 @@ expect names(next_steps(busy)) == ["gear", "wear Good Boots", "bag"]
 expect names(next_steps({ ..busy, unsure_of: [] })) == ["wear Good Boots", "bag", "Orb of Transmutation on Belt"]
 expect names(next_steps({ ..busy, unsure_of: [], checked: [], orbs: Verdict.no_orbs })) == ["bag", "count"]
 expect next_steps(all_done) == []
+
+# Levelling comes after everything that can be done now, and before looking for more to do.
+expect {
+	behind = { ..busy, unsure_of: [], area: Ok({ level: 14, is_there: True }) }
+	[behind, { ..behind, checked: [] }, { ..behind, checked: [], has_unchecked: False, orbs: Verdict.no_orbs }].map(|known| names(next_steps(known))) == [
+		["wear Good Boots", "bag", "Orb of Transmutation on Belt"],
+		["bag", "Orb of Augmentation on Boots", "reach 11"],
+		["reach 11", "count"],
+	]
+}
+expect [10, 11, Verdict.unknown_level].map(|level| names(next_steps({ ..all_done, level, area: Ok({ level: 14, is_there: False }) }))) == [["reach 11"], [], []]
 
 # What was read last could be another item by now.
 expect names(next_steps({ ..busy, unsure_of: ["boots"], has_unchecked: False })) == ["gear", "Orb of Transmutation on Belt"]

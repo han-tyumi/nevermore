@@ -12,6 +12,7 @@ import Judge
 import Level
 import Look
 import Panel
+import Ready
 import Recording
 import Settings
 import Stash
@@ -390,15 +391,18 @@ judge_press! = |running, reading, { subject, started, read_at }| {
 	{ memory, settings, .. } = running
 	builds = read_builds!({})
 	build = Build.profile_of(builds)
-	level = match build {
-		Ok({ character, .. }) => current_level!(character, memory.level)
-		Err(_) => memory.level
+	log = logged!(Trip.line_parts.append(Level.line_part))
+
+	# Without a level-up in the log for the character of the build, the saved level stays.
+	{ level, area } = match build {
+		Ok({ character: Ok(name), .. }) => { level: Level.last_of(log, name).ok_or(memory.level), area: Ready.last_area(log, name) }
+		_ => { level: memory.level, area: Err(Unsure) }
 	}
 	trip = match reading {
-		Showed(_) => Trip.current(logged!(Trip.line_parts)).ok_or("")
+		Showed(_) => Trip.current(log).ok_or("")
 		Copied(_) => ""
 	}
-	judged = Judge.press({ ..memory, level }, reading, { subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
+	judged = Judge.press({ ..memory, level, area }, reading, { subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
 	if judged.memory != memory {
 		match Overlay.save!({ app_name: app_name, text: Judge.to_saved(judged.memory) }) {
 			Ok({}) => {}
@@ -415,6 +419,7 @@ judge_press! = |running, reading, { subject, started, read_at }| {
 			reading,
 			state: Judge.to_saved(memory),
 			level,
+			area,
 			trip,
 			builds,
 			settings: settings.text,
@@ -578,19 +583,6 @@ clear_up! = |lines| {
 	}
 	$lines
 }
-
-## The game logs a line such as ": Someone (Witch) is now level 8" for each level a character
-## reaches. Without one for the character of the build, the saved level stays.
-current_level! : Try(Str, [Unnamed]), U64 => U64
-current_level! = |played, saved_level|
-	match played {
-		Ok(character) =>
-			match logged!([Level.line_start(character)]).last() {
-				Ok(line) => Level.from_line(line, character).ok_or(saved_level)
-				Err(_) => saved_level
-			}
-		Err(Unnamed) => saved_level
-	}
 
 ## The lines in the game's log with any of these texts in them.
 logged! : List(Str) => List(Str)

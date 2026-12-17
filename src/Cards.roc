@@ -224,6 +224,11 @@ step_line = |step, look|
 			}
 			tip(if (item.socket == Empty) "Put ${which} in ${your(item)} for good: ${stat}." else "If the socket in ${your(item)} is empty, fill it for good with ${which}: ${stat}.")
 		}
+		LevelUp({ level, area, level_to_reach }) => {
+			area_level = if (area.is_there) "this area is level ${area.level.to_str()}" else "the last area was level ${area.level.to_str()}"
+			then = if (area.is_there) "going on" else "going back"
+			body("You're level ${level.to_str()} and ${area_level}. Reach level ${level_to_reach.to_str()} in lower-level areas before ${then}.", plain)
+		}
 		CountOrbs => body("Point at your orbs once, so I can say where to use them.", plain)
 		SeeRunes => body("Look once with the rune tab of your stash open, so I can say where to use one.", plain)
 	}
@@ -403,6 +408,11 @@ expect {
 		["What to do next, from memory", "You have 2 to sell, 5 to disenchant and 1 to stash."],
 	]
 }
+
+expect [True, False].map(|is_there| shown_as_status({ steps: [LevelUp({ level: 8, area: { level: 14, is_there }, level_to_reach: 11 })], to_do: [], seen_now: Nothing }).last()) == [
+	Ok("You're level 8 and this area is level 14. Reach level 11 in lower-level areas before going on."),
+	Ok("You're level 8 and the last area was level 14. Reach level 11 in lower-level areas before going back."),
+]
 
 # It only says that there's nothing to do, and how much room there is, when it can see everything.
 expect [Everything({ free_squares: 27 }), Part, Nothing].map(|seen_now| shown_as_status({ steps: [], to_do: [("Sell", 0)], seen_now })) == [

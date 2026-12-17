@@ -11,6 +11,7 @@ import Look
 import Next
 import Owned
 import Panel
+import Ready
 import Stash
 import Tooltip
 import Upgrade
@@ -29,7 +30,8 @@ import "screens/worn_wand.json" as worn_wand_text : Str
 ## Decides what to say about an item, from what was read and what's remembered.
 Judge := [].{
 
-	Memory : { level : U64, orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, can_salvage : Bool }
+	## The level and area come from the game's log. The area isn't saved, because each press reads it again.
+	Memory : { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, can_salvage : Bool }
 
 	## Everything read from the screen for one press. The gear, bag and stash are empty if they
 	## weren't showing. The stash is each of its slots in turn, as `Stash` compares them. If the
@@ -56,7 +58,7 @@ Judge := [].{
 
 	## Items are saved as the text they were read from, so they're read afresh each time.
 	to_saved : Memory -> Str
-	to_saved = |{ level, orbs, in_stash, worn, pictures, bag, can_salvage }| {
+	to_saved = |{ level, orbs, in_stash, worn, pictures, bag, can_salvage, .. }| {
 		saved : Saved
 		saved = { level, orbs, in_stash, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, can_salvage }
 		Json.to_str(saved)
@@ -93,7 +95,7 @@ Judge := [].{
 			(_, Ok({ in_stash: { orbs: stashed, runes, is_counted } })) => { orbs: stashed, runes, is_counted, has_seen_runes: !(runes.is_empty()) }
 			_ => { ..Owned.nothing.in_stash, orbs: others }
 		}
-		{ level, orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False) }
+		{ level, area: Err(Unsure), orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False) }
 	}
 
 	## Judges whatever a press read.
@@ -236,6 +238,7 @@ Judge := [].{
 					# Someone who looks at a stash tab isn't asking about the bag, or another tab.
 					has_unchecked: checked.has_unchecked and !(is_about_tab),
 					has_seen_runes: memory.in_stash.has_seen_runes or is_about_tab,
+					area: if (is_about_tab) Err(Unsure) else memory.area,
 					level: memory.level,
 					orbs: memory.orbs,
 					has_counted_orbs: memory.in_stash.is_counted,
@@ -930,6 +933,7 @@ expect {
 # A file from before gear pictures were kept.
 expect Judge.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":0,\"regal\":0,\"transmutation\":2},\"worn\":[\"${copied_belt.replace_each("\n", "\\n")}\"]}") == {
 	level: 8,
+	area: Err(Unsure),
 	orbs: { transmutation: 2, augmentation: 1, regal: 0, exalted: 0 },
 	in_stash: { orbs: { transmutation: 2, augmentation: 1, regal: 0, exalted: 0 }, runes: [], is_counted: False, has_seen_runes: False },
 	worn: wear(new_memory, copied_belt).memory.worn,

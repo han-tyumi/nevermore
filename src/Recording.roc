@@ -4,6 +4,7 @@ import Cards
 import Item
 import Judge
 import Look
+import Ready
 import Settings
 import "screens/linen_belt.json" as linen_belt_text : Str
 
@@ -19,6 +20,7 @@ Recording := [].{
 		reading : Judge.Reading,
 		state : Str,
 		level : U64,
+		area : Try(Ready.Area, [Unsure]),
 		trip : Str,
 		builds : List(Build.File),
 		settings : Str,
@@ -31,25 +33,22 @@ Recording := [].{
 
 	from_text : Str -> Try(Press, [NotARecording])
 	from_text = |text| {
-		press : Try(Press, [InvalidJson(Str)])
-		press = Json.parse(text)
+		read : Str -> Try(Press, [InvalidJson(Str)])
+		read = |fields| Json.parse(text.replace_first("{", "{${fields}"))
 
-		# Older recordings don't say what the card is about, because it was always what's in focus.
-		older : Try(Press, [InvalidJson(Str)])
-		older = Json.parse(text.replace_first("{", "{\"subject\":\"InFocus\","))
-		match (press, older) {
-			(Ok(found), _) | (_, Ok(found)) => Ok(found)
-			_ => Err(NotARecording)
-		}
+		# Older recordings don't have the area's level. The oldest don't say what the card is about
+		# either, because it was always what's in focus.
+		no_area = "\"area\":${Json.to_str(no_area_known)},"
+		["", no_area, "\"subject\":\"InFocus\",${no_area}"].keep_oks(read).first().map_err(|_| NotARecording)
 	}
 
 	## The card the press gives now, going by what was known then. What it read can be read again
 	## from the picture.
 	judge_again : Press, Judge.Reading -> Overlay.Card
-	judge_again = |{ subject, state, level, trip, builds, settings, .. }, reading| {
+	judge_again = |{ subject, state, level, area, trip, builds, settings, .. }, reading| {
 		look = Settings.read(settings).map_ok(|chosen| chosen.look).ok_or(Look.defaults)
 		build = Build.profile_of(builds).map_ok(|picked| picked.profile)
-		Judge.press({ ..Judge.from_saved(state), level }, reading, { subject, build, trip, look }).card
+		Judge.press({ ..Judge.from_saved(state), level, area }, reading, { subject, build, trip, look }).card
 	}
 
 	## Says how the card that was shown differs from this one, or nothing if it doesn't.
@@ -99,6 +98,9 @@ Recording := [].{
 		$deleted
 	}
 }
+
+no_area_known : Try(Ready.Area, [Unsure])
+no_area_known = Err(Unsure)
 
 ## Puts marked recordings together in the folder.
 mark : Str
@@ -177,6 +179,7 @@ recorded_with = |{ worn_belt, build, settings }| {
 		reading: belt_screen,
 		state: Judge.to_saved({ ..new_memory, worn: [worn_belt].keep_oks(Item.parse) }),
 		level: 8,
+		area: Err(Unsure),
 		trip: "2026/12/15 21:06:10 30892781 2caa05ff [DEBUG",
 		builds: [{ path: "gone.build", character: Err(Unnamed), text: Err(NotFound) }, { path: "one.build", character: Ok("Ann"), text: build }],
 		settings,
@@ -192,6 +195,9 @@ better_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased 
 
 recorded : Recording.Press
 recorded = recorded_with({ worn_belt: worse_belt, build: Ok(test_build), settings: "{ \"filter\": { \"try_color\": \"#FF8800\" } }" })
+
+without_field : Str, Str -> Str
+without_field = |text, field| text.replace_first(field, "").replace_first(",,", ",").replace_first("{,", "{")
 
 read_back : Recording.Press -> Try(Recording.Press, [NotARecording])
 read_back = |press| Recording.from_text(Recording.to_text(press))
@@ -213,8 +219,17 @@ expect {
 expect {
 	about_status = { ..recorded, subject: Status }
 	text = Recording.to_text(recorded)
-	older = text.replace_first("\"subject\":\"InFocus\"", "").replace_first(",,", ",").replace_first("{,", "{")
-	read_back(about_status) == Ok(about_status) and Recording.judge_again(about_status, about_status.reading) != recorded.card and older != text and Recording.from_text(older) == Ok(recorded)
+	older = without_field(text, "\"subject\":\"InFocus\"")
+	oldest = without_field(older, "\"area\":${Json.to_str(no_area_known)}")
+	read_back(about_status) == Ok(about_status) and Recording.judge_again(about_status, about_status.reading) != recorded.card and older != text and oldest != older and Recording.from_text(oldest) == Ok(recorded)
+}
+
+# The area's level is kept, and a recording from before it was still says what it was about.
+expect {
+	behind = { ..recorded, subject: Status, reading: Showed(Judge.unreadable), area: Ok({ level: 14, is_there: True }) }
+	says_so = |press| Recording.judge_again(press, press.reading).lines.any(|line| line.text.starts_with("You're level 8 and this area is level 14."))
+	older = without_field(Recording.to_text({ ..behind, area: Err(Unsure) }), "\"area\":${Json.to_str(no_area_known)}")
+	read_back(behind) == Ok(behind) and says_so(behind) and Recording.from_text(older) == Ok({ ..behind, area: Err(Unsure) })
 }
 
 # The file ends early, or is another one.

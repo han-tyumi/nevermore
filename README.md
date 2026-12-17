@@ -31,8 +31,9 @@ your gear looks different from last time, the slots to point at are outlined.
 
 Look with nothing pointed at and no window open, and it says what to do next, with the most useful
 first: gear to point at, checked items that are better than yours, bag items to check, and an orb or
-rune to use. Then it counts the checked items to identify, use, sell, disenchant, salvage and stash.
-When nothing is left, it shows your level, free bag squares and orbs.
+rune to use. If you're too far below the level of the area you're in, or were last in, for full
+experience, it says which level to reach first. Then it counts the checked items to identify, use,
+sell, disenchant, salvage and stash. When nothing is left, it shows your level, free bag squares and orbs.
 
 With a controller, the cursor is nearly always on something. The `status` shortcut in the
 [settings](#settings) shows that card whatever is on screen. It can be a key of its own, or two quick
@@ -96,8 +97,8 @@ Once you can salvage items, look once near the salvage bench, with its name on s
 the cards say when to salvage something, instead of stashing it for later.
 
 Looking only reads the screen, once per press, however long you hold it. The copy shortcuts in the
-settings send the game one Ctrl+C. Your level comes from the game's log. It does nothing to the game on
-its own, and never reads its memory.
+settings send the game one Ctrl+C. Your level and the area's come from the game's log.
+It does nothing to the game on its own, and never reads its memory.
 
 ## Settings
 
@@ -207,7 +208,7 @@ A recording shows whether a card was right, and why. To turn recording on, set `
 screen or copies an item saves:
 
 - the picture of the game that the press read, and the text and colours found in it, or the copied text
-- what Nevermore remembered before the press, and your level and trip from the game's log
+- what Nevermore remembered before the press, and your level, area level and trip from the game's log
 - your settings file and the build files picked in the game
 - the card it showed, and how long reading and judging took
 

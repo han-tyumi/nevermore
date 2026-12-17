@@ -47,6 +47,7 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   - `Stash` finds orbs and runes in the stash, and `Digits` reads how many there are.
   - `Owned` adds up the orbs in the stash and bag, and remembers the runes.
   - `Level` and `Trip` read the game's log for your level and when you last left a town.
+  - `Ready` tells whether your level is too low for the last area.
   - `Kind` lists every kind of item and where it goes.
   - `Build` reads the game's build file, and `Filter` writes item filter rules from it.
   - `Recording` keeps what a press read, knew and showed, and judges it again.

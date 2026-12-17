@@ -4,7 +4,7 @@
 ## trip runs from leaving one, through going back, until leaving again.
 Trip := [].{
 
-	## What the log lines have to contain to be worth reading, for `current`.
+	## What the log lines have to contain to be worth reading.
 	line_parts : List(Str)
 	line_parts = ["] Generating level ", "] Connected to "]
 
@@ -17,19 +17,39 @@ Trip := [].{
 		lines.fold(
 			start,
 			|{ left, trip }, line|
-				match event_in(line) {
+				match Trip.event_in(line) {
 					Ok({ header, event: LoggedIn }) => { left: Wild, trip: Ok(header) }
-					Ok({ header, event: Entered(place) }) => { left: place, trip: if (ends_trip(left, place)) Ok(header) else trip }
+					Ok({ header, event: Entered({ place, .. }) }) => { left: place, trip: if (ends_trip(left, place)) Ok(header) else trip }
 					Err(NothingNew) => { left, trip }
 				},
 		).trip
 	}
+
+	## Things can be sold and stashed in a town or hideout. That might be so in an unfamiliar place too.
+	Place : [Home, Wild, Unfamiliar]
+
+	## Chat lines can have the same words after a player's name, so the text before them has to be only
+	## the log's own header.
+	event_in : Str -> Try({ header : Str, event : [Entered({ place : Place, level : U64 }), LoggedIn] }, [NothingNew])
+	event_in = |line| {
+		header_and_rest = line.split_first(" Client ") ? |_| NothingNew
+		process_and_message = header_and_rest.after.split_first("] ") ? |_| NothingNew
+		message = process_and_message.after
+		header = header_and_rest.before
+		if message.starts_with("Generating level ") {
+			level_and_code = message.drop_prefix("Generating level ").split_first(" area \"") ? |_| NothingNew
+			level = U64.from_str(level_and_code.before) ? |_| NothingNew
+			code = level_and_code.after.split_first("\"") ? |_| NothingNew
+			Ok({ header, event: Entered({ place: place_of(code.before), level }) })
+		} else if message.starts_with("Connected to ") and message.contains(".login.") {
+			Ok({ header, event: LoggedIn })
+		} else {
+			Err(NothingNew)
+		}
+	}
 }
 
-## Things can be sold and stashed in a town or hideout. That might be so in an unfamiliar place too.
-Place : [Home, Wild, Unfamiliar]
-
-ends_trip : Place, Place -> Bool
+ends_trip : Trip.Place, Trip.Place -> Bool
 ends_trip = |left, entered|
 	match left {
 		Home => True
@@ -37,28 +57,9 @@ ends_trip = |left, entered|
 		Unfamiliar => entered != Home
 	}
 
-## Chat lines can have the same words after a player's name, so the text before them has to be only
-## the log's own header.
-event_in : Str -> Try({ header : Str, event : [Entered(Place), LoggedIn] }, [NothingNew])
-event_in = |line| {
-	header_and_rest = line.split_first(" Client ") ? |_| NothingNew
-	process_and_message = header_and_rest.after.split_first("] ") ? |_| NothingNew
-	message = process_and_message.after
-	header = header_and_rest.before
-	if message.starts_with("Generating level ") {
-		area_and_rest = message.split_first(" area \"") ? |_| NothingNew
-		code = area_and_rest.after.split_first("\"") ? |_| NothingNew
-		Ok({ header, event: Entered(place_of(code.before)) })
-	} else if message.starts_with("Connected to ") and message.contains(".login.") {
-		Ok({ header, event: LoggedIn })
-	} else {
-		Err(NothingNew)
-	}
-}
-
 ## Every town's code ends in "_town", and every hideout's has "Hideout" in it. Places to fight in
 ## have codes such as "G1_13_2", or start with "Map".
-place_of : Str -> Place
+place_of : Str -> Trip.Place
 place_of = |code| {
 	name = code.with_ascii_lowercased()
 	if name.ends_with("_town") or name.contains("hideout") {
