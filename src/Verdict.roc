@@ -143,15 +143,14 @@ Verdict := {
 		for rune in runes.keep_if(|known| known.level_needed <= level) {
 			for { gear, stat } in rune.rune_effects {
 				{ pattern, value } = Item.stat_of(stat)
-				worth = value * weight_of(pattern, profile)
 
 				# A stat that's already there can be from a rune.
-				fitting = keepers.find_first(|item| goes_in(gear, item.class) and (item.socket == Empty or !(item.stats.any(|known| Item.is_same_stat(known.pattern, pattern)))))
-				match fitting {
-					Ok(item) if worth > $best.worth => {
+				fitting = keepers.keep_if(|item| goes_in(gear, item.class) and (item.socket == Empty or !(item.stats.any(|known| Item.is_same_stat(known.pattern, pattern)))))
+				for item in fitting {
+					worth = worth_of_adding({ pattern, value }, item, profile)
+					if worth > $best.worth {
 						$best = { worth, found: Ok({ rune, item, stat }) }
 					}
-					_ => {}
 				}
 			}
 		}
@@ -169,6 +168,22 @@ worth_to = |{ pattern, value }, item, profile|
 	} else {
 		value * weight_of(pattern, profile)
 	}
+
+## What a stat would add to the score of an item that doesn't have it yet. More of the item's own
+## energy shield adds to the increases that are in that number already.
+worth_of_adding : { pattern : Str, value : Dec }, Item, Verdict.Profile -> Dec
+worth_of_adding = |{ pattern, value }, item, profile|
+	if increases_energy_shield(pattern) {
+		increases = item.stats.keep_if(|stat| increases_energy_shield(stat.pattern)).map(|stat| stat.value).sum()
+		item.energy_shield * value / (100 + increases) * profile.energy_shield_weight
+	} else {
+		worth_to({ pattern, value }, item, profile)
+	}
+
+## Whether a stat is about the energy shield of the item it's on, which has no weight of its own.
+increases_energy_shield : Str -> Bool
+increases_energy_shield = |pattern|
+	["Energy Shield", "Armour and Energy Shield", "Evasion and Energy Shield", "Armour, Evasion and Energy Shield"].any(|defences| Item.is_same_stat(pattern, "#% increased ${defences}"))
 
 ## The stat as the build spells it, because a word read off the screen can be wrong.
 shown_stat : { pattern : Str, value : Dec }, Verdict.Profile -> Str
@@ -231,7 +246,8 @@ unique_advice = |item, profile|
 currency_advice : Item, Verdict.Profile -> { action : Str, reason : Str }
 currency_advice = |item, profile| {
 	count = "You have ${item.stack_size.to_str()}."
-	useful = item.rune_effects.keep_if(|effect| fits_gear(effect.gear, profile) and weight_of(Item.stat_of(effect.stat).pattern, profile) > 0)
+	is_wanted = |pattern| weight_of(pattern, profile) > 0 or (profile.energy_shield_weight > 0 and increases_energy_shield(pattern))
+	useful = item.rune_effects.keep_if(|effect| fits_gear(effect.gear, profile) and is_wanted(Item.stat_of(effect.stat).pattern))
 	if contains_name(item.name, "Uncut Support Gem") {
 		{ action: "Use", reason: "Make a support gem from your build." }
 	} else if item.class == "Uncut Gems" {
@@ -469,6 +485,24 @@ expect rune_for([rare_gloves.replace_first("\nSockets: S", "")]) == Err(NoneFits
 expect rune_for(["${rare_gloves}\n+10% to Cold Resistance (rune)"]) == Err(NoneFits)
 expect rune_for([rare_gloves.replace_first("Rare", "Magic")]) == Err(NoneFits)
 expect rune_for([rare_gloves.replace_first("\n6% increased Spell Damage", "")]) == Err(NoneFits)
+
+iron_rune = "Item Class: Stackable Currency\nRarity: Currency\nLesser Iron Rune\n--------\nMartial Weapon: 14% Increased Physical Damage\nWand or Staff: 25% Increased Spell Damage\nArmour: 14% Increased Armour, Evasion and Energy Shield"
+
+# More of all three defences is only worth something to a build that wants energy shield.
+expect {
+	reason = |energy_shield_weight| Item.parse(iron_rune).map_ok(|item| Verdict.decide(item, 0, { ..test_profile, energy_shield_weight }, test_player).reason.split_on(". It can't").first())
+	[0.5, 0].map(reason) == [Ok(Ok("Wand or Staff: 25% Increased Spell Damage. Armour: 14% Increased Armour, Evasion and Energy Shield")), Ok(Ok("Wand or Staff: 25% Increased Spell Damage"))]
+}
+
+# What it adds goes by the energy shield from before any increases: 10.5 to the plain gloves, and half
+# of 10.15 to the others. The other rune adds 10.
+expect {
+	gloves = |name, stats| "Item Class: Gloves\nRarity: Rare\n${name}\nGloves\n--------\nSockets: S\n${stats}\n5% increased Spell Damage\n6% increased Spell Damage"
+	increased = gloves("Increased", "Energy Shield: 145\n60% increased Evasion and Energy Shield\n40% increased Energy Shield")
+	plain = gloves("Plain", "Energy Shield: 150")
+	best = |worn| Verdict.best_rune({ runes: [storm_rune, iron_rune].keep_oks(Item.parse), worn: worn.keep_oks(Item.parse), level: 8 }, test_profile).map_ok(|{ rune, item, .. }| "${rune.name} in ${item.name}")
+	[best([increased, plain]), best([increased])] == [Ok("Lesser Iron Rune in Plain"), Ok("Storm Rune in Increased")]
+}
 
 spent_between : Str, Str -> Str
 spent_between = |before, now|
