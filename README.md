@@ -1,8 +1,8 @@
 # Nevermore
 
 A small overlay for Path of Exile 2, written in [Roc](https://www.roc-lang.org). Point
-at an item, press a shortcut, and it tells you what to do with it: wear, keep,
-identify, stash, salvage, disenchant or sell. It also knows common orbs, runes and gems,
+at an item, press a shortcut, and it tells you what to do with it: wear, upgrade,
+keep, identify, stash, salvage, disenchant or sell. It also knows common orbs, runes and gems,
 and says whether to use or save the orb you pick in the crafting menu.
 
 It's an early test. It only runs on Windows, and it only reads English. Keeping track of your gear and
@@ -29,8 +29,8 @@ Open your inventory, point at something you're wearing, and look at it to have i
 your gear looks different from last time, the slots to point at are outlined.
 
 Look with nothing pointed at, and it says what to do next, with the most useful first: gear to point
-at, checked items that are better than yours, bag items to check, and an orb or rune to use on what
-you're wearing. When nothing is left, it shows your level, free bag squares and orbs.
+at, checked items that are better than yours, bag items to check, and an orb or rune to
+use. When nothing is left, it shows your level, free bag squares and orbs.
 
 Items you've checked in your bag are outlined in the colour of what to do with them. That lasts for
 the whole trip, until you next leave a town or hideout, so finding gold and selling things is fine.
@@ -47,6 +47,19 @@ only just got.
 While you're buying, selling or disenchanting, the cards are about that. Point at an item for sale to
 see whether to buy it. With nothing pointed at, only the checked items to sell or disenchant there are
 outlined.
+
+"Upgrade" means an item is no better than yours, but an orb you own could change that. Which stat an orb
+adds is up to chance, so look at the item again afterwards.
+
+- One more good stat has to be enough to beat yours. Two will do for an Orb of Transmutation or
+  Augmentation when you have at least three of it, if a third of the stats you're wearing are good.
+- A Regal Orb takes two good stats and an Exalted Orb three, or one fewer when you have at least three of
+  the orb. Your last Exalted Orb is kept.
+- Orbs go to what you're wearing first, then to the closest item for each slot. Only as many items say
+  "Upgrade" as your orbs can serve.
+
+A good stat is taken to be worth what one usually is on the gear you're wearing, so this works better
+once you've pointed at all of it, and with a build that gives many stats a weight.
 
 When an item's card says to use an orb, only the orb's stack is outlined, so it stands out. The card
 about what to do next outlines the gear to use it on too. That works for checked stacks in your bag,

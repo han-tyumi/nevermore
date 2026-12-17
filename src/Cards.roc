@@ -193,10 +193,10 @@ step_line = |step, look|
 		PointAtGear => point_at_gear
 		Wear(items) => body("Wear ${joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color("Wear", look))
 		CheckBag({ some_are_checked }) => body(if (some_are_checked) "Point at the bag items without an outline to check them." else "Point at the items in your bag to check them.", plain)
-		UseOrb({ orb, item, last_count, is_in_sight }) => {
+		UseOrb({ orb, item, is_worn, last_count, is_in_sight }) => {
 			which = if (is_in_sight) "the outlined ${short_orb(orb)}" else an_orb(orb)
 			count = if (is_in_sight) "" else " You last had ${last_count.to_str()}."
-			tip("Use ${which} on ${your(item)}, then point there again.${count}")
+			tip("Use ${which} on ${if (is_worn) your(item) else "the outlined ${item.name}"}, then point there again.${count}")
 		}
 		UseRune({ rune, item, stat, is_in_sight }) => {
 			which = if (is_in_sight) "the outlined ${rune.name}" else "a ${rune.name} from your stash"
@@ -305,7 +305,7 @@ other_action_color : Str -> U32
 other_action_color = |action|
 	match action {
 		"Disenchant" | "It's worse than yours" | "This build doesn't use it" => 0xffb400
-		"Identify" | "Use" | "Use it" | "Pick this" => 0x78b4ff
+		"Identify" | "Use" | "Use it" | "Upgrade" | "Pick this" => 0x78b4ff
 		"Stash" | "Save it" => 0x14f0f0
 		_ => muted
 	}

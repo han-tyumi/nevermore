@@ -37,7 +37,10 @@ Verdict := {
 	orb_names : List(Str)
 	orb_names = ["Orb of Transmutation", "Orb of Augmentation", "Regal Orb", "Exalted Orb"]
 
-	Player : { level : U64, can_salvage : Bool, orbs : Orbs }
+	no_orb_tip : OrbTip
+	no_orb_tip = { orb: "", last_count: 0 }
+
+	Player : { level : U64, can_salvage : Bool }
 
 	## Nothing needs more than level 100, so an unknown level never rules an item out.
 	unknown_level : U64
@@ -71,11 +74,15 @@ Verdict := {
 			_ => orbs
 		}
 
+	use_one : Orbs, Str -> Orbs
+	use_one = |orbs, orb| Verdict.with_count(orbs, orb, Verdict.count_of(orbs, orb).minus_saturated(1))
+
 	## The orb that turned one of some known items into this one, or nothing. The last orb of a stack
 	## leaves nothing to count, so this is the only sign that it was used.
 	spent_orb : { known : List(Item), now : Item } -> Str
 	spent_orb = |{ known, now }| known.map(|before| orb_between(before, now)).find_first(|orb| !(orb.is_empty())).ok_or("")
 
+	## What to do with an item as it is. `Upgrade` knows whether an orb could change that.
 	decide : Item, Dec, Profile, Player -> Verdict
 	decide = |item, worn_score, profile, player| {
 		item_score = score(item, profile)
@@ -88,7 +95,7 @@ Verdict := {
 			score: item_score,
 			worn_score,
 			good_stats: good_stats.map(|stat| stat.pattern.replace_first("#", stat.value.to_str().drop_suffix(".0"))),
-			orb_tip: if (action == "Wear") improve(item, profile, player.orbs) else no_orb_tip,
+			orb_tip: Verdict.no_orb_tip,
 		}
 	}
 
@@ -107,12 +114,8 @@ Verdict := {
 			"Stash" | "Keep" | "Identify" | "Use" => { action: "Your call", reason: "I can't tell if it's worth the gold." }
 			_ => { action: "Don't buy", reason: owned.reason }
 		}
-		{ ..owned, action, reason, orb_tip: no_orb_tip }
+		{ ..owned, action, reason }
 	}
-
-	## Which orb to use on an item that's worth wearing, or nothing.
-	improve : Item, Profile, Orbs -> OrbTip
-	improve = |item, profile, orbs| if (item.is_corrupted or !(Verdict.suits(item, profile))) no_orb_tip else orb_tip(item, count_good_stats(item, profile), orbs)
 
 	count_good_stats : Item, Profile -> U64
 	count_good_stats = |item, profile| item.stats.count_if(|stat| is_good(stat.pattern, profile))
@@ -161,26 +164,6 @@ Verdict := {
 			}
 		}
 		$best.found
-	}
-
-	## Whether to use an orb on an item in the crafting menu.
-	craft : Item, Str, Profile -> { action : Str, reason : Str }
-	craft = |item, orb, profile| {
-		good_stat_count = Verdict.count_good_stats(item, profile)
-		if !(Verdict.suits(item, profile)) {
-			{ action: "Save it", reason: "This build doesn't use the item." }
-		} else {
-			match orb {
-				"Orb of Transmutation" => { action: "Use it", reason: "It adds a first stat." }
-				"Orb of Augmentation" if good_stat_count > 0 => { action: "Use it", reason: "It adds a second stat." }
-				"Regal Orb" if good_stat_count >= 2 => { action: "Use it", reason: "Both stats are good, and it adds a third." }
-				"Exalted Orb" if good_stat_count >= 3 => { action: "Use it", reason: "It has ${good_stat_count.to_str()} good stats, and this adds another." }
-				"Artificer's Orb" if Verdict.is_keeper(item, profile) => { action: "Use it", reason: "It adds a socket for a rune." }
-				"Artificer's Orb" => { action: "Save it", reason: "Use it on a yellow item you'll keep for a while." }
-				"Orb of Augmentation" | "Regal Orb" | "Exalted Orb" => { action: "Save it", reason: "The item has too few good stats." }
-				_ => { action: "Your call", reason: "I don't know this one yet." }
-			}
-		}
 	}
 }
 
@@ -275,7 +258,7 @@ goes_in = |gear, class|
 currency_uses : List({ name : Str, use : Str })
 currency_uses = [
 	{ name: "Orb of Transmutation", use: "Use them on white gear you'd wear." },
-	{ name: "Orb of Augmentation", use: "Use them on blue gear with one good stat." },
+	{ name: "Orb of Augmentation", use: "Use them on blue gear with room for another stat." },
 	{ name: "Regal Orb", use: "Use them on blue gear with two good stats." },
 	{ name: "Exalted Orb", use: "Save them for yellow gear with three good stats." },
 	{ name: "Artificer's Orb", use: "Save them for yellow gear you'll keep." },
@@ -348,20 +331,6 @@ orb_between = |before, now| {
 contains_name : Str, Str -> Bool
 contains_name = |longer, name| longer.with_ascii_lowercased().contains(name.with_ascii_lowercased())
 
-## A flask can't be yellow.
-orb_tip : Item, U64, Verdict.Orbs -> Verdict.OrbTip
-orb_tip = |item, good_stat_count, orbs|
-	match item.rarity {
-		"Normal" if orbs.transmutation > 0 => { orb: "Orb of Transmutation", last_count: orbs.transmutation }
-		"Magic" if Item.has_room(item) and good_stat_count > 0 and orbs.augmentation > 0 => { orb: "Orb of Augmentation", last_count: orbs.augmentation }
-		"Magic" if good_stat_count >= 2 and !(Kind.is_flask(item.class)) and orbs.regal > 0 => { orb: "Regal Orb", last_count: orbs.regal }
-		"Rare" if good_stat_count >= 3 and Item.has_room(item) and orbs.exalted > 1 => { orb: "Exalted Orb", last_count: orbs.exalted }
-		_ => no_orb_tip
-	}
-
-no_orb_tip : Verdict.OrbTip
-no_orb_tip = { orb: "", last_count: 0 }
-
 test_profile : Verdict.Profile
 test_profile = {
 	slots: [{ class: "Wands", needs_energy_shield: False }, { class: "Gloves", needs_energy_shield: True }, { class: "Sceptres", needs_energy_shield: False }],
@@ -373,7 +342,7 @@ test_profile = {
 }
 
 test_player : Verdict.Player
-test_player = { level: 8, can_salvage: False, orbs: { transmutation: 0, augmentation: 6, regal: 0, exalted: 0 } }
+test_player = { level: 8, can_salvage: False }
 
 verdict_for : Str -> Verdict
 verdict_for = |text|
@@ -385,7 +354,6 @@ verdict_for = |text|
 	}
 
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").action == "Wear"
-expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").orb_tip == { orb: "Orb of Augmentation", last_count: 6 }
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% Increased Spell Damage").action == "Wear"
 expect verdict_for("Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified").action == "Identify"
 expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: Level 20, 30 Int\n--------\n20% increased Spell Damage").action == "Stash"
@@ -449,24 +417,7 @@ expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (l
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 10/40").reason == "You have 10. Use them on white gear you'd wear."
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Desert Rune\n--------\nMartial Weapon: Adds 4 to 6 Fire Damage\nArmour: +10% to Fire Resistance").reason == "Armour: +10% to Fire Resistance. It can't be taken back out, so use it on gear you'll keep."
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Robust Rune\n--------\nAll Equipment: +6 to Strength").action == "Stash"
-expect {
-	magic_wand = Item.parse("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage")
-	magic_wand.map_ok(|item| ["Orb of Augmentation", "Regal Orb"].map(|orb| Verdict.craft(item, orb, test_profile).action)) == Ok(["Use it", "Save it"])
-}
 expect verdict_for("Item Class: Jewels\nRarity: Magic\nEmerald").action == "Keep"
-
-suggested_for : Str -> Str
-suggested_for = |text| Item.parse(text).map_ok(|item| Verdict.improve(item, { ..test_profile, slots: test_profile.slots.append({ class: "Mana Flasks", needs_energy_shield: False }) }, { transmutation: 1, augmentation: 1, regal: 1, exalted: 2 }).orb).ok_or("")
-
-two_good_stats = "20% increased Spell Damage\n+10% to Fire Resistance"
-
-expect suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand of Skill\n--------\n${two_good_stats}") == "Regal Orb"
-expect suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand of Skill\n--------\n${two_good_stats}\n--------\nCorrupted") == ""
-expect suggested_for("Item Class: Mana Flasks\nRarity: Magic\nFlask of Skill\n--------\n${two_good_stats}") == ""
-
-# What a base comes with leaves room for an orb, once it's known to be that.
-expect ["", " (implicit)"].map(|tag| suggested_for("Item Class: Wands\nRarity: Magic\nBone Wand of Skill\n--------\n+9 to Strength${tag}\n--------\n20% increased Spell Damage")) == ["", "Orb of Augmentation"]
-expect suggested_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nArmour: 20") == ""
 
 storm_rune = "Item Class: Stackable Currency\nRarity: Currency\nStorm Rune\n--------\nMartial Weapon: Adds 1 to 10 Lightning Damage\nWand or Staff: 25% increased Spell Damage\nArmour: +10% to Fire Resistance"
 

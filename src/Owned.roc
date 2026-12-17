@@ -46,18 +46,15 @@ Owned := [].{
 			},
 		)
 		{
-			orbs: if (is_missed) use_one(orbs, spent) else orbs,
+			orbs: if (is_missed) Verdict.use_one(orbs, spent) else orbs,
 			in_stash: {
-				orbs: if (is_missed and in_bag(spent) == 0) use_one(stashed, spent) else stashed,
+				orbs: if (is_missed and in_bag(spent) == 0) Verdict.use_one(stashed, spent) else stashed,
 				runes,
 				is_counted: before.in_stash.is_counted or in_tab.len() == Verdict.orb_names.len(),
 			},
 		}
 	}
 }
-
-use_one : Verdict.Orbs, Str -> Verdict.Orbs
-use_one = |orbs, orb| Verdict.with_count(orbs, orb, Verdict.count_of(orbs, orb).minus_saturated(1))
 
 ## The currency tab has 11 Transmutation, 12 Augmentation and nothing else, and the other tab has runes.
 tabs : { currency : List(Bag.Picture), runes : List(Bag.Picture) }

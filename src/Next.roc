@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Upgrade
 import Verdict
 
 ## What to do next, going by everything that's known when nothing is pointed at.
@@ -8,7 +9,7 @@ Next := [].{
 		PointAtGear,
 		Wear(List({ name : Str, level_to_check : Try(U64, [LevelIsFine]) })),
 		CheckBag({ some_are_checked : Bool }),
-		UseOrb({ orb : Str, item : Item, last_count : U64, is_in_sight : Bool }),
+		UseOrb({ orb : Str, item : Item, is_worn : Bool, last_count : U64, is_in_sight : Bool }),
 		UseRune({ rune : Item, item : Item, stat : Str, is_in_sight : Bool }),
 		CountOrbs,
 	]
@@ -40,7 +41,7 @@ Next := [].{
 			.concat(wear)
 			.concat(bag)
 			.concat(improvement(known, kept, profile))
-			.concat(if (known.orbs == Verdict.no_orbs and !(known.has_counted_orbs) and !(orb_uses(kept, plenty, profile).is_empty())) [CountOrbs] else [])
+			.concat(if (known.orbs == Verdict.no_orbs and !(known.has_counted_orbs) and could_use_orbs(known, kept, profile)) [CountOrbs] else [])
 			.take_first(3)
 	}
 
@@ -64,31 +65,49 @@ better_items = |{ checked, unsure_of, .. }|
 ## One orb or rune to use. What's in sight comes first, because it can be used now. An orb comes
 ## before a rune, which can't be taken back out.
 improvement : Next.Known, List(Item), Verdict.Profile -> List(Next.Step)
-improvement = |{ checked, level, orbs, orbs_in_sight, stashed_runes, .. }, kept, profile| {
-	uses = orb_uses(kept, orbs, profile)
+improvement = |{ checked, unsure_of, level, orbs, orbs_in_sight, stashed_runes, .. }, kept, profile| {
+	uses = orb_uses(kept, orbs, profile).concat(upgrades(checked, unsure_of))
 	in_sight = uses.find_first(|{ orb, .. }| orbs_in_sight.contains(orb))
 	best_rune = |runes| Verdict.best_rune({ runes, worn: kept, level }, profile)
 	runes_in_sight = checked.map(|{ item, .. }| item).concat(stashed_runes.keep_if(|{ is_in_sight, .. }| is_in_sight).map(|{ rune, .. }| rune))
 	match (in_sight, best_rune(runes_in_sight), uses.first(), best_rune(stashed_runes.map(|{ rune, .. }| rune))) {
-		(Ok({ orb, item, last_count }), _, _, _) => [UseOrb({ orb, item, last_count, is_in_sight: True })]
+		(Ok({ orb, item, is_worn, last_count }), _, _, _) => [UseOrb({ orb, item, is_worn, last_count, is_in_sight: True })]
 		(_, Ok({ rune, item, stat }), _, _) => [UseRune({ rune, item, stat, is_in_sight: True })]
-		(_, _, Ok({ orb, item, last_count }), _) => [UseOrb({ orb, item, last_count, is_in_sight: False })]
+		(_, _, Ok({ orb, item, is_worn, last_count }), _) => [UseOrb({ orb, item, is_worn, last_count, is_in_sight: False })]
 		(_, _, _, Ok({ rune, item, stat })) => [UseRune({ rune, item, stat, is_in_sight: False })]
 		_ => []
 	}
 }
 
+OrbUse : { orb : Str, item : Item, is_worn : Bool, last_count : U64 }
+
 ## Every worn item an orb would help, with the best one first and flasks after other gear.
-orb_uses : List(Item), Verdict.Orbs, Verdict.Profile -> List({ orb : Str, item : Item, last_count : U64 })
+orb_uses : List(Item), Verdict.Orbs, Verdict.Profile -> List(OrbUse)
 orb_uses = |worn, orbs, profile|
 	worn
 		.sort_by(|item| 20 - 2 * Verdict.count_good_stats(item, profile).to_i64_wrap() + (if (Kind.is_flask(item.class)) 1 else 0))
-		.map(|item| { item, tip: Verdict.improve(item, profile, orbs) })
-		.drop_if(|{ tip, .. }| tip.orb.is_empty())
-		.map(|{ item, tip }| { orb: tip.orb, item, last_count: tip.last_count })
+		.map(|item| use_of(Upgrade.improve(item, profile, orbs), item, { is_worn: True }))
+		.drop_if(|{ orb, .. }| orb.is_empty())
 
-plenty : Verdict.Orbs
-plenty = { transmutation: 10, augmentation: 10, regal: 10, exalted: 10 }
+## The checked items that an orb could make better than what's worn, with the closest first.
+upgrades : List({ item : Item, verdict : Verdict }), List(Str) -> List(OrbUse)
+upgrades = |checked, unsure_of|
+	checked
+		.keep_if(|{ item, verdict }| verdict.action == "Upgrade" and !(Next.is_unsure(item, unsure_of)))
+		.sort_by(|{ verdict, .. }| verdict.worn_score - verdict.score)
+		.map(|{ item, verdict }| use_of(verdict.orb_tip, item, { is_worn: False }))
+
+use_of : Verdict.OrbTip, Item, { is_worn : Bool } -> OrbUse
+use_of = |{ orb, last_count }, item, { is_worn }| { orb, item, is_worn, last_count }
+
+could_use_orbs : Next.Known, List(Item), Verdict.Profile -> Bool
+could_use_orbs = |{ worn, checked, level, .. }, kept, profile| {
+	found = checked.map(|{ item, .. }| item)
+	!(orb_uses(kept, a_few, profile).is_empty()) or Upgrade.judge({ worn, found, level, can_salvage: False, orbs: a_few }, profile).any(|verdict| verdict.action == "Upgrade")
+}
+
+a_few : Verdict.Orbs
+a_few = { transmutation: 2, augmentation: 2, regal: 2, exalted: 2 }
 
 test_profile : Verdict.Profile
 test_profile = {
@@ -137,7 +156,7 @@ next_steps = |known| Next.steps(known, test_profile)
 
 ## Checks some items in the bag while wearing nothing that scores.
 checked : List(Item) -> List({ item : Item, verdict : Verdict })
-checked = |items| items.map(|item| { item, verdict: Verdict.decide(item, 0, test_profile, { level: 8, can_salvage: False, orbs: Verdict.no_orbs }) })
+checked = |items| items.map(|item| { item, verdict: Verdict.decide(item, 0, test_profile, { level: 8, can_salvage: False }) })
 
 names : List(Next.Step) -> List(Str)
 names = |found|
@@ -155,7 +174,7 @@ names = |found|
 
 # With everything to do, only the most useful is said.
 busy : Next.Known
-busy = { ..all_done, worn: [boots, belt], unsure_of: ["left ring"], checked: checked([better_boots]), has_unchecked: True, orbs: plenty }
+busy = { ..all_done, worn: [boots, belt], unsure_of: ["left ring"], checked: checked([better_boots]), has_unchecked: True, orbs: a_few }
 
 expect names(next_steps(busy)) == ["gear", "wear Good Boots", "bag"]
 expect names(next_steps({ ..busy, unsure_of: [] })) == ["wear Good Boots", "bag", "Orb of Transmutation on Belt"]
@@ -170,7 +189,7 @@ expect [8, Verdict.unknown_level].map(|level| next_steps({ ..all_done, level, ch
 
 # The item with the most good stats is worth the most, unless only another one's orb is at hand.
 worn_gear : Next.Known
-worn_gear = { ..all_done, worn: [life_flask, belt, boots], orbs: plenty }
+worn_gear = { ..all_done, worn: [life_flask, belt, boots], orbs: a_few }
 
 expect names(next_steps(worn_gear)) == ["Orb of Augmentation on Boots"]
 expect names(next_steps({ ..worn_gear, orbs_in_sight: ["Orb of Transmutation"] })) == ["Orb of Transmutation on Belt"]
@@ -190,6 +209,18 @@ expect next_steps({ ..worn_gear, orbs: Verdict.no_orbs, has_counted_orbs: True }
 # A rune that isn't at hand comes last, because it's for good and has to be fetched.
 expect {
 	advice = |is_in_sight, orbs| names(next_steps({ ..worn_gear, worn: worn_gear.worn.append(rare_gloves), orbs, has_counted_orbs: True, stashed_runes: [{ rune, is_in_sight }] }))
-	[advice(True, plenty), advice(False, plenty), advice(False, Verdict.no_orbs)] == [["Desert Rune in Gloves"], ["Orb of Augmentation on Boots"], ["Desert Rune in Gloves"]]
+	[advice(True, a_few), advice(False, a_few), advice(False, Verdict.no_orbs)] == [["Desert Rune in Gloves"], ["Orb of Augmentation on Boots"], ["Desert Rune in Gloves"]]
 }
 expect next_steps({ ..all_done, worn: [rare_gloves] }) == []
+
+# An orb goes on what's worn before it goes on a find that could be better, unless only the find's is at
+# hand. Nothing is improved that may have been replaced.
+expect {
+	full = |class, life| test_item("${class}\nRarity: Magic\nThing of Life\n--------\n+${life} to maximum Life\n+1 to Accuracy")
+	mitts = test_item("Gloves\nRarity: Normal\nMitts")
+	dressed = { ..all_done, worn: [full("Gloves", "4"), full("Belts", "9")], orbs: a_few }
+	verdicts = Upgrade.judge({ worn: dressed.worn, found: [mitts], level: 8, can_salvage: False, orbs: a_few }, test_profile)
+	with_mitts = { ..dressed, checked: verdicts.map(|verdict| { item: mitts, verdict }) }
+	with_boots = { ..with_mitts, worn: dressed.worn.append(boots) }
+	[with_mitts, with_boots, { ..with_boots, orbs_in_sight: ["Orb of Transmutation"] }, { ..with_mitts, unsure_of: ["gloves"] }, { ..dressed, orbs: Verdict.no_orbs, checked: checked([mitts]) }].map(|known| names(next_steps(known))) == [["Orb of Transmutation on Mitts"], ["Orb of Augmentation on Boots"], ["Orb of Transmutation on Mitts"], ["gear"], ["count"]]
+}

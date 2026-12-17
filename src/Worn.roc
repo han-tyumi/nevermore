@@ -13,7 +13,7 @@ Worn := [].{
 	wear : List(Item), Item, Verdict.Profile -> List(Item)
 	wear = |worn, item, profile| {
 		others = worn.drop_if(|other| is_same_item(other, item, profile))
-		replaced = replaced_by(others, item, profile)
+		replaced = Worn.replaced_by(others, item, profile)
 		others.drop_if(|other| replaced.contains(other)).append(item)
 	}
 
@@ -25,9 +25,21 @@ Worn := [].{
 		worn.map(|other| if (is_same_item(other, item, profile) and tells_more(other)) item else other)
 	}
 
+	## Rings have two slots, so a new one replaces the weaker.
+	replaced_by : List(Item), Item, Verdict.Profile -> List(Item)
+	replaced_by = |worn, item, profile| {
+		rivals = worn.keep_if(|other| Kind.compete(item.class, other.class))
+		has_two_slots = Kind.slots_for(item.class).len() == 2
+		match rivals {
+			[_] if has_two_slots => []
+			[first, second, ..] if has_two_slots => if (Verdict.score(second, profile) < Verdict.score(first, profile)) [second] else [first]
+			_ => rivals
+		}
+	}
+
 	## The score of everything an item would replace, or 0 for an empty slot.
 	score_to_beat : List(Item), Item, Verdict.Profile -> Dec
-	score_to_beat = |worn, item, profile| replaced_by(worn, item, profile).map(|other| Verdict.score(other, profile)).sum()
+	score_to_beat = |worn, item, profile| Worn.replaced_by(worn, item, profile).map(|other| Verdict.score(other, profile)).sum()
 }
 
 ## Copied text has more detail than the screen, so this compares what both have.
@@ -44,18 +56,6 @@ shared_stats_match = |one, other| {
 			shared.is_empty() or shared.any(|known| known.value == stat.value)
 		},
 	)
-}
-
-## Rings have two slots, so a new one replaces the weaker.
-replaced_by : List(Item), Item, Verdict.Profile -> List(Item)
-replaced_by = |worn, item, profile| {
-	rivals = worn.keep_if(|other| Kind.compete(item.class, other.class))
-	has_two_slots = Kind.slots_for(item.class).len() == 2
-	match rivals {
-		[_] if has_two_slots => []
-		[first, second, ..] if has_two_slots => if (Verdict.score(second, profile) < Verdict.score(first, profile)) [second] else [first]
-		_ => rivals
-	}
 }
 
 test_profile : Verdict.Profile
