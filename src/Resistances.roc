@@ -90,18 +90,23 @@ list_row = |lines, { damage, label }| {
 	Ok({ name, value: Str.join_with(beside.map(|line| line.text), " ") })
 }
 
-## The resistance in text such as "18% (Uncapped 18% Max 75%)". If the first number is missed, it's the
-## lower of the other two.
+## The resistance in text such as "18% (Uncapped 18% Max 75%)". The first number is the lower of the
+## other two, so that's what it is if it was missed. If it was read as something else, a digit was
+## missed, and the row is unclear.
 percent_in_row : Str -> Try(I64, [NotRead])
 percent_in_row = |text| {
-	match first_percent(text) {
-		Ok(percent) => Ok(percent)
-		Err(NotRead) => {
-			uncapped = percent_after(text, "Uncapped") ? |_| NotRead
-			most = percent_after(text, "Max") ? |_| NotRead
-			Ok(I64.min(uncapped, most))
-		}
+	match (first_percent(text), lower_of_others(text)) {
+		(Ok(percent), Ok(lower)) => if (percent == lower) Ok(percent) else Err(NotRead)
+		(Ok(percent), Err(NotRead)) => Ok(percent)
+		(Err(NotRead), lower) => lower
 	}
+}
+
+lower_of_others : Str -> Try(I64, [NotRead])
+lower_of_others = |text| {
+	uncapped = percent_after(text, "Uncapped") ? |_| NotRead
+	most = percent_after(text, "Max") ? |_| NotRead
+	Ok(I64.min(uncapped, most))
 }
 
 ## The number under an icon, which is the first one if there are more.
@@ -191,6 +196,10 @@ expect {
 # The list goes first, and a missing number under an icon is in it.
 expect percents(Resistances.read([label_line, line("5%", (208, 1338, 280, 1379)), line("Fire Resistance", (170, 2361, 498, 2397)), line("6% (Uncapped 6% Max 75%)", (1343, 2358, 1974, 2409))])) == [6]
 expect percents(Resistances.read([label_line, line("Cold Resistance", (168, 2424, 516, 2463)), line("18% (Uncapped 18% Max 75%)", (1312, 2424, 1974, 2475))])) == [18]
+
+# A first number that doesn't fit the others has lost a digit, so the row is read again by itself.
+expect ["8% (Uncapped 18% Max 75%)", "5% (Uncapped 102% Max 75%)", "18% (Uncapped 18% Max 7"].map(percent_in_row) == [Err(NotRead), Err(NotRead), Ok(18)]
+expect Resistances.unclear_rows([label_line, line("Cold Resistance", (168, 2424, 516, 2463)), line("8% (Uncapped 18% Max 75%)", (1312, 2424, 1974, 2475))]).len() == 1
 
 # Over the cap and below 0, and with the first number missed.
 expect ["75% (Uncapped 102% Max 75%)", "-12% (Uncapped -12% Max 75%)", "−30%", "(Uncapped 102% Max 75%)", "(Uncapped 18% Max 75%)", "(Uncapped Max 75%)", "Max 75%"].map(percent_in_row) == [Ok(75), Ok(-12), Ok(-30), Ok(75), Ok(18), Err(NotRead), Err(NotRead)]
