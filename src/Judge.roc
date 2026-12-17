@@ -599,6 +599,22 @@ expect {
 	judged.memory.worn.map(|item| item.name) == ["Good Belt"] and texts(judged).first() == Ok("Sell")
 }
 
+# A belt that's better is kept until there's enough of what it needs, and no orb is spent on it. It isn't
+# worth keeping when it's no better.
+expect {
+	needing_belt = linen_belt_text.replace_first("HAS 1 CHARM SLOT", "REQUIRES: 9 (UNMET) STRENGTH")
+	judged = look(after_orb, needing_belt)
+	in_bag = look_at_bag(judged.memory, { worn: [] })
+	screen = screen_from(needing_belt)
+	for_sale = Judge.screen(after_orb, { ..screen, lines: screen.lines.concat(sale_lines) }, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })
+	texts(judged) == ["Stash", "Linen Belt", "It's better, but needs 9 Strength.", "31% increased Mana Recovery from Flasks", "Score 3.1, yours 0", outline_reminder]
+		and bag_outlines(judged) == [{ area: belt_area, color: 0x14f0f0 }]
+		and texts(in_bag).contains("You have 1 to stash.")
+		and !(texts(in_bag).any(|text| text.starts_with("Wear")))
+		and texts(for_sale).take_first(3) == ["Don't buy yet", "Linen Belt", "It's better, but needs 9 Strength."]
+		and texts(look(wear(after_wand, copied_belt).memory, needing_belt)).first() == Ok("Sell")
+}
+
 # Without a sign of what replaced it, it can't be judged.
 expect {
 	dressed = { ..after_wand, worn: [worn_linen_belt].keep_oks(Item.parse) }

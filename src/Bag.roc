@@ -1,5 +1,6 @@
 import Item
 import Trip
+import "screens/boots_in_bag.json" as boots_in_bag_text : Str
 import "screens/full_bag.json" as full_bag_text : Str
 import "screens/linen_belt.json" as linen_belt_text : Str
 
@@ -498,6 +499,32 @@ expect {
 	in_sight == ["belt", "second gem"]
 		and [sync(after_gems, offered, Err(NothingRead)).remembered, read_there.remembered].all(|remembered| marked(remembered, full_bag) == ["belt", "first gem", "second gem"])
 		and !(sync(Bag.nothing, only_greyed, Err(NothingRead)).has_unchecked)
+}
+
+# The game makes the background of an item red when it can't be worn, and blue when it can. An item that
+# was read before that changed has to be read again, whichever way it went.
+expect {
+	boots : Try({ unusable : Bag.Picture, usable : Bag.Picture }, [InvalidJson(Str)])
+	boots = Json.parse(boots_in_bag_text)
+	{ unusable, usable } = boots.ok_or({ unusable: [], usable: [] })
+	place = { column: 3, row: 0, columns: 2, rows: 2 }
+	bag_with = |picture| {
+		is_inside = |index| index // 96 < 16 and index % 96 >= 24 and index % 96 < 40
+		is_beside = |index| (index // 20 == 6 or index // 20 == 9) and index % 20 < 8
+		{
+			squares: full_bag.squares.map_with_index(|_, index| if (is_inside(index)) picture.get(index // 96 * 16 + index % 96 - 24).ok_or(0) else 0x050505),
+			edges: full_bag.edges.map_with_index(|_, index| if (is_beside(index)) 0xebd37f else 0x050505),
+		}
+	}
+	read_in = |picture, remembered, name| Bag.sync(remembered, { seen: bag_with(picture), moment: in_field, read: Ok(test_item(name)) }).remembered
+	look_again = |before, after| {
+		{ in_sight, still_there, has_unchecked, .. } = Bag.sync(read_in(before, Bag.nothing, "boots"), { seen: bag_with(after), moment: in_field, read: Err(NothingRead) })
+		(in_sight.len(), still_there.len(), has_unchecked)
+	}
+	read_twice = read_in(usable, read_in(unusable, Bag.nothing, "unmet"), "met")
+	[look_again(unusable, unusable), look_again(unusable, usable), look_again(usable, unusable)] == [(1, 1, False), (0, 0, True), (0, 0, True)]
+		and Bag.pointed_at(bag_with(usable)) == Ok(place)
+		and read_twice.checked.map(|{ item, .. }| item.name) == ["met"]
 }
 
 ## The marks on the full bag at one moment, after everything was checked at another.

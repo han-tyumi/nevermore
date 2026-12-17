@@ -10,6 +10,9 @@ Item := {
 	base : Str,
 	level_needed : U64,
 
+	## Which of them the character lacks is as it was when the item was read.
+	attributes_needed : List(AttributeNeeded),
+
 	## The least its item level can be. The screen doesn't show that, but it's never below the level
 	## the item needs.
 	lowest_item_level : U64,
@@ -40,6 +43,8 @@ Item := {
 	rune_effects : List({ gear : Str, stat : Str }),
 }.{
 	is_eq : _
+
+	AttributeNeeded : { name : Str, amount : U64, is_unmet : Bool }
 
 	## The same stack with another number of items in it.
 	with_stack_size : Item, U64 -> Item
@@ -82,6 +87,16 @@ Item := {
 			_ => line
 		}
 
+	## Whether wearing it adds to an attribute. A stat can be for two or all of them.
+	gives : Item, Str -> Bool
+	gives = |item, attribute|
+		item.stats.any(
+			|stat| {
+				given = stat.pattern.with_ascii_lowercased().drop_prefix("+").drop_prefix("# to ")
+				given == "all attributes" or given.split_on(" and ").contains(attribute.with_ascii_lowercased())
+			},
+		)
+
 	parse : Str -> Try(Item, [NotAnItem])
 	parse = |text| {
 		sections = split_sections(text)
@@ -104,6 +119,7 @@ Item := {
 			name,
 			base: titles.last().ok_or(name),
 			level_needed,
+			attributes_needed: property(lines, "Requires").map_ok(required_attributes).ok_or([]),
 			lowest_item_level: property(lines, "Item Level").map_ok(|shown| first_number(shown).to_u64_wrap()).ok_or(level_needed),
 			stack_size: property(lines, "Stack Size").map_ok(stack_count).ok_or(1),
 			energy_shield: property(lines, "Energy Shield").map_ok(first_number).ok_or(0),
@@ -212,6 +228,20 @@ required_level = |requirements|
 		.map_ok(first_number)
 		.ok_or(0)
 		.to_u64_wrap()
+
+## Finds both in "Level 5, 9 (unmet) Str, 8 Int". The first one can be written in full on screen.
+required_attributes : Str -> List(Item.AttributeNeeded)
+required_attributes = |requirements|
+	requirements
+		.split_on(", ")
+		.map(
+			|requirement| {
+				shown_name = requirement.split_on(" ").last().ok_or("").with_ascii_lowercased()
+				known = [("str", "Strength"), ("dex", "Dexterity"), ("int", "Intelligence")].find_first(|(start, _)| shown_name.starts_with(start))
+				known.map_ok(|(_, name)| { name, amount: first_number(requirement).to_u64_wrap(), is_unmet: requirement.contains("(unmet)") })
+			},
+		)
+		.keep_oks(|attribute| attribute)
 
 first_number : Str -> Dec
 first_number = |text| to_stat(text).value
@@ -347,6 +377,13 @@ expect Item.parse(robe).map_ok(|item| item.stats) == Ok([{ pattern: "# to # Phys
 expect granted_skill("[O Grants Skill: Level 3 Discipline") == "Level 3 Discipline"
 expect granted_skill("Spirit: 100") == ""
 expect required_level("11 Int") == 0
+expect required_level("Level 60 (unmet), 9 (unmet) Str") == 60
+expect required_attributes("Level 5") == []
+expect [required_attributes("Level 5, 9 (unmet) Str, 80 (augmented) Int"), required_attributes("9 (unmet) Strength, 80 Int")] == List.repeat([{ name: "Strength", amount: 9, is_unmet: True }, { name: "Intelligence", amount: 80, is_unmet: False }], 2)
+expect {
+	gives = |stat| Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\n${stat}").map_ok(|item| Item.gives(item, "Strength"))
+	["+6 TO STRENGTH", "+6 to Strength and Dexterity", "+6 to all Attributes", "+6 to Dexterity", "+1 to Armour per Strength"].map(gives) == [Ok(True), Ok(True), Ok(True), Ok(False), Ok(False)]
+}
 expect stack_count("3/40") == 3
 
 # The text has to agree, because that's what is saved.

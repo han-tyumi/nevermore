@@ -113,7 +113,7 @@ Cards := [].{
 		unless_empty = |list, otherwise| if (list.is_empty()) otherwise else list
 		{ title, detail } = match found {
 			Orbs(orbs) => { title: "I've counted your orbs", detail: unless_empty(counted(orbs), "You have none that I use.") }
-			Runes(runes) => { title: "I've seen your runes", detail: unless_empty(joined(runes.map(|rune| rune.drop_suffix(" Rune"))), "You have none that I know.") }
+			Runes(runes) => { title: "I've seen your runes", detail: unless_empty(Verdict.joined(runes.map(|rune| rune.drop_suffix(" Rune"))), "You have none that I know.") }
 			NothingKnown => { title: "", detail: "Point at an item in it, or in your bag, to check it." }
 		}
 		card([heading(if (is_new) title else "Nothing new in this tab"), body(detail, muted)].concat(steps.map(|step| step_line(step, look))))
@@ -205,7 +205,7 @@ step_line : Next.Step, Look.Choices -> Overlay.Line
 step_line = |step, look|
 	match step {
 		PointAtGear => point_at_gear
-		Wear(items) => body("Wear ${joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color("Wear", look))
+		Wear(items) => body("Wear ${Verdict.joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color("Wear", look))
 		CheckBag({ some_are_checked }) => body(if (some_are_checked) "Point at the bag items without an outline to check them." else "Point at the items in your bag to check them.", plain)
 		UseOrb({ orb, item, item_place, last_count, is_in_sight }) => {
 			which = if (is_in_sight) "the outlined ${short_orb(orb)}" else an_orb(orb)
@@ -239,7 +239,7 @@ step_line = |step, look|
 you_have : List({ action : Str, count : U64 }) -> Str
 you_have = |to_do| {
 	counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| "${count.to_str()} to ${action.with_ascii_lowercased()}")
-	if (counts.is_empty()) "" else "You have ${joined(counts)}."
+	if (counts.is_empty()) "" else "You have ${Verdict.joined(counts)}."
 }
 
 ## Every orb there's at least one of, such as "16 Transmutation, 13 Augmentation".
@@ -256,13 +256,6 @@ name_to_wear = |{ name, level_to_check }|
 	match level_to_check {
 		Ok(level) => "${name} if you're level ${level.to_str()}"
 		Err(LevelIsFine) => name
-	}
-
-joined : List(Str) -> Str
-joined = |names|
-	match names {
-		[.. as others, last] if !(others.is_empty()) => "${others |> Str.join_with(", ")} and ${last}"
-		_ => names |> Str.join_with(", ")
 	}
 
 use_orb : Verdict.OrbTip -> Str

@@ -217,6 +217,17 @@ expect {
 	read_back(copied) == Ok(copied)
 }
 
+# What the character lacked is in what was read, so the card is the same without the picture.
+expect {
+	lines = |screen| screen.lines.map(|line| if (line.text == "HAS 1 CHARM SLOT") { ..line, text: "REQUIRES: 9 (UNMET) STRENGTH" } else line)
+	reading = match belt_screen {
+		Showed(screen) => Showed({ ..screen, lines: lines(screen) })
+		Copied(_) => belt_screen
+	}
+	press = { ..recorded, reading }
+	read_back(press).map_ok(|known| Recording.judge_again(known, known.reading).lines.map(|line| line.text).get(2)) == Ok(Ok("It's better, but needs 9 Strength."))
+}
+
 # It keeps which of the two was asked for, and one from before there were two is about what's in focus.
 expect {
 	about_status = { ..recorded, subject: Status }
