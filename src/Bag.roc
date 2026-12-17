@@ -87,6 +87,23 @@ Bag := [].{
 		}
 	}
 
+	## Leaves out what the game greys out while disenchanting, as if a tooltip were over it: what
+	## can't be disenchanted, and what's already in the offer. It looks different from when it was
+	## checked, but it's still there. A checked item that looks the same isn't greyed out.
+	without_greyed_out : Seen, Remembered -> Seen
+	without_greyed_out = |seen, { checked, .. }| {
+		{ squares, edges } = seen
+		is_grey = |place| picture_of(squares, place).all(is_colorless)
+		under_cursor = Bag.pointed_at(seen).map_ok(|place| [place]).ok_or([])
+		in_color = checked.keep_if(|entry| is_in_place(squares, entry)).map(|entry| entry.place).concat(under_cursor.drop_if(is_grey))
+		greyed_out = places_like({ columns: 1, rows: 1 }).keep_if(|square| is_filled(squares, square) and is_grey(square) and !(in_color.any(|place| overlap(place, square))))
+		is_greyed_out = |index| greyed_out.any(|{ column, row, .. }| index % (bag_columns * cells) // cells == column and index // (bag_columns * cells) // cells == row)
+		{
+			squares: squares.map_with_index(|color, index| if (is_greyed_out(index)) 0 else color),
+			edges: if (under_cursor.any(is_grey)) [] else edges,
+		}
+	}
+
 	## Brings what's remembered up to date with the bag on screen, and the item that was just read
 	## if there is one. Returns the checked items that can be seen, the ones that left their place,
 	## and whether there are unchecked ones.
@@ -267,6 +284,14 @@ color_apart = |one, other| brightness(U32.abs_diff(one // 0x10000, other // 0x10
 is_dark : U32 -> Bool
 is_dark = |color| brightness(color) < 24
 
+## Whether a colour could be grey over the blue or red background of an item. Either background is
+## the same in two of red, green and blue.
+is_colorless : U32 -> Bool
+is_colorless = |color| {
+	green = color // 0x100 % 0x100
+	U32.min(U32.abs_diff(color // 0x10000, green), U32.abs_diff(green, color % 0x100)) <= 2
+}
+
 brightness : U32 -> U32
 brightness = |color| U32.max(color // 0x10000, U32.max(color // 0x100 % 0x100, color % 0x100))
 
@@ -383,6 +408,30 @@ expect {
 	after_stack = Bag.sync(Bag.nothing, { seen: { ..full_bag, edges }, moment: in_field, read: Ok(stack) }).remembered
 	with_number = |{ rows }| { ..full_bag, squares: full_bag.squares.map_with_index(|color, index| if (index // 96 >= 1 and index // 96 <= rows and index % 96 >= 10 and index % 96 < 12) 0xffffff else color) }
 	marked(after_stack, with_number({ rows: 2 })) == ["Orb of Transmutation"] and marked(after_stack, with_number({ rows: 3 })) == []
+}
+
+# What's greyed out for disenchanting hasn't left, doesn't need checking, and isn't remembered the way
+# it looks now.
+expect {
+	greyed = |{ place, with_cursor }| {
+		squares = full_bag.squares.map_with_index(
+			|color, index| {
+				is_inside = index % 96 // cells == place.column and index // 96 // cells == place.row
+				grey = brightness(color) // 3
+				if (is_inside) grey * 0x10101 + 0x1a else color
+			},
+		)
+		edges = full_bag.edges.map_with_index(|color, index| if (with_cursor and index // 20 // 2 == place.column and index % 20 // 4 == place.row) 0xebd37f else color)
+		{ squares, edges }
+	}
+	sync = |before, seen, read| Bag.sync(before, { seen: Bag.without_greyed_out(seen, before), moment: in_field, read })
+	offered = greyed({ place: first_gem, with_cursor: False })
+	read_there = sync(after_gems, greyed({ place: first_gem, with_cursor: True }), Ok(test_item("first gem")))
+	in_sight = sync(after_gems, offered, Err(NothingRead)).in_sight.map(|entry| entry.item.name)
+	only_greyed = { ..offered, squares: offered.squares.map_with_index(|color, index| if (index % 96 // cells == 0 and index // 96 // cells == 0) color else 0x050505) }
+	in_sight == ["belt", "second gem"]
+		and [sync(after_gems, offered, Err(NothingRead)).remembered, read_there.remembered].all(|remembered| marked(remembered, full_bag) == ["belt", "first gem", "second gem"])
+		and !(sync(Bag.nothing, only_greyed, Err(NothingRead)).has_unchecked)
 }
 
 ## The marks on the full bag at one moment, after everything was checked at another.

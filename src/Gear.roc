@@ -54,10 +54,6 @@ Gear := [].{
 		!(Gear.gold(lines, panel_side).is_empty()) and !(lines.any(is_other_view))
 	}
 
-	## Whether the game greys the gear out, as it does while disenchanting. That hides what's worn.
-	is_greyed_out : List({ text : Str, .. }) -> Bool
-	is_greyed_out = |lines| lines.any(|line| line.text.caseless_ascii_equals("Your Offer"))
-
 	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
 	without_empty : List(SlotPicture) -> List(SlotPicture)
 	without_empty = |seen| seen.drop_if(|entry| is_empty(entry.picture))

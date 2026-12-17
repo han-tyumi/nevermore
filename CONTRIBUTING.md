@@ -35,6 +35,7 @@ names and area names before you commit any of it.
   - `Next` decides what to do next, and in which order to say it.
   - `Worn` and `Gear` remember what you're wearing.
   - `Bag` remembers which items in your bag you've checked.
+  - `Window` tells which of the game's windows is open.
   - `Panel` says where the gear and bag are on each shape of screen.
   - `Stash` finds orbs in the stash's currency tab.
   - `Level` and `Trip` read the game's log for your level and when you last left a town.

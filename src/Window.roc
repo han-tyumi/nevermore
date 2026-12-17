@@ -1,0 +1,33 @@
+## Tells which of the game's windows is open, from the text on screen.
+Window := [].{
+
+	## What the open window is for, as the verdict on an item that belongs there, or nothing if it
+	## can't be told. A tooltip can cover a window's title, so the tooltip's own text counts too. The
+	## salvage bench's window isn't known, because no screenshot has shown it.
+	purpose : List({ text : Str, .. }) -> Str
+	purpose = |lines| {
+		shows = |known| lines.any(|line| known.any(|text| line.text.caseless_ascii_equals(text)))
+		if shows(["Your Offer", "Disenchants for:"]) {
+			"Disenchant"
+		} else if shows(["Buy or Sell", "Buyback"]) or lines.any(|line| Window.is_button(line.text, "Buy Item") or Window.is_button(line.text, "Sell Item")) {
+			"Sell"
+		} else {
+			""
+		}
+	}
+
+	## Whether this is the button with that name. The one to press can be read along with it, as in
+	## "Y Buy Item".
+	is_button : Str, Str -> Bool
+	is_button = |text, name| text == name or text.ends_with(" ${name}")
+}
+
+purpose_of : List(Str) -> Str
+purpose_of = |texts| Window.purpose(texts.map(|text| { text, left: 0 }))
+
+expect purpose_of(["BUY OR SELL", "LI", "Buyback", "Enter keywords here..."]) == "Sell"
+expect ["Y Buy Item", "Sell Item"].map(|button| purpose_of(["Enter keywords here...", button])) == ["Sell", "Sell"]
+expect ["YOUR OFFER", "DISENCHANTS FOR:"].map(|text| purpose_of([text, "ACCEPT"])) == ["Disenchant", "Disenchant"]
+
+# Notes a player has over the game, and the rest of what's on screen, aren't windows.
+expect purpose_of(["INVENTORY", "4. Blue or yellow name? Disenchant it.", "5. Plain white: sell it.", "SALVAGE BENCH", "ACCEPT"]) == ""

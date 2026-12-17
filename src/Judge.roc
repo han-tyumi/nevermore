@@ -10,6 +10,7 @@ import Panel
 import Stash
 import Tooltip
 import Verdict
+import Window
 import Worn
 import "screens/character.json" as character_text : Str
 import "screens/full_bag.json" as full_bag_text : Str
@@ -79,8 +80,11 @@ Judge := [].{
 		tooltips = Tooltip.read(lines)
 		pointed_at = item_in(tooltips.pointed_at)
 		worn = item_in(tooltips.worn)
-		seen = if (Gear.is_greyed_out(lines)) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
-		checked = Bag.sync(before.bag, { seen: bag, moment: { gold: Gear.gold(lines, panel_side), trip }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
+
+		# Disenchanting greys the gear out, which hides what's worn.
+		is_disenchanting = Window.purpose(lines) == "Disenchant"
+		seen = if (is_disenchanting) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
+		checked = Bag.sync(before.bag, { seen: if (is_disenchanting) Bag.without_greyed_out(bag, before.bag) else bag, moment: { gold: Gear.gold(lines, panel_side), trip }, read: if (pointed_at == worn) Err(NothingRead) else pointed_at.map_err(|_| NothingRead) })
 		remembered_gear = { worn: before.worn, pictures: before.pictures }
 		looked = Gear.sync(remembered_gear, { read: worn.map_err(|_| NothingRead), seen }, profile)
 		in_bag_place = if (worn.is_ok()) Err(NotInBag) else Bag.pointed_at(bag)
