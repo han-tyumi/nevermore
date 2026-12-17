@@ -132,6 +132,18 @@ Tooltip := [].{
 		if (found.is_empty()) lines else lines.drop_if(is_replaced).concat(found)
 	}
 
+	## The skill gem being pointed at, with its level and whether it reserves Spirit, which tell the
+	## uncut gem that makes it.
+	gem : List(Line) -> Try({ name : Str, level : U64, reserves_spirit : Bool }, [NoGem])
+	gem = |lines| {
+		rows = join_rows(lines)
+		name_row = find_tooltips(rows).find_first(|tooltip| tooltip.class == "Skill Gems").map_ok(|tooltip| tooltip.class_row) ? |_| NoGem
+		below = rows.keep_if(|row| row.top > name_row.bottom and row.top < name_row.bottom + 400 and apart(row.left, name_row.left) < 250)
+		level_row = below.find_first(|row| row.text.starts_with("LEVEL:")) ? |_| NoGem
+		level = U64.from_str(level_row.text.drop_prefix("LEVEL:").trim()) ? |_| NoGem
+		Ok({ name: tidy(name_row.text), level, reserves_spirit: below.any(|row| row.text.starts_with("RESERVATION:") and row.text.ends_with(" SPIRIT")) })
+	}
+
 	## The orb picked in the crafting menu, and the game's reason if it can't be used. Its tooltip is under
 	## the item's, or to the left of it when another window is open.
 	picked_orb : List(Line) -> Try({ name : Str, refusal : Str }, [NotCrafting])
@@ -793,6 +805,21 @@ expect {
 
 expect read_test(uncut_gem) == Ok("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)\n--------")
 expect read_test(skill_gem) == Ok("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper\n--------")
+
+## A skill in the build plan. Its level and what it reserves are each read in two parts.
+planned_gem =
+	\\1577|968|2064|1014|117|205|193|RAVENOUS SWARM
+	\\1576|1034|1662|1070|110|154|152|Buff
+	\\1417|1221|1559|1261|113|159|156|LEVEL:
+	\\1578|1226|1606|1266|219|216|206|4
+	\\1769|1296|1988|1342|222|219|208|30 SPIRIT
+	\\1417|1297|1747|1337|113|158|155|RESERVATION:
+	\\1417|1378|2066|1427|224|222|210|REQUIRES: LEVEL 10, 21 INT
+
+expect Tooltip.gem(test_lines(planned_gem)) == Ok({ name: "Ravenous Swarm", level: 4, reserves_spirit: True })
+expect Tooltip.gem(test_lines(planned_gem.replace_each("30 SPIRIT", "").replace_each("RESERVATION:", ""))).map_ok(|gem| gem.reserves_spirit) == Ok(False)
+expect Tooltip.gem(test_lines(skill_gem)) == Err(NoGem)
+expect Tooltip.gem(test_lines(crafting)) == Err(NoGem)
 expect read_test(crafting) == Ok("Item Class: Wands\nRarity: Magic\nApprentice's Bone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n21% More Spell Damage")
 expect Tooltip.picked_orb(crafting.split_on("\n").keep_oks(test_line)) == Ok({ name: "Orb of Augmentation", refusal: "Item has no space for more Mods." })
 expect Tooltip.picked_orb(regal.split_on("\n").keep_oks(test_line)) == Err(NotCrafting)

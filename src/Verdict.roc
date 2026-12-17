@@ -23,8 +23,9 @@ Verdict := {
 		pure_energy_shield_after_level : Try(U64, [NotSet]),
 		weights : List({ stat : Str, weight : Dec }),
 
-		## By name, which can be without spaces and punctuation, such as "BoneCage".
-		skills : List(Str),
+		## By name, which can be without spaces and punctuation, such as "BoneCage", with the build's
+		## note on each.
+		skills : List({ name : Str, note : Str }),
 		plan : Reach.Plan,
 	}
 
@@ -322,7 +323,7 @@ describe_attribute = |{ name, amount, .. }| "${amount.to_str()} ${name}"
 ## Whether the build has the skill as a gem, or wants it from the gear that grants it.
 uses_skill : Str, Verdict.Profile -> Bool
 uses_skill = |name, profile| {
-	has_gem = profile.skills.any(|skill| Skill.is_same(skill, name))
+	has_gem = profile.skills.any(|skill| Skill.is_same(skill.name, name))
 	has_gem or profile.granted_skills.any(|wanted| contains_name(name, wanted.skill)) or weight_of("Level # ${name}", profile) > 0
 }
 
@@ -450,7 +451,7 @@ test_profile = {
 	energy_shield_weight: 0.5,
 	pure_energy_shield_after_level: Ok(16),
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
-	skills: ["Contagion", "BoneCage", "AlchemistsBoon"],
+	skills: ["Contagion", "BoneCage", "AlchemistsBoon"].map(|name| { name, note: "" }),
 	plan: Reach.no_plan,
 }
 

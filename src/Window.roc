@@ -20,6 +20,10 @@ Window := [].{
 	sells_random : List({ text : Str, .. }) -> Bool
 	sells_random = |lines| lines.any(|line| line.text.caseless_ascii_equals("Obscurities"))
 
+	## Whether the game's build plan is open, where the skills to cut are.
+	is_build_plan : List({ text : Str, .. }) -> Bool
+	is_build_plan = |lines| lines.any(|line| line.text.caseless_ascii_equals("Build Plan"))
+
 	## Whether a stash is open, going by the box under it that searches it.
 	is_stash : List({ text : Str, .. }) -> Bool
 	is_stash = |lines| lines.any(|line| line.text.with_ascii_lowercased().starts_with("enter keywords here"))
@@ -42,5 +46,8 @@ expect ["OBSCURITIES", "Buy Obscurities"].map(|text| Window.sells_random([{ text
 
 # Notes a player has over the game, and the rest of what's on screen, aren't windows.
 expect purpose_of(["INVENTORY", "4. Blue or yellow name? Disenchant it.", "5. Plain white: sell it.", "SALVAGE BENCH", "ACCEPT"]) == ""
+
+# The inventory has a button for the notes of the build.
+expect [["BUILD PLAN", "UNEARTH"], ["INVENTORY", "R) Show Build Planner Notes"]].map(|texts| Window.is_build_plan(texts.map(|text| { text, left: 0 }))) == [True, False]
 
 expect [["INVENTORY", "Enter keywords here..."], ["INVENTORY"]].map(|texts| Window.is_stash(texts.map(|text| { text, left: 0 }))) == [True, False]

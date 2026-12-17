@@ -14,6 +14,7 @@ import Memory
 import Next
 import Options
 import Sight
+import Skill
 import Stash
 import Tooltip
 import Upgrade
@@ -133,6 +134,13 @@ about_item = |known| {
 
 	# On a screen of an unknown shape, worn gear is only seen when it's shown next to the item.
 	can_see_worn = seen.panel_side > 0 or seen.worn.is_ok()
+	match seen.planned_gem {
+		Ok({ name, level, reserves_spirit: is_spirit }) => {
+			note = profile.skills.find_first(|skill| Skill.is_same(skill.name, name)).map_ok(|skill| skill.note).ok_or("")
+			return Cards.planned_gem({ name, uncut_gem: Skill.uncut_gem(name, { reserves_spirit: is_spirit }), level, note })
+		}
+		Err(NoGem) => {}
+	}
 	match (seen.pointed_at, seen.orb_in_use) {
 		(Err(NoTooltip), _) => Cards.nothing
 		(Err(ShowsRanges), _) => Cards.message("I can't read roll ranges", "Hide those first.")
@@ -464,6 +472,22 @@ expect texts(look(wear(after_wand, copied_belt).memory, unidentified_belt_text))
 	"It could suit this build.",
 	outline_reminder,
 ]
+
+# In the build plan, a skill is about the uncut gem that makes it, with the build's note on it.
+expect {
+	at = |text, (left, top, right, bottom), color| { text, left, top, right, bottom, color }
+	lines = [
+		at("BUILD PLAN", (3922, 283, 4198, 323), 0xebebc0),
+		at("RAVENOUS SWARM", (1577, 968, 2064, 1014), 0x75cdc1),
+		at("LEVEL:", (1417, 1221, 1559, 1261), 0x719f9c),
+		at("4", (1578, 1226, 1606, 1266), 0xdbd8ce),
+		at("RESERVATION:", (1417, 1297, 1747, 1337), 0x719e9b),
+		at("30 SPIRIT", (1769, 1296, 1988, 1342), 0xdedad0),
+	]
+	profile = { ..test_profile, skills: [{ name: "RavenousSwarm", note: "Your first Spirit gem." }] }
+	judged = Judge.screen(new_memory, { ..Sight.unreadable, width: 5120, lines }, { subject: InFocus, profile, trip: "", look: Look.defaults })
+	texts(judged) == ["Uncut Spirit Gem", "Ravenous Swarm", "Cut it from one of level 4 or higher. An Uncut Skill Gem lists it too, but can't make it.", "Your first Spirit gem."]
+}
 
 ## The outlines in the bag, which are all below the gear.
 bag_outlines : Judge.Judged -> List(Overlay.Outline)

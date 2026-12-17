@@ -117,6 +117,10 @@ open. If one of those could help and you've only had the currency tab open so fa
 rune tab. The screen doesn't say whether a socket is empty, so the card leaves that to you, unless you
 copied the item. If the game's options hide sockets, the card says once how to show them.
 
+Point at a skill in the game's build plan, and the card says which uncut gem makes it, and its least
+level. The game lists skills from spirit gems when you cut a skill gem too, but picking one of those does
+nothing. The build's note on the skill follows.
+
 Point at a material that leaves a forgemark, and the card says what it does and which of your yellow
 items to use it on. Look again on the screen where you pick the modifier, and it says which one. It
 warns you there if yours is better than the item, because an item can only be reforged once. A

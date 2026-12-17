@@ -162,6 +162,22 @@ Cards := [].{
 				.append(tip(use_orb(verdict_on_it.orb_tip))),
 		)
 
+	## Says which uncut gem makes a skill in the build plan. When a skill gem is cut, the game lists the
+	## skills of spirit gems too, but picking one does nothing.
+	planned_gem : { name : Str, uncut_gem : [SkillGem, SpiritGem], level : U64, note : Str } -> Overlay.Card
+	planned_gem = |{ name, uncut_gem, level, note }| {
+		{ title, warning } = match uncut_gem {
+			SkillGem => { title: "Uncut Skill Gem", warning: "" }
+			SpiritGem => { title: "Uncut Spirit Gem", warning: " An Uncut Skill Gem lists it too, but can't make it." }
+		}
+		card([
+			headline(title, other_action_color("Use")),
+			body(name, muted),
+			body("Cut it from one of level ${level.to_str()} or higher.${warning}", plain),
+			body(note, plain),
+		])
+	}
+
 	crafting : { orb : Str, item : Str, advice : { action : Str, reason : Str } } -> Overlay.Card
 	crafting = |{ orb, item, advice }| Cards.advise("${orb} on ${item}", advice)
 
@@ -417,6 +433,14 @@ expect shown_by_build_failure(Unusable({ file: "One.build", problem: WrongType({
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Helmet\" isn't an item class. Did you mean \"Helmets\"?"]
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Hat", meant: Err(NoGuess) }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Hat\" isn't an item class. The README lists them."]
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownField("pure_energy_shield_after") })) == ["Fix the nevermore section of One.build", "I don't know the field \"pure_energy_shield_after\". The README lists them."]
+
+expect {
+	shown = |uncut_gem, note| Cards.planned_gem({ name: "Ravenous Swarm", uncut_gem, level: 4, note }).lines.map(|line| line.text)
+	[shown(SpiritGem, "Your first Spirit gem."), shown(SkillGem, "")] == [
+		["Uncut Spirit Gem", "Ravenous Swarm", "Cut it from one of level 4 or higher. An Uncut Skill Gem lists it too, but can't make it.", "Your first Spirit gem."],
+		["Uncut Skill Gem", "Ravenous Swarm", "Cut it from one of level 4 or higher."],
+	]
+}
 
 shown_by_settings_failure : Settings.Problem -> List(Str)
 shown_by_settings_failure = |problem| Cards.settings_failure(problem, "open Nevermore again").lines.map(|line| line.text)

@@ -37,6 +37,9 @@ Sight := [].{
 		random_item : Try(Tooltip.Random, [NotRandom]),
 		orb_in_use : Try({ name : Str, refusal : Str }, [NotCrafting]),
 
+		## The skill gem pointed at in the build plan, as `Tooltip` finds it.
+		planned_gem : Try({ name : Str, level : U64, reserves_spirit : Bool }, [NoGem]),
+
 		## Where the item is that the crafting menu is open for.
 		crafting_on : Try(Crafting.Target, [NotCrafting]),
 
@@ -87,6 +90,7 @@ Sight := [].{
 			random_item: Tooltip.random_item(lines),
 			orb_in_use: Tooltip.picked_orb(lines),
 			crafting_on,
+			planned_gem: if (Window.is_build_plan(lines)) Tooltip.gem(lines) else Err(NoGem),
 			purpose,
 			sells_random: Window.sells_random(lines),
 			is_stash_open: Window.is_stash(lines),

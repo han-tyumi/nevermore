@@ -170,14 +170,18 @@ read_weight = |weighted, place|
 	})
 
 ## A skill can be an object or only an id, such as "Metadata/Items/Gem/SkillGemBoneCage", so this
-## looks for the ids themselves.
-skills_in : Str -> List(Str)
-skills_in = |text|
+## looks for the ids themselves. Only an object can have a note.
+skills_in : Str -> List({ name : Str, note : Str })
+skills_in = |text| {
+	noted : Try({ skills : List(Lenient({ id : Str, additional_text : Str })) }, [InvalidJson(Str)])
+	noted = Json.parse(text)
+	notes = noted.map_ok(|build| build.skills.keep_oks(|skill| Lenient.usable(skill, { place: "skills", should_be: "an object" }))).ok_or([])
 	text
 		.split_on("\"")
 		.keep_if(|part| part.starts_with("Metadata/Items/"))
-		.keep_oks(|id| id.split_first("/SkillGem"))
-		.map(|parts| Skill.name_of(parts.after))
+		.keep_oks(|id| id.split_first("/SkillGem").map_ok(|parts| { id, name: Skill.name_of(parts.after) }))
+		.map(|{ id, name }| { name, note: notes.find_first(|skill| skill.id == id).map_ok(|skill| skill.additional_text).ok_or("") })
+}
 
 ## What the rest of the file says about attributes. A passive can be an object or only an id too.
 plan_in : Str -> Reach.Plan
@@ -201,7 +205,7 @@ test_build =
 	\\  "skills": [
 	\\    "Metadata/Items/Gems/SkillGemContagion",
 	\\    "Metadata/Items/Gem/SkillGemGalvanicShards",
-	\\    { "id": "Metadata/Items/Gem/SkillGemBoneCage", "support_skills": ["Metadata/Items/Gems/SupportGemMobility"] }
+	\\    { "id": "Metadata/Items/Gem/SkillGemBoneCage", "support_skills": ["Metadata/Items/Gems/SupportGemMobility"], "additional_text": "Hits around you." }
 	\\  ],
 	\\  "nevermore": {
 	\\    "slots": [{ "class": "Helmets", "needs_energy_shield": true }, { "class": "Boots", "needs_energy_shield": false }],
@@ -217,7 +221,7 @@ expect Build.profile_in(test_build) == Ok({
 	energy_shield_weight: 0.3,
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 0.3 }],
-	skills: ["Contagion", "Shockburst Shards", "BoneCage"],
+	skills: [{ name: "Contagion", note: "" }, { name: "Shockburst Shards", note: "" }, { name: "BoneCage", note: "Hits around you." }],
 	plan: { ascendancy: "Witch2", attribute_passives: ["strength89", "attributes33"], length: 3 },
 })
 
