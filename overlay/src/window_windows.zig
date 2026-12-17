@@ -1,14 +1,15 @@
 //! The card and the outlines on Windows: on top, see-through to clicks, and never focused.
 const std = @import("std");
 const win32 = @import("win32").everything;
+const held_shortcuts = @import("holds.zig");
 const menu = @import("menu_windows.zig");
 
 pub const Rect = win32.RECT;
 
 const class_name = std.unicode.utf8ToUtf16LeStringLiteral("RocOverlay");
 const hide_timer = 1;
-const release_timer = 2;
-const release_check_milliseconds = 50;
+const hold_timer = 2;
+const hold_check_milliseconds = 15;
 
 /// A key let go this soon after the card shows was held until it came, not to keep it up.
 const longest_tap_milliseconds = 500;
@@ -33,7 +34,7 @@ const LineStyle = struct { color: u32, size: u32, bold: bool };
 const Line = struct { text: [:0]const u16, style: LineStyle };
 const Outline = struct { area: Rect, color: u32 };
 const CardStyle = struct { background: u32, border: u32, seconds: u32 };
-const Shortcut = struct { modifiers: u32, key: u32 };
+const Shortcut = held_shortcuts.Shortcut;
 const Choice = union(enum) { shortcut: Shortcut, menu_entry: u32 };
 
 var handle: ?win32.HWND = null;
@@ -48,9 +49,13 @@ var card_shown_at: u64 = 0;
 /// Whether the card's window has the sign in it instead.
 var shows_sign = false;
 
-/// The key of the last shortcut, and of the one that brought up the card.
-var pressed_key: u16 = 0;
-var card_key: u16 = 0;
+var hold_buffer: [8]held_shortcuts.Hold = undefined;
+var holds: std.ArrayList(held_shortcuts.Hold) = .initBuffer(&hold_buffer);
+
+/// The last shortcut, unless something from the menu came after it, and the one that keeps the card
+/// up while it's held.
+var last_shortcut: ?Shortcut = null;
+var card_holder: ?Shortcut = null;
 
 /// Replaces the one this program has open. Without a title, it isn't counted as open by others.
 pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
@@ -134,28 +139,40 @@ pub fn showIcon(allocator: std.mem.Allocator, tooltip: []const u8) !void {
 /// Takes everything off the screen at once, so it can't cover what's being read.
 pub fn hide() void {
     shows_sign = false;
+    card_holder = null;
     _ = win32.KillTimer(handle, hide_timer);
-    _ = win32.KillTimer(handle, release_timer);
     _ = win32.ShowWindow(handle, win32.SW_HIDE);
     _ = win32.ShowWindow(outline_handle, win32.SW_HIDE);
     _ = win32.DwmFlush();
 }
 
-/// Waits for a shortcut or a menu entry, keeping the card drawn and hiding it once its time is up or
-/// its key is let go. Null means the window closed.
+/// Waits for a new press of a shortcut or a menu entry, keeping the card drawn and hiding it once its
+/// time is up or its shortcut is let go. Null means the window closed.
 pub fn nextChoice() ?Choice {
     menu.leaveFront();
     if (shows_sign) hide();
     var message: win32.MSG = undefined;
     while (win32.GetMessageW(&message, null, 0, 0) > 0) {
         if (message.message == win32.WM_HOTKEY) {
-            pressed_key = @truncate(@as(usize, @bitCast(message.lParam)) >> 16);
-            return .{ .shortcut = .{ .modifiers = @intCast(message.wParam >> 8), .key = pressed_key } };
+            const shortcut: Shortcut = .{ .modifiers = @intCast(message.wParam >> 8), .key = @intCast(message.wParam & 0xFF) };
+            if (!held_shortcuts.isNewPress(&holds, shortcut, timeOf(message))) continue;
+            _ = win32.SetTimer(handle, hold_timer, hold_check_milliseconds, null);
+            last_shortcut = shortcut;
+            return .{ .shortcut = shortcut };
         }
-        if (message.message == menu.entry_picked) return .{ .menu_entry = @intCast(message.wParam) };
+        if (message.message == menu.entry_picked) {
+            last_shortcut = null;
+            return .{ .menu_entry = @intCast(message.wParam) };
+        }
         _ = win32.DispatchMessageW(&message);
     }
     return null;
+}
+
+/// A message only has the last 32 bits of the time.
+fn timeOf(message: win32.MSG) u64 {
+    const now = win32.GetTickCount64();
+    return now -| (@as(u32, @truncate(now)) -% message.time);
 }
 
 /// Keeps the card drawn until its time is up.
@@ -224,13 +241,8 @@ pub fn show(style: CardStyle) void {
     showOutlines();
     card_milliseconds = style.seconds * 1000;
     card_shown_at = win32.GetTickCount64();
-    card_key = pressed_key;
-    if (isCardKeyHeld()) {
-        _ = win32.KillTimer(handle, hide_timer);
-        _ = win32.SetTimer(handle, release_timer, release_check_milliseconds, null);
-    } else {
-        hideAfter(card_milliseconds);
-    }
+    card_holder = last_shortcut;
+    if (card_holder == null) hideAfter(card_milliseconds) else _ = win32.KillTimer(handle, hide_timer);
 }
 
 fn workArea() Rect {
@@ -245,18 +257,27 @@ fn setBorder(color: u32) void {
 }
 
 fn hideAfter(milliseconds: u32) void {
-    _ = win32.KillTimer(handle, release_timer);
+    card_holder = null;
     _ = win32.SetTimer(handle, hide_timer, milliseconds, null);
 }
 
-/// Windows doesn't say when a shortcut is let go, so this is asked until it is.
-fn isCardKeyHeld() bool {
-    return win32.GetAsyncKeyState(card_key) < 0;
+/// Windows doesn't say when a shortcut is let go, so this is asked until they all are.
+fn checkHolds() void {
+    const now = win32.GetTickCount64();
+    var index = holds.items.len;
+    while (index > 0) {
+        index -= 1;
+        const hold = &holds.items[index];
+        const is_down = win32.GetAsyncKeyState(@intCast(hold.shortcut.key)) < 0;
+        const let_go_at = hold.letGoAt(now, is_down) orelse continue;
+        if (std.meta.eql(card_holder, hold.shortcut)) letCardGo(let_go_at);
+        _ = holds.swapRemove(index);
+    }
+    if (holds.items.len == 0) _ = win32.KillTimer(handle, hold_timer);
 }
 
-fn checkRelease() void {
-    if (isCardKeyHeld()) return;
-    const shown_for = win32.GetTickCount64() - card_shown_at;
+fn letCardGo(let_go_at: u64) void {
+    const shown_for = let_go_at -| card_shown_at;
     if (shown_for < longest_tap_milliseconds) hideAfter(card_milliseconds -| @as(u32, @intCast(shown_for))) else hide();
 }
 
@@ -337,7 +358,7 @@ fn handleMessage(window: win32.HWND, message: u32, w: win32.WPARAM, l: win32.LPA
         },
         win32.WM_ERASEBKGND => return 1,
         win32.WM_TIMER => {
-            if (w == release_timer) checkRelease() else hide();
+            if (w == hold_timer) checkHolds() else hide();
             return 0;
         },
         win32.WM_CLOSE => {

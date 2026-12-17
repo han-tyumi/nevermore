@@ -3,7 +3,8 @@ import Host
 ## A card shown over other windows when a keyboard shortcut is pressed, and an icon with a menu.
 ##
 ## The card never takes the keyboard or mouse, and hides itself after a few seconds. Holding the
-## shortcut keeps it up until it's let go instead.
+## shortcut keeps it up until it's let go instead, even with a controller that sends a held button as
+## many quick presses.
 Overlay := [].{
 
 	## Colours are written as 0xRRGGBB, and sizes in pixels at 100% display scaling.
@@ -36,8 +37,9 @@ Overlay := [].{
 	}
 
 	## Makes a model, then waits for shortcuts, and for choices from the menu of an icon in the
-	## notification area. Each one's message goes to `update!`. Returns once the overlay's window is
-	## closed, or right away if one with this title is open.
+	## notification area. Each one's message goes to `update!`. However long a shortcut is held, that's
+	## one press, and pressing it again before `update!` is done with it does nothing. Returns once
+	## the overlay's window is closed, or right away if one with this title is open.
 	run! : { title : Str, menu : List({ label : Str, message : message }), shortcuts : model -> List({ keys : Keys, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
 	run! = |{ title, menu, shortcuts, init!, update! }| {
 		if !(Host.open!(title)) {

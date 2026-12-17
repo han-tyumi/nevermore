@@ -79,7 +79,7 @@ pub fn build(b: *std.Build) void {
     b.getInstallStep().dependOn(&copy.step);
 
     const test_step = b.step("test", "Run the tests");
-    for ([_][]const u8{ "src/screen_windows.zig", "src/files.zig" }) |source| {
+    for ([_][]const u8{ "src/screen_windows.zig", "src/files.zig", "src/holds.zig" }) |source| {
         const tested = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu }),

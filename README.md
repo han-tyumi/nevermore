@@ -11,7 +11,8 @@ bag takes a controller and a 16:10 or 16:9 screen, and finding orbs in the stash
 Press F9 to look at the screen. That judges the item, counts a stack of orbs, and catches up with your
 gear. Three small dots show that the press was noticed, until the card takes their place about a second
 later. Hold it to keep the card and outlines up until you let go, or tap it to see them for a few
-seconds. [Settings](#settings) can change the key and add more shortcuts.
+seconds. Pressing it again before the card is there does nothing. [Settings](#settings) can change the
+key and add more shortcuts.
 
 While Nevermore runs, its icon is in the notification area, near the clock: a dark N on an amber tile.
 Windows may tuck it behind the arrow there, and you can drag it out to keep it in sight. Click it to
@@ -64,9 +65,9 @@ Nevermore knew about this has to be pointed at once more.
 Once you can salvage items, look once near the salvage bench, with its name on screen. From then on
 the cards say when to salvage something, instead of stashing it for later.
 
-Looking only reads the screen, once per press. The copy shortcuts in the settings send the game one
-Ctrl+C. Your level comes from the game's log. It does nothing to the game on its own, and never reads
-its memory.
+Looking only reads the screen, once per press, however long you hold it. The copy shortcuts in the
+settings send the game one Ctrl+C. Your level comes from the game's log. It does nothing to the game on
+its own, and never reads its memory.
 
 ## Settings
 
@@ -118,9 +119,9 @@ The keys are F1 to F24, Insert, Delete, Home, End, PageUp, PageDown, Pause and S
 Ctrl, Alt and Shift. Letters and digits need Ctrl or Alt, and Ctrl+C is taken by copying. While
 Nevermore runs, no other program gets the shortcuts, so avoid ones you use elsewhere.
 
-With a controller, set one of its buttons to act as a key. F13 to F24 are good ones, because few
-keyboards have them. In the stash, copying doesn't work with a controller, and nor do some other keys,
-because they move you from the item to the search box.
+With a controller, set one of its buttons to act as a key. Holding the button works like holding the
+key. F13 to F24 are good ones, because few keyboards have them. In the stash, copying doesn't work with
+a controller, and nor do some other keys, because they move you from the item to the search box.
 
 `filter` is the look of the rules that `nevermore filter` writes, and of the cards that go with
 them. Colours are written like `#CD5AFF`.
