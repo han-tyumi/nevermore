@@ -80,11 +80,33 @@ Cards := [].{
 			card([heading("What to do next")].concat(steps.map(|step| step_line(step, look))))
 		}
 
-	verdict : Item, Verdict, { look : Look.Choices } -> Overlay.Card
-	verdict = |item, verdict_on_it, { look }|
+	## Says how many checked items are for the window that's open, or which other one to go to.
+	for_window : { action : Str, count : U64, for_others : List({ action : Str, count : U64 }), has_more_to_check : Bool, has_unchecked : Bool, look : Look.Choices } -> Overlay.Card
+	for_window = |{ action, count, for_others, has_more_to_check, has_unchecked, look }| {
+		lowercase = action.with_ascii_lowercased()
+		title = if count == 1 {
+			"${action} the outlined item"
+		} else if count > 1 {
+			"${action} the ${count.to_str()} outlined items"
+		} else if has_more_to_check {
+			"Nothing to ${lowercase} yet"
+		} else {
+			"Nothing left to ${lowercase}"
+		}
+		others = for_others.map(|other| "${other.count.to_str()} to ${other.action.with_ascii_lowercased()}")
+		card([
+			{ ..heading(title), color: if (count > 0) action_color(action, look) else plain },
+			body(if (count > 0 or others.is_empty()) "" else "You have ${joined(others)}.", plain),
+			body(if (has_unchecked) "Some items aren't checked. Point at them first, because one could be an upgrade." else "", plain),
+		])
+	}
+
+	## An item that's for the window that's open has to read differently from one for another.
+	verdict : Item, Verdict, { look : Look.Choices, is_for_window : Bool } -> Overlay.Card
+	verdict = |item, verdict_on_it, { look, is_for_window }|
 		card(
 			[
-				headline(verdict_on_it.action, action_color(verdict_on_it.action, look)),
+				headline(if (is_for_window) "${verdict_on_it.action} here" else verdict_on_it.action, action_color(verdict_on_it.action, look)),
 				body(item.name, muted),
 				body(verdict_on_it.reason, plain),
 			]
@@ -296,3 +318,13 @@ expect {
 	marks = ["Wear", "Keep", "Salvage", "Stash", "Disenchant"].map(|action| { area, action })
 	Cards.mark_checked(Cards.nothing, marks, { look: look }).outlines.map(|outline| outline.color) == [0x010203, 0x010203, 0x040506, 0x14f0f0, 0xffb400]
 }
+
+shown_for_window : { action : Str, count : U64, others : List((Str, U64)) } -> List(Str)
+shown_for_window = |{ action, count, others }| {
+	for_others = others.map(|(other, other_count)| { action: other, count: other_count })
+	Cards.for_window({ action, count, for_others, has_more_to_check: False, has_unchecked: False, look: Look.defaults }).lines.map(|line| line.text)
+}
+
+expect [1, 3].map(|count| shown_for_window({ action: "Sell", count, others: [("Disenchant", 2)] })) == [["Sell the outlined item"], ["Sell the 3 outlined items"]]
+expect shown_for_window({ action: "Disenchant", count: 0, others: [("Sell", 2), ("Salvage", 1)] }) == ["Nothing left to disenchant", "You have 2 to sell and 1 to salvage."]
+expect shown_for_window({ action: "Sell", count: 0, others: [] }) == ["Nothing left to sell"]

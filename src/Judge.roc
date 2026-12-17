@@ -69,7 +69,7 @@ Judge := [].{
 				wears = puts_on and Kind.is_gear(item.class)
 				worn = if (wears) Worn.wear(before.worn, item, profile) else before.worn
 				memory = { ..before, worn, orbs: Verdict.count_orbs(before.orbs, item) |> Verdict.spend_orb({ known: if (wears) before.worn else [], now: item }) }
-				{ memory, card: item_card(memory, item, { profile, look, newly_worn: wears }) }
+				{ memory, card: item_card(memory, item, { profile, look, newly_worn: wears, purpose: "" }) }
 			}
 		}
 
@@ -80,6 +80,7 @@ Judge := [].{
 		tooltips = Tooltip.read(lines)
 		pointed_at = item_in(tooltips.pointed_at)
 		worn = item_in(tooltips.worn)
+		purpose = Window.purpose(lines)
 		gold = Gear.gold(lines, panel_side)
 
 		# Nothing is remembered about an item for sale. Comparing it can leave just the worn one to read.
@@ -87,7 +88,7 @@ Judge := [].{
 		owned = if (price == NotForSale) pointed_at else Err(NoTooltip)
 
 		# Disenchanting greys the gear out, which hides what's worn.
-		is_disenchanting = Window.purpose(lines) == "Disenchant"
+		is_disenchanting = purpose == "Disenchant"
 		seen = if (is_disenchanting) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots)
 		checked = Bag.sync(before.bag, { seen: if (is_disenchanting) Bag.without_greyed_out(bag, before.bag) else bag, moment: { gold, trip }, read: if (owned == worn) Err(NothingRead) else owned.map_err(|_| NothingRead) })
 		remembered_gear = { worn: before.worn, pictures: before.pictures }
@@ -116,13 +117,36 @@ Judge := [].{
 				Ok({ area, .. }) => Ok(area)
 				Err(_) => Stash.find(stash, name)
 			}
-		mark_bag = |card, used| {
-			marks = in_bag.map(|{ area, verdict, .. }| { area, action: verdict.action }).drop_if(|{ area, .. }| used.contains(area))
+		mark_items = |card, items, used| {
+			marks = items.map(|{ area, verdict, .. }| { area, action: verdict.action }).drop_if(|{ area, .. }| used.contains(area))
 			Cards.mark_checked(card, marks, { look: look })
 		}
+		mark_bag = |card, used| mark_items(card, in_bag, used)
 		with_news = |shown| if (memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(shown) else shown
 
-		card = if pointed_at == Err(NoTooltip) and Gear.is_shown(lines, panel_side) {
+		nothing_pointed_at = pointed_at == Err(NoTooltip) and Gear.is_shown(lines, panel_side)
+		card = if nothing_pointed_at and !(purpose.is_empty()) {
+			for_window = in_bag.keep_if(|{ verdict, .. }| verdict.action == purpose)
+
+			# Until it's known what's worn in its place, an item is only for a window if it would be anyway.
+			is_settled = |{ item, verdict, .. }| !(Next.is_unsure(item, synced.unsure_of)) or decide({ ..memory, worn: [] }, item, profile).action == verdict.action
+			settled = for_window.keep_if(is_settled)
+			is_waiting = settled.len() < for_window.len()
+
+			# These can be greyed out here, so they don't have to be in sight.
+			known = checked.remembered.checked
+				.drop_if(|{ item, .. }| Worn.holds(memory.worn, item, profile))
+				.map(|{ item, .. }| { item, verdict: decide(memory, item, profile) })
+				.keep_if(is_settled)
+			for_others = ["Sell", "Disenchant", "Salvage"]
+				.drop_if(|action| action == purpose)
+				.map(|action| { action, count: known.count_if(|{ verdict, .. }| verdict.action == action) })
+				.drop_if(|{ count, .. }| count == 0)
+			Cards.for_window({ action: purpose, count: settled.len(), for_others, has_more_to_check: is_waiting or checked.has_unchecked, has_unchecked: checked.has_unchecked, look })
+				|> with_news
+				|> Cards.point_out(if (is_waiting) unsure_frames else [])
+				|> mark_items(settled, [])
+		} else if nothing_pointed_at {
 			steps = Next.steps(
 				{
 					worn: memory.worn,
@@ -159,9 +183,9 @@ Judge := [].{
 				(Ok(item), Err(NotCrafting)) if in_bag_place.is_ok() and Worn.holds(memory.worn, item, profile) => {
 					fitting = Kind.slots_for(item.class)
 					is_still_worn = seen.any(|entry| fitting.contains(entry.slot)) and !(synced.unsure_of.any(|slot| fitting.contains(slot)))
-					if (is_still_worn) Cards.verdict(item, decide(memory, item, profile), { look: look }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
+					if (is_still_worn) verdict_card(memory, item, { profile, look, purpose }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
 				}
-				(Ok(item), Err(NotCrafting)) => item_card(memory, item, { profile, look, newly_worn: memory.worn != before.worn and worn == pointed_at })
+				(Ok(item), Err(NotCrafting)) => item_card(memory, item, { profile, look, newly_worn: memory.worn != before.worn and worn == pointed_at, purpose })
 			}
 			orb = match (owned, Tooltip.picked_orb(lines)) {
 				(Ok(item), Err(NotCrafting)) => suggested_orb(memory, item, profile)
@@ -220,13 +244,19 @@ item_in = |tooltip|
 		Err(problem) => Err(problem)
 	}
 
-item_card : Judge.Memory, Item, { profile : Verdict.Profile, look : Look.Choices, newly_worn : Bool } -> Overlay.Card
-item_card = |memory, item, { profile, look, newly_worn }|
+item_card : Judge.Memory, Item, { profile : Verdict.Profile, look : Look.Choices, newly_worn : Bool, purpose : Str } -> Overlay.Card
+item_card = |memory, item, { profile, look, newly_worn, purpose }|
 	if Worn.holds(memory.worn, item, profile) {
 		Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Verdict.improve(item, profile, memory.orbs) })
 	} else {
-		Cards.verdict(item, decide(memory, item, profile), { look: look })
+		verdict_card(memory, item, { profile, look, purpose })
 	}
+
+verdict_card : Judge.Memory, Item, { profile : Verdict.Profile, look : Look.Choices, purpose : Str } -> Overlay.Card
+verdict_card = |memory, item, { profile, look, purpose }| {
+	verdict = decide(memory, item, profile)
+	Cards.verdict(item, verdict, { look, is_for_window: verdict.action == purpose })
+}
 
 sale_card : Judge.Memory, Item, { price : [NotForSale, Unclear, Gold(U64)], gold : Str, profile : Verdict.Profile, look : Look.Choices } -> Overlay.Card
 sale_card = |{ level, orbs, worn, can_salvage, .. }, item, { price, gold, profile, look }| {
@@ -235,7 +265,7 @@ sale_card = |{ level, orbs, worn, can_salvage, .. }, item, { price, gold, profil
 		_ => 0
 	}
 	advice = Verdict.buy(item, Worn.score_to_beat(worn, item, profile), profile, { player: { level, can_salvage, orbs }, missing_gold })
-	Cards.verdict(item, advice, { look: look })
+	Cards.verdict(item, advice, { look, is_for_window: False })
 }
 
 ## The orb that the item's card says to use, or nothing.
@@ -476,6 +506,31 @@ look_with = |memory, text, { line }| {
 	lines = screen.lines.append({ text: line, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })
 	Judge.screen(memory, { ..screen, lines }, { profile: test_profile, trip: "", look: Look.defaults })
 }
+
+unchecked_warning = "Some items aren't checked. Point at them first, because one could be an upgrade."
+
+## The full bag in a window, with the belt in it checked and another one worn.
+look_in_window : { title : Str, worn : Str } -> Judge.Judged
+look_in_window = |{ title, worn }| look_with({ ..after_belt, worn: [worn].keep_oks(Item.parse), pictures: screen_from(full_bag_text).slots }, full_bag_text, { line: title })
+
+# A window's card and outlines are only about what it's for, or name what's for another one.
+expect texts(look_in_window({ title: "BUY OR SELL", worn: copied_belt })) == ["Sell the outlined item", unchecked_warning]
+expect look_in_window({ title: "BUY OR SELL", worn: copied_belt }).card.outlines == [{ area: belt_area, color: 0xdcbfb3 }]
+expect texts(look_in_window({ title: "YOUR OFFER", worn: copied_belt })) == ["Nothing to disenchant yet", "You have 1 to sell.", unchecked_warning]
+expect look_in_window({ title: "YOUR OFFER", worn: copied_belt }).card.outlines == []
+
+# The belt is better than nothing, so it isn't for selling.
+expect texts(look_in_window({ title: "BUY OR SELL", worn: "" })) == ["Nothing to sell yet", unchecked_warning]
+
+# It could be better than what's worn by now, so that has to be pointed at first.
+expect {
+	pictures = screen_from(full_bag_text).slots.map(|entry| if (entry.slot == "belt") { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry)
+	changed = look_with({ ..wear(after_belt, copied_belt).memory, pictures }, full_bag_text, { line: "BUY OR SELL" })
+	texts(changed) == ["Nothing to sell yet", unchecked_warning, outline_reminder] and bag_outlines(changed) == []
+}
+
+# An item that's for the window reads differently from one for another.
+expect ["BUY OR SELL", "YOUR OFFER", ""].map(|title| texts(look_with(wear(after_wand, copied_belt).memory, linen_belt_text, { line: title })).first()) == [Ok("Sell here"), Ok("Sell"), Ok("Sell")]
 
 ## Lines above a button that buys something, with the price.
 sale_lines : List(Str) -> List(Tooltip.Line)

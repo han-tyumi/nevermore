@@ -29,7 +29,7 @@ Next := [].{
 	steps : Known, Verdict.Profile -> List(Step)
 	steps = |known, profile| {
 		better = better_items(known)
-		kept = known.worn.drop_if(|item| is_unsure(item, known.unsure_of) or better.any(|other| Kind.compete(item.class, other.class)))
+		kept = known.worn.drop_if(|item| Next.is_unsure(item, known.unsure_of) or better.any(|other| Kind.compete(item.class, other.class)))
 		gear = if (known.unsure_of.is_empty()) [] else [PointAtGear]
 		wear = if (better.is_empty()) [] else [Wear(better.map(|item| { name: item.name, level_to_check: if (known.level == Verdict.unknown_level and item.level_needed > 0) Ok(item.level_needed) else Err(LevelIsFine) }))]
 		bag = if (known.has_unchecked) [CheckBag({ some_are_checked: !(known.checked.is_empty()) })] else []
@@ -40,23 +40,23 @@ Next := [].{
 			.concat(if (known.orbs == no_orbs and !(orb_uses(kept, plenty, profile).is_empty())) [CountOrbs] else [])
 			.take_first(3)
 	}
+
+	## Whether what's worn in an item's place has changed since it was read. What's in one hand can
+	## keep the other from being used.
+	is_unsure : Item, List(Str) -> Bool
+	is_unsure = |item, unsure_of| {
+		places = if (Kind.is_held(item.class)) ["weapon", "off hand"] else Kind.slots_for(item.class)
+		places.any(|place| unsure_of.contains(place))
+	}
 }
 
 ## The checked items to wear now, without any that would take each other's place.
 better_items : Next.Known -> List(Item)
 better_items = |{ checked, unsure_of, .. }|
 	checked
-		.keep_if(|{ item, verdict }| verdict.action == "Wear" and !(is_unsure(item, unsure_of)))
+		.keep_if(|{ item, verdict }| verdict.action == "Wear" and !(Next.is_unsure(item, unsure_of)))
 		.sort_by(|{ verdict, .. }| verdict.worn_score - verdict.score)
 		.fold([], |better, { item, .. }| if (better.any(|other| Kind.compete(item.class, other.class))) better else better.append(item))
-
-## Whether what's worn in an item's place has changed since it was read. What's in one hand can keep
-## the other from being used.
-is_unsure : Item, List(Str) -> Bool
-is_unsure = |item, unsure_of| {
-	places = if (Kind.is_held(item.class)) ["weapon", "off hand"] else Kind.slots_for(item.class)
-	places.any(|place| unsure_of.contains(place))
-}
 
 ## One orb or rune to use. What's in sight comes first, because it can be used now. An orb comes
 ## before a rune, which can't be taken back out.
