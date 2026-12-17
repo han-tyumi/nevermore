@@ -146,7 +146,7 @@ pub const Picture = struct {
         return picture.readShades(allocator, area, brightness);
     }
 
-    fn readShades(picture: Picture, allocator: Allocator, wanted: Area, shadeOf: *const fn ([4]u8) u8) ![]Line {
+    fn readShades(picture: Picture, allocator: Allocator, wanted: Area, comptime shadeOf: fn ([4]u8) u8) ![]Line {
         const area: Area = .{
             .left = wanted.left,
             .top = wanted.top,
@@ -223,9 +223,16 @@ fn brightness(pixel: [4]u8) u8 {
 
 /// Hides the picture behind the text.
 fn darkOnLight(pixel: [4]u8) u8 {
-    const range = brightest_background - dimmest_text;
-    return @intCast(255 - @min(255, @as(u32, brightness(pixel) -| dimmest_text) * 255 / range));
+    return shade_for_brightness[brightness(pixel)];
 }
+
+/// Millions of pixels look their shade up here, which is much quicker than working it out for each.
+const shade_for_brightness = shades: {
+    var shades: [256]u8 = undefined;
+    const range = brightest_background - dimmest_text;
+    for (&shades, 0..) |*shade, bright| shade.* = @max(0, 255 - @as(i32, bright -| dimmest_text) * 255 / range);
+    break :shades shades;
+};
 
 const HRESULT = @import("win32").zig.HRESULT;
 const OneObject = *const fn (Object, *?Object) callconv(.winapi) HRESULT;
