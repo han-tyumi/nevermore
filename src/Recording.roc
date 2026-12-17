@@ -15,6 +15,7 @@ Recording := [].{
 	## left out: the item, its score and verdict, the build's profile, and what's remembered next.
 	## The picture is in a file beside this one.
 	Press : {
+		subject : Judge.Subject,
 		reading : Judge.Reading,
 		state : Str,
 		level : U64,
@@ -32,16 +33,23 @@ Recording := [].{
 	from_text = |text| {
 		press : Try(Press, [InvalidJson(Str)])
 		press = Json.parse(text)
-		press.map_err(|_| NotARecording)
+
+		# Older recordings don't say what the card is about, because it was always what's in focus.
+		older : Try(Press, [InvalidJson(Str)])
+		older = Json.parse(text.replace_first("{", "{\"subject\":\"InFocus\","))
+		match (press, older) {
+			(Ok(found), _) | (_, Ok(found)) => Ok(found)
+			_ => Err(NotARecording)
+		}
 	}
 
 	## The card the press gives now, going by what was known then. What it read can be read again
 	## from the picture.
 	judge_again : Press, Judge.Reading -> Overlay.Card
-	judge_again = |{ state, level, trip, builds, settings, .. }, reading| {
+	judge_again = |{ subject, state, level, trip, builds, settings, .. }, reading| {
 		look = Settings.read(settings).map_ok(|chosen| chosen.look).ok_or(Look.defaults)
 		build = Build.profile_of(builds).map_ok(|picked| picked.profile)
-		Judge.press({ ..Judge.from_saved(state), level }, reading, { build, trip, look }).card
+		Judge.press({ ..Judge.from_saved(state), level }, reading, { subject, build, trip, look }).card
 	}
 
 	## Says how the card that was shown differs from this one, or nothing if it doesn't.
@@ -165,6 +173,7 @@ new_memory = Judge.from_saved("")
 recorded_with : { worn_belt : Str, build : Try(Str, [NotFound]), settings : Str } -> Recording.Press
 recorded_with = |{ worn_belt, build, settings }| {
 	unshown = {
+		subject: InFocus,
 		reading: belt_screen,
 		state: Judge.to_saved({ ..new_memory, worn: [worn_belt].keep_oks(Item.parse) }),
 		level: 8,
@@ -198,6 +207,14 @@ expect read_back(recorded).map_ok(|press| Recording.compare(press, Recording.jud
 expect {
 	copied = { ..recorded, reading: Copied({ text: "\"Quoted\"\r\nSmørrebrød", puts_on: True }), builds: [] }
 	read_back(copied) == Ok(copied)
+}
+
+# It keeps which of the two was asked for, and one from before there were two is about what's in focus.
+expect {
+	about_status = { ..recorded, subject: Status }
+	text = Recording.to_text(recorded)
+	older = text.replace_first("\"subject\":\"InFocus\"", "").replace_first(",,", ",").replace_first("{,", "{")
+	read_back(about_status) == Ok(about_status) and Recording.judge_again(about_status, about_status.reading) != recorded.card and older != text and Recording.from_text(older) == Ok(recorded)
 }
 
 # The file ends early, or is another one.

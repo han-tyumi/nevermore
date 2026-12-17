@@ -7,7 +7,7 @@ import Look
 ## ask to open it and there's none yet, and then with every default in it.
 Settings := [].{
 
-	Action : [LookAtScreen, JudgeCopy, WearCopy, MarkCard, UpdateFilter, Quit]
+	Action : [LookAtScreen, ShowStatus, JudgeCopy, WearCopy, MarkCard, UpdateFilter, Quit]
 
 	## The text is the whole file, to keep with what was judged by it.
 	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }), look : Look.Choices, record_presses : Bool, text : Str }
@@ -61,6 +61,7 @@ section_names = ["shortcuts", "filter", "record_presses"]
 actions : List({ name : Str, message : Settings.Action, default_keys : List(Str) })
 actions = [
 	{ name: "look", message: LookAtScreen, default_keys: ["F9"] },
+	{ name: "status", message: ShowStatus, default_keys: [] },
 	{ name: "judge_copy", message: JudgeCopy, default_keys: [] },
 	{ name: "wear_copy", message: WearCopy, default_keys: [] },
 	{ name: "mark_card", message: MarkCard, default_keys: [] },
@@ -221,7 +222,7 @@ expect look_in(Settings.with_defaults) == Ok(Look.defaults)
 expect records(Settings.with_defaults) == Ok(False) and Settings.with_defaults.contains("\n  \"record_presses\": ")
 expect {
 	lines = Settings.with_defaults.split_on("\n")
-	lines.take_first(4) == ["{", "  \"shortcuts\": {", "    \"look\": [\"F9\"],", "    \"judge_copy\": [],"]
+	lines.take_first(4) == ["{", "  \"shortcuts\": {", "    \"look\": [\"F9\"],", "    \"status\": [],"]
 		and actions.map(|action| action.name).concat(default_look.map(|field| field.name)).all(|name| lines.any(|line| line.starts_with("    \"${name}\": ")))
 }
 

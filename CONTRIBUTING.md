@@ -27,7 +27,8 @@ names and area names before you commit any of it.
 
 A recording, which the README explains, is the surest way to repeat a mistake, because it's judged by
 the state, settings and build saved in it. Replaying one reads its picture again, and says when that or
-the card has changed. A screenshot is judged by what your own Nevermore remembers.
+the card has changed. A screenshot is judged by what your own Nevermore remembers, as if `look` was
+pressed. `mise run replay --status <screenshot>...` gives the card of the `status` shortcut.
 
 ## How it fits together
 

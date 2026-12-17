@@ -121,13 +121,14 @@ Bag := [].{
 	}
 
 	## Brings what's remembered up to date with the bag on screen, and the item that was just read
-	## if there is one. Returns the checked items that can be seen, the ones that left their place,
-	## and whether there are unchecked ones.
-	sync : Remembered, { seen : Seen, moment : Moment, read : Try(Item, [NothingRead]) } -> { remembered : Remembered, in_sight : List(Checked), gone : List(Checked), has_unchecked : Bool }
+	## if there is one. Returns the checked items that should still be there, the ones of those that
+	## can be seen, the ones that left their place, and whether unchecked ones can be seen.
+	sync : Remembered, { seen : Seen, moment : Moment, read : Try(Item, [NothingRead]) } -> { remembered : Remembered, still_there : List(Checked), in_sight : List(Checked), gone : List(Checked), has_unchecked : Bool }
 	sync = |before, { seen, moment, read }| {
 		{ squares, .. } = seen
 		if squares.is_empty() {
-			return { remembered: before, in_sight: [], gone: [], has_unchecked: False }
+			# The bag is emptied between trips.
+			return { remembered: before, still_there: if (before.trip == moment.trip) before.checked.keep_if(|entry| is_sure(before.checked, entry)) else [], in_sight: [], gone: [], has_unchecked: False }
 		}
 
 		# New items go in the squares that old ones left, and can look the same.
@@ -149,11 +150,11 @@ Bag := [].{
 			.concat(now_read)
 			.map(|entry| { ..entry, lookalikes: U64.max(entry.lookalikes, count_alike(squares, entry)) })
 
-		# An unchecked item that looks the same could have taken its place.
-		is_checked_too = |entry| checked.count_if(|other| Bag.is_alike(other.picture, entry.picture)) >= entry.lookalikes
-		in_sight = checked.keep_if(|entry| is_in_place(squares, entry) and is_checked_too(entry))
+		still_there = checked.keep_if(|entry| is_sure(checked, entry))
+		in_sight = still_there.keep_if(|entry| is_in_place(squares, entry))
 		{
 			remembered: { gold: moment.gold, trip: moment.trip, checked },
+			still_there,
 			in_sight,
 			gone,
 			has_unchecked: places_like({ columns: 1, rows: 1 }).any(|place| is_filled(squares, place) and !(in_sight.any(|entry| Bag.overlap(entry.place, place)))),
@@ -303,6 +304,11 @@ has_left = |squares, entry| {
 	under.any(|square| is_empty(squares, square)) or (under.all(|square| is_filled(squares, square)) and !(is_in_place(squares, entry)))
 }
 
+## Whether everything that looks like a checked item is checked too. Otherwise an unchecked one could
+## have taken its place.
+is_sure : List(Bag.Checked), Bag.Checked -> Bool
+is_sure = |checked, entry| checked.count_if(|other| Bag.is_alike(other.picture, entry.picture)) >= entry.lookalikes
+
 count_alike : Bag.Picture, Bag.Checked -> U64
 count_alike = |squares, { place, picture, .. }|
 	places_like({ columns: place.columns, rows: place.rows }).count_if(|other| Bag.is_alike(picture_of(squares, other), picture))
@@ -429,7 +435,11 @@ expect marked(read_each(after_gems, [{ name: "new gem", place: first_gem }]), fu
 expect marked(after_gems, copied({ from: { ..first_gem, column: 1 }, to: first_gem })) == ["belt"]
 
 # The tooltip over the gems doesn't mean they've left.
-expect marked(Bag.sync(after_gems, { seen: belt_bag, moment: in_field, read: Err(NothingRead) }).remembered, full_bag) == ["belt", "first gem", "second gem"]
+expect {
+	{ remembered, still_there, in_sight, .. } = Bag.sync(after_gems, { seen: belt_bag, moment: in_field, read: Err(NothingRead) })
+	all = ["belt", "first gem", "second gem"]
+	marked(remembered, full_bag) == all and still_there.map(|entry| entry.item.name) == all and in_sight.map(|entry| entry.item.name) == ["belt", "second gem"]
+}
 
 # Bright text over an empty square isn't an item, and over a checked one doesn't mean it has left.
 expect {
@@ -440,6 +450,13 @@ expect {
 		[bright, Bag.without_text(bright, [text_over(place)], 5120)].map(read).map(|{ remembered, has_unchecked, .. }| (remembered.checked.len(), has_unchecked))
 	}
 	[look(empty_square), look(first_gem)] == [[(1, True), (1, False)], [(0, True), (1, False)]]
+}
+
+# With the bag closed, they're taken to be there until the next trip, unless one could be another item
+# that looks the same.
+expect {
+	still_there = |remembered, trip| Bag.sync(remembered, { seen: Bag.hidden, moment: { gold: "", trip }, read: Err(NothingRead) }).still_there.map(|entry| entry.item.name)
+	[still_there(after_gems, ""), still_there(after_gems, "second"), still_there(after_first_gem, "")] == [["belt", "first gem", "second gem"], [], ["belt"]]
 }
 
 # Without knowing the trip, items could have been swapped for ones that look the same once the gold

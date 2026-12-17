@@ -7,14 +7,15 @@ import "screens/stash_tabs.json" as stash_tabs_text : Str
 ## Keeps count of the orbs and remembers the runes, going by what the stash and bag show.
 Owned := [].{
 
-	## What was last seen in the stash, and whether every orb in it was counted in one look.
-	InStash : { orbs : Verdict.Orbs, runes : List(Str), is_counted : Bool }
+	## What was last seen in the stash, whether every orb in it was counted in one look, and whether
+	## the runes were ever seen.
+	InStash : { orbs : Verdict.Orbs, runes : List(Str), is_counted : Bool, has_seen_runes : Bool }
 
 	## The orbs in the stash and bag together, and what's in the stash.
 	Known : { orbs : Verdict.Orbs, in_stash : InStash }
 
 	nothing : Known
-	nothing = { orbs: Verdict.no_orbs, in_stash: { orbs: Verdict.no_orbs, runes: [], is_counted: False } }
+	nothing = { orbs: Verdict.no_orbs, in_stash: { orbs: Verdict.no_orbs, runes: [], is_counted: False, has_seen_runes: False } }
 
 	## Everything that says how many orbs there are: the open tab, the stacks in the bag that were
 	## checked, a stack that was just read, and the orb that was just used, which is empty if there's
@@ -38,7 +39,8 @@ Owned := [].{
 
 		# A count from this look already leaves out the orb that was used.
 		is_missed = !(spent.is_empty()) and !(news.contains(spent))
-		runes = Stash.find_runes(tab).fold(
+		runes_in_tab = Stash.find_runes(tab)
+		runes = runes_in_tab.fold(
 			before.in_stash.runes,
 			|known, { rune, is_owned }| {
 				others = known.drop_if(|other| other == rune)
@@ -51,6 +53,7 @@ Owned := [].{
 				orbs: if (is_missed and in_bag(spent) == 0) Verdict.use_one(stashed, spent) else stashed,
 				runes,
 				is_counted: before.in_stash.is_counted or in_tab.len() == Verdict.orb_names.len(),
+				has_seen_runes: before.in_stash.has_seen_runes or !(runes_in_tab.is_empty()),
 			},
 		}
 	}
@@ -95,6 +98,7 @@ expect {
 	without_desert = tabs.runes.map_with_index(|picture, index| if (index == 4) Stash.slots.get(index).map_ok(|slot| slot.dimmed).ok_or([]).concat(picture.drop_first(12)) else picture)
 	names = Stash.runes.map(|rune| rune.name)
 	after_runes.orbs == after_tab.orbs
+		and [after_tab, after_runes].map(|{ in_stash, .. }| in_stash.has_seen_runes) == [False, True]
 		and Owned.update(after_runes, { ..no_signs, tab: tabs.currency }).in_stash.runes == names
 		and Owned.update(after_runes, { ..no_signs, tab: without_desert }).in_stash.runes == names.drop_first(1)
 }

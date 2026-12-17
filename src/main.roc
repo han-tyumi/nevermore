@@ -43,13 +43,35 @@ main! = |arguments|
 		[] => wait_for_shortcuts!({})
 		["filter"] => print_outcome!(update_filter!({}))
 		["quit"] => quit!({})
-		["replay", "--save", folder, .. as paths] if !(paths.is_empty()) => replay!(paths, { save_to: Ok(folder) })
-		["replay", .. as paths] if !(paths.is_empty()) and paths.first() != Ok("--save") => replay!(paths, { save_to: Err(NotSaving) })
-		_ => {
-			Overlay.log!("Usage: nevermore [filter | quit | replay [--save <folder>] <screenshot or recording>...]")
-			Err(Exit(2))
-		}
+		["replay", .. as rest] =>
+			match replay_request(rest) {
+				Ok({ paths, options }) => replay!(paths, options)
+				Err(Unclear) => explain_usage!({})
+			}
+		_ => explain_usage!({})
 	}
+
+explain_usage! : {} => Try({}, [Exit(I32)])
+explain_usage! = |{}| {
+	Overlay.log!("Usage: nevermore [filter | quit | replay [--status] [--save <folder>] <screenshot or recording>...]")
+	Err(Exit(2))
+}
+
+## What the card for each screenshot is about, and where to save what was read.
+ReplayOptions : { subject : Judge.Subject, save_to : Try(Str, [NotSaving]) }
+
+replay_request : List(Str) -> Try({ paths : List(Str), options : ReplayOptions }, [Unclear])
+replay_request = |arguments|
+	match arguments {
+		["--status", .. as rest] => replay_request(rest).map_ok(|{ paths, options }| { paths, options: { ..options, subject: Status } })
+		["--save", folder, .. as rest] => replay_request(rest).map_ok(|{ paths, options }| { paths, options: { ..options, save_to: Ok(folder) } })
+		[first, ..] if !(first.starts_with("--")) => Ok({ paths: arguments, options: { subject: InFocus, save_to: Err(NotSaving) } })
+		_ => Err(Unclear)
+	}
+
+expect replay_request(["one.png", "two.png"]) == Ok({ paths: ["one.png", "two.png"], options: { subject: InFocus, save_to: Err(NotSaving) } })
+expect replay_request(["--save", "folder", "--status", "one.png"]) == Ok({ paths: ["one.png"], options: { subject: Status, save_to: Ok("folder") } })
+expect [[], ["--status"], ["--save", "folder"], ["--save"], ["--other", "one.png"]].all(|arguments| replay_request(arguments) == Err(Unclear))
 
 wait_for_shortcuts! : {} => Try({}, [Exit(I32)])
 wait_for_shortcuts! = |{}|
@@ -135,10 +157,10 @@ quit! = |{}|
 ## Prints the card each screenshot gives, as if a shortcut had been pressed on one after another.
 ## What's remembered carries on from one to the next, but only in here. A picture doesn't say which
 ## trip it's from, so the bag marks don't outlast a change of gold. A recording has all that with it,
-## so nothing carries over to or from one. It can also save what it read, so a test can use a real
-## screen without the picture.
-replay! : List(Str), { save_to : Try(Str, [NotSaving]) } => Try({}, [Exit(I32)])
-replay! = |paths, { save_to }| {
+## so nothing carries over to or from one, and which shortcut it was. It can also save what it read,
+## so a test can use a real screen without the picture.
+replay! : List(Str), ReplayOptions => Try({}, [Exit(I32)])
+replay! = |paths, { subject, save_to }| {
 	look = match read_settings!({}) {
 		Ok(chosen) => chosen.look
 		Err(_) => {
@@ -161,7 +183,7 @@ replay! = |paths, { save_to }| {
 				Ok(read) => {
 					screen = look_closer!(read, $memory)
 					$all_read = save_screen!(screen, path, { save_to: save_to }) and $all_read
-					judged = Judge.press($memory, Showed(screen), { build: read_profile!({}), trip: "", look })
+					judged = Judge.press($memory, Showed(screen), { subject, build: read_profile!({}), trip: "", look })
 					$memory = judged.memory
 					print_judged!(judged.card)
 				}
@@ -257,14 +279,8 @@ load_memory! = |{}| Judge.from_saved(Overlay.load!({ app_name: app_name }))
 update! : Running, Settings.Action => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 update! = |running, shortcut|
 	match shortcut {
-		LookAtScreen => {
-			started = Overlay.milliseconds!({})
-			match Overlay.read_screen!(game_title) {
-				Err(NotInFront) => { model: running, card: Err(NoCard) }
-				Err(Unreadable) => judge_press!(running, Showed(Judge.unreadable), { started: started })
-				Ok(read) => judge_press!(running, Showed(look_closer!(read, running.memory)), { started: started })
-			}
-		}
+		LookAtScreen => use_screen!(running, InFocus)
+		ShowStatus => use_screen!(running, Status)
 		JudgeCopy => use_copy!(running, { puts_on: False })
 		WearCopy => use_copy!(running, { puts_on: True })
 		MarkCard => mark_card!(running)
@@ -278,10 +294,20 @@ update! = |running, shortcut|
 		}
 	}
 
+use_screen! : Running, Judge.Subject => { model : Running, card : Try(Overlay.Card, [NoCard]) }
+use_screen! = |running, subject| {
+	started = Overlay.milliseconds!({})
+	match Overlay.read_screen!(game_title) {
+		Err(NotInFront) => { model: running, card: Err(NoCard) }
+		Err(Unreadable) => judge_press!(running, Showed(Judge.unreadable), { subject, started })
+		Ok(read) => judge_press!(running, Showed(look_closer!(read, running.memory)), { subject, started })
+	}
+}
+
 ## Judges what a press read with the build picked in the game, read afresh because it can change, and
 ## saves what it changed.
-judge_press! : Running, Judge.Reading, { started : U64 } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
-judge_press! = |running, reading, { started }| {
+judge_press! : Running, Judge.Reading, { subject : Judge.Subject, started : U64 } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
+judge_press! = |running, reading, { subject, started }| {
 	read_at = Overlay.milliseconds!({})
 	{ memory, settings, .. } = running
 	builds = read_builds!({})
@@ -294,7 +320,7 @@ judge_press! = |running, reading, { started }| {
 		Showed(_) => Trip.current(logged!(Trip.line_parts)).ok_or("")
 		Copied(_) => ""
 	}
-	judged = Judge.press({ ..memory, level }, reading, { build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
+	judged = Judge.press({ ..memory, level }, reading, { subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
 	if judged.memory != memory {
 		match Overlay.save!({ app_name: app_name, text: Judge.to_saved(judged.memory) }) {
 			Ok({}) => {}
@@ -307,6 +333,7 @@ judge_press! = |running, reading, { started }| {
 		# The card is up before any of the work of recording starts.
 		Overlay.show!(judged.card)
 		recording = {
+			subject,
 			reading,
 			state: Judge.to_saved(memory),
 			level,
@@ -425,8 +452,8 @@ use_copy! = |running, { puts_on }| {
 	started = Overlay.milliseconds!({})
 	match Overlay.copy_from!(game_title) {
 		Err(NotInFront) => { model: running, card: Err(NoCard) }
-		Err(NothingCopied) => judge_press!(running, Copied({ text: "", puts_on }), { started: started })
-		Ok(text) => judge_press!(running, Copied({ text, puts_on }), { started: started })
+		Err(NothingCopied) => judge_press!(running, Copied({ text: "", puts_on }), { subject: InFocus, started })
+		Ok(text) => judge_press!(running, Copied({ text, puts_on }), { subject: InFocus, started })
 	}
 }
 

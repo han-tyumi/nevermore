@@ -75,20 +75,33 @@ Cards := [].{
 			tip(use_orb(orb_tip)),
 		])
 
-	## Says what to do next, or how things are when there's nothing to do.
-	status : { steps : List(Next.Step), level : U64, orbs : Verdict.Orbs, free_squares : U64, look : Look.Choices } -> Overlay.Card
-	status = |{ steps, level, orbs, free_squares, look }|
-		if steps.is_empty() {
-			owned = counted(orbs)
-			known_level = if (level == Verdict.unknown_level) "I'll know your level once you level up" else "Level ${level.to_str()}"
-			card([
-				heading("Nothing to do right now"),
-				body("${known_level}, ${free_squares.to_str()} of 60 bag squares free", muted),
-				body(if (owned.is_empty()) "" else "Orbs last counted: ${owned}", muted),
-			])
+	## How much of the gear and bag is on screen. A tooltip hides part of it.
+	SeenNow : [Everything({ free_squares : U64 }), Part, Nothing]
+
+	## Says what to do next and what the checked items are for, or how things are when there's nothing
+	## to do.
+	status : { steps : List(Next.Step), to_do : List({ action : Str, count : U64 }), seen_now : SeenNow, level : U64, orbs : Verdict.Orbs, look : Look.Choices } -> Overlay.Card
+	status = |{ steps, to_do, seen_now, level, orbs, look }| {
+		in_bag = you_have(to_do)
+		if !(steps.is_empty()) or !(in_bag.is_empty()) {
+			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
+			card([heading(title)].concat(steps.map(|step| step_line(step, look))).append(body(in_bag, plain)))
 		} else {
-			card([heading("What to do next")].concat(steps.map(|step| step_line(step, look))))
+			match seen_now {
+				Everything({ free_squares }) => {
+					owned = counted(orbs)
+					known_level = if (level == Verdict.unknown_level) "I'll know your level once you level up" else "Level ${level.to_str()}"
+					card([
+						heading("Nothing to do right now"),
+						body("${known_level}, ${free_squares.to_str()} of 60 bag squares free", muted),
+						body(if (owned.is_empty()) "" else "Orbs last counted: ${owned}", muted),
+					])
+				}
+				Part => message("Nothing to do that I can see", "The tooltip is over some of your gear and bag.")
+				Nothing => message("Nothing to do that I know of", "Look again with just your inventory open to be sure.")
+			}
 		}
+	}
 
 	## What can be told from a stash tab.
 	Found : [Orbs(Verdict.Orbs), Runes(List(Str)), NothingKnown]
@@ -118,10 +131,10 @@ Cards := [].{
 		} else {
 			"Nothing left to ${lowercase}"
 		}
-		others = for_others.map(|other| "${other.count.to_str()} to ${other.action.with_ascii_lowercased()}")
+		others = you_have(for_others)
 		card([
 			{ ..heading(title), color: if (count > 0) action_color(action, look) else plain },
-			body(if (count > 0 or others.is_empty()) "" else "You have ${joined(others)}.", plain),
+			body(if (count > 0) "" else others, plain),
 			body(if (has_unchecked) "Some items aren't checked. Point at them first, because one could be an upgrade." else "", plain),
 		])
 	}
@@ -193,17 +206,34 @@ step_line = |step, look|
 		PointAtGear => point_at_gear
 		Wear(items) => body("Wear ${joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color("Wear", look))
 		CheckBag({ some_are_checked }) => body(if (some_are_checked) "Point at the bag items without an outline to check them." else "Point at the items in your bag to check them.", plain)
-		UseOrb({ orb, item, is_worn, last_count, is_in_sight }) => {
+		UseOrb({ orb, item, item_place, last_count, is_in_sight }) => {
 			which = if (is_in_sight) "the outlined ${short_orb(orb)}" else an_orb(orb)
 			count = if (is_in_sight) "" else " You last had ${last_count.to_str()}."
-			tip("Use ${which} on ${if (is_worn) your(item) else "the outlined ${item.name}"}, then point there again.${count}")
+			target = match item_place {
+				Worn => your(item)
+				InSight => "the outlined ${item.name}"
+				InBag => "the ${item.name} in your bag"
+			}
+			tip("Use ${which} on ${target}, then point there again.${count}")
 		}
-		UseRune({ rune, item, stat, is_in_sight }) => {
-			which = if (is_in_sight) "the outlined ${rune.name}" else "a ${rune.name} from your stash"
+		UseRune({ rune, item, stat, rune_place }) => {
+			which = match rune_place {
+				InSight => "the outlined ${rune.name}"
+				InBag => "the ${rune.name} from your bag"
+				InStash => "a ${rune.name} from your stash"
+			}
 			tip(if (item.socket == Empty) "Put ${which} in ${your(item)} for good: ${stat}." else "If the socket in ${your(item)} is empty, fill it for good with ${which}: ${stat}.")
 		}
 		CountOrbs => body("Point at your orbs once, so I can say where to use them.", plain)
+		SeeRunes => body("Look once with the rune tab of your stash open, so I can say where to use one.", plain)
 	}
+
+## How many checked items there are to do something with, such as "You have 2 to sell and 1 to stash."
+you_have : List({ action : Str, count : U64 }) -> Str
+you_have = |to_do| {
+	counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| "${count.to_str()} to ${action.with_ascii_lowercased()}")
+	if (counts.is_empty()) "" else "You have ${joined(counts)}."
+}
 
 ## Every orb there's at least one of, such as "16 Transmutation, 13 Augmentation".
 counted : Verdict.Orbs -> Str
@@ -358,6 +388,28 @@ expect {
 	marks = ["Wear", "Keep", "Salvage", "Stash", "Disenchant"].map(|action| { area, action })
 	Cards.mark_checked(Cards.nothing, marks, { look: look }).outlines.map(|outline| outline.color) == [0x010203, 0x010203, 0x040506, 0x14f0f0, 0xffb400]
 }
+
+shown_as_status : { steps : List(Next.Step), to_do : List((Str, U64)), seen_now : Cards.SeenNow } -> List(Str)
+shown_as_status = |{ steps, to_do, seen_now }| Cards.status({ steps, to_do: to_do.map(|(action, count)| { action, count }), seen_now, level: 8, orbs: Verdict.no_orbs, look: Look.defaults }).lines.map(|line| line.text)
+
+# The counts come last, and are enough by themselves.
+expect {
+	to_do = [("Identify", 0), ("Sell", 2), ("Disenchant", 5), ("Stash", 1)]
+	[
+		shown_as_status({ steps: [CheckBag({ some_are_checked: True })], to_do, seen_now: Part }),
+		shown_as_status({ steps: [], to_do, seen_now: Nothing }),
+	] == [
+		["What to do next", "Point at the bag items without an outline to check them.", "You have 2 to sell, 5 to disenchant and 1 to stash."],
+		["What to do next, from memory", "You have 2 to sell, 5 to disenchant and 1 to stash."],
+	]
+}
+
+# It only says that there's nothing to do, and how much room there is, when it can see everything.
+expect [Everything({ free_squares: 27 }), Part, Nothing].map(|seen_now| shown_as_status({ steps: [], to_do: [("Sell", 0)], seen_now })) == [
+	["Nothing to do right now", "Level 8, 27 of 60 bag squares free"],
+	["Nothing to do that I can see", "The tooltip is over some of your gear and bag."],
+	["Nothing to do that I know of", "Look again with just your inventory open to be sure."],
+]
 
 shown_for_window : { action : Str, count : U64, others : List((Str, U64)) } -> List(Str)
 shown_for_window = |{ action, count, others }| {

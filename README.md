@@ -28,9 +28,15 @@ There are commands for a terminal opened in Nevermore's folder too, such as `.\n
 Open your inventory, point at something you're wearing, and look at it to have it remembered. When
 your gear looks different from last time, the slots to point at are outlined.
 
-Look with nothing pointed at, and it says what to do next, with the most useful first: gear to point
-at, checked items that are better than yours, bag items to check, and an orb or rune to
-use. When nothing is left, it shows your level, free bag squares and orbs.
+Look with nothing pointed at and no window open, and it says what to do next, with the most useful
+first: gear to point at, checked items that are better than yours, bag items to check, and an orb or
+rune to use. Then it counts the checked items to identify, use, sell, disenchant, salvage and stash.
+When nothing is left, it shows your level, free bag squares and orbs.
+
+With a controller, the cursor is nearly always on something. The `status` shortcut in the
+[settings](#settings) shows that card whatever is on screen. The item under the cursor still counts as
+checked. Nothing is said about what a tooltip hides, unless it was checked before. With the inventory
+closed, as on a map, the card goes by what's remembered from this trip, and says so.
 
 Items you've checked in your bag are outlined in the colour of what to do with them. That lasts for
 the whole trip, until you next leave a town or hideout, so finding gold and selling things is fine.
@@ -74,8 +80,9 @@ The numbers can only be read on a screen 1600 pixels tall. On another one, point
 
 A rune can't be taken back out, so one is only suggested for yellow gear with two good stats and a
 socket. It has to be checked in your bag, or be one of the Lesser Desert, Storm, Robust and Resolve
-runes, which are remembered once you look with the stash's rune tab open. The screen doesn't say
-whether a socket is empty, so the card leaves that to you, unless you copied the item.
+runes, which are remembered once you look with the stash's rune tab open. If one of those could help
+and you've only had the currency tab open so far, the card asks for the rune tab. The screen doesn't
+say whether a socket is empty, so the card leaves that to you, unless you copied the item.
 
 Point at a material that leaves a forgemark, and the card says what it does and which of your yellow
 items to use it on. Look again on the screen where you pick the modifier, and it says which one. It
@@ -100,6 +107,7 @@ Nevermore never changes a file that's there. Anything you leave out keeps its de
 {
   "shortcuts": {
     "look": ["F9"],
+    "status": [],
     "judge_copy": [],
     "wear_copy": [],
     "mark_card": [],
@@ -130,6 +138,7 @@ Each of the `shortcuts` can have any number of keys, such as `["F13", "Ctrl+Alt+
 | Name            | What it does                                                     |
 | --------------- | ---------------------------------------------------------------- |
 | `look`          | Look at the screen                                               |
+| `status`        | Look at the screen too, but always say what to do next           |
 | `judge_copy`    | Judge the item by copying it                                     |
 | `wear_copy`     | Copy the item and remember it as one you're wearing              |
 | `mark_card`     | Mark the last card to look at later, for [recording](#recording) |
@@ -198,8 +207,9 @@ Pictures show everything the game did, such as names and chat, and the files can
 and Windows account's names in them. Nothing leaves your computer, but look before you share one.
 
 To judge a recording again as it was, run `.\nevermore replay <recording>.json`. It says if the card
-isn't the one you saw. To stop recording, set `record_presses` to `false`. To delete what's there,
-delete the `recordings` folder.
+isn't the one you saw. A screenshot is judged as if `look` was pressed, or `status` with
+`.\nevermore replay --status <screenshot>.png`. To stop recording, set `record_presses` to `false`. To
+delete what's there, delete the `recordings` folder.
 
 ## Your build
 
