@@ -231,7 +231,9 @@ currency_advice : Item, Verdict.Profile -> { action : Str, reason : Str }
 currency_advice = |item, profile| {
 	count = "You have ${item.stack_size.to_str()}."
 	useful = item.rune_effects.keep_if(|effect| fits_gear(effect.gear, profile) and weight_of(Item.stat_of(effect.stat).pattern, profile) > 0)
-	if item.class == "Uncut Gems" {
+	if contains_name(item.name, "Uncut Support Gem") {
+		{ action: "Use", reason: "Make a support gem from your build." }
+	} else if item.class == "Uncut Gems" {
 		{ action: "Use", reason: "Make or level up a skill from your build." }
 	} else if item.name.ends_with(" Shard") {
 		{ action: "Keep", reason: "${count} A full stack turns into an orb." }
@@ -442,6 +444,7 @@ expect {
 	skills.keep_oks(|skill| skill).map(|skill| Verdict.decide(skill, 0, weighted, test_player).action) == ["Keep", "Stash"]
 }
 expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)").action == "Use"
+expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUNCUT SUPPORT GEM (LEVEL 1)").reason == "Make a support gem from your build."
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 10/40").reason == "You have 10. Use them on white gear you'd wear."
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Desert Rune\n--------\nMartial Weapon: Adds 4 to 6 Fire Damage\nArmour: +10% to Fire Resistance").reason == "Armour: +10% to Fire Resistance. It can't be taken back out, so use it on gear you'll keep."
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Robust Rune\n--------\nAll Equipment: +6 to Strength").action == "Stash"
