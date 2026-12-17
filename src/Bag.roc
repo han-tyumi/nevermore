@@ -144,12 +144,30 @@ Bag := [].{
 		}
 	}
 
+	## Where the stacks of some kinds were when they were checked.
+	stacks_of : Remembered, List(Str) -> List(Place)
+	stacks_of = |{ checked, .. }, names| checked.keep_if(|{ item, .. }| names.contains(item.name)).map(|entry| entry.place)
+
+	## Brings the sizes of checked stacks up to date with the numbers on them.
+	recount : Remembered, List({ place : Place, count : U64 }) -> Remembered
+	recount = |remembered, counts| {
+		recounted = |entry| counts.find_first(|{ place, .. }| place == entry.place).map_ok(|{ count, .. }| { ..entry, item: Item.with_stack_size(entry.item, count) }).ok_or(entry)
+		{ ..remembered, checked: remembered.checked.map(recounted) }
+	}
+
 	overlap : Place, Place -> Bool
 	overlap = |one, other| one.column < other.column + other.columns and other.column < one.column + one.columns and one.row < other.row + other.rows and other.row < one.row + one.rows
 
 	## Generous, because mistaking two items for one is worse than the other way around.
 	is_alike : Picture, Picture -> Bool
-	is_alike = |one, other| matches(one, other, 24)
+	is_alike = |one, other| Bag.matches(one, other, 24)
+
+	## Whether two pictures agree wherever both were seen, as long as that's most of them.
+	matches : Picture, Picture, U32 -> Bool
+	matches = |one, other, tolerance| {
+		seen = List.map2(one, other, |first, second| { first, second }).drop_if(|{ first, second }| first == unseen or second == unseen)
+		one.len() == other.len() and seen.len() * 2 > one.len() and seen.all(|{ first, second }| color_apart(first, second) <= tolerance)
+	}
 }
 
 ## Whether this is the same trip, with nothing bought. Squares are mostly emptied by selling and
@@ -256,7 +274,7 @@ is_filled = |squares, { column, row, .. }| {
 }
 
 is_in_place : Bag.Picture, Bag.Checked -> Bool
-is_in_place = |squares, { place, picture, .. }| matches(picture_of(squares, place), picture, 6)
+is_in_place = |squares, { place, picture, .. }| Bag.matches(picture_of(squares, place), picture, 6)
 
 ## Whether something else, or nothing, can be seen where an item was. A tooltip doesn't count.
 has_left : Bag.Picture, Bag.Checked -> Bool
@@ -268,13 +286,6 @@ has_left = |squares, entry| {
 count_alike : Bag.Picture, Bag.Checked -> U64
 count_alike = |squares, { place, picture, .. }|
 	places_like({ columns: place.columns, rows: place.rows }).count_if(|other| Bag.is_alike(picture_of(squares, other), picture))
-
-## Whether two pictures agree wherever both were seen, as long as that's most of them.
-matches : Bag.Picture, Bag.Picture, U32 -> Bool
-matches = |one, other, tolerance| {
-	seen = List.map2(one, other, |first, second| { first, second }).drop_if(|{ first, second }| first == unseen or second == unseen)
-	one.len() == other.len() and seen.len() * 2 > one.len() and seen.all(|{ first, second }| color_apart(first, second) <= tolerance)
-}
 
 ## The difference in whichever of red, green and blue differs most.
 color_apart : U32, U32 -> U32
@@ -374,6 +385,13 @@ expect !(Bag.sync(Bag.nothing, { seen: { ..full_bag, squares: full_bag.squares.m
 
 # Neither gem is marked until both are checked, because either could be in the other's square.
 expect marked(after_first_gem, full_bag) == ["belt"]
+
+# Only the stack with a new number on it changes.
+expect {
+	places = Bag.stacks_of(after_gems, ["first gem", "second gem", "other gem"])
+	sizes = Bag.recount(after_gems, [{ place: second_gem, count: 7 }]).checked.map(|{ item, .. }| { name: item.name, size: item.stack_size })
+	places == [first_gem, second_gem] and sizes == [{ name: "belt", size: 1 }, { name: "first gem", size: 1 }, { name: "second gem", size: 7 }]
+}
 expect marked(after_gems, full_bag) == ["belt", "first gem", "second gem"]
 
 # One of them left, then one that looks the same is back in its square.

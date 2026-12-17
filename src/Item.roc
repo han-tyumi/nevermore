@@ -32,6 +32,14 @@ Item := {
 }.{
 	is_eq : _
 
+	## The same stack with another number of items in it.
+	with_stack_size : Item, U64 -> Item
+	with_stack_size = |item, count| {
+		..item,
+		text: item.text.replace_first("Stack Size: ${item.stack_size.to_str()}/", "Stack Size: ${count.to_str()}/"),
+		stack_size: count,
+	}
+
 	## Splits a line such as "+12% to Fire Resistance" into its pattern and number.
 	stat_of : Str -> { pattern : Str, value : Dec }
 	stat_of = |line| to_stat(line)
@@ -311,6 +319,12 @@ expect granted_skill("[O Grants Skill: Level 3 Discipline") == "Level 3 Discipli
 expect granted_skill("Spirit: 100") == ""
 expect required_level("11 Int") == 0
 expect stack_count("3/40") == 3
+
+# The text has to agree, because that's what is saved.
+expect {
+	stack = |count| Item.parse("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: ${count}/20")
+	stack("3").map_ok(|item| Item.with_stack_size(item, 12)) == stack("12")
+}
 expect recovery_strength("Recovers 90 Life over 5 Seconds") == 108
 expect recovery_strength("Recovers 70 Mana over 2.50 (augmented) Seconds") == 98
 expect Item.without_ranges("1(1-2) to 3(3-4) Physical Thorns damage") == "1 to 3 Physical Thorns damage"
