@@ -35,11 +35,11 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
 - `src/` is the app, in Roc. Only `main.roc` talks to the outside world. Every other module is pure,
   so its tests sit beside it as `expect`s.
   - `Tooltip` finds the item in the text on screen, and `Item` reads that or copied text.
-  - `Sight` makes sense of what was read from the screen, whatever was there before.
-  - `Memory` holds everything that's remembered, brings it up to date after a press, and reads and
-    writes the file it's saved in.
+  - `Sight` makes sense of one look at the screen, without knowing what came before it.
+  - `Memory` holds everything that's remembered. It knows what a press changes and how it's saved.
   - `Judge` decides what a press is about, and which card and outlines to show for it. `Cards` words
     it.
+  - `Advice` decides what to do with each item, next to what you're wearing and the rest of the bag.
   - `Verdict` scores an item and decides what to do with it.
   - `Upgrade` decides which gear to use orbs on.
   - `Forgemark` decides which item and modifier to reforge.
