@@ -73,7 +73,7 @@ Nevermore never changes a file that's there. Anything you leave out keeps its de
     "look": ["F9"],
     "judge_copy": [],
     "wear_copy": [],
-    "mark_wrong": [],
+    "mark_card": [],
     "update_filter": [],
     "quit": []
   },
@@ -98,14 +98,14 @@ Nevermore never changes a file that's there. Anything you leave out keeps its de
 
 Each of the `shortcuts` can have any number of keys, such as `["F13", "Ctrl+Alt+L"]`.
 
-| Name            | What it does                                             |
-| --------------- | -------------------------------------------------------- |
-| `look`          | Look at the screen                                       |
-| `judge_copy`    | Judge the item by copying it                             |
-| `wear_copy`     | Copy the item and remember it as one you're wearing      |
-| `mark_wrong`    | Mark the last card as wrong, for [recording](#recording) |
-| `update_filter` | The same as `nevermore filter`                           |
-| `quit`          | The same as `nevermore quit`                             |
+| Name            | What it does                                                     |
+| --------------- | ---------------------------------------------------------------- |
+| `look`          | Look at the screen                                               |
+| `judge_copy`    | Judge the item by copying it                                     |
+| `wear_copy`     | Copy the item and remember it as one you're wearing              |
+| `mark_card`     | Mark the last card to look at later, for [recording](#recording) |
+| `update_filter` | The same as `nevermore filter`                                   |
+| `quit`          | The same as `nevermore quit`                                     |
 
 The keys are F1 to F24, Insert, Delete, Home, End, PageUp, PageDown, Pause and ScrollLock, with any of
 Ctrl, Alt and Shift. Letters and digits need Ctrl or Alt, and Ctrl+C is taken by copying. While
@@ -147,9 +147,9 @@ filter says so too, and leaves your filter alone.
 
 ## Recording
 
-When a card is wrong, a recording shows why. To turn recording on, set `record_presses` to `true` in
-the settings, and give `mark_wrong` a shortcut. From then on, each press that looks at the screen or
-copies an item saves:
+A recording shows whether a card was right, and why. To turn recording on, set `record_presses` to
+`true` in the settings, and give `mark_card` a shortcut. From then on, each press that looks at the
+screen or copies an item saves:
 
 - the picture of the game that the press read, and the text and colours found in it, or the copied text
 - what Nevermore remembered before the press, and your level and trip from the game's log
@@ -157,8 +157,8 @@ copies an item saves:
 - the card it showed, and how long reading and judging took
 
 It never takes another picture, saves nothing between presses, and does its work once the card is up.
-When a card looks wrong, press `mark_wrong` before the next press. That puts `wrong_` in front of the
-recording's name.
+When a card looks wrong, or you aren't sure about it, press `mark_card` before the next press. That
+puts `marked_` in front of the recording's name.
 
 Recordings are in `%LOCALAPPDATA%/Nevermore/recordings`, named by date and time. Each is a `.json` file,
 with a `.png` file beside it if there's a picture, of about 5 MB at 2560x1600. Past 2 GB, the oldest are

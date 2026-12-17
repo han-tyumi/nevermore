@@ -266,7 +266,7 @@ update! = |running, shortcut|
 		}
 		JudgeCopy => use_copy!(running, { puts_on: False })
 		WearCopy => use_copy!(running, { puts_on: True })
-		MarkWrong => mark_wrong!(running)
+		MarkCard => mark_card!(running)
 		UpdateFilter =>
 			match update_filter!({}) {
 				Ok(card) | Err(card) => { model: running, card: Ok(card) }
@@ -345,8 +345,8 @@ recordings_folder! : {} => Str
 recordings_folder! = |{}| "${Overlay.app_folder!({ app_name: app_name })}/recordings"
 
 ## Renames the last recording, so that it stands out and is kept longer.
-mark_wrong! : Running => { model : Running, card : Try(Overlay.Card, [NoCard]) }
-mark_wrong! = |running|
+mark_card! : Running => { model : Running, card : Try(Overlay.Card, [NoCard]) }
+mark_card! = |running|
 	match running.last_recording {
 		_ if !(running.settings.record_presses) => { model: running, card: Ok(Cards.mark_failure(RecordingIsOff)) }
 		Err(problem) => { model: running, card: Ok(Cards.mark_failure(problem)) }
@@ -358,7 +358,7 @@ mark_wrong! = |running|
 				Ok({}) => {
 					# A press that copied an item has no picture.
 					_ = Overlay.rename_file!({ from: "${folder}/${name}.png", to: "${folder}/${marked}.png" })
-					{ model: { ..running, last_recording: Ok(marked) }, card: Ok(Cards.marked_wrong) }
+					{ model: { ..running, last_recording: Ok(marked) }, card: Ok(Cards.marked) }
 				}
 			}
 		}

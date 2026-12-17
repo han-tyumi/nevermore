@@ -7,7 +7,7 @@ import Look
 ## ask to open it and there's none yet, and then with every default in it.
 Settings := [].{
 
-	Action : [LookAtScreen, JudgeCopy, WearCopy, MarkWrong, UpdateFilter, Quit]
+	Action : [LookAtScreen, JudgeCopy, WearCopy, MarkCard, UpdateFilter, Quit]
 
 	## The text is the whole file, to keep with what was judged by it.
 	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }), look : Look.Choices, record_presses : Bool, text : Str }
@@ -63,7 +63,7 @@ actions = [
 	{ name: "look", message: LookAtScreen, default_keys: ["F9"] },
 	{ name: "judge_copy", message: JudgeCopy, default_keys: [] },
 	{ name: "wear_copy", message: WearCopy, default_keys: [] },
-	{ name: "mark_wrong", message: MarkWrong, default_keys: [] },
+	{ name: "mark_card", message: MarkCard, default_keys: [] },
 	{ name: "update_filter", message: UpdateFilter, default_keys: [] },
 	{ name: "quit", message: Quit, default_keys: [] },
 ]
@@ -298,8 +298,8 @@ records = |text| Settings.read(text).map_ok(|chosen| chosen.record_presses)
 
 # Nothing is recorded unless someone asks for it.
 expect records(Settings.without_file) == Ok(False)
-expect records("{ \"shortcuts\": { \"mark_wrong\": [\"F14\"] }, \"filter\": {} }") == Ok(False)
-expect records("{ \"record_presses\": true, \"shortcuts\": { \"mark_wrong\": [\"F14\"] }, \"filter\": { \"beams\": false } }") == Ok(True)
+expect records("{ \"shortcuts\": { \"mark_card\": [\"F14\"] }, \"filter\": {} }") == Ok(False)
+expect records("{ \"record_presses\": true, \"shortcuts\": { \"mark_card\": [\"F14\"] }, \"filter\": { \"beams\": false } }") == Ok(True)
 expect records("{ \"record_presses\": false }") == Ok(False)
 
 # It's misspelled, in the wrong place, or the wrong kind.

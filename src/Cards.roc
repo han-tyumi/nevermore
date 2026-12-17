@@ -47,17 +47,17 @@ Cards := [].{
 	settings_used : { look_changed : Bool } -> Overlay.Card
 	settings_used = |{ look_changed }| message("Your settings are in use", if (look_changed) "Update your item filter too, so it matches." else "")
 
-	marked_wrong : Overlay.Card
-	marked_wrong = { ..card([heading("Marked as wrong")]), seconds: 2 }
+	marked : Overlay.Card
+	marked = { ..card([heading("Marked to look at later")]), seconds: 2 }
 
-	## Why the last card can't be marked as wrong.
+	## Why the last card can't be marked.
 	Unmarkable : [RecordingIsOff, NoCardYet, NotRecorded]
 
 	mark_failure : Unmarkable -> Overlay.Card
 	mark_failure = |problem|
 		match problem {
 			RecordingIsOff => message("Recording is off", "Set record_presses to true in settings.json, then choose \"Use changed settings\" from the icon's menu.")
-			NoCardYet => message("No card to mark yet", "Press this after a card that looks wrong.")
+			NoCardYet => message("No card to mark yet", "Press this after a card that looks wrong, or that you aren't sure about.")
 			NotRecorded => message("I can't mark that card", "Its recording is gone, or couldn't be saved. The disk may be full.")
 		}
 

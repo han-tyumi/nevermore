@@ -7,7 +7,7 @@ import Look
 import Settings
 import "screens/linen_belt.json" as linen_belt_text : Str
 
-## Keeps what a press read, knew and showed, to find out later why its card was wrong.
+## Keeps what a press read, knew and showed, to find out later whether its card was right, and why.
 Recording := [].{
 
 	## What was remembered before the press is written like what's saved between runs, and the
@@ -90,7 +90,7 @@ Recording := [].{
 
 ## Puts marked recordings together in the folder.
 mark : Str
-mark = "wrong_"
+mark = "marked_"
 
 ## Reads the name of a recording's file, with its time as one number to sort by.
 time_in : Str -> Try({ time : U64, is_marked : Bool }, [NotARecording])
@@ -108,8 +108,8 @@ time_in = |file| {
 }
 
 expect Recording.name_at("2026-12-15 21:06:10.042") == "2026-12-15_21-06-10-042"
-expect Recording.marked_name("2026-12-15_21-06-10-042") == "wrong_2026-12-15_21-06-10-042"
-expect Recording.marked_name("wrong_2026-12-15_21-06-10-042") == "wrong_2026-12-15_21-06-10-042"
+expect Recording.marked_name("2026-12-15_21-06-10-042") == "marked_2026-12-15_21-06-10-042"
+expect Recording.marked_name("marked_2026-12-15_21-06-10-042") == "marked_2026-12-15_21-06-10-042"
 expect time_in("${Recording.marked_name(Recording.name_at("2026-12-15 21:06:10.042"))}.png") == Ok({ time: 20261215210610042, is_marked: True })
 
 first_press = [{ name: "2026-12-15_21-06-10-042.json", bytes: 1 }, { name: "2026-12-15_21-06-10-042.png", bytes: 50 }]
@@ -118,7 +118,7 @@ copied_press = [{ name: "2026-12-15_21-07-00-000.json", bytes: 1 }]
 
 last_press = [{ name: "2026-12-16_09-00-00-000.json", bytes: 1 }, { name: "2026-12-16_09-00-00-000.png", bytes: 50 }]
 
-marked_press = [{ name: "wrong_2026-12-14_09-00-00-000.json", bytes: 1 }, { name: "wrong_2026-12-14_09-00-00-000.png", bytes: 50 }]
+marked_press = [{ name: "marked_2026-12-14_09-00-00-000.json", bytes: 1 }, { name: "marked_2026-12-14_09-00-00-000.png", bytes: 50 }]
 
 names : List({ name : Str, bytes : U64 }) -> List(Str)
 names = |files| files.map(|file| file.name)
@@ -138,7 +138,7 @@ expect {
 
 # Files that someone else put there are neither deleted nor counted.
 expect {
-	others = ["settings.json", "2026-12-15_21-06-10-042 - Copy.png", "2026-12-15_21-06-10-042.jpg", "2026-12-15_21-06-10-042", "2026-12-15 21-06-10-042.png", "2026-1x-15_21-06-10-042.png", "my_2026-12-15_21-06-10-042.json", "2694490_20261215210610_1.png", "wrong_.png", ".json"]
+	others = ["settings.json", "2026-12-15_21-06-10-042 - Copy.png", "2026-12-15_21-06-10-042.jpg", "2026-12-15_21-06-10-042", "2026-12-15 21-06-10-042.png", "2026-1x-15_21-06-10-042.png", "my_2026-12-15_21-06-10-042.json", "2694490_20261215210610_1.png", "marked_.png", ".json"]
 	Recording.to_delete(others.map(|name| { name, bytes: 1000 }).concat(last_press), { limit: 51 }) == [] and Recording.to_delete(others.map(|name| { name, bytes: 1000 }), { limit: 0 }) == []
 }
 
