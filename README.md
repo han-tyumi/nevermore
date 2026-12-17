@@ -259,11 +259,11 @@ still judge mixed armour you've identified by its stats. Leave it out if mixed a
 a look.
 
 Every other field is needed. A `class` is one of Amulets, Belts, Body Armours, Boots, Bows, Bucklers,
-Charms, Claws, Crossbows, Daggers, Flails, Foci, Gloves, Helmets, Jewels, Life Flasks, Mana Flasks,
-One Hand Axes, One Hand Maces, One Hand Swords, Quarterstaves, Quivers, Rings, Sceptres, Shields,
-Spears, Staves, Talismans, Traps, Two Hand Axes, Two Hand Maces, Two Hand Swords or Wands. When something
-in the section is wrong, the card on your next press names it, such as a missing field, a value of
-the wrong kind, or a field or class that's misspelled.
+Charms, Claws, Crest Shields, Crossbows, Daggers, Flails, Foci, Gloves, Helmets, Jewels, Life Flasks,
+Mana Flasks, One Hand Axes, One Hand Maces, One Hand Swords, Quarterstaves, Quivers, Rings, Sceptres,
+Spears, Staves, Talismans, Targes, Tower Shields, Traps, Two Hand Axes, Two Hand Maces, Two
+Hand Swords or Wands. When something in the section is wrong, the card on your next press names it,
+such as a missing field, a value of the wrong kind, or a field or class that's misspelled.
 
 An item filter can't read a build, so `nevermore filter` writes rules into the filter you picked in
 the game. Up to area level 64, or the one in your [settings](#settings), they colour the blue and

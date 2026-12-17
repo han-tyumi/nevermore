@@ -104,6 +104,7 @@ kinds = [
 	{ class: "Bucklers", shown: "BUCKLER", use: OffHand },
 	{ class: "Charms", shown: "CHARM", use: NotGear },
 	{ class: "Claws", shown: "CLAW", use: Martial(OneHand) },
+	{ class: "Crest Shields", shown: "CREST SHIELD", use: OffHand },
 	{ class: "Crossbows", shown: "CROSSBOW", use: Martial(BothHands) },
 	{ class: "Daggers", shown: "DAGGER", use: Martial(OneHand) },
 	{ class: "Flails", shown: "FLAIL", use: Martial(OneHand) },
@@ -120,10 +121,11 @@ kinds = [
 	{ class: "Quivers", shown: "QUIVER", use: OffHand },
 	{ class: "Rings", shown: "RING", use: Jewellery(["left ring", "right ring"]) },
 	{ class: "Sceptres", shown: "SCEPTRE", use: OffHand },
-	{ class: "Shields", shown: "SHIELD", use: OffHand },
 	{ class: "Spears", shown: "SPEAR", use: Martial(OneHand) },
 	{ class: "Staves", shown: "STAFF", use: Caster(BothHands) },
 	{ class: "Talismans", shown: "TALISMAN", use: Martial(BothHands) },
+	{ class: "Targes", shown: "TARGE", use: OffHand },
+	{ class: "Tower Shields", shown: "TOWER SHIELD", use: OffHand },
 	{ class: "Traps", shown: "TRAP", use: Martial(BothHands) },
 	{ class: "Two Hand Axes", shown: "TWO HAND AXE", use: Martial(BothHands) },
 	{ class: "Two Hand Maces", shown: "TWO HAND MACE", use: Martial(BothHands) },
@@ -143,7 +145,7 @@ needs_both_hands = |class|
 
 expect ["Wands", "Sceptres", "Rings"].map(Kind.is_held) == [True, True, False]
 expect Kind.compete("Staves", "Bucklers")
-expect Kind.compete("Shields", "Two Hand Maces")
+expect ["Tower Shields", "Crest Shields", "Targes"].all(|class| Kind.compete(class, "Two Hand Maces") and Kind.compete(class, "Bucklers"))
 expect Kind.compete("Foci", "Sceptres")
 expect !(Kind.compete("Wands", "Sceptres"))
 expect !(Kind.compete("Bows", "Quivers"))
@@ -152,5 +154,8 @@ expect !(Kind.compete("Staves", "Rings"))
 expect !(Kind.compete("Jewels", "Jewels"))
 expect Kind.is_class("Body Armours")
 expect !(Kind.is_class("Body Armour"))
+
+# The game has no class for every shield, so a filter can't use one.
+expect !(Kind.is_class("Shields"))
 expect ["Helmet", "wands", "BODY ARMOUR", "Quarterstaff", "One Hand Sword"].map(Kind.find_meant) == [Ok("Helmets"), Ok("Wands"), Ok("Body Armours"), Ok("Quarterstaves"), Ok("One Hand Swords")]
 expect Kind.find_meant("Hat") == Err(NotFound)

@@ -95,7 +95,7 @@ expect Worn.wear([ring("5"), ring("9")], ring("7"), test_profile) == [ring("9"),
 expect Worn.wear([ring("5"), ring("9")], ring("5"), test_profile) == [ring("9"), ring("5")]
 expect Worn.wear([wand, focus, ring("5")], staff, test_profile) == [ring("5"), staff]
 expect Worn.wear([staff], wand, test_profile) == [wand]
-expect Worn.wear([wand, focus], test_item("Shields", "2"), test_profile) == [wand, test_item("Shields", "2")]
+expect Worn.wear([wand, focus], test_item("Targes", "2"), test_profile) == [wand, test_item("Targes", "2")]
 expect Worn.wear([ring("5"), wand], item_from("Item Class: Rings\nRarity: Magic\nTHING\n--------\n5 to Maximum Life"), test_profile).len() == 2
 expect Worn.wear([sceptre("2", "32")], sceptre("3", "33"), test_profile) == [sceptre("3", "33")]
 expect Worn.holds([sceptre("3", "33")], sceptre("3", "33"), test_profile)
