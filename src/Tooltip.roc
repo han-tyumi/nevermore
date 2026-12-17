@@ -303,7 +303,7 @@ tooltip_at = |class_row, rows| {
 		}
 
 		# Besides what it does, currency explains how to use it.
-		if class != "Stackable Currency" or rarity_of(row.color) == "Magic" or row.text.starts_with("MAXIMUM ITEM LEVEL") {
+		if class != "Stackable Currency" or rarity_of(row.color) == "Magic" or ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start)) {
 			$details = $details.append(row)
 		}
 		$bottom = row.bottom
@@ -609,6 +609,20 @@ expect [staff_to_buy, staff_to_buy.replace_first("|597", "|1,597"), staff_to_buy
 expect read_test(staff_to_buy.replace_first("426|834|1047|880|162|162|241|17% MORE SPELL DAMAGE", "426|834|500|880|162|162|241|17")) == Err(Unclear)
 expect read_test(trap).map_ok(|text| text.split_on("\n").first()) == Ok(Ok("Item Class: Traps"))
 expect read_test(regal) == Ok("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 1/20\nUpgrades a Magic Item to a Rare Item, Adding 1 Modifier")
+
+# The level that a rune needs is kept, unlike how to use it. Only the row with the level is made up.
+expect {
+	rune =
+		\\1186|1214|1777|1261|173|160|131|LESSER ROBUST RUNE
+		\\1582|1326|1676|1380|221|219|208|1/10
+		\\1287|1327|1559|1367|163|163|163|STACK SIZE:
+		\\1417|1393|1544|1433|165|165|165|RUNE
+		\\1290|1440|1671|1480|223|220|210|REQUIRES: LEVEL 15
+		\\1070|1484|1886|1534|162|162|241|ALL EQUIPMENT: +6 TO STRENGTH
+		\\894|1576|2082|1617|163|163|163|PLACE INTO AN EMPTY AUGMENT SOCKET IN ANY
+	read_test(rune) == Ok("Item Class: Stackable Currency\nRarity: Currency\nLesser Robust Rune\n--------\nStack Size: 1/10\nRequires: Level 15\nAll Equipment: +6 to Strength")
+}
+
 expect read_test(uncut_gem) == Ok("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)\n--------")
 expect read_test(skill_gem) == Ok("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper\n--------")
 expect read_test(crafting) == Ok("Item Class: Wands\nRarity: Magic\nApprentice's Bone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n21% More Spell Damage")
