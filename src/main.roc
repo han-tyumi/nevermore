@@ -5,6 +5,7 @@ import pf.Overlay
 import Bag
 import Build
 import Cards
+import Digits
 import Filter
 import Gear
 import Judge
@@ -158,7 +159,7 @@ replay! = |paths, { save_to }| {
 					$all_read = False
 				}
 				Ok(read) => {
-					screen = look_closer!(read)
+					screen = look_closer!(read, $memory)
 					$all_read = save_screen!(screen, path, { save_to: save_to }) and $all_read
 					judged = Judge.press($memory, Showed(screen), { build: read_profile!({}), trip: "", look })
 					$memory = judged.memory
@@ -182,7 +183,7 @@ replay_recording! = |path, { save_to }|
 		Ok(recording) => {
 			reading = match recording.reading {
 				Copied(_) => recording.reading
-				Showed(recorded_screen) => Showed(read_again!(path, recorded_screen))
+				Showed(recorded_screen) => Showed(read_again!(path, recorded_screen, { memory: Judge.from_saved(recording.state) }))
 			}
 			is_saved = match reading {
 				Copied(_) => True
@@ -198,15 +199,15 @@ replay_recording! = |path, { save_to }|
 	}
 
 ## Reads the picture beside a recording, or makes do with what was read from it before.
-read_again! : Str, Judge.Screen => Judge.Screen
-read_again! = |path, recorded_screen|
+read_again! : Str, Judge.Screen, { memory : Judge.Memory } => Judge.Screen
+read_again! = |path, recorded_screen, { memory }|
 	match Overlay.read_picture!("${path.drop_suffix(".json")}.png") {
 		Err(Unreadable) => {
 			Overlay.log!("  I can't read its picture, so this goes by the text saved with it")
 			recorded_screen
 		}
 		Ok(read) => {
-			screen = look_closer!(read)
+			screen = look_closer!(read, memory)
 			if screen != recorded_screen {
 				Overlay.log!("  Its picture is read differently now")
 			}
@@ -261,7 +262,7 @@ update! = |running, shortcut|
 			match Overlay.read_screen!(game_title) {
 				Err(NotInFront) => { model: running, card: Err(NoCard) }
 				Err(Unreadable) => judge_press!(running, Showed(Judge.unreadable), { started: started })
-				Ok(read) => judge_press!(running, Showed(look_closer!(read)), { started: started })
+				Ok(read) => judge_press!(running, Showed(look_closer!(read, running.memory)), { started: started })
 			}
 		}
 		JudgeCopy => use_copy!(running, { puts_on: False })
@@ -429,9 +430,9 @@ use_copy! = |running, { puts_on }| {
 	}
 }
 
-## Looks again at what the first read can miss, and at the gear and bag if they're showing.
-look_closer! : { width : U32, lines : List(Overlay.ScreenLine) } => Judge.Screen
-look_closer! = |read| {
+## Looks again at what the first read can miss, and at the gear, bag and stash if they're showing.
+look_closer! : { width : U32, lines : List(Overlay.ScreenLine) }, Judge.Memory => Judge.Screen
+look_closer! = |read, memory| {
 	width = read.width
 	panel_side = Panel.side(width)
 	lines = clear_up!(read.lines)
@@ -445,8 +446,15 @@ look_closer! = |read| {
 			$edges = $edges.concat(Overlay.colors_in!(edge, Bag.edge_grid))
 		}
 		var $stash = []
-		for { compared, .. } in Stash.slots_on(width) {
-			$stash = $stash.append(Overlay.colors_in!(compared, Stash.grid))
+		for slot in Stash.slots_on(width) {
+			picture = Overlay.colors_in!(slot.compared, Stash.grid).concat(Overlay.colors_in!(slot.border, Stash.border_grid))
+			number = if (Stash.has_number(slot, picture)) Overlay.colors_in!(Digits.area(slot.frame), Digits.grid) else []
+			$stash = $stash.append(picture.concat(number))
+		}
+		if !(Stash.count_orbs($stash).is_empty()) {
+			for place in Judge.orb_places(memory) {
+				$stash = $stash.append(Overlay.colors_in!(Digits.area(Bag.frame(place, panel_side)), Digits.grid))
+			}
 		}
 		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Bag.area(panel_side), Bag.grid), edges: $edges }, stash: $stash }
 	} else {

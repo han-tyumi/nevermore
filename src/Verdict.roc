@@ -31,6 +31,9 @@ Verdict := {
 
 	Orbs : { transmutation : U64, augmentation : U64, regal : U64, exalted : U64 }
 
+	no_orbs : Orbs
+	no_orbs = { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }
+
 	orb_names : List(Str)
 	orb_names = ["Orb of Transmutation", "Orb of Augmentation", "Regal Orb", "Exalted Orb"]
 
@@ -48,28 +51,30 @@ Verdict := {
 		from_stats + item.energy_shield * profile.energy_shield_weight + item.flask_strength + skill_score(item, profile)
 	}
 
-	## Updates the counts when the item is a stack of orbs.
-	count_orbs : Orbs, Item -> Orbs
-	count_orbs = |orbs, item|
-		match item.name {
-			"Orb of Transmutation" => { ..orbs, transmutation: item.stack_size }
-			"Orb of Augmentation" => { ..orbs, augmentation: item.stack_size }
-			"Regal Orb" => { ..orbs, regal: item.stack_size }
-			"Exalted Orb" => { ..orbs, exalted: item.stack_size }
+	count_of : Orbs, Str -> U64
+	count_of = |orbs, orb|
+		match orb {
+			"Orb of Transmutation" => orbs.transmutation
+			"Orb of Augmentation" => orbs.augmentation
+			"Regal Orb" => orbs.regal
+			"Exalted Orb" => orbs.exalted
+			_ => 0
+		}
+
+	with_count : Orbs, Str, U64 -> Orbs
+	with_count = |orbs, orb, count|
+		match orb {
+			"Orb of Transmutation" => { ..orbs, transmutation: count }
+			"Orb of Augmentation" => { ..orbs, augmentation: count }
+			"Regal Orb" => { ..orbs, regal: count }
+			"Exalted Orb" => { ..orbs, exalted: count }
 			_ => orbs
 		}
 
-	## Takes off the orb that turned one of some known items into this one. The last orb of a stack
+	## The orb that turned one of some known items into this one, or nothing. The last orb of a stack
 	## leaves nothing to count, so this is the only sign that it was used.
-	spend_orb : Orbs, { known : List(Item), now : Item } -> Orbs
-	spend_orb = |orbs, { known, now }|
-		match known.map(|before| orb_between(before, now)).find_first(|orb| !(orb.is_empty())) {
-			Ok("Orb of Transmutation") => { ..orbs, transmutation: orbs.transmutation.minus_saturated(1) }
-			Ok("Orb of Augmentation") => { ..orbs, augmentation: orbs.augmentation.minus_saturated(1) }
-			Ok("Regal Orb") => { ..orbs, regal: orbs.regal.minus_saturated(1) }
-			Ok("Exalted Orb") => { ..orbs, exalted: orbs.exalted.minus_saturated(1) }
-			_ => orbs
-		}
+	spent_orb : { known : List(Item), now : Item } -> Str
+	spent_orb = |{ known, now }| known.map(|before| orb_between(before, now)).find_first(|orb| !(orb.is_empty())).ok_or("")
 
 	decide : Item, Dec, Profile, Player -> Verdict
 	decide = |item, worn_score, profile, player| {
@@ -427,13 +432,9 @@ expect {
 }
 expect verdict_for("Item Class: Sceptres\nRarity: Magic\nRattling Sceptre\n--------\nUnidentified").action == "Identify"
 
-no_orbs : Verdict.Orbs
-no_orbs = { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }
+# Each orb's count is its own.
+expect Verdict.orb_names.map(|orb| Verdict.orb_names.map(|other| Verdict.count_of(Verdict.with_count(Verdict.no_orbs, orb, 3), other))) == [[3, 0, 0, 0], [0, 3, 0, 0], [0, 0, 3, 0], [0, 0, 0, 3]]
 
-expect {
-	stack = Item.parse("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 3/20")
-	stack.map_ok(|item| Verdict.count_orbs(no_orbs, item)) == Ok({ ..no_orbs, regal: 3 })
-}
 expect {
 	robe = Item.parse("Item Class: Body Armours\nRarity: Magic\nRobe\n--------\nEnergy Shield: 26\n--------\n+5 to maximum Energy Shield")
 	profile = { ..test_profile, weights: [{ stat: "+# to maximum Energy Shield", weight: 1 }] }

@@ -79,20 +79,31 @@ Cards := [].{
 	status : { steps : List(Next.Step), level : U64, orbs : Verdict.Orbs, free_squares : U64, look : Look.Choices } -> Overlay.Card
 	status = |{ steps, level, orbs, free_squares, look }|
 		if steps.is_empty() {
-			count = |amount, name| if (amount > 0) ["${amount.to_str()} ${name}"] else []
-			owned = count(orbs.transmutation, "Transmutation")
-				.concat(count(orbs.augmentation, "Augmentation"))
-				.concat(count(orbs.regal, "Regal"))
-				.concat(count(orbs.exalted, "Exalted"))
+			owned = counted(orbs)
 			known_level = if (level == Verdict.unknown_level) "I'll know your level once you level up" else "Level ${level.to_str()}"
 			card([
 				heading("Nothing to do right now"),
 				body("${known_level}, ${free_squares.to_str()} of 60 bag squares free", muted),
-				body(if (owned.is_empty()) "" else "Orbs last counted: ${owned |> Str.join_with(", ")}", muted),
+				body(if (owned.is_empty()) "" else "Orbs last counted: ${owned}", muted),
 			])
 		} else {
 			card([heading("What to do next")].concat(steps.map(|step| step_line(step, look))))
 		}
+
+	## What can be told from a stash tab.
+	Found : [Orbs(Verdict.Orbs), Runes(List(Str)), NothingKnown]
+
+	## Says what the open stash tab showed, and what to do with it.
+	stash_tab : { found : Found, is_new : Bool, steps : List(Next.Step), look : Look.Choices } -> Overlay.Card
+	stash_tab = |{ found, is_new, steps, look }| {
+		unless_empty = |list, otherwise| if (list.is_empty()) otherwise else list
+		{ title, detail } = match found {
+			Orbs(orbs) => { title: "I've counted your orbs", detail: unless_empty(counted(orbs), "You have none that I use.") }
+			Runes(runes) => { title: "I've seen your runes", detail: unless_empty(joined(runes.map(|rune| rune.drop_suffix(" Rune"))), "You have none that I know.") }
+			NothingKnown => { title: "", detail: "Point at an item in it, or in your bag, to check it." }
+		}
+		card([heading(if (is_new) title else "Nothing new in this tab"), body(detail, muted)].concat(steps.map(|step| step_line(step, look))))
+	}
 
 	## Says how many checked items are for the window that's open, or which other one to go to.
 	for_window : { action : Str, count : U64, for_others : List({ action : Str, count : U64 }), has_more_to_check : Bool, has_unchecked : Bool, look : Look.Choices } -> Overlay.Card
@@ -187,10 +198,21 @@ step_line = |step, look|
 			count = if (is_in_sight) "" else " You last had ${last_count.to_str()}."
 			tip("Use ${which} on ${your(item)}, then point there again.${count}")
 		}
-		UseRune({ rune, item, stat }) =>
-			tip(if (item.socket == Empty) "Put the outlined ${rune.name} in ${your(item)} for good: ${stat}." else "If the socket in ${your(item)} is empty, fill it for good with the outlined ${rune.name}: ${stat}.")
+		UseRune({ rune, item, stat, is_in_sight }) => {
+			which = if (is_in_sight) "the outlined ${rune.name}" else "a ${rune.name} from your stash"
+			tip(if (item.socket == Empty) "Put ${which} in ${your(item)} for good: ${stat}." else "If the socket in ${your(item)} is empty, fill it for good with ${which}: ${stat}.")
+		}
 		CountOrbs => body("Point at your orbs once, so I can say where to use them.", plain)
 	}
+
+## Every orb there's at least one of, such as "16 Transmutation, 13 Augmentation".
+counted : Verdict.Orbs -> Str
+counted = |orbs|
+	Verdict.orb_names
+		.map(|orb| { orb, count: Verdict.count_of(orbs, orb) })
+		.keep_if(|{ count, .. }| count > 0)
+		.map(|{ orb, count }| "${count.to_str()} ${short_orb(orb)}")
+		|> Str.join_with(", ")
 
 name_to_wear : { name : Str, level_to_check : Try(U64, [LevelIsFine]) } -> Str
 name_to_wear = |{ name, level_to_check }|
@@ -346,3 +368,18 @@ shown_for_window = |{ action, count, others }| {
 expect [1, 3].map(|count| shown_for_window({ action: "Sell", count, others: [("Disenchant", 2)] })) == [["Sell the outlined item"], ["Sell the 3 outlined items"]]
 expect shown_for_window({ action: "Disenchant", count: 0, others: [("Sell", 2), ("Salvage", 1)] }) == ["Nothing left to disenchant", "You have 2 to sell and 1 to salvage."]
 expect shown_for_window({ action: "Sell", count: 0, others: [] }) == ["Nothing left to sell"]
+
+expect {
+	shown = |found, is_new| Cards.stash_tab({ found, is_new, steps: [], look: Look.defaults }).lines.map(|line| line.text)
+	[
+		shown(Orbs({ transmutation: 16, augmentation: 0, regal: 1, exalted: 0 }), True),
+		shown(Orbs(Verdict.no_orbs), False),
+		shown(Runes(["Lesser Storm Rune", "Lesser Robust Rune"]), True),
+		shown(NothingKnown, False),
+	] == [
+		["I've counted your orbs", "16 Transmutation, 1 Regal"],
+		["Nothing new in this tab", "You have none that I use."],
+		["I've seen your runes", "Lesser Storm and Lesser Robust"],
+		["Nothing new in this tab", "Point at an item in it, or in your bag, to check it."],
+	]
+}

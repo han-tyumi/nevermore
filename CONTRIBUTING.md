@@ -42,7 +42,8 @@ the card has changed. A screenshot is judged by what your own Nevermore remember
   - `Bag` remembers which items in your bag you've checked.
   - `Window` tells which of the game's windows is open.
   - `Panel` says where the gear and bag are on each shape of screen.
-  - `Stash` finds orbs in the stash's currency tab.
+  - `Stash` finds orbs and runes in the stash, and `Digits` reads how many there are.
+  - `Owned` adds up the orbs in the stash and bag, and remembers the runes.
   - `Level` and `Trip` read the game's log for your level and when you last left a town.
   - `Kind` lists every kind of item and where it goes.
   - `Build` reads the game's build file, and `Filter` writes item filter rules from it.

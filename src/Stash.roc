@@ -1,50 +1,196 @@
 import Bag
+import Digits
+import Item
 import Panel
+import "screens/stash_tabs.json" as stash_tabs_text : Str
 
-## Finds orbs in the stash's currency tab, where each kind has its own place.
+## Tells what's in the stash's currency and rune tabs, where each kind has its own place. The game
+## dims the picture of a kind that isn't there.
 Stash := [].{
 	Area : { left : U32, top : U32, right : U32, bottom : U32 }
 
-	## Each orb's square on a picture 3200 pixels tall, and the part of it that's compared. That's
-	## below the number, which changes with each use.
-	slots : List({ orb : Str, frame : Area, compared : Area, picture : Bag.Picture })
+	## A kind's square on a picture 3200 pixels tall, and the two parts of it that are compared. One is
+	## below the number, which changes with each use. The other is the top of the border, which looks
+	## different when something is over the number.
+	Slot : { name : Str, frame : Area, compared : Area, border : Area, owned : Bag.Picture, dimmed : Bag.Picture }
+
+	## The Exalted Orb was only ever seen dimmed, and the others only owned, apart from the Regal Orb.
+	## The game dims by drawing the same picture at a fifth of its strength, so the rest follows.
+	slots : List(Slot)
 	slots = [
-		slot({ orb: "Orb of Transmutation", top: 578, picture: [0x122442, 0x1f5190, 0x4384cb, 0x4a7ba3, 0x182d48, 0x173e74, 0x174274, 0x2f5b89, 0x1b293e, 0x22406c, 0x0d203a, 0x091e37] }),
-		slot({ orb: "Orb of Augmentation", top: 778, picture: [0x3f71a8, 0x3c5278, 0x496187, 0x2c3a5a, 0x4d6d9c, 0x3e5f95, 0x394e6c, 0x1b253c, 0x5a82bb, 0x364c69, 0x28374f, 0x18223b] }),
-		slot({ orb: "Regal Orb", top: 978, picture: [0x415170, 0x5f5e62, 0x5e5038, 0x8f7148, 0x5476ae, 0x545366, 0x58452a, 0x554229, 0x314a6a, 0x383a4a, 0x59462e, 0x6b573a] }),
+		slot({
+			name: "Orb of Transmutation",
+			left: 782,
+			top: 578,
+			owned: [0x122442, 0x1f5190, 0x4384cb, 0x4a7ba3, 0x182d48, 0x173e74, 0x174274, 0x2f5b89, 0x1b293e, 0x22406c, 0x0d203a, 0x091e37],
+			dimmed: [0x090c13, 0x0d1723, 0x131f2e, 0x141c24, 0x080d15, 0x0b121d, 0x09121d, 0x0f1721, 0x0a0c10, 0x0b121b, 0x060a11, 0x06090e],
+		}),
+		slot({
+			name: "Orb of Augmentation",
+			left: 782,
+			top: 778,
+			owned: [0x3f71a8, 0x3c5278, 0x496187, 0x2c3a5a, 0x4d6d9c, 0x3e5f95, 0x394e6c, 0x1b253c, 0x5a82bb, 0x364c69, 0x28374f, 0x18223b],
+			dimmed: [0x121b28, 0x13171e, 0x141920, 0x0e0f15, 0x131a26, 0x121824, 0x10141b, 0x0b0c12, 0x161e29, 0x0f141b, 0x0b0e15, 0x090a0e],
+		}),
+		slot({
+			name: "Regal Orb",
+			left: 782,
+			top: 978,
+			owned: [0x415170, 0x5f5e62, 0x5e5038, 0x8f7148, 0x5476ae, 0x545366, 0x58452a, 0x554229, 0x314a6a, 0x383a4a, 0x59462e, 0x6b573a],
+			dimmed: [0x11151b, 0x171718, 0x171510, 0x211a12, 0x141c29, 0x151418, 0x16120e, 0x15110e, 0x0e1219, 0x101014, 0x15110e, 0x18140f],
+		}),
+		slot({
+			name: "Exalted Orb",
+			left: 782,
+			top: 1178,
+			owned: [0x54442c, 0x4c3e2a, 0x4b402e, 0x7b6c4d, 0x39362f, 0x252118, 0x453926, 0x4b3d2a, 0x292219, 0x322918, 0x504635, 0x50432f],
+			dimmed: [0x15120e, 0x14110e, 0x15120f, 0x211d16, 0x100f0f, 0x0d0c0c, 0x12100d, 0x14120f, 0x0e0d0c, 0x0f0d0c, 0x14130f, 0x14110d],
+		}),
+		slot({
+			name: "Lesser Desert Rune",
+			left: 782,
+			top: 720,
+			owned: [0x6b8dc4, 0x698ec8, 0x607296, 0x2c2a2a, 0x606875, 0x4c4b51, 0x3a3635, 0x45413d, 0x292624, 0x292726, 0x201f1f, 0x232224],
+			dimmed: [0x1a212d, 0x1c232e, 0x191c23, 0x0e0c0c, 0x17191e, 0x151416, 0x101011, 0x131212, 0x0d0b0b, 0x0d0d0d, 0x090a0b, 0x0b0a0a],
+		}),
+		slot({
+			name: "Lesser Storm Rune",
+			left: 2022,
+			top: 720,
+			owned: [0x6582af, 0x5b74aa, 0x494f66, 0x2d2b2b, 0x616b7a, 0x5f6c83, 0x3a3736, 0x45403c, 0x292623, 0x292727, 0x1f1f1f, 0x232224],
+			dimmed: [0x191f29, 0x191e28, 0x141519, 0x0e0c0c, 0x171a1f, 0x191b20, 0x101011, 0x131212, 0x0d0b0b, 0x0d0d0d, 0x090a0b, 0x0b0a0a],
+		}),
+		slot({
+			name: "Lesser Robust Rune",
+			left: 782,
+			top: 1320,
+			owned: [0x4c5d89, 0x6884b4, 0x586580, 0x2d2c2f, 0x728196, 0x4d4b50, 0x3a3636, 0x44403c, 0x292624, 0x282726, 0x201f1f, 0x232324],
+			dimmed: [0x141721, 0x1c212a, 0x17191f, 0x0e0d0d, 0x1a1e24, 0x151416, 0x101011, 0x131212, 0x0d0b0b, 0x0d0d0d, 0x090a0b, 0x0b0a0a],
+		}),
+		slot({
+			name: "Lesser Resolve Rune",
+			left: 2022,
+			top: 1320,
+			owned: [0x485883, 0x7292c1, 0x5e6a81, 0x303033, 0x6e7c91, 0x4d4b50, 0x3a3636, 0x44403c, 0x292623, 0x292726, 0x201f1f, 0x232324],
+			dimmed: [0x131620, 0x1e242c, 0x191a1f, 0x0e0d0d, 0x1a1d23, 0x151416, 0x101011, 0x131212, 0x0d0b0b, 0x0d0d0d, 0x090a0b, 0x0b0a0a],
+		}),
 	]
 
+	## What those runes do, as their tooltips say. Nothing in the tab itself says it.
+	runes : List(Item)
+	runes = [
+		"Lesser Desert Rune\n--------\nMartial Weapon: Adds 4 to 6 Fire Damage\nWand or Staff: Gain 12% of Damage as Extra Fire Damage\nArmour: +10% to Fire Resistance",
+		"Lesser Storm Rune\n--------\nMartial Weapon: Adds 1 to 10 Lightning Damage\nWand or Staff: Gain 12% of Damage as Extra Lightning Damage\nArmour: +10% to Lightning Resistance",
+		"Lesser Robust Rune\n--------\nAll Equipment: +6 to Strength",
+		"Lesser Resolve Rune\n--------\nAll Equipment: +6 to Intelligence",
+	].keep_oks(|text| Item.parse("Item Class: Stackable Currency\nRarity: Currency\n${text}"))
+
 	## The slots that can be found on a screen this wide. Their places are only known at 16:10.
-	slots_on : U32 -> List({ orb : Str, frame : Area, compared : Area, picture : Bag.Picture })
+	slots_on : U32 -> List(Slot)
 	slots_on = |screen_width| if (Panel.shape(screen_width) == SixteenByTen) slots else []
 
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 4, rows: 3 }
 
-	## Where an orb is, if it's surely there. The pictures are of each slot in turn. An empty slot
-	## is much darker.
+	border_grid : { columns : U32, rows : U32 }
+	border_grid = { columns: 8, rows: 1 }
+
+	## Whether there's a number to read in a slot that looks like this.
+	has_number : Slot, Bag.Picture -> Bool
+	has_number = |known, picture| !(is_rune(known.name)) and look_of(known, picture) == Owned
+
+	## How many there are of each orb that can be told. What's seen is each slot in turn: the part
+	## that's compared, the border, and the number if it has one.
+	count_orbs : List(Bag.Picture) -> List({ orb : Str, count : U64 })
+	count_orbs = |seen|
+		List.map2(
+			slots,
+			seen,
+			|known, picture|
+				match look_of(known, picture) {
+					_ if is_rune(known.name) => Err(Unsure)
+					Owned => Digits.read(picture.drop_first(compared_cells + border.len())).map_ok(|count| { orb: known.name, count })
+					Dimmed => Ok({ orb: known.name, count: 0 })
+					Unsure => Err(Unsure)
+				},
+		).keep_oks(|counted| counted)
+
+	## Which runes are there, of the ones that can be told.
+	find_runes : List(Bag.Picture) -> List({ rune : Str, is_owned : Bool })
+	find_runes = |seen|
+		List.map2(slots, seen, |known, picture| { rune: known.name, look: look_of(known, picture) })
+			.keep_if(|{ rune, look }| is_rune(rune) and look != Unsure)
+			.map(|{ rune, look }| { rune, is_owned: look == Owned })
+
+	## Where an orb or rune is, if it's surely there.
 	find : List(Bag.Picture), Str -> Try(Area, [NotInSight])
-	find = |pictures, orb| {
-		in_sight = List.map2(slots, pictures, |known, picture| { known, picture }).keep_if(|{ known, picture }| known.orb == orb and Bag.is_alike(known.picture, picture))
+	find = |seen, name| {
+		in_sight = List.map2(slots, seen, |known, picture| { known, picture }).keep_if(|{ known, picture }| known.name == name and Bag.is_alike(known.owned, picture.take_first(compared_cells)))
 		in_sight.first().map_ok(|{ known, .. }| known.frame).map_err(|_| NotInSight)
 	}
 }
 
-slot = |{ orb, top, picture }| {
-	orb,
-	frame: { left: 782, top, right: 938, bottom: top + 156 },
-	compared: { left: 822, top: top + 60, right: 902, bottom: top + 120 },
-	picture,
+slot = |{ name, left, top, owned, dimmed }| {
+	name,
+	frame: { left, top, right: left + 156, bottom: top + 156 },
+	compared: { left: left + 40, top: top + 60, right: left + 120, bottom: top + 120 },
+	border: { left: left - 8, top: top - 10, right: left + 168, bottom: top + 2 },
+	owned,
+	dimmed,
 }
 
-pictures_in_tab : List(Bag.Picture)
-pictures_in_tab = Stash.slots.map(|{ picture, .. }| picture)
+## The top of every slot's border looks the same.
+border : Bag.Picture
+border = [0x342f29, 0x2c2724, 0x2e2926, 0x2e2926, 0x2e2926, 0x2c2724, 0x272221, 0x312b26]
 
-expect Stash.find(pictures_in_tab, "Regal Orb").map_ok(|area| area.top) == Ok(978)
-expect Stash.find(pictures_in_tab, "Exalted Orb") == Err(NotInSight)
-expect Stash.find([], "Regal Orb") == Err(NotInSight)
+compared_cells : U64
+compared_cells = 12
 
-# Another tab can have a different orb in the same place.
-expect Stash.find(pictures_in_tab.drop_first(1), "Regal Orb") == Err(NotInSight)
+is_rune : Str -> Bool
+is_rune = |name| name.ends_with(" Rune")
 
-expect [5120, 5688].map(|screen_width| Stash.slots_on(screen_width).len()) == [3, 0]
+## A dimmed picture is so dark that it has to match more closely.
+look_of : Stash.Slot, Bag.Picture -> [Owned, Dimmed, Unsure]
+look_of = |{ owned, dimmed, .. }, picture| {
+	compared = picture.take_first(compared_cells)
+	if !(Bag.matches(picture.sublist({ start: compared_cells, len: border.len() }), border, 10)) {
+		Unsure
+	} else if Bag.is_alike(compared, owned) {
+		Owned
+	} else if Bag.matches(compared, dimmed, 10) {
+		Dimmed
+	} else {
+		Unsure
+	}
+}
+
+Tabs : { currency : List(Bag.Picture), runes : List(Bag.Picture) }
+
+tabs : Tabs
+tabs = {
+	parsed : Try(Tabs, [InvalidJson(Str)])
+	parsed = Json.parse(stash_tabs_text)
+	parsed.ok_or({ currency: [], runes: [] })
+}
+
+## What's left to see when something dark is over the right half of every slot.
+half_covered : List(Bag.Picture) -> List(Bag.Picture)
+half_covered = |seen| seen.map(|picture| picture.map_with_index(|color, index| if (index >= compared_cells + 4 and index < compared_cells + border.len()) 0x0a0a0a else color))
+
+expect Stash.find(tabs.currency, "Orb of Augmentation").map_ok(|area| area.top) == Ok(778)
+expect Stash.find(tabs.runes, "Lesser Robust Rune").map_ok(|area| { left: area.left, top: area.top }) == Ok({ left: 782, top: 1320 })
+expect [Stash.find(tabs.currency, "Regal Orb"), Stash.find([], "Orb of Augmentation")] == [Err(NotInSight), Err(NotInSight)]
+
+# An orb that's dimmed is one there's none of.
+expect Stash.count_orbs(tabs.currency) == [{ orb: "Orb of Transmutation", count: 11 }, { orb: "Orb of Augmentation", count: 12 }, { orb: "Regal Orb", count: 0 }, { orb: "Exalted Orb", count: 0 }]
+expect Stash.find_runes(tabs.runes) == Stash.runes.map(|rune| { rune: rune.name, is_owned: True })
+
+# Neither tab says anything about what's in the other, and nor does one that's partly covered.
+expect [tabs.runes, half_covered(tabs.currency), []].map(Stash.count_orbs) == [[], [], []]
+expect [tabs.currency, half_covered(tabs.runes), []].map(Stash.find_runes) == [[], [], []]
+
+# A number that can't be read isn't none.
+expect Stash.count_orbs(tabs.currency.map(|picture| picture.take_first(compared_cells + border.len()))).map(|{ orb, .. }| orb) == ["Regal Orb", "Exalted Orb"]
+
+expect Stash.slots.keep_if(|{ name, .. }| is_rune(name)).map(|{ name, .. }| name) == Stash.runes.map(|rune| rune.name)
+expect [5120, 5688].map(|screen_width| Stash.slots_on(screen_width).len()) == [8, 0]

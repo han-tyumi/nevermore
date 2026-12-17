@@ -2,12 +2,14 @@ import pf.Overlay
 import Bag
 import Build
 import Cards
+import Digits
 import Forgemark
 import Gear
 import Item
 import Kind
 import Look
 import Next
+import Owned
 import Panel
 import Stash
 import Tooltip
@@ -20,15 +22,17 @@ import "screens/full_bag.json" as full_bag_text : Str
 import "screens/linen_belt.json" as linen_belt_text : Str
 import "screens/picking_modifier.json" as picking_modifier_text : Str
 import "screens/regal_orb.json" as regal_orb_text : Str
+import "screens/stash_tabs.json" as stash_tabs_text : Str
 import "screens/worn_wand.json" as worn_wand_text : Str
 
 ## Decides what to say about an item, from what was read and what's remembered.
 Judge := [].{
 
-	Memory : { level : U64, orbs : Verdict.Orbs, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, can_salvage : Bool }
+	Memory : { level : U64, orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, can_salvage : Bool }
 
 	## Everything read from the screen for one press. The gear, bag and stash are empty if they
-	## weren't showing.
+	## weren't showing. The stash is each of its slots in turn, as `Stash` compares them. If the
+	## currency tab is open, the numbers on `orb_places` come after them.
 	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Bag.Seen, stash : List(Bag.Picture) }
 
 	## What's read from a screen that has no text, or can't be read.
@@ -41,11 +45,15 @@ Judge := [].{
 	## What's remembered next, and the card to show.
 	Judged : { memory : Memory, card : Overlay.Card }
 
+	## Where the bag had stacks of orbs, which count along with the ones in the currency tab.
+	orb_places : Memory -> List(Bag.Place)
+	orb_places = |{ bag, .. }| Bag.stacks_of(bag, Verdict.orb_names)
+
 	## Items are saved as the text they were read from, so they're read afresh each time.
 	to_saved : Memory -> Str
-	to_saved = |{ level, orbs, worn, pictures, bag, can_salvage }| {
+	to_saved = |{ level, orbs, in_stash, worn, pictures, bag, can_salvage }| {
 		saved : Saved
-		saved = { level, orbs, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, can_salvage }
+		saved = { level, orbs, in_stash, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, can_salvage }
 		Json.to_str(saved)
 	}
 
@@ -60,6 +68,8 @@ Judge := [].{
 		with_pictures = Json.parse(text)
 		with_bag : Try({ bag : SavedBag }, [InvalidJson(Str)])
 		with_bag = Json.parse(text)
+		with_stash : Try({ in_stash : Owned.InStash }, [InvalidJson(Str)])
+		with_stash = Json.parse(text)
 		with_salvaging : Try({ can_salvage : Bool }, [InvalidJson(Str)])
 		with_salvaging = Json.parse(text)
 
@@ -68,7 +78,11 @@ Judge := [].{
 			Ok({ bag: { gold, trip, checked } }) => { gold, trip, checked: checked.map(|entry| Item.parse(entry.text).map_ok(|item| { item, place: entry.place, picture: entry.picture, lookalikes: entry.lookalikes })).keep_oks(|entry| entry) }
 			Err(_) => Bag.nothing
 		}
-		{ level, orbs, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False) }
+
+		# A count from before the two were told apart can be of the stack in the bag.
+		others = bag.checked.fold(orbs, |counts, { item, .. }| Verdict.with_count(counts, item.name, 0))
+		in_stash = with_stash.map_ok(|known| known.in_stash).ok_or({ ..Owned.nothing.in_stash, orbs: others })
+		{ level, orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False) }
 	}
 
 	## Judges whatever a press read.
@@ -89,7 +103,12 @@ Judge := [].{
 			Ok(item) => {
 				wears = puts_on and Kind.is_gear(item.class)
 				worn = if (wears) Worn.wear(before.worn, item, profile) else before.worn
-				memory = { ..before, worn, orbs: Verdict.count_orbs(before.orbs, item) |> Verdict.spend_orb({ known: if (wears) before.worn else [], now: item }) }
+				bag = before.bag.checked.map(|entry| entry.item)
+
+				# Copied text doesn't say where the stack is.
+				stack = Ok({ item, is_in_bag: bag.any(|other| other.name == item.name) })
+				{ orbs, in_stash } = Owned.update({ orbs: before.orbs, in_stash: before.in_stash }, { tab: [], bag, stack, spent: if (wears) Verdict.spent_orb({ known: before.worn, now: item }) else "" })
+				memory = { ..before, worn, orbs, in_stash }
 				card = match Forgemark.material(item) {
 					Ok(material) => forgemark_card(item, Forgemark.advise(material, { worn: memory.worn, level: memory.level }, profile))
 					Err(NotAMaterial) => item_card(memory, item, { profile, look, newly_worn: wears, purpose: "" })
@@ -130,13 +149,16 @@ Judge := [].{
 			Ok({ item, worn: others }) if worn.is_err() => Gear.sync({ ..remembered_gear, worn: others }, { read: Ok(item), seen }, profile)
 			_ => looked
 		}
-		counted = owned.map_ok(|item| Verdict.count_orbs(before.orbs, item)).ok_or(before.orbs)
-		orbs = match (worn, owned) {
-			(Ok(item), _) if !(Worn.holds(before.worn, item, profile)) => Verdict.spend_orb(counted, { known: before.worn, now: item })
-			(Err(_), Ok(item)) => Verdict.spend_orb(counted, { known: before.bag.checked.map(|entry| entry.item), now: item })
-			_ => counted
+		spent = match (worn, owned) {
+			(Ok(item), _) if !(Worn.holds(before.worn, item, profile)) => Verdict.spent_orb({ known: before.worn, now: item })
+			(Err(_), Ok(item)) => Verdict.spent_orb({ known: before.bag.checked.map(|entry| entry.item), now: item })
+			_ => ""
 		}
-		memory = { ..before, orbs, worn: synced.remembered.worn, pictures: synced.remembered.pictures, bag: checked.remembered, can_salvage: before.can_salvage or lines.any(is_salvage_bench) }
+		numbers = List.map2(Judge.orb_places(before), stash.drop_first(Stash.slots.len()), |place, colors| Digits.read(colors).map_ok(|count| { place, count })).keep_oks(|number| number)
+		remembered_bag = Bag.recount(checked.remembered, numbers.keep_if(|{ place, .. }| checked.in_sight.any(|entry| entry.place == place)))
+		stack = owned.map_ok(|item| { item, is_in_bag: in_bag_place.is_ok() }).map_err(|_| NoStack)
+		{ orbs, in_stash } = Owned.update({ orbs: before.orbs, in_stash: before.in_stash }, { tab: stash, bag: remembered_bag.checked.map(|entry| entry.item), stack, spent })
+		memory = { ..before, orbs, in_stash, worn: synced.remembered.worn, pictures: synced.remembered.pictures, bag: remembered_bag, can_salvage: before.can_salvage or lines.any(is_salvage_bench) }
 		visible_slots = Gear.visible_slots(panel_side, Tooltip.covered_areas(lines))
 		unsure_frames = visible_slots.keep_if(|{ slot, .. }| synced.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
 
@@ -181,15 +203,20 @@ Judge := [].{
 				|> Cards.point_out(if (is_waiting) unsure_frames else [])
 				|> mark_items(settled, [])
 		} else if nothing_pointed_at {
+			is_stash_open = Window.is_stash(lines)
 			steps = Next.steps(
 				{
 					worn: memory.worn,
 					unsure_of: synced.unsure_of,
 					checked: in_bag.map(|{ item, verdict, .. }| { item, verdict }),
-					has_unchecked: checked.has_unchecked,
+
+					# Someone who looks at a stash tab isn't asking about the bag.
+					has_unchecked: checked.has_unchecked and !(is_stash_open),
 					level: memory.level,
 					orbs: memory.orbs,
+					has_counted_orbs: memory.in_stash.is_counted,
 					orbs_in_sight: Verdict.orb_names.keep_if(|name| find(name).is_ok()),
+					stashed_runes: Stash.runes.keep_if(|rune| memory.in_stash.runes.contains(rune.name)).map(|rune| { rune, is_in_sight: find(rune.name).is_ok() }),
 				},
 				profile,
 			)
@@ -201,7 +228,12 @@ Judge := [].{
 						_ => []
 					},
 			)
-			Cards.status({ steps, level: memory.level, orbs: memory.orbs, free_squares: Bag.count_free(bag), look })
+			shown = if is_stash_open {
+				Cards.stash_tab({ found: found_in_tab(stash, memory), is_new: orbs != before.orbs or in_stash != before.in_stash, steps, look })
+			} else {
+				Cards.status({ steps, level: memory.level, orbs: memory.orbs, free_squares: Bag.count_free(bag), look })
+			}
+			shown
 				|> with_news
 				|> Cards.mark_gear(unsure_frames)
 				|> mark_bag(used)
@@ -245,9 +277,19 @@ Judge := [].{
 	}
 }
 
-Saved : { level : U64, orbs : Verdict.Orbs, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, can_salvage : Bool }
+Saved : { level : U64, orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, can_salvage : Bool }
 
 SavedBag : { gold : Str, trip : Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) }
+
+found_in_tab : List(Bag.Picture), Judge.Memory -> Cards.Found
+found_in_tab = |stash, { orbs, in_stash, .. }|
+	if !(Stash.count_orbs(stash).is_empty()) {
+		Orbs(orbs)
+	} else if !(Stash.find_runes(stash).is_empty()) {
+		Runes(in_stash.runes)
+	} else {
+		NothingKnown
+	}
 
 ## The checked item that was put on since the last look, if that's clear, and what else is worn. The
 ## one it replaces goes where it was in the bag.
@@ -496,7 +538,7 @@ look_at_belt = |memory, { bag, stash }| Judge.screen(memory, { ..screen_from(lin
 
 tooltip_over_orb = screen_from(linen_belt_text).bag
 
-orbs_in_stash = Stash.slots.map(|{ picture, .. }| picture)
+orbs_in_stash = Stash.slots.map(|{ owned, .. }| owned)
 
 expect texts(look(after_orb, linen_belt_text)).contains("Use a Transmutation. You last had 1.")
 expect bag_outlines(look_at_belt(after_orb, { bag: screen_from(full_bag_text).bag, stash: [] })) == [{ area: orb_area, color: 0x78b4ff }]
@@ -543,6 +585,71 @@ expect {
 
 # No orb is suggested without one.
 expect bag_outlines(look_at_belt(after_belt, { bag: tooltip_over_orb, stash: orbs_in_stash })) == [{ area: belt_area, color: 0xcd5aff }]
+
+## The currency tab has 11 Transmutation, 12 Augmentation and nothing else, and the other tab has runes.
+tabs : { currency : List(Bag.Picture), runes : List(Bag.Picture) }
+tabs = {
+	parsed : Try({ currency : List(Bag.Picture), runes : List(Bag.Picture) }, [InvalidJson(Str)])
+	parsed = Json.parse(stash_tabs_text)
+	parsed.ok_or({ currency: [], runes: [] })
+}
+
+## Looks at a tab of the stash with the full bag beside it, and a belt on that an orb can be used on.
+look_in_stash : Judge.Memory, List(Bag.Picture) -> Judge.Judged
+look_in_stash = |memory, stash| {
+	screen = screen_from(full_bag_text)
+	lines = screen.lines.append({ text: "Enter keywords here...", left: 1388, top: 2862, right: 1947, bottom: 2921, color: 0x827663 })
+	Judge.screen({ ..memory, worn: [worn_linen_belt].keep_oks(Item.parse), pictures: screen.slots }, { ..screen, lines, stash }, { profile: test_profile, trip: "", look: Look.defaults })
+}
+
+# Looking at the tab is enough, without pointing at the orbs in it.
+expect texts(look_in_stash(after_wand, tabs.currency)) == ["I've counted your orbs", "11 Transmutation, 12 Augmentation", "Use the outlined Transmutation on your belt, then point there again."]
+expect texts(look_in_stash(look_in_stash(after_wand, tabs.currency).memory, tabs.currency)).first() == Ok("Nothing new in this tab")
+
+# The number on a checked stack in the bag, which is 12 now, adds to the one in the tab.
+expect {
+	number = tabs.currency.get(1).ok_or([]).drop_first(20)
+	{ memory, .. } = look_in_stash(after_orb, tabs.currency.append(number))
+	stacks = memory.bag.checked.keep_if(|{ item, .. }| item.name == "Orb of Transmutation").map(|{ item, .. }| item.stack_size)
+	Judge.orb_places(after_orb).len() == 1 and memory.orbs.transmutation == 23 and stacks == [12]
+}
+
+# If it can't be read, the stack is still as big as it was.
+expect look_in_stash(after_orb, tabs.currency.append([])).memory.orbs.transmutation == 12
+
+expect texts(look_in_stash(after_wand, tabs.runes)).take_first(2) == ["I've seen your runes", "Lesser Desert, Lesser Storm, Lesser Robust and Lesser Resolve"]
+
+# A rune that was never pointed at is suggested, and outlined while its tab is open.
+expect {
+	wand = "Item Class: Wands\nRarity: Rare\nFoe Song\nBone Wand\n--------\nSockets: S\n--------\n15% increased Mana Regeneration Rate\n20% increased Mana Recovery from Flasks\n--------\nItem Level: 5"
+	profile = { ..test_profile, weights: test_profile.weights.append({ stat: "Gain #% of Damage as Extra Fire Damage", weight: 1 }) }
+	{ memory, .. } = look_in_stash(after_wand, tabs.runes)
+	screen = screen_from(full_bag_text)
+	rune_area = Stash.find(tabs.runes, "Lesser Desert Rune")
+	advice = |stash| {
+		judged = Judge.screen({ ..memory, worn: [wand].keep_oks(Item.parse) }, { ..screen, stash }, { profile, trip: "", look: Look.defaults })
+		{ text: texts(judged).last(), is_outlined: judged.card.outlines.any(|{ area, .. }| Ok(area) == rune_area) }
+	}
+	[tabs.runes, []].map(advice) == [
+		{ text: Ok("Put the outlined Lesser Desert Rune in your wand for good: Gain 12% of Damage as Extra Fire Damage."), is_outlined: True },
+		{ text: Ok("Put a Lesser Desert Rune from your stash in your wand for good: Gain 12% of Damage as Extra Fire Damage."), is_outlined: False },
+	]
+}
+
+# Any other tab changes nothing that's remembered.
+expect {
+	{ memory, .. } = look_in_stash(look_in_stash(after_wand, tabs.currency).memory, tabs.runes)
+	other_tab = look_in_stash(memory, Stash.slots.map(|_| List.repeat(0x101010, 20)))
+	other_tab.memory == memory and texts(other_tab).take_first(2) == ["Nothing new in this tab", "Point at an item in it, or in your bag, to check it."]
+}
+
+# With everything in the tab used up, there's nothing to point at.
+expect {
+	no_orbs_left = List.map2(Stash.slots, tabs.currency, |{ dimmed, .. }, picture| dimmed.concat(picture.sublist({ start: 12, len: 8 })))
+	after_none = look_in_stash(after_wand, no_orbs_left)
+	asks = |judged| texts(judged).any(|text| text.starts_with("Point at your orbs"))
+	after_none.memory.in_stash.is_counted and asks(look(after_wand, full_bag_text)) and !(asks(look({ ..after_none.memory, worn: after_wand.worn }, full_bag_text)))
+}
 
 # It's judged afresh, against the belt that's worn now.
 expect bag_outlines(look(wear(after_belt, copied_belt).memory, full_bag_text)) == [{ area: belt_area, color: 0xdcbfb3 }]
@@ -653,7 +760,7 @@ expect texts(look(after_wand, regal_orb_text)) == ["Use it", "Regal Orb on Appre
 
 expect texts(wear(new_memory, copied_belt)).first() == Ok("Remembered as worn")
 expect Judge.copy(new_memory, copied_belt, { profile: test_profile, puts_on: False, look: Look.defaults }).memory == new_memory
-expect wear(new_memory, copied_orbs).memory == { ..new_memory, orbs: { ..new_memory.orbs, regal: 3 } }
+expect wear(new_memory, copied_orbs).memory.orbs == { ..Verdict.no_orbs, regal: 3 }
 expect wear(new_memory, "Item Class: Jewels\nRarity: Magic\nEmerald").memory == new_memory
 expect texts(wear(new_memory, "hello")) == ["That isn't an item", "Point at an item first."]
 
@@ -692,10 +799,26 @@ expect {
 	older != text and Judge.from_saved(older) == after_belt
 }
 
+# A file from before the orbs in the stash were told apart from the ones in the bag, which add up to
+# the same.
+expect {
+	in_stash = "\"in_stash\":{\"is_counted\":false,\"orbs\":{\"augmentation\":0,\"exalted\":0,\"regal\":0,\"transmutation\":0},\"runes\":[]},"
+	text = Judge.to_saved(after_orb)
+	older = text.replace_first(in_stash, "")
+	older != text and Judge.from_saved(older) == after_orb
+}
+
+# What's known about the stash is kept.
+expect {
+	{ memory, .. } = look_in_stash(look_in_stash(after_wand, tabs.currency).memory, tabs.runes)
+	Judge.from_saved(Judge.to_saved(memory)) == memory
+}
+
 # A file from before gear pictures were kept.
 expect Judge.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":0,\"regal\":0,\"transmutation\":2},\"worn\":[\"${copied_belt.replace_each("\n", "\\n")}\"]}") == {
 	level: 8,
 	orbs: { transmutation: 2, augmentation: 1, regal: 0, exalted: 0 },
+	in_stash: { orbs: { transmutation: 2, augmentation: 1, regal: 0, exalted: 0 }, runes: [], is_counted: False },
 	worn: wear(new_memory, copied_belt).memory.worn,
 	pictures: [],
 	bag: Bag.nothing,

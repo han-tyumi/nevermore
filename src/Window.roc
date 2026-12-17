@@ -16,6 +16,10 @@ Window := [].{
 		}
 	}
 
+	## Whether a stash is open, going by the box under it that searches it.
+	is_stash : List({ text : Str, .. }) -> Bool
+	is_stash = |lines| lines.any(|line| line.text.with_ascii_lowercased().starts_with("enter keywords here"))
+
 	## Whether this is the button with that name. The one to press can be read along with it, as in
 	## "Y Buy Item".
 	is_button : Str, Str -> Bool
@@ -31,3 +35,5 @@ expect ["YOUR OFFER", "DISENCHANTS FOR:"].map(|text| purpose_of([text, "ACCEPT"]
 
 # Notes a player has over the game, and the rest of what's on screen, aren't windows.
 expect purpose_of(["INVENTORY", "4. Blue or yellow name? Disenchant it.", "5. Plain white: sell it.", "SALVAGE BENCH", "ACCEPT"]) == ""
+
+expect [["INVENTORY", "Enter keywords here..."], ["INVENTORY"]].map(|texts| Window.is_stash(texts.map(|text| { text, left: 0 }))) == [True, False]
