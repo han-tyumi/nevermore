@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Reach
 import Ready
 import Stash
 import Upgrade
@@ -139,6 +140,7 @@ test_profile = {
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
 	skills: [],
+	plan: Reach.no_plan,
 }
 
 test_item : Str -> Item
@@ -178,7 +180,7 @@ next_steps = |known| Next.steps(known, test_profile)
 
 ## Checks some items in the bag while wearing nothing that scores.
 checked : List(Item) -> List({ item : Item, verdict : Verdict, is_in_sight : Bool })
-checked = |items| items.map(|item| { item, verdict: Verdict.decide(item, 0, test_profile, { level: 8, can_salvage: False }), is_in_sight: True })
+checked = |items| items.map(|item| { item, verdict: Verdict.decide(item, 0, test_profile, { level: 8, can_salvage: False, gear: Reach.nothing_worn }), is_in_sight: True })
 
 names : List(Next.Step) -> List(Str)
 names = |found|

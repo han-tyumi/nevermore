@@ -3,6 +3,7 @@ import Forgemark
 import Item
 import Memory
 import Next
+import Reach
 import Upgrade
 import Verdict
 import Worn
@@ -21,7 +22,7 @@ Advice := [].{
 		judge_bag(memory, profile).map(
 			|{ item, place, verdict: as_gear }| {
 				verdict = Forgemark.material(item).map_ok(|material| { ..as_gear, action: Forgemark.advise(material, { worn, level: memory.level }, profile).action }).ok_or(with_place_for(as_gear, item, memory, { unsure_of, profile }))
-				is_settled = !(Next.is_unsure(item, unsure_of)) or Verdict.decide(item, 0, profile, { level: memory.level, can_salvage: memory.can_salvage }).action == verdict.action
+				is_settled = !(Next.is_unsure(item, unsure_of)) or Verdict.decide(item, 0, profile, { level: memory.level, can_salvage: memory.can_salvage, gear: Worn.beside(memory.worn, item, profile) }).action == verdict.action
 				{ item, place, verdict, is_settled }
 			},
 		)
@@ -91,6 +92,7 @@ test_profile = {
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "#% increased Mana Regeneration Rate", weight: 1 }, { stat: "#% increased Mana Recovery from Flasks", weight: 0.1 }],
 	skills: [],
+	plan: Reach.no_plan,
 }
 
 ## What's remembered after these were worn and checked, along with some orbs.

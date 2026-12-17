@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Reach
 import Verdict
 
 ## The worn items.
@@ -41,6 +42,13 @@ Worn := [].{
 		}
 	}
 
+	## What stays on next to an item, and what comes off for it.
+	beside : List(Item), Item, Verdict.Profile -> Reach.Gear
+	beside = |worn, item, profile| {
+		replaced = Worn.replaced_by(worn, item, profile)
+		{ kept: worn.drop_if(|other| replaced.contains(other)), replaced }
+	}
+
 	## The score of everything an item would replace, or 0 for an empty slot.
 	score_to_beat : List(Item), Item, Verdict.Profile -> Dec
 	score_to_beat = |worn, item, profile| Worn.replaced_by(worn, item, profile).map(|other| Verdict.score(other, profile)).sum()
@@ -70,6 +78,7 @@ test_profile = {
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 1 }],
 	skills: [],
+	plan: Reach.no_plan,
 }
 
 item_from : Str -> Item
@@ -114,6 +123,7 @@ expect {
 	reforged = item_from("Item Class: Wands\nRarity: Magic\nThing\n--------\n+3 to maximum Life (fractured)")
 	Worn.read_again([ring("5"), wand], reforged, test_profile) == [ring("5"), reforged] and Worn.read_again([reforged], wand, test_profile) == [reforged]
 }
+expect Worn.beside([ring("9"), ring("5"), wand], ring("50"), test_profile) == { kept: [ring("9"), wand], replaced: [ring("5")] }
 expect Worn.score_to_beat([ring("9"), ring("5"), wand], ring("50"), test_profile) == 5
 expect Worn.score_to_beat([ring("9"), wand], ring("50"), test_profile) == 0
 expect Worn.score_to_beat([wand, focus, ring("5")], staff, test_profile) == 7

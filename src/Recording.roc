@@ -225,7 +225,7 @@ expect {
 		Copied(_) => belt_screen
 	}
 	press = { ..recorded, reading }
-	read_back(press).map_ok(|known| Recording.judge_again(known, known.reading).lines.map(|line| line.text).get(2)) == Ok(Ok("It's better, but needs 9 Strength."))
+	read_back(press).map_ok(|known| Recording.judge_again(known, known.reading).lines.map(|line| line.text).get(2)) == Ok(Ok("It's better, but needs 9 Strength. Pick Strength on your next Attribute passive."))
 }
 
 # It keeps which of the two was asked for, and one from before there were two is about what's in focus.

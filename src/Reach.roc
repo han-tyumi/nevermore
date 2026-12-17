@@ -1,0 +1,246 @@
+import Item
+
+## Whether a character can get to the attributes an item needs, going by the build's planned passives
+## and what's worn. How much the character has isn't on screen, so this knows only the least it can be.
+Reach := [].{
+
+	## What the build file says about attributes. Its passives are the ones that add to them, and its
+	## length is how many it plans in all.
+	Plan : { ascendancy : Str, attribute_passives : List(Str), length : U64 }
+
+	no_plan : Plan
+	no_plan = { ascendancy: "", attribute_passives: [], length: 0 }
+
+	## The gear that stays on next to an item, and what the item replaces.
+	Gear : { kept : List(Item), replaced : List(Item) }
+
+	nothing_worn : Gear
+	nothing_worn = { kept: [], replaced: [] }
+
+	## Near says how many more attribute passives are enough for each attribute. Never is for what can't
+	## be undone, so anything that isn't clear is Unsure.
+	judge : List(Item.AttributeNeeded), { gear : Gear, level : U64, wanted : List(Str) }, Plan -> [Near(List({ name : Str, passives : U64 })), Never(List(Item.AttributeNeeded)), Unsure]
+	judge = |unmet, { gear, level, wanted }, plan| {
+		out_of_reach = unmet.keep_if(|{ name, amount, .. }| !(wanted.contains(name)) and is_out_of_reach(amount, { name, owned: least_owned(name, gear, plan), level }, plan))
+		gaps = unmet.map(|{ name, amount, .. }| { name, gap: amount.minus_saturated(least_owned(name, gear, plan)) })
+		passives = gaps.map(|{ name, gap }| { name, passives: (gap + per_passive - 1) // per_passive })
+		if !(out_of_reach.is_empty()) {
+			Never(out_of_reach)
+		} else if passives.all(|needed| needed.passives > 0) and passives.map(|needed| needed.passives).sum() <= few_passives {
+			Near(passives)
+		} else {
+			Unsure
+		}
+	}
+
+	## Whether a passive adds to an attribute or lowers what gear needs of it.
+	is_attribute_passive : Str -> Bool
+	is_attribute_passive = |id| is_free_choice(id) or attribute_names.any(|name| leans_to(id, name))
+}
+
+attribute_names : List(Str)
+attribute_names = ["Strength", "Dexterity", "Intelligence"]
+
+## Each attribute passive is "+5 to any Attribute", and the player picks which.
+per_passive : U64
+per_passive = 5
+
+## As many as anyone would spend on one item.
+few_passives : U64
+few_passives = 2
+
+## The passives that quests give, on top of one for each level.
+from_quests : U64
+from_quests = 24
+
+## The limit is what the character surely has, with every planned passive that isn't near another
+## attribute's put into this one, and a few more to be on the safe side. A plan that already leans to
+## the attribute, has no attribute passives or ends before this level gives no limit.
+is_out_of_reach : U64, { name : Str, owned : U64, level : U64 }, Reach.Plan -> Bool
+is_out_of_reach = |amount, { name, owned, level }, { attribute_passives, length, .. }| {
+	free_choices = attribute_passives.count_if(is_free_choice)
+	is_telling = !(attribute_passives.is_empty()) and length >= level + from_quests and !(attribute_passives.any(|id| leans_to(id, name)))
+	is_telling and amount > owned + (free_choices + few_passives) * per_passive
+}
+
+## What the class starts with and the gear that stays on adds, or what worn gear needs, since that
+## could be put on. Part of that can have come from what's replaced.
+least_owned : Str, Reach.Gear, Reach.Plan -> U64
+least_owned = |name, { kept, replaced }, { ascendancy, .. }| {
+	given_by = |items| items.map(|item| Item.given(item, name)).sum()
+	met = kept.concat(replaced).join_map(|item| item.attributes_needed).keep_if(|needed| needed.name == name and !(needed.is_unmet)).map(|needed| needed.amount)
+	met.fold(0, U64.max).minus_saturated(given_by(replaced)).max(start_with(name, ascendancy) + given_by(kept))
+}
+
+## The classes start with 15 of their own attribute or 11 of each of two, and 7 of the others. An
+## ascendancy is named after its class, such as "Witch2".
+start_with : Str, Str -> U64
+start_with = |name, ascendancy| {
+	own = class_attributes.find_first(|{ class, .. }| ascendancy.starts_with(class)).map_ok(|{ attributes, .. }| attributes).ok_or([])
+	if (!(own.contains(name))) 7 else if (own.len() == 1) 15 else 11
+}
+
+class_attributes : List({ class : Str, attributes : List(Str) })
+class_attributes = [
+	{ class: "Warrior", attributes: ["Strength"] },
+	{ class: "Marauder", attributes: ["Strength"] },
+	{ class: "Ranger", attributes: ["Dexterity"] },
+	{ class: "Huntress", attributes: ["Dexterity"] },
+	{ class: "Witch", attributes: ["Intelligence"] },
+	{ class: "Sorceress", attributes: ["Intelligence"] },
+	{ class: "Mercenary", attributes: ["Strength", "Dexterity"] },
+	{ class: "Duelist", attributes: ["Strength", "Dexterity"] },
+	{ class: "Druid", attributes: ["Strength", "Intelligence"] },
+	{ class: "Templar", attributes: ["Strength", "Intelligence"] },
+	{ class: "Monk", attributes: ["Dexterity", "Intelligence"] },
+	{ class: "Shadow", attributes: ["Dexterity", "Intelligence"] },
+]
+
+## An attribute passive that's between the parts of the tree for each attribute, such as "attributes33".
+is_free_choice : Str -> Bool
+is_free_choice = |id| is_numbered(id, "attributes")
+
+## Whether a plan with this passive can be after the attribute. The attribute passives in its part of
+## the tree are named after it, such as "strength89".
+leans_to : Str, Str -> Bool
+leans_to = |id, name| {
+	others = match name {
+		"Strength" => strength_passives
+		"Dexterity" => dexterity_passives
+		_ => intelligence_passives
+	}
+	listed = |ids| ids.split_on("\n").any(|line| line.split_on(" ").contains(without_underscores(id)))
+	is_numbered(id, name.with_ascii_lowercased()) or is_numbered(id, "all_attributes") or listed(others) or listed(every_attribute_passives)
+}
+
+is_numbered : Str, Str -> Bool
+is_numbered = |id, start| id.starts_with(start) and U64.from_str(without_underscores(id.drop_prefix(start))).is_ok()
+
+## Some ids end in one or two underscores, which mean nothing.
+without_underscores : Str -> Str
+without_underscores = |id| if (id.ends_with("_")) without_underscores(id.drop_suffix("_")) else id
+
+# The other passives in the game's published tree that add to an attribute, or lower what gear needs of
+# it.
+
+every_attribute_passives : Str
+every_attribute_passives =
+	\\AscendancyDuelist1Style3Choice1Notable1 AscendancyDuelist1ThreeWeaponSetsNode
+	\\AscendancyHuntress3Small2 AscendancyMercenary3Small3 AscendancyMercenary3Small5
+	\\AscendancyMercenary3Small6 AscendancyMercenary3Small7 AscendancyMercenary3Small8
+	\\AscendancyMonk1Notable8 AscendancyMonk1Small7 DeliriumAnoint_Paragon chaos32
+
+strength_passives : Str
+strength_passives =
+	\\AscendancyDuelist1Style3Choice2Notable1 AscendancyWarrior1Small5
+	\\AscendancyWarrior1Small6 AscendancyWarrior3Notable6_4 AscendancyWarrior3Small2
+	\\area_attacks40 armour32 attack_speed30 attributes101 attributes103 attributes109
+	\\attributes112 azmerianimals30 azmerianimals31 azmerianimals34 azmerianimals35
+	\\azmerianimals36 azmerianimals4 azmerianimals5 azmerianimals6 chaos35 criticals73
+	\\criticals74 druid_class_start20 druid_class_start7 duelist_class_start5
+	\\duelist_class_start6 duelist_mercenary_notable1 duelist_mercenary_notable2
+	\\duelist_minions11 fire_penetration23 fire_penetration28 generic_attribute_strength
+	\\ignite5 life_flasks12 marauder_brute_notable1 marauder_brute_notable2
+	\\marauder_class_start31 marauder_class_start32 melee37 mercenary_class_start22
+	\\mercenary_class_start23 one_handed10 oracle_strength_spell1 oracle_strength_spell2
+	\\oracle_strength_spell3 physical36 stun13 stun14 stun_threshold14 stun_threshold22
+	\\stun_threshold25 stun_threshold27 templar_druid_notable1 templar_druid_notable2
+	\\two_handed14 warrior_class_start31 warrior_class_start32
+
+dexterity_passives : Str
+dexterity_passives =
+	\\accuracy48 accuracy54 attack_speed18 attack_speed19 attack_speed21 attack_speed32
+	\\attributes105 attributes106 attributes113 attributes114 azmerianimals15 azmerianimals16
+	\\azmerianimals17 azmerianimals18 azmerianimals4 azmerianimals42 azmerianimals47
+	\\azmerianimals48 azmerianimals5 duelist_class_start5 duelist_class_start6
+	\\duelist_mercenary_notable1 duelist_mercenary_notable2 evasion32
+	\\generic_attribute_dexterity huntress_class_start7 lightning33 lightning_penetration25
+	\\lightning_penetration26 melee34 mercenary_class_start22 mercenary_class_start23
+	\\monk_class_start34 monk_class_start35 one_handed10 quarterstaff18
+	\\ranger_huntress_notable1 ranger_huntress_notable2 shadow_class_start14
+	\\shadow_class_start7 shadow_monk_notable1 shadow_monk_notable2 spells34 two_handed15
+
+intelligence_passives : Str
+intelligence_passives =
+	\\attributes102 attributes104 attributes110 attributes111 azmerianimals53 azmerianimals54
+	\\azmerianimals59 azmerianimals60 azmerianimals66 cast_speed38 cold_penetration24
+	\\cold_penetration25 companions51 damage_from_mana10 druid_class_start20
+	\\druid_class_start7 energy_shield26 energy_shield28 energy_shield34
+	\\energy_shield_recovery16 generic_attribute_intelligence life_on_kill13 mana19
+	\\mana_flasks12 monk_class_start34 monk_class_start35 shadow_class_start14
+	\\shadow_class_start7 shadow_monk_notable1 shadow_monk_notable2 spells20 spells24
+	\\templar_druid_notable1 templar_druid_notable2 witch_notable1 witch_sorceress_notable1
+	\\witch_sorceress_notable2
+
+# The ids are from the published tree.
+expect ["attributes33", "intelligence35_", "intelligence41__", "strength78_", "fire_penetration23_", "AscendancyMonk1Small7", "all_attributes6"].all(Reach.is_attribute_passive)
+expect !(["spells18", "cast_speed28__", "energy_shield9", "AscendancyWitch2Notable3", "intelligence", "attributes", ""].any(Reach.is_attribute_passive))
+expect ["intelligence35_", "witch_sorceress_notable1", "attributes33", "azmerianimals16"].all(|id| !(leans_to(id, "Strength")))
+
+## A plan of 90 passives for a class that starts with 7 Strength, with two that can go either way.
+caster : Reach.Plan
+caster = { ascendancy: "Witch2", attribute_passives: ["intelligence15", "attributes33", "intelligence16", "attributes78"], length: 90 }
+
+strength : U64 -> Item.AttributeNeeded
+strength = |amount| { name: "Strength", amount, is_unmet: True }
+
+at_level_50 = { gear: Reach.nothing_worn, level: 50, wanted: [] }
+
+# One passive is enough up to 12 and two up to 17. The limit is 27: 7, two passives that can go either
+# way and two more.
+expect [12, 13, 17, 18, 27, 28].map(|amount| Reach.judge([strength(amount)], at_level_50, caster)) == [
+	Near([{ name: "Strength", passives: 1 }]),
+	Near([{ name: "Strength", passives: 2 }]),
+	Near([{ name: "Strength", passives: 2 }]),
+	Unsure,
+	Unsure,
+	Never([strength(28)]),
+]
+
+# Two attributes share the few passives, and one that's out of reach is enough.
+expect {
+	dexterity = |amount| { ..strength(amount), name: "Dexterity" }
+	judge = |first, second| Reach.judge([strength(first), dexterity(second)], at_level_50, caster)
+	[judge(9, 8), judge(9, 13), judge(9, 60)] == [Near([{ name: "Strength", passives: 1 }, { name: "Dexterity", passives: 1 }]), Unsure, Never([dexterity(60)])]
+}
+
+# It's never out of reach when the plan leans to the attribute, says nothing about attributes or ends
+# before this level, or when the build wants the attribute.
+expect {
+	with_passive = |id| { ..caster, attribute_passives: caster.attribute_passives.append(id) }
+	plans = [with_passive("strength89"), with_passive("stun13"), with_passive("all_attributes3"), { ..caster, attribute_passives: [] }, Reach.no_plan, { ..caster, length: 73 }]
+	plans.all(|plan| Reach.judge([strength(200)], at_level_50, plan) == Unsure) and Reach.judge([strength(200)], { ..at_level_50, wanted: ["Strength"] }, caster) == Unsure and Reach.judge([strength(200)], at_level_50, { ..caster, length: 74 }) == Never([strength(200)])
+}
+
+# It's the same for another class, which starts with more of its own attributes.
+expect {
+	fighter = { ascendancy: "Mercenary1", attribute_passives: ["strength89", "dexterity3"], length: 90 }
+	judge = |name, amount| Reach.judge([{ ..strength(amount), name }], at_level_50, fighter)
+	[judge("Intelligence", 60), judge("Dexterity", 60), judge("Dexterity", 16), judge("Intelligence", 16)] == [Never([{ ..strength(60), name: "Intelligence" }]), Unsure, Near([{ name: "Dexterity", passives: 1 }]), Near([{ name: "Intelligence", passives: 2 }])]
+}
+
+expect [("Strength", "Warrior2"), ("Strength", "Druid1"), ("Strength", "Witch2"), ("Strength", ""), ("Intelligence", "Witch2")].map(|(name, ascendancy)| start_with(name, ascendancy)) == [15, 11, 7, 7, 15]
+
+## Something worn, with what it needs and gives.
+worn : Str, Str -> List(Item)
+worn = |requirements, stats| [Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\nRequires: ${requirements}\n--------\n${stats}")].keep_oks(|item| item)
+
+# Gear that stays on counts for what it gives and what it needs, whichever proves more. What comes off
+# no longer gives anything.
+expect {
+	judge = |gear| Reach.judge([strength(45)], { ..at_level_50, gear }, caster)
+	giving = worn("Level 5", "+20 to Strength\n+9 to Intelligence")
+	needing = worn("Level 5, 35 Str", "+9 to Mana")
+	[judge({ kept: giving, replaced: [] }), judge({ kept: [], replaced: giving }), judge({ kept: needing, replaced: [] }), judge({ kept: [], replaced: needing }), judge({ kept: [], replaced: needing.concat(giving) }), judge({ kept: worn("35 (unmet) Str", ""), replaced: [] }), judge({ kept: worn("35 Dex", ""), replaced: [] })] == [
+		Unsure,
+		Never([strength(45)]),
+		Near([{ name: "Strength", passives: 2 }]),
+		Near([{ name: "Strength", passives: 2 }]),
+		Never([strength(45)]),
+		Never([strength(45)]),
+		Never([strength(45)]),
+	]
+}
+
+# The game says it's unmet, so what's known to be there must be out of date.
+expect Reach.judge([strength(7)], at_level_50, caster) == Unsure

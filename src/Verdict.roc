@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Reach
 import Skill
 
 ## What to do with an item, given a build profile and what's worn in that slot.
@@ -24,6 +25,7 @@ Verdict := {
 
 		## By name, which can be without spaces and punctuation, such as "BoneCage".
 		skills : List(Str),
+		plan : Reach.Plan,
 	}
 
 	## An orb to use, and how many there were when its stack was last read. Some can have been used
@@ -41,7 +43,8 @@ Verdict := {
 	no_orb_tip : OrbTip
 	no_orb_tip = { orb: "", last_count: 0 }
 
-	Player : { level : U64, can_salvage : Bool }
+	## The gear is what's worn besides an item and what that replaces.
+	Player : { level : U64, can_salvage : Bool, gear : Reach.Gear }
 
 	## Nothing needs more than level 100, so an unknown level never rules an item out.
 	unknown_level : U64
@@ -52,18 +55,6 @@ Verdict := {
 	missing_for = |item, level| {
 		attributes = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet).map(describe_attribute)
 		if (item.level_needed > level) ["level ${item.level_needed.to_str()}"].concat(attributes) else attributes
-	}
-
-	## Says so when what an item replaces adds to an attribute it needs. The game only tells whether
-	## there's enough with that still on.
-	warn_of_loss : Verdict, Item, { replaced : List(Item) } -> Verdict
-	warn_of_loss = |verdict, item, { replaced }| {
-		at_risk = item.attributes_needed.keep_if(|{ name, .. }| replaced.any(|other| Item.gives(other, name)))
-		if at_risk.is_empty() or verdict.reason != better_reason {
-			verdict
-		} else {
-			{ ..verdict, reason: "It's better, if you still have ${Verdict.joined(at_risk.map(describe_attribute))} without yours." }
-		}
 	}
 
 	joined : List(Str) -> Str
@@ -246,7 +237,10 @@ halves_of = |pattern|
 	}
 
 choose : { item : Item, item_score : Dec, worn_score : Dec, profile : Verdict.Profile, player : Verdict.Player } -> { action : Str, reason : Str }
-choose = |{ item, item_score, worn_score, profile, player }|
+choose = |{ item, item_score, worn_score, profile, player }| {
+	unmet = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet)
+	wanted = ["Strength", "Dexterity", "Intelligence"].keep_if(|name| weight_of("+# to ${name}", profile) > 0 or weight_of("+# to all Attributes", profile) > 0)
+	reach = Reach.judge(unmet, { gear: player.gear, level: player.level, wanted }, profile.plan)
 	if item.rarity == "Unique" {
 		unique_advice(item, profile)
 	} else if item.rarity == "Currency" {
@@ -262,6 +256,8 @@ choose = |{ item, item_score, worn_score, profile, player }|
 		{ action: "Keep", reason: "I can't judge this kind of item yet." }
 	} else if !(Verdict.suits(item, profile)) {
 		recycle(item, player, missing_skill(item, profile).map_ok(|skill| "This build wants one with ${skill}.").ok_or("This build doesn't use it."))
+	} else if unreachable(reach) != "" {
+		recycle(item, player, "This build won't reach ${unreachable(reach)}.")
 	} else if !(item.is_identified) and is_outgrown(item, profile, player.level) {
 		recycle(item, player, "This build only wants pure energy shield armour by now.")
 	} else if !(item.is_identified) {
@@ -269,13 +265,38 @@ choose = |{ item, item_score, worn_score, profile, player }|
 	} else if item_score <= worn_score {
 		recycle(item, player, "It's no better than what you're wearing.")
 	} else if !(Verdict.missing_for(item, player.level).is_empty()) {
-		{ action: "Stash", reason: "It's better, but needs ${Verdict.joined(Verdict.missing_for(item, player.level))}." }
+		{ action: "Stash", reason: "It's better, but needs ${Verdict.joined(Verdict.missing_for(item, player.level))}.${easiest_way(reach)}" }
 	} else {
-		{ action: "Wear", reason: better_reason }
+		{ action: "Wear", reason: better_reason(item, player.gear.replaced) }
+	}
+}
+
+## Says so when what an item replaces adds to an attribute it needs. The game only tells whether
+## there's enough with that still on.
+better_reason : Item, List(Item) -> Str
+better_reason = |item, replaced| {
+	at_risk = item.attributes_needed.keep_if(|{ name, .. }| replaced.any(|other| Item.given(other, name) > 0))
+	if (at_risk.is_empty()) "It's better than what you're wearing." else "It's better, if you still have ${Verdict.joined(at_risk.map(describe_attribute))} without yours."
+}
+
+## The attributes this build won't have enough of, or nothing.
+unreachable : [Never(List(Item.AttributeNeeded)), ..] -> Str
+unreachable = |reach|
+	match reach {
+		Never(attributes) => Verdict.joined(attributes.map(describe_attribute))
+		_ => ""
 	}
 
-better_reason : Str
-better_reason = "It's better than what you're wearing."
+## How to get to what's missing when a passive or two are enough, worded after the game's "+5 to any
+## Attribute".
+easiest_way : [Near(List({ name : Str, passives : U64 })), ..] -> Str
+easiest_way = |reach|
+	match reach {
+		Near([{ name, passives: 1 }]) => " Pick ${name} on your next Attribute passive."
+		Near([{ name, .. }]) => " Pick ${name} on your next two Attribute passives."
+		Near([first, second]) => " Pick ${first.name} on your next Attribute passive and ${second.name} on the one after."
+		_ => ""
+	}
 
 describe_attribute : Item.AttributeNeeded -> Str
 describe_attribute = |{ name, amount, .. }| "${amount.to_str()} ${name}"
@@ -404,10 +425,11 @@ test_profile = {
 	pure_energy_shield_after_level: Ok(16),
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
 	skills: ["Contagion", "BoneCage", "AlchemistsBoon"],
+	plan: Reach.no_plan,
 }
 
 test_player : Verdict.Player
-test_player = { level: 8, can_salvage: False }
+test_player = { level: 8, can_salvage: False, gear: Reach.nothing_worn }
 
 verdict_for : Str -> Verdict
 verdict_for = |text|
@@ -446,13 +468,32 @@ wand_needing = |requirements, worn_score| {
 }
 
 # Only what's missing is named, and only for an item that's worth keeping.
-expect [wand_needing("Level 8, 9 Str, 30 Int", 0), wand_needing("Level 8, 9 (unmet) Str, 30 Int", 0), wand_needing("9 (unmet) Strength, 8 (unmet) Dex", 0), wand_needing("Level 20, 9 (unmet) Str, 30 Int", 0), wand_needing("Level 8, 9 (unmet) Str", 20)] == [
+expect [wand_needing("Level 8, 9 Str, 30 Int", 0), wand_needing("Level 8, 9 (unmet) Str, 30 Int", 0), wand_needing("9 (unmet) Strength, 8 (unmet) Dex", 0), wand_needing("Level 20, 9 (unmet) Str, 30 Int", 0), wand_needing("16 (unmet) Str", 0), wand_needing("30 (unmet) Str", 0), wand_needing("Level 8, 9 (unmet) Str", 20)] == [
 	("Wear", "It's better than what you're wearing."),
-	("Stash", "It's better, but needs 9 Strength."),
-	("Stash", "It's better, but needs 9 Strength and 8 Dexterity."),
-	("Stash", "It's better, but needs level 20 and 9 Strength."),
+	("Stash", "It's better, but needs 9 Strength. Pick Strength on your next Attribute passive."),
+	("Stash", "It's better, but needs 9 Strength and 8 Dexterity. Pick Strength on your next Attribute passive and Dexterity on the one after."),
+	("Stash", "It's better, but needs level 20 and 9 Strength. Pick Strength on your next Attribute passive."),
+	("Stash", "It's better, but needs 16 Strength. Pick Strength on your next two Attribute passives."),
+	("Stash", "It's better, but needs 30 Strength."),
 	("Disenchant", "It's no better than what you're wearing."),
 ]
+
+# One that's out of reach goes, whether it's identified, for sale or only dropped, unless the build
+# wants the attribute.
+expect {
+	planned = { ..test_profile, plan: { ascendancy: "", attribute_passives: ["intelligence15"], length: 60 } }
+	wanting = { ..planned, weights: planned.weights.append({ stat: "+# to Strength", weight: 1 }) }
+	wand = |last_line| Item.parse("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: 60 (unmet) Str\n--------\n${last_line}")
+	owned = |last_line, profile| wand(last_line).map_ok(|item| Verdict.decide(item, 0, profile, test_player)).map_ok(|{ action, reason, .. }| (action, reason))
+	for_sale = wand("20% increased Spell Damage").map_ok(|item| Verdict.buy(item, 0, planned, { player: test_player, missing_gold: 0 })).map_ok(|{ action, reason, .. }| (action, reason))
+	gone = "This build won't reach 60 Strength."
+	[owned("20% increased Spell Damage", planned), owned("Unidentified", planned), for_sale, owned("20% increased Spell Damage", wanting)] == [
+		Ok(("Disenchant", gone)),
+		Ok(("Disenchant", gone)),
+		Ok(("Don't buy", gone)),
+		Ok(("Stash", "It's better, but needs 60 Strength.")),
+	]
+}
 
 expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArmour: 20").action == "Disenchant"
 expect verdict_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nSockets: S").action == "Stash"
@@ -470,7 +511,7 @@ expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: 8 }) == { 
 expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: Verdict.unknown_level }) == { action: "Buy", reason: "It's better than what you're wearing if you're level 8." }
 expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 8 }) == { action: "Don't buy yet", reason: "It's better, but you need 340 more gold." }
 expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 7 }) == { action: "Don't buy yet", reason: "It's better, but needs level 8." }
-expect buying(wand_for_sale.replace_first("Level 8", "Level 8, 9 (unmet) Str"), { worn_score: 0, missing_gold: 0, level: 8 }) == { action: "Don't buy yet", reason: "It's better, but needs 9 Strength." }
+expect buying(wand_for_sale.replace_first("Level 8", "Level 8, 9 (unmet) Str"), { worn_score: 0, missing_gold: 0, level: 8 }) == { action: "Don't buy yet", reason: "It's better, but needs 9 Strength. Pick Strength on your next Attribute passive." }
 
 # It never says to salvage something that isn't owned.
 expect buying(wand_for_sale, { worn_score: 20, missing_gold: 340, level: 8 }) == { action: "Don't buy", reason: "It's no better than what you're wearing." }

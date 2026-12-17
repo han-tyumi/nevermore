@@ -5,6 +5,10 @@ extend-exclude = ["overlay/src/roc_platform_abi.zig"]
 [default.extend-words]
 NERGY = "NERGY"
 
-# The start of what Windows calls notification icon messages.
 [default.extend-identifiers]
+# The start of what Windows calls notification icon messages.
 NIN_SELECT = "NIN_SELECT"
+
+# What the game calls some passives.
+criticals73 = "criticals73"
+criticals74 = "criticals74"

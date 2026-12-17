@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Reach
 import Verdict
 import Worn
 
@@ -176,7 +177,7 @@ brightness : U32 -> U32
 brightness = |color| U32.max(color // 0x10000, U32.max(color // 0x100 % 0x100, color % 0x100))
 
 test_profile : Verdict.Profile
-test_profile = { slots: [], granted_skills: [], energy_shield_weight: 0, pure_energy_shield_after_level: Err(NotSet), weights: [{ stat: "+# to maximum Life", weight: 1 }], skills: [] }
+test_profile = { slots: [], granted_skills: [], energy_shield_weight: 0, pure_energy_shield_after_level: Err(NotSet), weights: [{ stat: "+# to maximum Life", weight: 1 }], skills: [], plan: Reach.no_plan }
 
 test_item : Str, Str -> Item
 test_item = |class, life|

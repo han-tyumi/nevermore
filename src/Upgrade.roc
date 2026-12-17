@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Reach
 import Verdict
 import Worn
 
@@ -60,7 +61,7 @@ Upgrade := [].{
 			(Ok(cost), Ok(owned)) => { missing_gold: cost.minus_saturated(owned), is_cheap: cost * 4 < owned }
 			_ => { missing_gold: 0, is_cheap: False }
 		}
-		as_it_is = Verdict.buy(item, Worn.score_to_beat(worn, item, profile), profile, { player: { level, can_salvage }, missing_gold }).warn_of_loss(item, { replaced: Worn.replaced_by(worn, item, profile) })
+		as_it_is = Verdict.buy(item, Worn.score_to_beat(worn, item, profile), profile, { player: { level, can_salvage, gear: Worn.beside(worn, item, profile) }, missing_gold })
 		upgrade = Upgrade.uses({ ..known, found: found.append(item) }, profile).find_first(|{ place, missing_stats, .. }| place == Found(found.len()) and missing_stats == 1)
 		match upgrade {
 			Ok({ orb, .. }) if is_cheap => {
@@ -166,7 +167,7 @@ judge_each : Upgrade.Known, Verdict.Profile -> List({ item : Item, verdict : Ver
 judge_each = |known, profile| known.found.map(|item| { item, verdict: judge_alone(item, known, profile) })
 
 judge_alone : Item, Upgrade.Known, Verdict.Profile -> Verdict
-judge_alone = |item, { worn, level, can_salvage, .. }, profile| Verdict.decide(item, Worn.score_to_beat(worn, item, profile), profile, { level, can_salvage }).warn_of_loss(item, { replaced: Worn.replaced_by(worn, item, profile) })
+judge_alone = |item, { worn, level, can_salvage, .. }, profile| Verdict.decide(item, Worn.score_to_beat(worn, item, profile), profile, { level, can_salvage, gear: Worn.beside(worn, item, profile) })
 
 tip_for : Str, Verdict.Orbs -> Verdict.OrbTip
 tip_for = |orb, orbs| { orb, last_count: Verdict.count_of(orbs, orb) }
@@ -313,6 +314,7 @@ test_profile = {
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 1 }, { stat: "+# to maximum Mana", weight: 1 }, { stat: "+# to Spirit", weight: 1 }],
 	skills: [],
+	plan: Reach.no_plan,
 }
 
 test_item : Str -> Item
@@ -415,7 +417,7 @@ expect {
 		List.repeat("It's better, if you still have 20 Intelligence and 9 Strength without yours.", 2),
 		[plain, plain],
 		[plain, plain],
-		List.repeat("It's better, but needs 20 Intelligence.", 2),
+		List.repeat("It's better, but needs 20 Intelligence. Pick Intelligence on your next Attribute passive.", 2),
 	]
 }
 
@@ -480,7 +482,7 @@ expect [life(5), "+5 to Accuracy"].map(|stats| crafting("Orb of Augmentation", b
 	{ action: "Use it", reason: "One more good stat would beat yours." },
 	{ action: "Save it", reason: "The item has too few good stats." },
 ]
-expect crafting("Orb of Augmentation", blue("Gloves", "Requires: 9 (unmet) Str\n+15 to maximum Life"), wearing("Gloves", life(14))) == { action: "Save it", reason: "It's better, but needs 9 Strength." }
+expect crafting("Orb of Augmentation", blue("Gloves", "Requires: 9 (unmet) Str\n+15 to maximum Life"), wearing("Gloves", life(14))) == { action: "Save it", reason: "It's better, but needs 9 Strength. Pick Strength on your next Attribute passive." }
 expect {
 	worn_gloves = blue("Gloves", "+5 to maximum Life\n+5 to Accuracy")
 	about = { ..known, worn: [worn_gloves] }

@@ -1,6 +1,7 @@
 import Anything
 import Kind
 import Lenient
+import Reach
 import Skill
 import Verdict
 
@@ -91,7 +92,7 @@ Build := [].{
 			Ok(level) => Ok(Lenient.usable(level, { place: "pure_energy_shield_after_level", should_be: "a whole number" })?)
 			Err(_) => Err(NotSet)
 		}
-		Ok({ slots, granted_skills, energy_shield_weight, pure_energy_shield_after_level, weights, skills: skills_in(text) })
+		Ok({ slots, granted_skills, energy_shield_weight, pure_energy_shield_after_level, weights, skills: skills_in(text), plan: plan_in(text) })
 	}
 }
 
@@ -178,10 +179,25 @@ skills_in = |text|
 		.keep_oks(|id| id.split_first("/SkillGem"))
 		.map(|parts| Skill.name_of(parts.after))
 
+## What the rest of the file says about attributes. A passive can be an object or only an id too.
+plan_in : Str -> Reach.Plan
+plan_in = |text| {
+	named : Try({ ascendancy : Str }, [InvalidJson(Str)])
+	named = Json.parse(text)
+	planned : Try({ passives : List(Anything) }, [InvalidJson(Str)])
+	planned = Json.parse(text)
+	{
+		ascendancy: named.map_ok(|build| build.ascendancy).ok_or(""),
+		attribute_passives: text.split_on("\"").keep_if(Reach.is_attribute_passive),
+		length: planned.map_ok(|build| build.passives.len()).ok_or(0),
+	}
+}
+
 test_build =
 	\\{
 	\\  "name": "Test",
-	\\  "passives": ["strength89", { "id": "spells18", "level_interval": [0, 100] }],
+	\\  "ascendancy": "Witch2",
+	\\  "passives": ["strength89", { "id": "spells18", "level_interval": [0, 100] }, { "id": "attributes33" }],
 	\\  "skills": [
 	\\    "Metadata/Items/Gems/SkillGemContagion",
 	\\    "Metadata/Items/Gem/SkillGemGalvanicShards",
@@ -202,10 +218,14 @@ expect Build.profile_in(test_build) == Ok({
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 0.3 }],
 	skills: ["Contagion", "Shockburst Shards", "BoneCage"],
+	plan: { ascendancy: "Witch2", attribute_passives: ["strength89", "attributes33"], length: 3 },
 })
 
 # A build without the section is one the game made, not a mistake.
 expect Build.profile_in("{ \"name\": \"Test\" }") == Err(NoSection)
+
+# A build can leave its passives and ascendancy out.
+expect plan_in("{ \"name\": \"Test\" }") == Reach.no_plan
 
 # The file ends early, or has a comma too many.
 expect Build.profile_in("") == Err(NotJson)

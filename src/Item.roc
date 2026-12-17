@@ -87,15 +87,18 @@ Item := {
 			_ => line
 		}
 
-	## Whether wearing it adds to an attribute. A stat can be for two or all of them.
-	gives : Item, Str -> Bool
-	gives = |item, attribute|
-		item.stats.any(
-			|stat| {
-				given = stat.pattern.with_ascii_lowercased().drop_prefix("+").drop_prefix("# to ")
-				given == "all attributes" or given.split_on(" and ").contains(attribute.with_ascii_lowercased())
-			},
-		)
+	## How much wearing it adds to an attribute. A stat can be for two or all of them.
+	given : Item, Str -> U64
+	given = |item, attribute|
+		item.stats
+			.keep_if(
+				|stat| {
+					named = stat.pattern.with_ascii_lowercased().drop_prefix("+").drop_prefix("# to ")
+					named == "all attributes" or named.split_on(" and ").contains(attribute.with_ascii_lowercased())
+				},
+			)
+			.map(|stat| stat.value.to_u64_wrap())
+			.sum()
 
 	parse : Str -> Try(Item, [NotAnItem])
 	parse = |text| {
@@ -381,8 +384,8 @@ expect required_level("Level 60 (unmet), 9 (unmet) Str") == 60
 expect required_attributes("Level 5") == []
 expect [required_attributes("Level 5, 9 (unmet) Str, 80 (augmented) Int"), required_attributes("9 (unmet) Strength, 80 Int")] == List.repeat([{ name: "Strength", amount: 9, is_unmet: True }, { name: "Intelligence", amount: 80, is_unmet: False }], 2)
 expect {
-	gives = |stat| Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\n${stat}").map_ok(|item| Item.gives(item, "Strength"))
-	["+6 TO STRENGTH", "+6 to Strength and Dexterity", "+6 to all Attributes", "+6 to Dexterity", "+1 to Armour per Strength"].map(gives) == [Ok(True), Ok(True), Ok(True), Ok(False), Ok(False)]
+	given = |stat| Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\n${stat}").map_ok(|item| Item.given(item, "Strength"))
+	["+6 TO STRENGTH", "+6 to Strength and Dexterity", "+6 to all Attributes\n+9 to Strength", "+6 to Dexterity", "+1 to Armour per Strength"].map(given) == [Ok(6), Ok(6), Ok(15), Ok(0), Ok(0)]
 }
 expect stack_count("3/40") == 3
 

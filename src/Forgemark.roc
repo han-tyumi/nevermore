@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Reach
 import Verdict
 
 ## Advice on forgemarks, which change a modifier when the item is reforged. That can be done once for
@@ -164,6 +165,7 @@ test_profile = {
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "#% increased Cast Speed", weight: 5 }, { stat: "+# to maximum Life", weight: 1 }],
 	skills: [],
+	plan: Reach.no_plan,
 }
 
 test_item : Str -> Item

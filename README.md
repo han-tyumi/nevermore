@@ -255,6 +255,10 @@ picks up your changes on the next press.
 }
 ```
 
+Better gear that needs more of an attribute than you have is kept, and the card says what's missing.
+When it needs far more than the attribute passives planned in the file could give, the card says that
+this build won't get there, and what to do with the item instead.
+
 `slots` lists the kinds of item the build wears, and `granted_skills` the skill one of them has to
 come with, plus the items that do. The weights are what a point of each stat is worth. The
 level of a skill that an item grants can have one too, such as `Level # Bone Blast`. Without it, each

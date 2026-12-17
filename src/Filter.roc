@@ -1,5 +1,6 @@
 import Kind
 import Look
+import Reach
 import Verdict
 
 ## Rules for the game's item filter, so what it shows matches the build.
@@ -150,6 +151,7 @@ test_profile = {
 	pure_energy_shield_after_level: Ok(16),
 	weights: [],
 	skills: [],
+	plan: Reach.no_plan,
 }
 
 Drop : { class : Str, traits : List(Str), area_level : U64 }

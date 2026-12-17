@@ -4,6 +4,7 @@ import Gear
 import Item
 import Kind
 import Owned
+import Reach
 import Ready
 import Sight
 import Stash
@@ -169,6 +170,7 @@ test_profile = {
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "#% more Spell Damage", weight: 1 }, { stat: "#% increased Mana Regeneration Rate", weight: 0.5 }, { stat: "#% increased Mana Recovery from Flasks", weight: 0.1 }],
 	skills: [],
+	plan: Reach.no_plan,
 }
 
 new_memory : Memory
