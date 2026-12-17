@@ -123,6 +123,10 @@ Verdict := {
 	count_good_stats : Item, Profile -> U64
 	count_good_stats = |item, profile| item.own_stats.count_if(|stat| worth_to(stat, item, profile) > 0)
 
+	## What its own stats add to its score.
+	worth_of_own : Item, Profile -> Dec
+	worth_of_own = |item, profile| item.own_stats.map(|stat| worth_to(stat, item, profile)).sum()
+
 	## Whether this build uses the item.
 	suits : Item, Profile -> Bool
 	suits = |item, profile|

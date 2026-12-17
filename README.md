@@ -60,12 +60,17 @@ outlined.
 "Upgrade" means an item is no better than yours, but an orb you own could change that. Which stat an orb
 adds is up to chance, so look at the item again afterwards.
 
-- One more good stat has to be enough to beat yours. Two will do for an Orb of Transmutation or
-  Augmentation when you have at least three of it, if a third of the stats you're wearing are good.
-- A Regal Orb takes two good stats and an Exalted Orb three, or one fewer when you have at least three of
-  the orb. Your last Exalted Orb is kept.
-- Orbs go to what you're wearing first, then to the closest item for each slot. Only as many items say
-  "Upgrade" as your orbs can serve.
+- One more good stat has to be enough to beat yours. Two will do when you own the orbs for both and have
+  at least three of the first, if a third of the stats you're wearing are good.
+- An Orb of Augmentation takes a good stat, a Regal Orb two and an Exalted Orb three, or one fewer when
+  you have at least three of the orb. What every item of that kind comes with doesn't count. Your last
+  Exalted Orb is kept.
+- Orbs go to what you're wearing first, starting with the item whose stats are worth the most, because
+  you'll wear that the longest. Flasks come last. Then they go to the closest item for each slot. Only as
+  many items say "Upgrade" as your orbs can serve.
+- Gear gets no orbs or runes when something better is in your bag, to wear now or within two levels.
+
+The cards, the next step and the crafting menu all go by that.
 
 A good stat is taken to be worth what one usually is on the gear you're wearing, so this works better
 once you've pointed at all of it, and with a build that gives many stats a weight.

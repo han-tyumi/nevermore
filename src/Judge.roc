@@ -13,7 +13,6 @@ import Next
 import Sight
 import Stash
 import Tooltip
-import Upgrade
 import Verdict
 import Worn
 import "screens/character.json" as character_text : Str
@@ -147,7 +146,7 @@ to_use_with_item = |known| {
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
 				Ok({ target: Ok(target), .. }) => frames_of(target, known)
 				_ => {
-					{ orb, .. } = if (Worn.holds(memory.worn, item, profile)) Upgrade.improve(item, profile, memory.orbs) else verdict_on(item, known).orb_tip
+					{ orb, .. } = if (Worn.holds(memory.worn, item, profile)) Advice.on_worn(item, memory, profile) else verdict_on(item, known).orb_tip
 					find(orb, known).map_ok(|area| [area]).ok_or([])
 				}
 			}
@@ -295,7 +294,7 @@ found_in_tab = |stash, { orbs, in_stash, .. }|
 	}
 
 worn_card : Memory, Item, { profile : Verdict.Profile, newly_worn : Bool } -> Overlay.Card
-worn_card = |{ orbs, .. }, item, { profile, newly_worn }| Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Upgrade.improve(item, profile, orbs) })
+worn_card = |memory, item, { profile, newly_worn }| Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Advice.on_worn(item, memory, profile) })
 
 verdict_card : Item, Verdict, { look : Look.Choices, purpose : Str } -> Overlay.Card
 verdict_card = |item, verdict, { look, purpose }| Cards.verdict(item, verdict, { look, is_for_window: verdict.action == purpose })
@@ -455,7 +454,7 @@ high_belt = {
 }
 
 expect [8, 9, Verdict.unknown_level].map(|level| texts(look_at_bag({ ..high_belt, level }, { worn: [worn_linen_belt] })).drop_first(1)) == [
-	[unchecked_reminder, "Point at your orbs once, so I can say where to use them.", "You have 1 to stash."],
+	[unchecked_reminder, "You have 1 to stash."],
 	["Wear Good Belt. It's better than yours.", unchecked_reminder],
 	["Wear Good Belt if you're level 9. It's better than yours.", unchecked_reminder],
 ]

@@ -1,7 +1,6 @@
 import Bag
 import Forgemark
 import Item
-import Kind
 import Memory
 import Next
 import Upgrade
@@ -15,13 +14,11 @@ Advice := [].{
 	## what's worn in the item's place.
 	InBag : { item : Item, place : Bag.Place, verdict : Verdict, is_settled : Bool }
 
-	## What to do with everything checked in the bag. When a checked item is put on, the old one takes
-	## its place there and can look the same, so the ones that are worn are left out.
+	## What to do with everything checked in the bag, apart from what's worn.
 	on_bag : Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> List(InBag)
 	on_bag = |memory, { unsure_of, profile }| {
-		judged = judge_bag(memory, profile)
-		worn = staying_worn(memory.worn, judged, unsure_of)
-		judged.map(
+		worn = staying_worn(memory, { unsure_of, profile })
+		judge_bag(memory, profile).map(
 			|{ item, place, verdict: as_gear }| {
 				verdict = Forgemark.material(item).map_ok(|material| { ..as_gear, action: Forgemark.advise(material, { worn, level: memory.level }, profile).action }).ok_or(as_gear)
 				is_settled = !(Next.is_unsure(item, unsure_of)) or Verdict.decide(item, 0, profile, { level: memory.level, can_salvage: memory.can_salvage }).action == verdict.action
@@ -37,6 +34,10 @@ Advice := [].{
 	on_sale : Item, { price : Try(U64, [Unclear]), gold : Try(U64, [Unclear]) }, Memory, Verdict.Profile -> Verdict
 	on_sale = |item, cost, memory, profile| Upgrade.buy(item, cost, known_beside(item, memory, profile), profile)
 
+	## The orb to use next on an item that's worn.
+	on_worn : Item, Memory, Verdict.Profile -> Verdict.OrbTip
+	on_worn = |item, memory, profile| Upgrade.improve(item, known_to(memory, profile), profile)
+
 	## Whether to use an orb on an item in the crafting menu.
 	on_orb : Str, Item, Memory, Verdict.Profile -> { action : Str, reason : Str }
 	on_orb = |orb, item, memory, profile| Upgrade.craft(orb, item, known_beside(item, memory, profile), profile)
@@ -46,7 +47,7 @@ Advice := [].{
 	on_material = |item, memory, { unsure_of, profile }|
 		Forgemark.material(item).map_ok(
 			|material| {
-				worn = staying_worn(memory.worn, judge_bag(memory, profile), unsure_of)
+				worn = staying_worn(memory, { unsure_of, profile })
 				Forgemark.advise(material, { worn, level: memory.level }, profile)
 			},
 		)
@@ -55,20 +56,24 @@ Advice := [].{
 judge_bag : Memory, Verdict.Profile -> List({ item : Item, place : Bag.Place, verdict : Verdict })
 judge_bag = |memory, profile| {
 	found = memory.bag.checked.drop_if(|{ item, .. }| Worn.holds(memory.worn, item, profile))
-	List.map2(found, Upgrade.judge(known_to(memory, found.map(|{ item, .. }| item)), profile), |{ item, place, .. }, verdict| { item, place, verdict })
+	List.map2(found, Upgrade.judge(known_to(memory, profile), profile), |{ item, place, .. }, verdict| { item, place, verdict })
 }
 
 ## What's worn and can be relied on to stay, without what's outlined or has something better in the bag.
-staying_worn : List(Item), List({ item : Item, verdict : Verdict, .. }), List(Str) -> List(Item)
-staying_worn = |worn, in_bag, unsure_of| worn.drop_if(|item| Next.is_unsure(item, unsure_of) or in_bag.any(|{ item: other, verdict, .. }| verdict.action == "Wear" and Kind.compete(item.class, other.class)))
+staying_worn : Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> List(Item)
+staying_worn = |memory, { unsure_of, profile }| Upgrade.staying(known_to(memory, profile), profile).drop_if(|item| Next.is_unsure(item, unsure_of))
 
-## What `Upgrade` has to know about what's remembered.
-known_to : Memory, List(Item) -> Upgrade.Known
-known_to = |{ level, orbs, worn, can_salvage, .. }, found| { worn, found, level, can_salvage, orbs }
+## What `Upgrade` has to know about what's remembered. When a checked item is put on, the old one takes
+## its place in the bag and can look the same, so the ones that are worn are left out.
+known_to : Memory, Verdict.Profile -> Upgrade.Known
+known_to = |{ level, orbs, worn, bag, can_salvage, .. }, profile| { worn, found: bag.checked.map(|entry| entry.item).drop_if(|item| Worn.holds(worn, item, profile)), level, can_salvage, orbs }
 
 ## The same for judging one item, leaving out that item itself, which can be a checked one.
 known_beside : Item, Memory, Verdict.Profile -> Upgrade.Known
-known_beside = |item, memory, profile| known_to(memory, memory.bag.checked.map(|entry| entry.item).drop_if(|other| Worn.holds(memory.worn.append(item), other, profile)))
+known_beside = |item, memory, profile| {
+	known = known_to(memory, profile)
+	{ ..known, found: known.found.drop_if(|other| Worn.holds([item], other, profile)) }
+}
 
 test_profile : Verdict.Profile
 test_profile = {
@@ -91,6 +96,8 @@ remember = |{ worn, in_bag }| {
 worn_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased Mana Recovery from Flasks"
 
 plain_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n31% increased Mana Recovery from Flasks"
+
+blue_wand = "Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Mana Regeneration Rate"
 
 plain_bow = "Item Class: Bows\nRarity: Normal\nCrude Bow"
 
@@ -122,4 +129,13 @@ expect {
 		}
 	}
 	[target([wand_with(10)], []), target([wand_with(30)], []), target([], ["weapon"])] == ["Doom Song 20", "", ""]
+}
+
+# The card and the menu both leave the only orb to what needs it more. A belt that's put on takes the
+# old one's place in the bag, where it isn't something to use an orb on.
+expect {
+	orbs = { ..Verdict.no_orbs, augmentation: 1 }
+	memory = { ..remember({ worn: [worn_belt, blue_wand], in_bag: [worn_belt, plain_bow] }), orbs }
+	on_both = |text| Item.parse(text).map_ok(|item| (Advice.on_worn(item, memory, test_profile).orb, Advice.on_orb("Orb of Augmentation", item, memory, test_profile).action))
+	[worn_belt, blue_wand].map(on_both) == [Ok(("", "Save it")), Ok(("Orb of Augmentation", "Use it"))] and Advice.on_bag(memory, { unsure_of: [], profile: test_profile }).map(|{ item, verdict, .. }| (item.name, verdict.action)) == [("Crude Bow", "Sell")]
 }
