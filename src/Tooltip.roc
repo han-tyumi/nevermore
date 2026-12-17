@@ -133,7 +133,7 @@ Tooltip := [].{
 	}
 
 	## The skill gem being pointed at, with its level and whether it reserves Spirit, which tell the
-	## uncut gem that makes it.
+	## uncut gem that makes it. Spirit is all that skills reserve.
 	gem : List(Line) -> Try({ name : Str, level : U64, reserves_spirit : Bool }, [NoGem])
 	gem = |lines| {
 		rows = join_rows(lines)
@@ -141,7 +141,7 @@ Tooltip := [].{
 		below = rows.keep_if(|row| row.top > name_row.bottom and row.top < name_row.bottom + 400 and apart(row.left, name_row.left) < 250)
 		level_row = below.find_first(|row| row.text.starts_with("LEVEL:")) ? |_| NoGem
 		level = U64.from_str(level_row.text.drop_prefix("LEVEL:").trim()) ? |_| NoGem
-		Ok({ name: tidy(name_row.text), level, reserves_spirit: below.any(|row| row.text.starts_with("RESERVATION:") and row.text.ends_with(" SPIRIT")) })
+		Ok({ name: tidy(name_row.text), level, reserves_spirit: below.any(|row| row.text.starts_with("RESERVATION:")) })
 	}
 
 	## The orb picked in the crafting menu, and the game's reason if it can't be used. Its tooltip is under

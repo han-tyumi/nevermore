@@ -501,17 +501,37 @@ expect {
 		at("RESERVATION:", (1417, 1297, 1747, 1337), 0x719e9b),
 		at("30 SPIRIT", (1769, 1296, 1988, 1342), 0xdedad0),
 	]
-	profile = { ..test_profile, skills: [{ name: "RavenousSwarm", note: "Your first Spirit gem." }] }
-	judged = Judge.screen(new_memory, { ..Sight.unreadable, width: 5120, lines }, { subject: InFocus, profile, trip: "", look: Look.defaults })
-	texts(judged) == ["Uncut Spirit Gem", "Ravenous Swarm", "Cut it from one of level 4 or higher. An Uncut Skill Gem lists it too, but can't make it.", "Your first Spirit gem."]
+	profile = { ..test_profile, skills: [{ name: "RavenousSwarm", note: "Your first Spirit gem." }], play: test_play }
+	shown = |shown_lines| texts(Judge.screen({ ..new_memory, level: 12 }, { ..Sight.unreadable, width: 5120, lines: shown_lines }, { subject: InFocus, profile, trip: "", look: Look.defaults }))
+	gem = lines.drop_first(1)
+
+	# Elsewhere, as in the skills window, it's a gem like any other.
+	[shown(lines), shown(gem.append(skills_window))] == [
+		["Uncut Spirit Gem", "Ravenous Swarm", "Cut it from one of level 4 or higher. An Uncut Skill Gem lists it too, but can't make it.", "Your first Spirit gem."],
+		["Keep", "Ravenous Swarm", "This build uses it."],
+	]
 }
 
-# With the skills window open, looking says which skills to use, unless the build doesn't say.
+test_play : Play.Plan
+test_play = { sources: [], stages: [{ from_level: 1, pack: [{ skill: "Contagion", how: "First" }], boss: [] }] }
+
+skills_window : Tooltip.Line
+skills_window = { text: "SUPPORT GEM CAPACITY:", left: 793, top: 2603, right: 1300, bottom: 2640, color: 0xd0c0a0 }
+
+# With the skills window open, looking says which skills to use. The status shortcut still says what to
+# do next, and so does a look when the build doesn't say, or the level isn't known yet.
 expect {
-	window = { ..Sight.unreadable, width: 5120, lines: [{ text: "SUPPORT GEM CAPACITY:", left: 793, top: 2603, right: 1300, bottom: 2640, color: 0xd0c0a0 }] }
-	play = { sources: [], stages: [{ from_level: 1, pack: [{ skill: "Contagion", how: "First" }], boss: [] }] }
-	shown = |profile| texts(Judge.screen({ ..new_memory, level: 12 }, window, { subject: InFocus, profile, trip: "", look: Look.defaults }))
-	[shown({ ..test_profile, play }), shown(test_profile).take_first(1)] == [["Skills to use at level 12", "On a pack", "1. Contagion: First"], ["Nothing to do that I know of"]]
+	window = { ..Sight.unreadable, width: 5120, lines: [skills_window] }
+	shown = |memory, { subject, profile }| texts(Judge.screen(memory, window, { subject, profile, trip: "", look: Look.defaults }))
+	at_twelve = { ..new_memory, level: 12 }
+	nothing_known = ["Nothing to do that I know of", "Look again with just your inventory open to be sure."]
+	with_play = { ..test_profile, play: test_play }
+	[
+		shown(at_twelve, { subject: InFocus, profile: with_play }),
+		shown(at_twelve, { subject: Status, profile: with_play }),
+		shown(at_twelve, { subject: InFocus, profile: test_profile }),
+		shown(new_memory, { subject: InFocus, profile: with_play }),
+	] == [["Skills to use at level 12", "On a pack", "1. Contagion: First"], nothing_known, nothing_known, nothing_known]
 }
 
 ## The outlines in the bag, which are all below the gear.
@@ -646,8 +666,11 @@ expect {
 expect {
 	screen = screen_from(character_text)
 	empty_bag = { ..screen.bag, squares: screen.bag.squares.map(|_| 0x060606) }
-	judged = Judge.screen({ ..new_memory, pictures: screen.slots }, { ..screen, bag: empty_bag }, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })
-	texts(judged) == ["Nothing to do right now", "I'll know your level once you level up, 60 of 60 bag squares free"]
+	shown = |memory| texts(Judge.screen({ ..memory, pictures: screen.slots }, { ..screen, bag: empty_bag }, { subject: InFocus, profile: { ..test_profile, play: test_play }, trip: "", look: Look.defaults }))
+	[shown(new_memory), shown({ ..new_memory, level: 12 })] == [
+		["Nothing to do right now", "I'll know your level once you level up, 60 of 60 bag squares free"],
+		["Nothing to do right now", "Level 12, 60 of 60 bag squares free", "On a pack: Contagion"],
+	]
 }
 
 # It can be in the stash instead.
