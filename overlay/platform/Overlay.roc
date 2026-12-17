@@ -90,6 +90,10 @@ Overlay := [].{
 		Ok({})
 	}
 
+	## Shows a card right away, for when there's more to do once it's up.
+	show! : Card => {}
+	show! = |card| Host.show_card!(card)
+
 	## Shows a card for its time without waiting for shortcuts, and ends this program's overlay if it
 	## had one.
 	show_alone! : Card => {}
@@ -119,6 +123,11 @@ Overlay := [].{
 	read_picture! : Str => Try({ width : U32, lines : List(ScreenLine) }, [Unreadable])
 	read_picture! = |path| Host.read_picture!(path)
 
+	## Saves the picture that was just read to a PNG file, the size it was on screen. It's done in
+	## the background, so nothing waits for it. If it can't be saved, there's just no file.
+	save_picture! : Str => {}
+	save_picture! = |path| Host.save_picture!(path)
+
 	ScreenArea : { left : U32, top : U32, right : U32, bottom : U32 }
 
 	## Looks again at part of what `read_screen!` just saw, which finds short words it missed.
@@ -145,10 +154,25 @@ Overlay := [].{
 	write_file! : { path : Str, text : Str } => Try({}, [NotWritten])
 	write_file! = |file| if (Host.write_file!(file)) Ok({}) else Err(NotWritten)
 
+	## Waits for pictures that are still being saved, in case it's one of those.
+	rename_file! : { from : Str, to : Str } => Try({}, [NotRenamed])
+	rename_file! = |names| if (Host.rename_file!(names)) Ok({}) else Err(NotRenamed)
+
+	delete_file! : Str => {}
+	delete_file! = |path| Host.delete_file!(path)
+
+	## The files in a folder, without the folders in it. Without the folder, there are none.
+	files_in! : Str => List({ name : Str, bytes : U64 })
+	files_in! = |folder| Host.files_in!(folder)
+
 	## The lines in a file with any of these texts in them, in order. Only the last 16 MB are
 	## searched, so it's quick in a log that keeps growing. Without the file, there are none.
 	lines_with! : { path : Str, texts : List(Str) } => List(Str)
 	lines_with! = |search| Host.lines_with!(search)
+
+	## Where `save!` and `read_settings!` have their files, and anything else the app keeps can go.
+	app_folder! : { app_name : Str } => Str
+	app_folder! = |{ app_name }| "${Host.app_data_folder!({})}/${app_name}"
 
 	## Reads the text last given to `save!`, even by an earlier run. It's empty at first.
 	load! : { app_name : Str } => Str
@@ -170,6 +194,14 @@ Overlay := [].{
 		if (Host.open_file!(path)) Ok({}) else Err(NotOpened)
 	}
 
+	## The date and time where this computer is, such as "2026-12-15 21:06:10.042".
+	local_time! : {} => Str
+	local_time! = |{}| Host.local_time!({})
+
+	## Counts up steadily, to measure how long something takes.
+	milliseconds! : {} => U64
+	milliseconds! = |{}| Host.milliseconds!({})
+
 	## Makes `run!` return once the current message is handled.
 	close! : {} => {}
 	close! = |{}| Host.close!({})
@@ -179,7 +211,7 @@ Overlay := [].{
 }
 
 app_file! : Str, Str => Str
-app_file! = |app_name, file| "${Host.app_data_folder!({})}/${app_name}/${file}"
+app_file! = |app_name, file| "${Overlay.app_folder!({ app_name: app_name })}/${file}"
 
 numbers_in : Overlay.Keys -> { modifiers : U32, key : U32 }
 numbers_in = |{ modifiers, key, .. }| { modifiers, key }

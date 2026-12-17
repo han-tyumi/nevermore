@@ -17,6 +17,9 @@ const allocator = if (checks_for_leaks) debug_allocator.allocator() else std.hea
 
 var roc_env: abi.RocEnv = undefined;
 var roc_host: abi.RocHost = undefined;
+
+/// What was last read, as it was and enlarged for reading.
+var last_original: ?screen.Picture = null;
 var last_picture: ?screen.Picture = null;
 
 fn currentIo() std.Io {
@@ -117,19 +120,50 @@ fn linesOnScreen(title: []const u8) ![]screen.Line {
     const front = try programs.frontWindow(allocator, title);
     window.hide();
     forgetPicture();
-    last_picture = try screen.Picture.of(front);
+    last_original = try .of(front);
+    last_picture = try last_original.?.enlarged();
     return last_picture.?.read(allocator);
 }
 
 fn linesInFile(path: []const u8) ![]screen.Line {
     forgetPicture();
-    last_picture = try screen.Picture.fromFile(allocator, currentIo(), path);
+    last_original = try .fromFile(allocator, currentIo(), path);
+    last_picture = try last_original.?.enlarged();
     return last_picture.?.read(allocator);
 }
 
 fn forgetPicture() void {
-    if (last_picture) |picture| picture.free();
-    last_picture = null;
+    for ([_]*?screen.Picture{ &last_original, &last_picture }) |last| {
+        if (last.*) |picture| picture.free();
+        last.* = null;
+    }
+}
+
+var last_save: ?std.Thread = null;
+
+/// Only used by the thread whose turn it is to save.
+var saving_io: std.Io.Threaded = .init_single_threaded;
+
+/// Hands the last picture over to a thread of its own, because writing one takes about a second.
+fn savePicture(path: abi.RocStr) callconv(.c) void {
+    defer path.decref(&roc_host);
+    const picture = last_original orelse return;
+    const owned_path = allocator.dupe(u8, path.asSlice()) catch return;
+    last_save = std.Thread.spawn(.{}, saveInTurn, .{ picture, owned_path, last_save }) catch return allocator.free(owned_path);
+    last_original = null;
+}
+
+fn saveInTurn(picture: screen.Picture, path: []const u8, save_before: ?std.Thread) void {
+    defer allocator.free(path);
+    defer picture.free();
+    if (save_before) |thread| thread.join();
+    programs.yieldToOthers();
+    picture.save(allocator, saving_io.io(), path) catch {};
+}
+
+fn finishSaving() void {
+    if (last_save) |thread| thread.join();
+    last_save = null;
 }
 
 fn programFolder(title: abi.RocStr) callconv(.c) abi.HostProgram_folderResult {
@@ -197,6 +231,38 @@ fn openFile(path: abi.RocStr) callconv(.c) bool {
     defer path.decref(&roc_host);
     programs.openFile(allocator, path.asSlice()) catch return false;
     return true;
+}
+
+fn renameFile(names: abi.HostRename_fileArgs) callconv(.c) bool {
+    defer names.decref(&roc_host);
+    finishSaving();
+    files.rename(currentIo(), names.from.asSlice(), names.to.asSlice()) catch return false;
+    return true;
+}
+
+fn deleteFile(path: abi.RocStr) callconv(.c) void {
+    defer path.decref(&roc_host);
+    files.delete(currentIo(), path.asSlice()) catch {};
+}
+
+fn filesIn(folder: abi.RocStr) callconv(.c) abi.RocList(abi.HostFiles_in) {
+    defer folder.decref(&roc_host);
+    const found = files.list(allocator, folder.asSlice()) catch return abi.RocList(abi.HostFiles_in).allocate(0, &roc_host);
+    defer allocator.free(found);
+    const roc_files = abi.RocList(abi.HostFiles_in).allocate(found.len, &roc_host);
+    if (roc_files.elements_ptr) |elements| {
+        for (elements[0..found.len], found) |*element, file| element.* = .{ .name = handOver(file.name), .bytes = file.bytes };
+    }
+    return roc_files;
+}
+
+fn localTime() callconv(.c) abi.RocStr {
+    var buffer: [32]u8 = undefined;
+    return abi.RocStr.fromSlice(programs.localTime(&buffer), &roc_host);
+}
+
+fn milliseconds() callconv(.c) u64 {
+    return @intCast(std.Io.Timestamp.now(currentIo(), .awake).toMilliseconds());
 }
 
 fn open(title: abi.RocStr) callconv(.c) bool {
@@ -309,14 +375,20 @@ comptime {
         .{ &copyFrom, "overlay_copy_from" },
         .{ &createFile, "overlay_create_file" },
         .{ &programFolder, "overlay_program_folder" },
+        .{ &deleteFile, "overlay_delete_file" },
         .{ &documentsFolder, "overlay_documents_folder" },
+        .{ &filesIn, "overlay_files_in" },
         .{ &linesWith, "overlay_lines_with" },
+        .{ &localTime, "overlay_local_time" },
+        .{ &milliseconds, "overlay_milliseconds" },
         .{ &open, "overlay_open" },
         .{ &openFile, "overlay_open_file" },
         .{ &readArea, "overlay_read_area" },
         .{ &readFile, "overlay_read_file" },
         .{ &readPicture, "overlay_read_picture" },
         .{ &readScreen, "overlay_read_screen" },
+        .{ &renameFile, "overlay_rename_file" },
+        .{ &savePicture, "overlay_save_picture" },
         .{ &registerShortcut, "overlay_register_shortcut" },
         .{ &nextChoice, "overlay_next_choice" },
         .{ &showCard, "overlay_show_card" },
@@ -347,6 +419,8 @@ fn main(argument_count: c_int, arguments: [*][*:0]u8) callconv(.c) c_int {
 
     const exit_code = abi.roc_main(roc_arguments);
     window.close();
+    finishSaving();
+    forgetPicture();
     if (checks_for_leaks and debug_allocator.deinit() == .leak) return 2;
     return exit_code;
 }

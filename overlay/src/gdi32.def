@@ -1,5 +1,6 @@
 LIBRARY gdi32.dll
 EXPORTS
+    BitBlt
     CombineRgn
     CreateCompatibleDC
     CreateDIBSection

@@ -21,7 +21,7 @@ const brightest_background = 200;
 
 const longest_wait_milliseconds = 5000;
 
-/// A copy of what a window showed, enlarged for reading.
+/// A copy of what a window showed.
 pub const Picture = struct {
     canvas: win32.HDC,
     bitmap: win32.HGDIOBJ,
@@ -38,7 +38,13 @@ pub const Picture = struct {
         if (win32.GetClientRect(window, &area) == 0 or win32.ClientToScreen(window, &corner) == 0) return error.WindowGone;
         const screen = win32.GetDC(null);
         defer _ = win32.ReleaseDC(null, screen);
-        return copy(screen, .{ .left = corner.x, .top = corner.y, .right = corner.x + area.right, .bottom = corner.y + area.bottom });
+        if (area.right <= 0 or area.bottom <= 0) return error.NothingToRead;
+        var picture: Picture = try .blank(screen, area.right, area.bottom);
+        errdefer picture.free();
+        picture.source = .{ .left = corner.x, .top = corner.y, .right = corner.x + area.right, .bottom = corner.y + area.bottom };
+        if (win32.BitBlt(picture.canvas, 0, 0, area.right, area.bottom, screen, corner.x, corner.y, win32.SRCCOPY) == 0) return error.CaptureFailed;
+        _ = win32.GdiFlush();
+        return picture;
     }
 
     /// Loads a screenshot, as if a window in the corner of the screen had shown it.
@@ -48,24 +54,38 @@ pub const Picture = struct {
         defer image.deinit(allocator);
         try image.convert(allocator, .bgra32);
 
-        const original: Picture = try .blank(null, @intCast(image.width), @intCast(image.height));
-        defer original.free();
-        @memcpy(std.mem.sliceAsBytes(original.pixels), image.rawBytes());
-        return copy(original.canvas, original.source);
+        const picture: Picture = try .blank(null, @intCast(image.width), @intCast(image.height));
+        @memcpy(std.mem.sliceAsBytes(picture.pixels), image.rawBytes());
+        return picture;
     }
 
-    fn copy(source: ?win32.HDC, area: Rect) !Picture {
+    /// Writes a PNG file in one step, so it's never left half written.
+    pub fn save(picture: Picture, allocator: Allocator, io: std.Io, path: []const u8) !void {
+        const colors = try allocator.alloc(zigimg.color.Rgb24, picture.pixels.len);
+        defer allocator.free(colors);
+        for (colors, picture.pixels) |*color, pixel| color.* = .{ .r = pixel[2], .g = pixel[1], .b = pixel[0] };
+        const image: zigimg.Image = .{ .width = picture.width, .height = picture.pixels.len / picture.width, .pixels = .{ .rgb24 = colors } };
+
+        var file = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .make_path = true, .replace = true });
+        defer file.deinit(io);
+        var buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
+        try image.writeToFile(allocator, io, file.file, &buffer, .{ .png = .{} });
+        try file.replace(io);
+    }
+
+    /// Makes a copy that's the right size for reading.
+    pub fn enlarged(original: Picture) !Picture {
+        const area = original.source;
         const source_width = area.right - area.left;
         const source_height = area.bottom - area.top;
-        if (source_width <= 0 or source_height <= 0) return error.NothingToRead;
         const width: i32 = @min(largest_width, @divTrunc(source_width * read_height, source_height));
         const height: i32 = @divTrunc(source_height * width, source_width);
 
-        var picture: Picture = try .blank(source, width, height);
+        var picture: Picture = try .blank(original.canvas, width, height);
         errdefer picture.free();
         picture.source = area;
         _ = win32.SetStretchBltMode(picture.canvas, win32.HALFTONE);
-        if (win32.StretchBlt(picture.canvas, 0, 0, width, height, source, area.left, area.top, source_width, source_height, win32.SRCCOPY) == 0) return error.CaptureFailed;
+        if (win32.StretchBlt(picture.canvas, 0, 0, width, height, original.canvas, 0, 0, source_width, source_height, win32.SRCCOPY) == 0) return error.CaptureFailed;
         _ = win32.GdiFlush();
         return picture;
     }
@@ -391,15 +411,33 @@ fn check(result: HRESULT) !void {
 }
 
 test "reads nothing from an empty picture" {
-    const screen = win32.GetDC(null);
-    defer _ = win32.ReleaseDC(null, screen);
-    const canvas = win32.CreateCompatibleDC(screen);
-    defer _ = win32.DeleteDC(canvas);
-    const picture: Picture = try .copy(canvas, .{ .left = 0, .top = 0, .right = 160, .bottom = 100 });
+    const original: Picture = try .blank(null, 160, 100);
+    defer original.free();
+    const picture = try original.enlarged();
     defer picture.free();
     const lines = try picture.read(std.testing.allocator);
     defer freeLines(std.testing.allocator, lines);
     try std.testing.expectEqual(0, lines.len);
+}
+
+test "a picture reads back the same after it's saved" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    var folder = std.testing.tmpDir(.{});
+    defer folder.cleanup();
+    const folder_path = try folder.dir.realPathFileAlloc(io, ".", allocator);
+    defer allocator.free(folder_path);
+    const path = try std.fs.path.join(allocator, &.{ folder_path, "missing folder", "saved.png" });
+    defer allocator.free(path);
+
+    const picture: Picture = try .blank(null, 33, 20);
+    defer picture.free();
+    for (picture.pixels, 0..) |*pixel, index| pixel.* = .{ @truncate(index), @truncate(index * 7), @truncate(index / 3), 0 };
+    try picture.save(allocator, io, path);
+    const read_back: Picture = try .fromFile(allocator, io, path);
+    defer read_back.free();
+    try std.testing.expectEqual(picture.width, read_back.width);
+    for (picture.pixels, read_back.pixels) |pixel, found| try std.testing.expectEqualSlices(u8, pixel[0..3], found[0..3]);
 }
 
 test "finds part of a picture on the screen it came from" {

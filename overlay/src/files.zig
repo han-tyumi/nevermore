@@ -1,5 +1,6 @@
 //! Reading and replacing files, the app's own and other programs'.
 const std = @import("std");
+const win32 = @import("win32").everything;
 
 const Allocator = std.mem.Allocator;
 const Dir = std.Io.Dir;
@@ -27,6 +28,44 @@ pub fn create(io: std.Io, path: []const u8, text: []const u8) !void {
     defer file.deinit(io);
     try file.file.writeStreamingAll(io, text);
     try file.link(io);
+}
+
+pub fn rename(io: std.Io, from: []const u8, to: []const u8) !void {
+    try Dir.cwd().rename(from, .cwd(), to, io);
+}
+
+pub fn delete(io: std.Io, path: []const u8) !void {
+    try Dir.cwd().deleteFile(io, path);
+}
+
+pub const Listed = struct { name: []u8, bytes: u64 };
+
+/// The files in a folder. Windows lists their sizes along with them, so none have to be opened.
+pub fn list(allocator: Allocator, folder: []const u8) ![]Listed {
+    const pattern = try std.fmt.allocPrint(allocator, "{s}/*", .{folder});
+    defer allocator.free(pattern);
+    const wide_pattern = try std.unicode.utf8ToUtf16LeAllocZ(allocator, pattern);
+    defer allocator.free(wide_pattern);
+
+    var found: std.ArrayList(Listed) = .empty;
+    errdefer {
+        for (found.items) |file| allocator.free(file.name);
+        found.deinit(allocator);
+    }
+    var entry: win32.WIN32_FIND_DATAW = undefined;
+    const search = win32.FindFirstFileW(wide_pattern, &entry);
+    if (search == @as(isize, @bitCast(@intFromPtr(win32.INVALID_HANDLE_VALUE)))) return error.FolderNotFound;
+    defer _ = win32.FindClose(search);
+    while (true) {
+        const attributes: win32.FILE_FLAGS_AND_ATTRIBUTES = @bitCast(entry.dwFileAttributes);
+        if (attributes.FILE_ATTRIBUTE_DIRECTORY == 0) {
+            const name = try std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.sliceTo(&entry.cFileName, 0));
+            errdefer allocator.free(name);
+            try found.append(allocator, .{ .name = name, .bytes = @as(u64, entry.nFileSizeHigh) << 32 | entry.nFileSizeLow });
+        }
+        if (win32.FindNextFileW(search, &entry) == 0) break;
+    }
+    return found.toOwnedSlice(allocator);
 }
 
 /// The lines with any of these texts in them, in order.
@@ -68,4 +107,32 @@ test "a file that exists is never replaced by a new one" {
     const text = try read(std.testing.allocator, io, settings);
     defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("first", text);
+}
+
+test "lists a folder's files with their sizes, and not what's deleted or the folders in it" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    var folder = std.testing.tmpDir(.{});
+    defer folder.cleanup();
+    const path = try folder.dir.realPathFileAlloc(io, ".", allocator);
+    defer allocator.free(path);
+    var names: [4][]u8 = undefined;
+    for (&names, [_][]const u8{ "old", "new", "gone", "folder/inside" }) |*name, file| {
+        name.* = try std.fs.path.join(allocator, &.{ path, file });
+        try save(io, name.*, "12345");
+    }
+    defer for (names) |name| allocator.free(name);
+
+    try delete(io, names[1]);
+    try rename(io, names[0], names[1]);
+    try delete(io, names[2]);
+    const found = try list(allocator, path);
+    defer {
+        for (found) |file| allocator.free(file.name);
+        allocator.free(found);
+    }
+    try std.testing.expectEqual(1, found.len);
+    try std.testing.expectEqualStrings("new", found[0].name);
+    try std.testing.expectEqual(5, found[0].bytes);
+    try std.testing.expectError(error.FolderNotFound, list(allocator, names[2]));
 }

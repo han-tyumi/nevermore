@@ -1,4 +1,4 @@
-//! Finding, opening and copying from other programs on Windows.
+//! Finding, opening, copying from and making way for other programs on Windows.
 const std = @import("std");
 const win32 = @import("win32").everything;
 const window = @import("window_windows.zig");
@@ -109,6 +109,17 @@ pub fn appDataFolder(allocator: Allocator) ![]u8 {
     const length = win32.GetEnvironmentVariableW(std.unicode.utf8ToUtf16LeStringLiteral("LOCALAPPDATA"), &buffer, buffer.len);
     if (length == 0 or length >= buffer.len) return error.NoAppDataFolder;
     return std.unicode.utf16LeToUtf8Alloc(allocator, buffer[0..length]);
+}
+
+/// Lets other programs go first whenever they and this thread both have something to do.
+pub fn yieldToOthers() void {
+    _ = win32.SetThreadPriority(win32.GetCurrentThread(), win32.THREAD_PRIORITY_BELOW_NORMAL);
+}
+
+pub fn localTime(buffer: *[32]u8) []const u8 {
+    var time: win32.SYSTEMTIME = undefined;
+    win32.GetLocalTime(&time);
+    return std.fmt.bufPrint(buffer, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}", .{ time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, time.wMilliseconds }) catch unreachable;
 }
 
 fn findWindow(allocator: Allocator, title: []const u8) !?win32.HWND {
