@@ -403,8 +403,8 @@ expect [
 expect advice(test_item("Gloves\nRarity: Normal\nThing"), { ..known, worn: known.worn.append(blue("Gloves", "+1 to Accuracy\n+1 to Accuracy")) }).0 == "Sell"
 expect advice(test_item("Gloves\nRarity: Normal\nThing"), wearing("Gloves", life(5))) == ("Upgrade", "Orb of Transmutation")
 
-# What an item replaces can be what makes it wearable. That's only worth saying if it gives an attribute
-# the item needs.
+# What an item replaces can be what makes it wearable, when it gives an attribute the item needs. Gems
+# can need it too, but a loss of less than 5 is too small to say.
 expect {
 	reasons = |requirements, stats| {
 		gloves = blue("Gloves", "Requires: ${requirements}\n+15 to maximum Life")
@@ -412,12 +412,13 @@ expect {
 		[Upgrade.decide(gloves, about, test_profile).reason, Upgrade.buy(gloves, { price: Ok(1), gold: Ok(100) }, about, test_profile).reason]
 	}
 	plain = "It's better than what you're wearing."
-	[reasons("Level 5, 20 Int", "+9 to Intelligence"), reasons("20 Int, 9 Str", "+9 to all Attributes"), reasons("20 Int", "+9 to Strength"), reasons("Level 5", "+9 to Intelligence"), reasons("20 (unmet) Int", "+9 to Intelligence")] == [
+	[reasons("Level 5, 20 Int", "+9 to Intelligence"), reasons("20 Int, 9 Str", "+9 to all Attributes"), reasons("20 Int", "+9 to Strength"), reasons("Level 5", "+9 to Intelligence"), reasons("Level 5", "+4 to Intelligence"), reasons("20 (unmet) Int", "+9 to Intelligence")] == [
 		List.repeat("It's better, if you still have 20 Intelligence without yours.", 2),
 		List.repeat("It's better, if you still have 20 Intelligence and 9 Strength without yours.", 2),
+		List.repeat("It's better, but you'd lose 9 Strength. Check that your gems still work.", 2),
+		List.repeat("It's better, but you'd lose 9 Intelligence. Check that your gems still work.", 2),
 		[plain, plain],
-		[plain, plain],
-		List.repeat("It's better, but needs 20 Intelligence. Pick Intelligence on your next Attribute passive.", 2),
+		List.repeat("It's better, but needs 20 Intelligence. Picking Intelligence on one more Attribute passive is enough.", 2),
 	]
 }
 
@@ -482,7 +483,7 @@ expect [life(5), "+5 to Accuracy"].map(|stats| crafting("Orb of Augmentation", b
 	{ action: "Use it", reason: "One more good stat would beat yours." },
 	{ action: "Save it", reason: "The item has too few good stats." },
 ]
-expect crafting("Orb of Augmentation", blue("Gloves", "Requires: 9 (unmet) Str\n+15 to maximum Life"), wearing("Gloves", life(14))) == { action: "Save it", reason: "It's better, but needs 9 Strength. Pick Strength on your next Attribute passive." }
+expect crafting("Orb of Augmentation", blue("Gloves", "Requires: 9 (unmet) Str\n+15 to maximum Life"), wearing("Gloves", life(14))) == { action: "Save it", reason: "It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough." }
 expect {
 	worn_gloves = blue("Gloves", "+5 to maximum Life\n+5 to Accuracy")
 	about = { ..known, worn: [worn_gloves] }

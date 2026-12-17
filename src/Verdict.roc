@@ -239,7 +239,7 @@ halves_of = |pattern|
 choose : { item : Item, item_score : Dec, worn_score : Dec, profile : Verdict.Profile, player : Verdict.Player } -> { action : Str, reason : Str }
 choose = |{ item, item_score, worn_score, profile, player }| {
 	unmet = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet)
-	wanted = ["Strength", "Dexterity", "Intelligence"].keep_if(|name| weight_of("+# to ${name}", profile) > 0 or weight_of("+# to all Attributes", profile) > 0)
+	wanted = Reach.attribute_names.keep_if(|name| weight_of("+# to ${name}", profile) > 0 or weight_of("+# to all Attributes", profile) > 0)
 	reach = Reach.judge(unmet, { gear: player.gear, level: player.level, wanted }, profile.plan)
 	if item.rarity == "Unique" {
 		unique_advice(item, profile)
@@ -267,17 +267,31 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 	} else if !(Verdict.missing_for(item, player.level).is_empty()) {
 		{ action: "Stash", reason: "It's better, but needs ${Verdict.joined(Verdict.missing_for(item, player.level))}.${easiest_way(reach)}" }
 	} else {
-		{ action: "Wear", reason: better_reason(item, player.gear.replaced) }
+		{ action: "Wear", reason: better_reason(item, player.gear) }
 	}
 }
 
-## Says so when what an item replaces adds to an attribute it needs. The game only tells whether
-## there's enough with that still on.
-better_reason : Item, List(Item) -> Str
-better_reason = |item, replaced| {
-	at_risk = item.attributes_needed.keep_if(|{ name, .. }| replaced.any(|other| Item.given(other, name) > 0))
-	if (at_risk.is_empty()) "It's better than what you're wearing." else "It's better, if you still have ${Verdict.joined(at_risk.map(describe_attribute))} without yours."
+## Says so when what an item replaces adds to an attribute it needs, because the game only tells
+## whether there's enough with that still on. Gems and other gear can need it too. How much they need
+## isn't known, so the player has to check.
+better_reason : Item, Reach.Gear -> Str
+better_reason = |item, { kept, replaced }| {
+	given_by_replaced = |name| replaced.map(|other| Item.given(other, name)).sum()
+	at_risk = item.attributes_needed.keep_if(|{ name, .. }| given_by_replaced(name) > 0)
+	lost = Reach.attribute_names.map(|name| { name, amount: given_by_replaced(name).minus_saturated(Item.given(item, name)), is_unmet: False }).keep_if(|{ amount, .. }| amount >= needed_by_support_gem)
+	is_needed_by_gear = kept.any(|other| other.attributes_needed.any(|{ name, .. }| lost.any(|attribute| attribute.name == name)))
+	if !(at_risk.is_empty()) {
+		"It's better, if you still have ${Verdict.joined(at_risk.map(describe_attribute))} without yours."
+	} else if !(lost.is_empty()) {
+		"It's better, but you'd lose ${Verdict.joined(lost.map(describe_attribute))}. Check that your gems ${if (is_needed_by_gear) "and other gear " else ""}still work."
+	} else {
+		"It's better than what you're wearing."
+	}
 }
+
+## Each support gem takes this much of its colour's attribute, and stops working without it.
+needed_by_support_gem : U64
+needed_by_support_gem = 5
 
 ## The attributes this build won't have enough of, or nothing.
 unreachable : [Never(List(Item.AttributeNeeded)), ..] -> Str
@@ -287,14 +301,14 @@ unreachable = |reach|
 		_ => ""
 	}
 
-## How to get to what's missing when a passive or two are enough, worded after the game's "+5 to any
-## Attribute".
+## What would be enough when that's a passive or two, worded after the game's "+5 to any Attribute".
+## Whether it's worth it is up to the player, since the build may want another attribute there.
 easiest_way : [Near(List({ name : Str, passives : U64 })), ..] -> Str
 easiest_way = |reach|
 	match reach {
-		Near([{ name, passives: 1 }]) => " Pick ${name} on your next Attribute passive."
-		Near([{ name, .. }]) => " Pick ${name} on your next two Attribute passives."
-		Near([first, second]) => " Pick ${first.name} on your next Attribute passive and ${second.name} on the one after."
+		Near([{ name, passives: 1 }]) => " Picking ${name} on one more Attribute passive is enough."
+		Near([{ name, .. }]) => " Picking ${name} on two more Attribute passives is enough."
+		Near([first, second]) => " Picking ${first.name} on one more Attribute passive and ${second.name} on another is enough."
 		_ => ""
 	}
 
@@ -470,13 +484,30 @@ wand_needing = |requirements, worn_score| {
 # Only what's missing is named, and only for an item that's worth keeping.
 expect [wand_needing("Level 8, 9 Str, 30 Int", 0), wand_needing("Level 8, 9 (unmet) Str, 30 Int", 0), wand_needing("9 (unmet) Strength, 8 (unmet) Dex", 0), wand_needing("Level 20, 9 (unmet) Str, 30 Int", 0), wand_needing("16 (unmet) Str", 0), wand_needing("30 (unmet) Str", 0), wand_needing("Level 8, 9 (unmet) Str", 20)] == [
 	("Wear", "It's better than what you're wearing."),
-	("Stash", "It's better, but needs 9 Strength. Pick Strength on your next Attribute passive."),
-	("Stash", "It's better, but needs 9 Strength and 8 Dexterity. Pick Strength on your next Attribute passive and Dexterity on the one after."),
-	("Stash", "It's better, but needs level 20 and 9 Strength. Pick Strength on your next Attribute passive."),
-	("Stash", "It's better, but needs 16 Strength. Pick Strength on your next two Attribute passives."),
+	("Stash", "It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough."),
+	("Stash", "It's better, but needs 9 Strength and 8 Dexterity. Picking Strength on one more Attribute passive and Dexterity on another is enough."),
+	("Stash", "It's better, but needs level 20 and 9 Strength. Picking Strength on one more Attribute passive is enough."),
+	("Stash", "It's better, but needs 16 Strength. Picking Strength on two more Attribute passives is enough."),
 	("Stash", "It's better, but needs 30 Strength."),
 	("Disenchant", "It's no better than what you're wearing."),
 ]
+
+# An item that gives some of the attribute back loses less of it, and other gear can need it too.
+expect {
+	gloves = |requirements, stats|
+		match Item.parse("Item Class: Gloves\nRarity: Rare\nThing\n--------\nRequires: ${requirements}\n--------\n${stats}") {
+			Ok(item) => item
+			Err(NotAnItem) => crash "This should be an item"
+		}
+	reason = |stats, kept| better_reason(gloves("Level 5", stats), { kept, replaced: [gloves("Level 5", "+12 to all Attributes")] })
+	[reason("+9 to Strength\n+12 to Dexterity", []), reason("+9 to Strength\n+7 to Dexterity", []), reason("+12 to all Attributes", []), reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Int", "")]), reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Str", "")])] == [
+		"It's better, but you'd lose 12 Intelligence. Check that your gems still work.",
+		"It's better, but you'd lose 5 Dexterity and 12 Intelligence. Check that your gems still work.",
+		"It's better than what you're wearing.",
+		"It's better, but you'd lose 12 Intelligence. Check that your gems and other gear still work.",
+		"It's better, but you'd lose 12 Intelligence. Check that your gems still work.",
+	]
+}
 
 # One that's out of reach goes, whether it's identified, for sale or only dropped, unless the build
 # wants the attribute.
@@ -511,7 +542,7 @@ expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: 8 }) == { 
 expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: Verdict.unknown_level }) == { action: "Buy", reason: "It's better than what you're wearing if you're level 8." }
 expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 8 }) == { action: "Don't buy yet", reason: "It's better, but you need 340 more gold." }
 expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 7 }) == { action: "Don't buy yet", reason: "It's better, but needs level 8." }
-expect buying(wand_for_sale.replace_first("Level 8", "Level 8, 9 (unmet) Str"), { worn_score: 0, missing_gold: 0, level: 8 }) == { action: "Don't buy yet", reason: "It's better, but needs 9 Strength. Pick Strength on your next Attribute passive." }
+expect buying(wand_for_sale.replace_first("Level 8", "Level 8, 9 (unmet) Str"), { worn_score: 0, missing_gold: 0, level: 8 }) == { action: "Don't buy yet", reason: "It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough." }
 
 # It never says to salvage something that isn't owned.
 expect buying(wand_for_sale, { worn_score: 20, missing_gold: 340, level: 8 }) == { action: "Don't buy", reason: "It's no better than what you're wearing." }

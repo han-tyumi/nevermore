@@ -33,13 +33,13 @@ Reach := [].{
 		}
 	}
 
+	attribute_names : List(Str)
+	attribute_names = ["Strength", "Dexterity", "Intelligence"]
+
 	## Whether a passive adds to an attribute or lowers what gear needs of it.
 	is_attribute_passive : Str -> Bool
-	is_attribute_passive = |id| is_free_choice(id) or attribute_names.any(|name| leans_to(id, name))
+	is_attribute_passive = |id| is_free_choice(id) or Reach.attribute_names.any(|name| leans_to(id, name))
 }
-
-attribute_names : List(Str)
-attribute_names = ["Strength", "Dexterity", "Intelligence"]
 
 ## Each attribute passive is "+5 to any Attribute", and the player picks which.
 per_passive : U64
