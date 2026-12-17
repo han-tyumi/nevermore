@@ -7,10 +7,11 @@ import Look
 ## ask to open it and there's none yet, and then with every default in it.
 Settings := [].{
 
-	Action : [LookAtScreen, ShowStatus, JudgeCopy, WearCopy, MarkCard, UpdateFilter, Quit]
+	Action : [LookAtScreen, ShowStatus, Hide, JudgeCopy, WearCopy, MarkCard, UpdateFilter, Quit]
 
 	## The text is the whole file, to keep with what was judged by it.
-	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }), look : Look.Choices, record_presses : Bool, text : Str }
+	## The card opacity is how solid the background of a card is, in percent.
+	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }), look : Look.Choices, card_opacity : U64, record_presses : Bool, text : Str }
 
 	## Places are worded the way they're written in the file, such as "shortcuts: look entry 2".
 	Problem : [
@@ -34,7 +35,8 @@ Settings := [].{
 	with_defaults = {
 		section = |name, fields| "  \"${name}\": {\n${fields.map(|field| "    \"${field.name}\": ${field.value}") |> Str.join_with(",\n")}\n  }"
 		shortcuts = actions.map(|{ name, default_keys, .. }| { name, value: "[${default_keys.map(quoted) |> Str.join_with(", ")}]" })
-		"{\n${[section("shortcuts", shortcuts), section("filter", default_look), "  \"record_presses\": false"] |> Str.join_with(",\n")}\n}\n"
+		cards = [{ name: "opacity", value: default_card_opacity.to_str() }]
+		"{\n${[section("shortcuts", shortcuts), section("filter", default_look), section("cards", cards), "  \"record_presses\": false"] |> Str.join_with(",\n")}\n}\n"
 	}
 
 	## Anything left out keeps its default. Each section is read by itself, so adding one means
@@ -50,18 +52,19 @@ Settings := [].{
 		names = sections ? |_| WrongType({ place: "everything", should_be: "inside { and }" })
 		Lenient.check_field_names(names.keys(), { needed: [], optional: section_names })?
 
-		Ok({ shortcuts: read_shortcuts(text)?, look: read_look(text)?, record_presses: read_record_presses(text)?, text })
+		Ok({ shortcuts: read_shortcuts(text)?, look: read_look(text)?, card_opacity: read_card_opacity(text)?, record_presses: read_record_presses(text)?, text })
 	}
 }
 
 section_names : List(Str)
-section_names = ["shortcuts", "filter", "record_presses"]
+section_names = ["shortcuts", "filter", "cards", "record_presses"]
 
 ## F9 is on any keyboard, and the game doesn't use it.
 actions : List({ name : Str, message : Settings.Action, default_keys : List(Str) })
 actions = [
 	{ name: "look", message: LookAtScreen, default_keys: ["F9"] },
 	{ name: "status", message: ShowStatus, default_keys: [] },
+	{ name: "hide", message: Hide, default_keys: [] },
 	{ name: "judge_copy", message: JudgeCopy, default_keys: [] },
 	{ name: "wear_copy", message: WearCopy, default_keys: [] },
 	{ name: "mark_card", message: MarkCard, default_keys: [] },
@@ -142,6 +145,27 @@ read_record_presses = |text| {
 	}
 }
 
+## Enough of the game shows through for the card to stay clear over a bright one.
+default_card_opacity : U64
+default_card_opacity = 75
+
+read_card_opacity : Str -> Try(U64, Settings.Problem)
+read_card_opacity = |text| {
+	anything : Try(Dict(Str, Lenient(Dict(Str, Lenient(Anything)))), [InvalidJson(Str)])
+	anything = Json.parse(text)
+	numbers : Try(Dict(Str, Lenient(Dict(Str, Lenient(U64)))), [InvalidJson(Str)])
+	numbers = Json.parse(text)
+	Lenient.check_field_names(section_fields(anything, "cards")?.keys(), { needed: [], optional: ["opacity"] })?
+	place = "cards: opacity"
+	match section_fields(numbers, "cards")?.get("opacity") {
+		Ok(raw) => {
+			percent = Lenient.usable(raw, { place, should_be: "a whole number" })?
+			if (percent <= 100) Ok(percent) else Err(OutOfRange({ place, found: percent, least: 0, most: 100 }))
+		}
+		Err(_) => Ok(default_card_opacity)
+	}
+}
+
 ## The filter section has text, numbers and true or false in it, so it's read once for each kind, to
 ## tell which value is the wrong kind.
 read_look : Str -> Try(Look.Choices, Settings.Problem)
@@ -182,9 +206,13 @@ read_look = |text| {
 
 ## The fields of the filter section, which are none when it's left out.
 filter_section : Try(Dict(Str, Lenient(Dict(Str, Lenient(a)))), [InvalidJson(Str)]) -> Try(Dict(Str, Lenient(a)), Settings.Problem)
-filter_section = |sections|
-	match sections.ok_or(Dict.empty()).get("filter") {
-		Ok(section) => Ok(Lenient.usable(section, { place: "filter", should_be: "an object" })?)
+filter_section = |sections| section_fields(sections, "filter")
+
+## The fields of a section, which are none when it's left out.
+section_fields : Try(Dict(Str, Lenient(Dict(Str, Lenient(a)))), [InvalidJson(Str)]), Str -> Try(Dict(Str, Lenient(a)), Settings.Problem)
+section_fields = |sections, name|
+	match sections.ok_or(Dict.empty()).get(name) {
+		Ok(section) => Ok(Lenient.usable(section, { place: name, should_be: "an object" })?)
 		Err(_) => Ok(Dict.empty())
 	}
 
@@ -315,3 +343,23 @@ expect ["\"true\"", "1", "null", "{}"].all(|value| records("{ \"record_presses\"
 # The shortcuts still work beside it, and a mistake in either is found.
 expect Settings.read("{ \"shortcuts\": { \"look\": [\"F13\"] }, \"filter\": { \"beams\": false } }").map_ok(|chosen| (chosen.shortcuts.len(), chosen.look.beams)) == Ok((1, False))
 expect Settings.read("{ \"shortcuts\": { \"look\": [\"F25\"] }, \"filter\": { \"beams\": false } }").is_err()
+
+# Hiding is a shortcut like the others, and can be the second press of looking.
+expect shortcuts_in("{ \"shortcuts\": { \"hide\": [\"F14\"] } }") == Ok([{ keys: "F9", message: LookAtScreen }, { keys: "F14", message: Hide }])
+expect shortcuts_in("{ \"shortcuts\": { \"look\": [\"F13\"], \"hide\": [\"F13 twice\"] } }") == Ok([{ keys: "F13", message: LookAtScreen }, { keys: "F13 twice", message: Hide }])
+
+opacity_in : Str -> Try(U64, Settings.Problem)
+opacity_in = |text| Settings.read(text).map_ok(|chosen| chosen.card_opacity)
+
+# Without a word on it, the game shows through the cards a little.
+expect opacity_in(Settings.without_file) == Ok(default_card_opacity) and default_card_opacity < 100
+expect opacity_in("{ \"cards\": {} }") == Ok(default_card_opacity)
+expect opacity_in(Settings.with_defaults) == Ok(default_card_opacity) and Settings.with_defaults.contains("\n  \"cards\": {\n    \"opacity\": ")
+expect ["0", "40", "100"].map(|percent| opacity_in("{ \"cards\": { \"opacity\": ${percent} } }")) == [Ok(0), Ok(40), Ok(100)]
+
+# It's misspelled, the wrong kind, or more than solid.
+expect opacity_in("{ \"cards\": { \"opacty\": 40 } }") == Err(UnknownField("opacty"))
+expect opacity_in("{ \"card\": { \"opacity\": 40 } }") == Err(UnknownField("card"))
+expect opacity_in("{ \"cards\": 40 }") == Err(WrongType({ place: "cards", should_be: "an object" }))
+expect ["\"40\"", "40.5", "-1"].all(|value| opacity_in("{ \"cards\": { \"opacity\": ${value} } }") == Err(WrongType({ place: "cards: opacity", should_be: "a whole number" })))
+expect opacity_in("{ \"cards\": { \"opacity\": 101 } }") == Err(OutOfRange({ place: "cards: opacity", found: 101, least: 0, most: 100 }))

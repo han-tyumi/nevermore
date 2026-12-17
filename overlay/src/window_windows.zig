@@ -1,4 +1,5 @@
-//! The card and the outlines on Windows: on top, see-through to clicks, and never focused.
+//! The card and the outlines on Windows: on top, see-through to clicks, and never focused. The card's
+//! background can be see-through too, while its text and border stay solid.
 const std = @import("std");
 const win32 = @import("win32").everything;
 const held_shortcuts = @import("holds.zig");
@@ -16,12 +17,15 @@ const hold_check_milliseconds = 15;
 const longest_tap_milliseconds = 500;
 
 const longest_close_milliseconds = 10000;
-const opacity = 238;
 const width = 340;
 const margin = 24;
 const padding = 16;
 const line_gap = 5;
 const outline_thickness = 3;
+
+/// The card is drawn with corners and a border like the ones Windows gives small windows.
+const corner_radius = 8;
+const border_thickness = 1;
 
 /// The sign that a press was noticed is a row of dots.
 const sign_dots = 3;
@@ -41,14 +45,22 @@ const Choice = union(enum) { shortcut: struct { keys: Shortcut, is_double: bool 
 /// Posted when it's too late for the second press of a double one.
 const double_press_over = win32.WM_APP + 2;
 
+/// Posted by another program to take the card off the screen.
+const hide_asked = win32.WM_APP + 3;
+
 var handle: ?win32.HWND = null;
 var outline_handle: ?win32.HWND = null;
 var card_memory: std.heap.ArenaAllocator = undefined;
 var lines: std.ArrayList(Line) = .empty;
 var outlines: std.ArrayList(Outline) = .empty;
 var card_background: u32 = 0;
+var card_border: u32 = 0;
+
 var card_milliseconds: u32 = 0;
 var card_shown_at: u64 = 0;
+
+/// How solid the background of the card and the sign is, from 0 to 255.
+var background_opacity: u8 = 255;
 
 /// Whether the card's window has the sign in it instead.
 var shows_sign = false;
@@ -92,11 +104,10 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
     for ([_]*?win32.HWND{ &handle, &outline_handle }) |created| {
         const see_through_to_clicks: win32.WINDOW_EX_STYLE = .{ .LAYERED = 1, .TRANSPARENT = 1, .TOPMOST = 1, .TOOLWINDOW = 1, .NOACTIVATE = 1 };
         created.* = win32.CreateWindowExW(see_through_to_clicks, class_name, wide_title, win32.WS_POPUP, 0, 0, width, width, null, null, instance, null) orelse return error.WindowNotCreated;
-        _ = win32.SetLayeredWindowAttributes(created.*, .black, opacity, win32.LWA_ALPHA);
     }
 
-    const corners = win32.DWMWCP_ROUND;
-    _ = win32.DwmSetWindowAttribute(handle, win32.DWMWA_WINDOW_CORNER_PREFERENCE, &corners, @sizeOf(@TypeOf(corners)));
+    // The card brings its own see-through picture each time it's shown.
+    _ = win32.SetLayeredWindowAttributes(outline_handle, .black, 255, win32.LWA_ALPHA);
 }
 
 pub fn close() void {
@@ -121,6 +132,14 @@ pub fn closeOther(allocator: std.mem.Allocator, title: []const u8) !void {
     defer _ = win32.CloseHandle(process);
     if (win32.PostMessageW(other, win32.WM_CLOSE, 0, 0) == 0) return error.StillRunning;
     if (win32.WaitForSingleObject(process, longest_close_milliseconds) != win32.WAIT_OBJECT_0) return error.StillRunning;
+}
+
+/// Asks the overlay with this title in another program to take its card off the screen.
+pub fn hideOther(allocator: std.mem.Allocator, title: []const u8) !void {
+    const wide_title = try std.unicode.utf8ToUtf16LeAllocZ(allocator, title);
+    defer allocator.free(wide_title);
+    const other = win32.FindWindowW(class_name, wide_title) orelse return error.NotRunning;
+    if (win32.PostMessageW(other, hide_asked, 0, 0) == 0) return error.NotRunning;
 }
 
 pub fn requestClose() void {
@@ -156,6 +175,11 @@ pub fn hide() void {
     _ = win32.ShowWindow(handle, win32.SW_HIDE);
     _ = win32.ShowWindow(outline_handle, win32.SW_HIDE);
     _ = win32.DwmFlush();
+}
+
+/// From 0 for a background that can't be seen to 100 for a solid one.
+pub fn setBackgroundOpacity(percent: u8) void {
+    background_opacity = @intCast(@as(u32, @min(percent, 100)) * 255 / 100);
 }
 
 pub fn isCardUp() bool {
@@ -293,19 +317,18 @@ pub fn addOutline(outline: Outline) !void {
 /// anything else, so this waits until the sign is on the screen.
 pub fn showSign() void {
     shows_sign = true;
-    setBorder(sign_background);
     const work_area = moveToMonitorInFront();
     const top = work_area.top + scaled(margin);
     const right = work_area.right - scaled(margin);
     const dots_width = sign_dots * (sign_dot_size + sign_dot_gap) - sign_dot_gap;
-    place(handle, .{ .left = right - scaled(dots_width + 2 * sign_padding), .top = top, .right = right, .bottom = top + scaled(sign_dot_size + 2 * sign_padding) });
+    present(.{ .left = right - scaled(dots_width + 2 * sign_padding), .top = top, .right = right, .bottom = top + scaled(sign_dot_size + 2 * sign_padding) });
     _ = win32.DwmFlush();
 }
 
 pub fn show(style: CardStyle) void {
     shows_sign = false;
     card_background = style.background;
-    setBorder(style.border);
+    card_border = style.border;
 
     const work_area = moveToMonitorInFront();
     const canvas = win32.GetDC(handle);
@@ -314,7 +337,7 @@ pub fn show(style: CardStyle) void {
 
     const top = work_area.top + scaled(margin);
     const corner: Rect = .{ .left = work_area.right - scaled(width + margin), .top = top, .right = work_area.right - scaled(margin), .bottom = top + height };
-    place(handle, besideOutlines(corner, work_area));
+    present(besideOutlines(corner, work_area));
     showOutlines();
     card_milliseconds = style.seconds * 1000;
     card_shown_at = win32.GetTickCount64();
@@ -334,11 +357,6 @@ fn moveToMonitorInFront() Rect {
         _ = win32.SetWindowPos(handle, null, info.rcWork.left, info.rcWork.top, 0, 0, .{ .NOSIZE = 1, .NOZORDER = 1, .NOACTIVATE = 1 });
     }
     return info.rcWork;
-}
-
-fn setBorder(color: u32) void {
-    const border = windowsColor(color);
-    _ = win32.DwmSetWindowAttribute(handle, win32.DWMWA_BORDER_COLOR, &border, @sizeOf(@TypeOf(border)));
 }
 
 fn hideAfter(milliseconds: u32) void {
@@ -425,6 +443,99 @@ fn within(bounds: Rect, area: Rect) Rect {
     return .{ .left = area.left - bounds.left, .top = area.top - bounds.top, .right = area.right - bounds.left, .bottom = area.bottom - bounds.top };
 }
 
+/// Draws the card, or the sign, and shows it there.
+fn present(area: Rect) void {
+    var size: win32.SIZE = .{ .cx = area.right - area.left, .cy = area.bottom - area.top };
+    const canvas = win32.CreateCompatibleDC(null);
+    defer _ = win32.DeleteDC(canvas);
+    const pixels = drawingSurface(canvas, size) orelse return;
+    defer _ = win32.DeleteObject(win32.SelectObject(canvas, pixels.previous));
+
+    const background = if (shows_sign) sign_background else card_background;
+    fill(canvas, .{ .left = 0, .top = 0, .right = size.cx, .bottom = size.cy }, background);
+    if (shows_sign) drawDots(canvas) else _ = layOut(canvas, .draw);
+    _ = win32.GdiFlush();
+    makeSeeThrough(pixels.colors, .{
+        .width = @intCast(size.cx),
+        .background = background,
+        .border = if (shows_sign) sign_background else card_border,
+        .opacity = background_opacity,
+        .radius = @floatFromInt(scaled(corner_radius)),
+        .border_thickness = @floatFromInt(@max(1, scaled(border_thickness))),
+    });
+
+    var position: win32.POINT = .{ .x = area.left, .y = area.top };
+    var origin: win32.POINT = .{ .x = 0, .y = 0 };
+    var blend: win32.BLENDFUNCTION = .{ .BlendOp = win32.AC_SRC_OVER, .BlendFlags = 0, .SourceConstantAlpha = 255, .AlphaFormat = win32.AC_SRC_ALPHA };
+    _ = win32.UpdateLayeredWindow(handle, null, &position, &size, canvas, &origin, .black, &blend, win32.ULW_ALPHA);
+    _ = win32.SetWindowPos(handle, win32.HWND_TOPMOST, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1, .SHOWWINDOW = 1 });
+}
+
+/// A picture to draw on, chosen into the canvas, with its pixels stored from the top as blue, green,
+/// red and how solid each one is.
+fn drawingSurface(canvas: ?win32.HDC, size: win32.SIZE) ?struct { colors: [][4]u8, previous: ?win32.HGDIOBJ } {
+    var info = std.mem.zeroes(win32.BITMAPINFO);
+    info.bmiHeader.biSize = @sizeOf(win32.BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = size.cx;
+    info.bmiHeader.biHeight = -size.cy;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    var memory: ?*anyopaque = null;
+    const bitmap = win32.CreateDIBSection(canvas, &info, win32.DIB_RGB_COLORS, &memory, null, 0) orelse return null;
+    const previous = win32.SelectObject(canvas, bitmap);
+    const colors: [*][4]u8 = @ptrCast(memory orelse {
+        _ = win32.DeleteObject(win32.SelectObject(canvas, previous));
+        return null;
+    });
+    return .{ .colors = colors[0..@intCast(size.cx * size.cy)], .previous = previous };
+}
+
+const Shape = struct { width: usize, background: u32, border: u32, opacity: u8, radius: f32, border_thickness: f32 };
+
+/// Turns something drawn on a solid background into what a see-through window shows. The background
+/// gets the opacity, and anything drawn over it stays solid. Outside the rounded corners is nothing,
+/// and the border goes round inside them. Windows wants each colour multiplied by how solid it is.
+fn makeSeeThrough(colors: [][4]u8, shape: Shape) void {
+    const height = colors.len / shape.width;
+    const background = blueGreenRed(shape.background);
+    const border = blueGreenRed(shape.border);
+    const half_width = @as(f32, @floatFromInt(shape.width)) / 2;
+    const half_height = @as(f32, @floatFromInt(height)) / 2;
+    const thickness = shape.border_thickness;
+    for (colors, 0..) |*color, index| {
+        const across = @as(f32, @floatFromInt(index % shape.width)) + 0.5 - half_width;
+        const down = @as(f32, @floatFromInt(index / shape.width)) + 0.5 - half_height;
+        const within_card = coverage(outsideRoundedBox(across, down, .{ .half_width = half_width, .half_height = half_height, .radius = shape.radius }));
+        const within_border = coverage(outsideRoundedBox(across, down, .{ .half_width = half_width - thickness, .half_height = half_height - thickness, .radius = @max(0, shape.radius - thickness) }));
+        const is_drawn = !std.mem.eql(u8, color[0..3], &background);
+        const on_border = within_card - within_border;
+        const solidity = if (is_drawn) within_card else on_border + within_border * @as(f32, @floatFromInt(shape.opacity)) / 255;
+        for (color[0..3], border) |*channel, border_channel| {
+            const drawn: f32 = @floatFromInt(channel.*);
+            const mixed = if (is_drawn) drawn * within_card else @as(f32, @floatFromInt(border_channel)) * on_border + drawn * (solidity - on_border);
+            channel.* = @intFromFloat(@round(@min(mixed, 255)));
+        }
+        color[3] = @intFromFloat(@round(solidity * 255));
+    }
+}
+
+/// How far a point is outside a box with rounded corners around the middle, which is negative inside.
+fn outsideRoundedBox(across: f32, down: f32, box: struct { half_width: f32, half_height: f32, radius: f32 }) f32 {
+    const past_corner_across = @abs(across) - (box.half_width - box.radius);
+    const past_corner_down = @abs(down) - (box.half_height - box.radius);
+    const past_corner = std.math.hypot(@max(past_corner_across, 0), @max(past_corner_down, 0));
+    return past_corner + @min(@max(past_corner_across, past_corner_down), 0) - box.radius;
+}
+
+/// How much of a pixel is inside an edge, from how far its middle is outside.
+fn coverage(distance_outside: f32) f32 {
+    return std.math.clamp(0.5 - distance_outside, 0, 1);
+}
+
+fn blueGreenRed(color: u32) [3]u8 {
+    return .{ @truncate(color), @truncate(color >> 8), @truncate(color >> 16) };
+}
+
 /// Shows a window somewhere, newly drawn.
 fn place(window: ?win32.HWND, area: Rect) void {
     _ = win32.SetWindowPos(window, win32.HWND_TOPMOST, area.left, area.top, area.right - area.left, area.bottom - area.top, .{ .NOACTIVATE = 1, .SHOWWINDOW = 1 });
@@ -438,12 +549,16 @@ fn handleMessage(window: win32.HWND, message: u32, w: win32.WPARAM, l: win32.LPA
             var info: win32.PAINTSTRUCT = undefined;
             const canvas = win32.BeginPaint(window, &info);
             defer _ = win32.EndPaint(window, &info);
-            if (window == outline_handle) drawOutlines(canvas) else if (shows_sign) drawSign(canvas) else drawCard(canvas);
+            if (window == outline_handle) drawOutlines(canvas);
             return 0;
         },
         win32.WM_ERASEBKGND => return 1,
         win32.WM_TIMER => {
             if (w == hold_timer) checkHolds() else hide();
+            return 0;
+        },
+        hide_asked => {
+            hide();
             return 0;
         },
         win32.WM_CLOSE => {
@@ -465,22 +580,12 @@ fn drawOutlines(canvas: ?win32.HDC) void {
     for (outlines.items) |outline| fill(canvas, within(bounds, outline.area), outline.color);
 }
 
-fn drawSign(canvas: ?win32.HDC) void {
-    var area: Rect = undefined;
-    _ = win32.GetClientRect(handle, &area);
-    fill(canvas, area, sign_background);
+fn drawDots(canvas: ?win32.HDC) void {
     for (0..sign_dots) |index| {
         const left = scaled(sign_padding + @as(i32, @intCast(index)) * (sign_dot_size + sign_dot_gap));
         const top = scaled(sign_padding);
         fill(canvas, .{ .left = left, .top = top, .right = left + scaled(sign_dot_size), .bottom = top + scaled(sign_dot_size) }, sign_color);
     }
-}
-
-fn drawCard(canvas: ?win32.HDC) void {
-    var area: Rect = undefined;
-    _ = win32.GetClientRect(handle, &area);
-    fill(canvas, area, card_background);
-    _ = layOut(canvas, .draw);
 }
 
 fn fill(canvas: ?win32.HDC, area: Rect, color: u32) void {
@@ -520,4 +625,64 @@ fn scaled(pixels: i32) i32 {
 /// Windows stores colours as blue, green, red.
 fn windowsColor(color: u32) win32.COLORREF {
     return .fromInt(@byteSwap(color) >> 8);
+}
+
+const test_background = 0x17060a;
+const test_border = 0x6b2a38;
+const test_text = 0xf6e9df;
+const test_width = 40;
+
+/// A card with one pixel of text in the middle.
+fn testCard(opacity: u8) [test_width * 30][4]u8 {
+    var colors: [test_width * 30][4]u8 = undefined;
+    for (&colors) |*color| color.* = blueGreenRed(test_background) ++ .{0};
+    colors[15 * test_width + 20] = blueGreenRed(test_text) ++ .{0};
+    makeSeeThrough(&colors, .{ .width = test_width, .background = test_background, .border = test_border, .opacity = opacity, .radius = 8, .border_thickness = 1 });
+    return colors;
+}
+
+test "the game shows through the background, but not through the text or the border" {
+    const colors = testCard(128);
+    try std.testing.expectEqual([4]u8{ 5, 3, 12, 128 }, colors[15 * test_width + 21]);
+    try std.testing.expectEqual(blueGreenRed(test_text) ++ .{255}, colors[15 * test_width + 20]);
+    try std.testing.expectEqual(blueGreenRed(test_border) ++ .{255}, colors[15 * test_width]);
+    try std.testing.expectEqual(blueGreenRed(test_border) ++ .{255}, colors[test_width + test_width / 2 - test_width]);
+}
+
+test "the corners are rounded" {
+    const colors = testCard(255);
+    try std.testing.expectEqual([4]u8{ 0, 0, 0, 0 }, colors[0]);
+    try std.testing.expectEqual([4]u8{ 0, 0, 0, 0 }, colors[colors.len - 1]);
+}
+
+test "a solid background looks the way it was drawn" {
+    const colors = testCard(255);
+    try std.testing.expectEqual(blueGreenRed(test_background) ++ .{255}, colors[15 * test_width + 21]);
+}
+
+test "hiding takes the card and outlines away at once, even while a held key keeps the card up" {
+    try open(std.testing.allocator, "");
+    defer close();
+    defer clear();
+    const out_of_sight: Rect = .{ .left = -30000, .top = -30000, .right = -29600, .bottom = -29800 };
+    try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
+    try addOutline(.{ .area = out_of_sight, .color = test_border });
+    card_background = test_background;
+    present(out_of_sight);
+    showOutlines();
+    card_holder = .{ .modifiers = 0, .key = 0x7C };
+    try std.testing.expect(isCardUp() and win32.IsWindowVisible(outline_handle) != 0);
+
+    hide();
+    try std.testing.expect(win32.IsWindowVisible(handle) == 0 and win32.IsWindowVisible(outline_handle) == 0);
+    try std.testing.expectEqual(null, card_holder);
+}
+
+test "the card and outlines are layered windows, which a picture of the screen leaves out unless asked" {
+    try open(std.testing.allocator, "");
+    defer close();
+    for ([_]?win32.HWND{ handle, outline_handle }) |window| {
+        const style: win32.WINDOW_EX_STYLE = @bitCast(@as(u32, @bitCast(win32.GetWindowLongW(window, win32.GWL_EXSTYLE))));
+        try std.testing.expectEqual(1, style.LAYERED);
+    }
 }

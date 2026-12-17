@@ -14,7 +14,7 @@ Press F9 to look at the screen. That judges the item, counts a stack of orbs, an
 gear. Three small dots show that the press was noticed, until the card takes their place about a second
 later. Hold it to keep the card and outlines up until you let go, or tap it to see them for a few
 seconds. Pressing it again before the card is there does nothing. [Settings](#settings) can change the
-key and add more shortcuts.
+key and add more shortcuts, such as `hide` to take the card and outlines away at once.
 
 While Nevermore runs, its icon is in the notification area, near the clock: a dark N on an amber tile.
 Windows may tuck it behind the arrow there, and you can drag it out to keep it in sight. Click it to
@@ -25,6 +25,7 @@ There are commands for a terminal opened in Nevermore's folder too, such as `.\n
 | Command              | What it does                            |
 | -------------------- | --------------------------------------- |
 | `nevermore filter`   | Update your item filter from your build |
+| `nevermore hide`     | Take the card and outlines away at once |
 | `nevermore quit`     | Close the Nevermore that's running      |
 | `nevermore keys F13` | Print when a key goes down and up       |
 
@@ -141,6 +142,7 @@ Nevermore never changes a file that's there. Anything you leave out keeps its de
   "shortcuts": {
     "look": ["F9"],
     "status": [],
+    "hide": [],
     "judge_copy": [],
     "wear_copy": [],
     "mark_card": [],
@@ -162,6 +164,9 @@ Nevermore never changes a file that's there. Anything you leave out keeps its de
     "blue_size": 39,
     "last_area_level": 64
   },
+  "cards": {
+    "opacity": 75
+  },
   "record_presses": false
 }
 ```
@@ -178,6 +183,7 @@ two quick presses. The same key can do something else when it's pressed once:
 | --------------- | ---------------------------------------------------------------- |
 | `look`          | Look at the screen                                               |
 | `status`        | Look at the screen too, but always say what to do next           |
+| `hide`          | Take the card and outlines away at once, without looking         |
 | `judge_copy`    | Judge the item by copying it                                     |
 | `wear_copy`     | Copy the item and remember it as one you're wearing              |
 | `mark_card`     | Mark the last card to look at later, for [recording](#recording) |
@@ -222,8 +228,11 @@ them. Colours are written like `#CD5AFF`.
 The game refuses a whole filter over one value it doesn't accept, so these are checked before
 anything is written.
 
+`cards` is how the cards look. `opacity` is how solid their background is, from 0 to 100, so you see
+the game through the rest. Their text and border, and the outlines, always stay solid.
+
 After changing the file, choose "Use changed settings" from the icon's menu to switch to the new
-shortcuts and colours of the cards. The filter's look is read each time the filter is updated, from
+shortcuts and how the cards look. The filter's look is read each time the filter is updated, from
 the menu, by `nevermore filter` or by the `update_filter` shortcut. Reload the filter in the game's
 options after that.
 

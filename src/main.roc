@@ -47,6 +47,7 @@ main! = |arguments|
 	match arguments.drop_first(1) {
 		[] => wait_for_shortcuts!({})
 		["filter"] => print_outcome!(update_filter!({}))
+		["hide"] => hide_card!({})
 		["quit"] => quit!({})
 		["keys", name] => print_presses!(name)
 		["replay", .. as rest] =>
@@ -59,7 +60,7 @@ main! = |arguments|
 
 explain_usage! : {} => Try({}, [Exit(I32)])
 explain_usage! = |{}| {
-	Overlay.log!("Usage: nevermore [filter | quit | keys <key> | replay [--status] [--save <folder>] <screenshot or recording>...]")
+	Overlay.log!("Usage: nevermore [filter | hide | quit | keys <key> | replay [--status] [--save <folder>] <screenshot or recording>...]")
 	Err(Exit(2))
 }
 
@@ -84,12 +85,18 @@ wait_for_shortcuts! = |{}|
 	match read_settings!({}) {
 		Err(problem) => fail_to_start!(Cards.settings_failure(problem, "open Nevermore again"))
 		Ok(settings) =>
-			match Overlay.run!({ title: app_name, menu, shortcuts: |running| what_shortcuts_do(running.settings.shortcuts), init!: |{}| { memory: load_memory!({}), settings, last_recording: Err(NoCardYet), first_reading: Err(NotRead) }, update!: act! }) {
+			match Overlay.run!({ title: app_name, menu, shortcuts: |running| what_shortcuts_do(running.settings.shortcuts), init!: |{}| start!(settings), update!: act! }) {
 				Err(AlreadyRunning) => fail_to_start!(Cards.already_running)
 				Err(ShortcutUnavailable(keys)) => fail_to_start!(Cards.shortcut_taken(keys, "open Nevermore again"))
 				Ok({}) => Ok({})
 			}
 	}
+
+start! : Settings.Chosen => Running
+start! = |settings| {
+	Overlay.set_card_opacity!(settings.card_opacity.to_u8_wrap())
+	{ memory: load_memory!({}), settings, last_recording: Err(NoCardYet), first_reading: Err(NotRead) }
+}
 
 ## The second press of a key only has a first one to go by if pressing it once does something too.
 what_shortcuts_do : List({ keys : Overlay.Keys, message : Settings.Action }) -> List({ keys : Overlay.Keys, message : MenuAction })
@@ -143,7 +150,10 @@ use_settings! = |before| {
 		Ok(changed) =>
 			match Overlay.change_shortcuts!({ from: before.shortcuts.map(|shortcut| shortcut.keys), to: changed.shortcuts.map(|shortcut| shortcut.keys) }) {
 				Err(ShortcutUnavailable(keys)) => { settings: before, card: Cards.shortcut_taken(keys, then_do) }
-				Ok({}) => { settings: changed, card: Cards.settings_used({ look_changed: changed.look != before.look }) }
+				Ok({}) => {
+					Overlay.set_card_opacity!(changed.card_opacity.to_u8_wrap())
+					{ settings: changed, card: Cards.settings_used({ look_changed: changed.look != before.look }) }
+				}
 			}
 	}
 }
@@ -184,6 +194,13 @@ quit! = |{}|
 			Overlay.log!("Nevermore is still running")
 			Err(Exit(1))
 		}
+	}
+
+hide_card! : {} => Try({}, [Exit(I32)])
+hide_card! = |{}|
+	match Overlay.hide_other!({ title: app_name }) {
+		Ok({}) => Ok({})
+		Err(NotRunning) => Ok(Overlay.log!("Nevermore isn't running"))
 	}
 
 ## Prints when a key goes down and up until it's stopped, to find out what a controller sends for it.
@@ -341,6 +358,10 @@ update! = |running, shortcut|
 	match shortcut {
 		LookAtScreen => use_screen!(running, InFocus)
 		ShowStatus => use_screen!(running, Status)
+		Hide => {
+			Overlay.hide!({})
+			{ model: running, card: Err(NoCard) }
+		}
 		JudgeCopy => use_copy!(running, { puts_on: False })
 		WearCopy => use_copy!(running, { puts_on: True })
 		MarkCard => mark_card!(running)

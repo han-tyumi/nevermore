@@ -107,6 +107,16 @@ Overlay := [].{
 	show! : Card => {}
 	show! = |card| if (Overlay.is_pressed_twice!({})) {} else Host.show_card!(card)
 
+	## Takes the card, its outlines and the sign off the screen at once. A shortcut that's held no
+	## longer keeps the card up.
+	hide! : {} => {}
+	hide! = |{}| Host.hide_card!({})
+
+	## How solid the background of the card and the sign is from now on, from 0 to 100 percent. Their
+	## text and border, and the outlines, stay solid. It's solid until this is used.
+	set_card_opacity! : U8 => {}
+	set_card_opacity! = |percent| Host.set_card_opacity!(percent)
+
 	## Whether the shortcut that's being handled has been pressed again, and there's a message for that.
 	## What's left to do for the first press can be skipped then.
 	is_pressed_twice! : {} => Bool
@@ -129,6 +139,10 @@ Overlay := [].{
 	## Closes the overlay with this title that another program is running, and waits until it has.
 	close_other! : { title : Str } => Try({}, [NotRunning, StillRunning])
 	close_other! = |{ title }| Host.close_other!(title)
+
+	## Hides the card of the overlay with this title that another program is running.
+	hide_other! : { title : Str } => Try({}, [NotRunning])
+	hide_other! = |{ title }| Host.hide_other!(title)
 
 	## Presses Ctrl+C in the window with this title, and returns what it copied.
 	copy_from! : Str => Try(Str, [NotInFront, NothingCopied])

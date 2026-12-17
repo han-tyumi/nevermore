@@ -311,6 +311,12 @@ fn closeOther(title: abi.RocStr) callconv(.c) abi.HostClose_otherResult {
     return result;
 }
 
+fn hideOther(title: abi.RocStr) callconv(.c) abi.HostHide_otherResult {
+    defer title.decref(&roc_host);
+    window.hideOther(allocator, title.asSlice()) catch return .err;
+    return .ok;
+}
+
 fn registerShortcut(shortcut: abi.HostRegister_shortcutArgs) callconv(.c) bool {
     return window.registerShortcut(.{ .modifiers = shortcut.modifiers, .key = shortcut.key });
 }
@@ -372,6 +378,14 @@ fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
     window.show(.{ .background = card.background, .border = card.border, .seconds = card.seconds });
 }
 
+fn hideCard() callconv(.c) void {
+    window.hide();
+}
+
+fn setCardOpacity(percent: u8) callconv(.c) void {
+    window.setBackgroundOpacity(percent);
+}
+
 fn waitUntilHidden() callconv(.c) void {
     window.waitUntilHidden();
 }
@@ -414,6 +428,8 @@ comptime {
         .{ &deleteFile, "overlay_delete_file" },
         .{ &documentsFolder, "overlay_documents_folder" },
         .{ &filesIn, "overlay_files_in" },
+        .{ &hideCard, "overlay_hide_card" },
+        .{ &hideOther, "overlay_hide_other" },
         .{ &linesWith, "overlay_lines_with" },
         .{ &localTime, "overlay_local_time" },
         .{ &milliseconds, "overlay_milliseconds" },
@@ -426,6 +442,7 @@ comptime {
         .{ &renameFile, "overlay_rename_file" },
         .{ &savePicture, "overlay_save_picture" },
         .{ &saveWithCard, "overlay_save_with_card" },
+        .{ &setCardOpacity, "overlay_set_card_opacity" },
         .{ &registerShortcut, "overlay_register_shortcut" },
         .{ &isPressedTwice, "overlay_is_pressed_twice" },
         .{ &nextChoice, "overlay_next_choice" },

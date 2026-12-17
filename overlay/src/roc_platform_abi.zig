@@ -1760,6 +1760,34 @@ comptime {
     }
 }
 
+/// Tag union: Try
+pub const HostHide_otherResult = enum(u8) {
+    err = 0,
+    ok = 1,
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        _ = self;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        _ = self;
+        _ = amount;
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostHide_otherResult) != 1) @compileError("HostHide_otherResult size mismatch");
+        if (@alignOf(HostHide_otherResult) != 1) @compileError("HostHide_otherResult alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostHide_otherResult) != 1) @compileError("HostHide_otherResult size mismatch");
+        if (@alignOf(HostHide_otherResult) != 1) @compileError("HostHide_otherResult alignment mismatch");
+    }
+}
+
 /// Tag discriminant for Try.
 pub const HostNext_choiceResultTag = enum(u8) {
     Err = 0,
@@ -2288,6 +2316,13 @@ pub const HostFiles_inArgs = extern struct {
     arg0: RocStr,
 };
 
+/// Arguments for Host.hide_other!
+/// Roc signature: Str => Try({}, [NotRunning])
+/// Refcounted fields are owned by the hosted function.
+pub const HostHide_otherArgs = extern struct {
+    arg0: RocStr,
+};
+
 /// Arguments for Host.lines_with!
 /// Roc signature: { path : Str, texts : List(Str) } => List(Str)
 /// Refcounted fields are owned by the hosted function.
@@ -2629,6 +2664,13 @@ comptime {
         if (@alignOf(HostSave_with_cardArgs) != 4) @compileError("HostSave_with_cardArgs alignment mismatch");
     }
 }
+
+/// Arguments for Host.set_card_opacity!
+/// Roc signature: U8 => {}
+/// Refcounted fields are owned by the hosted function.
+pub const HostSet_card_opacityArgs = extern struct {
+    arg0: u8,
+};
 
 /// Arguments for Host.show_card!
 /// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32 }), seconds : U32 } => {}
@@ -3352,6 +3394,17 @@ pub extern fn overlay_documents_folder() callconv(.c) RocStr;
 /// The result is owned by Roc: return exactly one owned reference.
 pub extern fn overlay_files_in(arg0: RocStr) callconv(.c) RocList(__AnonStruct_bd4231f75dd1a5ed);
 
+/// Hosted symbol for Host.hide_card!
+/// Roc signature: {} => {}
+pub extern fn overlay_hide_card() callconv(.c) void;
+
+/// Hosted symbol for Host.hide_other!
+/// Roc signature: Str => Try({}, [NotRunning])
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn overlay_hide_other(arg0: RocStr) callconv(.c) HostHide_otherResult;
+
 /// Hosted symbol for Host.is_pressed_twice!
 /// Roc signature: {} => Bool
 pub extern fn overlay_is_pressed_twice() callconv(.c) bool;
@@ -3462,6 +3515,10 @@ pub extern fn overlay_save_picture(arg0: RocStr) callconv(.c) void;
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);
 pub extern fn overlay_save_with_card(arg0: HostSave_with_cardArgs) callconv(.c) void;
+
+/// Hosted symbol for Host.set_card_opacity!
+/// Roc signature: U8 => {}
+pub extern fn overlay_set_card_opacity(arg0: u8) callconv(.c) void;
 
 /// Hosted symbol for Host.show_card!
 /// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32 }), seconds : U32 } => {}
