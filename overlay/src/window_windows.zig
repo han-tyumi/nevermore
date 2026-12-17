@@ -762,3 +762,24 @@ test "a card that can't be see-through is drawn solid instead" {
     try std.testing.expect(isCardUp());
     hide();
 }
+
+test "a percentage becomes how solid the background is, and no more than solid" {
+    defer background_opacity = 255;
+    for ([_]u8{ 0, 75, 100, 200 }, [_]u8{ 0, 191, 255, 255 }) |percent, expected| {
+        setBackgroundOpacity(percent);
+        try std.testing.expectEqual(expected, background_opacity);
+    }
+}
+
+test "another program's request takes the card away" {
+    try open(std.testing.allocator, "");
+    defer close();
+    defer clear();
+    try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
+    card_background = test_background;
+    try std.testing.expect(presentSeeThrough(.{ .left = -30000, .top = -30000, .right = -29600, .bottom = -29800 }));
+    try std.testing.expect(isCardUp());
+
+    _ = win32.SendMessageW(handle, hide_asked, 0, 0);
+    try std.testing.expect(!isCardUp());
+}
