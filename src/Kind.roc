@@ -271,10 +271,11 @@ Kind :: [].{
 	]
 
 	## The slots where nothing else can be while it's worn, or where one of two rings can. A bow
-	## leaves room for a quiver.
+	## leaves room for a quiver. Some passives and uniques let a two-handed axe, mace or sword leave
+	## room for anything, and a talisman for a sceptre.
 	takes_up : Kind.Class -> List(Kind.Slot)
 	takes_up = |class|
-		if needs_both_hands(class) and class != Bows {
+		if [Crossbows, Quarterstaves, Staves, Traps].contains(class) {
 			[Weapon, OffHand]
 		} else {
 			Kind.slots_for(class)
@@ -442,6 +443,12 @@ expect [Staves, Bows, Wands, Sceptres].map(Kind.takes_up) == [
 	[Weapon],
 	[Weapon],
 	[OffHand],
+]
+expect Kind.all_classes.keep_if(|class| Kind.takes_up(class) == [Weapon, OffHand]) == [
+	Crossbows,
+	Quarterstaves,
+	Staves,
+	Traps,
 ]
 expect Kind.find("Body Armours") == Ok(BodyArmours)
 expect Kind.find("Body Armour") == Err(NotFound)

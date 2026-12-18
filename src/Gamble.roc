@@ -467,15 +467,18 @@ expect {
 		\\Thing
 		\\--------
 		\\Grants Skill: ${skill}
-	reason_at = |level, others| {
+	advice_at = |level, others| {
 		known = known_with(others, { instead_of: [Wands, Sceptres], gold: 2000 })
 		gear = { ..known.gear, profile: Verdict.at_level(later, Ok(level)) }
 		without_off_hand = known.seen_slots.drop_if(|seen| seen == OffHand)
 		[known.seen_slots, without_off_hand].map(
-			|seen_slots| Gamble.advise(
-				Staves,
-				{ defences: [], price: Ok(1), known: { ..known, gear, seen_slots } },
-			).reason,
+			|seen_slots| {
+				{ action, reason, .. } = Gamble.advise(
+					Staves,
+					{ defences: [], price: Ok(1), known: { ..known, gear, seen_slots } },
+				)
+				(action, reason)
+			},
 		)
 	}
 	held = [
@@ -483,9 +486,9 @@ expect {
 		granting("Sceptres", "Level 3 Skeletal Warrior Minion"),
 	]
 	empty = Weak({ class: Staves, good_stats: Err(EmptySlot), needs_only_energy_shield: False })
-	[reason_at(30, held), reason_at(31, held), reason_at(31, [])] == [
-		[UsedFrom(31), UsedFrom(31)],
-		List.repeat(LosesSkills(["Bone Blast", "Skeletal Warrior"]), 2),
-		[empty, Unsure],
+	[advice_at(30, held), advice_at(31, held), advice_at(31, [])] == [
+		List.repeat((DontBuyYet, UsedFrom(31)), 2),
+		List.repeat((DontBuy, LosesSkills(["Bone Blast", "Skeletal Warrior"])), 2),
+		[(WorthATry, empty), (CantTellYet, Unsure)],
 	]
 }

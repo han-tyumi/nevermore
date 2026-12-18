@@ -1693,18 +1693,25 @@ granting = |class, skill| test_item(
 	\\Grants Skill: Level 3 ${skill}
 )
 
-# The skills this build wants go with the weapons a staff takes the place of. One it has no use for
-# isn't missed, and another wand takes nothing else off.
+# The skills this build wants go with the weapons a staff takes the place of. One it has no use for,
+# or weighs at 0, isn't missed, and another wand takes nothing else off.
 expect {
+	weightless = {
+		..staves_later,
+		granted_skills: [],
+		weights: [{ stat: "Level # Bone Blast", weight: 0 }],
+	}
 	replaced = [granting("Wands", "Bone Blast"), granting("Sceptres", "Skeletal Warrior Minion")]
 	useless = [granting("Wands", "Mana Drain")]
 	[
 		Verdict.takes_off(Staves, { replaced, profile: staves_later }),
 		Verdict.takes_off(Staves, { replaced: useless, profile: staves_later }),
+		Verdict.takes_off(Staves, { replaced, profile: weightless }),
 		Verdict.takes_off(Wands, { replaced: useless, profile: staves_later }),
 	] == [
 		{ gear: [Wands, Sceptres], skills: ["Bone Blast", "Skeletal Warrior"] },
 		{ gear: [Wands], skills: [] },
+		{ gear: [Wands, Sceptres], skills: [] },
 		{ gear: [], skills: [] },
 	]
 }

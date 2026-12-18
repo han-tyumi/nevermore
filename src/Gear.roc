@@ -519,3 +519,12 @@ expect {
 	in_staff = { worn: [test_item("Staves", "5")], pictures: [shown(Weapon, 120)] }
 	look(in_staff, [shown(Weapon, 90), shown(OffHand, 70)]).unsure_of == [Weapon]
 }
+
+# A shield can be worn beside a two-handed mace, so it's remembered, and asked about once it looks
+# different.
+expect {
+	pictures = [shown(Weapon, 120), shown(OffHand, 90)]
+	held = { worn: [test_item("Two Hand Maces", "5"), test_item("Tower Shields", "5")], pictures }
+	changed = look(held, [shown(Weapon, 120), shown(OffHand, 70)])
+	(changed.remembered, changed.unsure_of) == (held, [OffHand])
+}
