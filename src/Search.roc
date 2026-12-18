@@ -225,3 +225,6 @@ expect {
 	]
 	!gear.any(is_flask_or_charm_stat)
 }
+
+# A stat that starts with such a word has nothing before it to say whose it is.
+expect is_flask_or_charm_stat("Recovery applied Instantly")
