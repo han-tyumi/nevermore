@@ -394,7 +394,7 @@ space_in : Str -> Try(U64, Settings.Problem)
 space_in = |text| Settings.read(text).map_ok(|chosen| chosen.recording_space)
 
 # Without a word on it, recordings may take a few gigabytes, counted as Windows counts them.
-expect space_in(Settings.without_file) == Ok(default_recording_space_gb * 1_073_741_824)
+expect space_in(Settings.without_file) == Ok(2 * 1_073_741_824)
 expect space_in(Settings.with_defaults) == space_in(Settings.without_file) and Settings.with_defaults.contains("\n  \"recording_space_gb\": ")
 expect ["1", "10", "1000"].map(|gigabytes| space_in("{ \"recording_space_gb\": ${gigabytes} }")) == [Ok(1_073_741_824), Ok(10_737_418_240), Ok(1_073_741_824_000)]
 
