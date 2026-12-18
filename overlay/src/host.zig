@@ -480,6 +480,7 @@ fn main(argument_count: c_int, arguments: [*][*:0]u8) callconv(.c) c_int {
     window.close();
     finishSaving();
     forgetPicture();
+    screen.stopReading();
     if (checks_for_leaks and debug_allocator.deinit() == .leak) return 2;
     return exit_code;
 }

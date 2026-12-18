@@ -287,8 +287,23 @@ const slot = struct {
     const word_box = 6;
 };
 
+/// Whether this thread has started Windows Runtime, which recognizes the text.
+threadlocal var runtime_started = false;
+
+fn startRuntime() void {
+    if (runtime_started) return;
+    runtime_started = !win32.RoInitialize(win32.RO_INIT_MULTITHREADED).failed;
+}
+
+/// Stops Windows Runtime on this thread, once nothing more will be read on it.
+pub fn stopReading() void {
+    if (!runtime_started) return;
+    win32.RoUninitialize();
+    runtime_started = false;
+}
+
 fn recognize(allocator: Allocator, shades: []const u8, picture: Picture, area: Area) ![]Line {
-    _ = win32.RoInitialize(win32.RO_INIT_MULTITHREADED);
+    startRuntime();
 
     const buffers = try factory("Windows.Security.Cryptography.CryptographicBuffer", .initString("320b7e22-3cb0-4cdf-8663-1d28910065eb"));
     defer release(buffers);
@@ -460,6 +475,18 @@ test "reads nothing from an empty picture" {
     const lines = try picture.read(std.testing.allocator);
     defer freeLines(std.testing.allocator, lines);
     try std.testing.expectEqual(0, lines.len);
+}
+
+test "Windows Runtime is started once however much is read, and stopped after" {
+    const picture: Picture = try .blank(null, 160, 100);
+    defer picture.free();
+    for (0..2) |_| freeLines(std.testing.allocator, try picture.read(std.testing.allocator));
+    stopReading();
+
+    // Windows says it was started already unless every start before was stopped.
+    const started = win32.RoInitialize(win32.RO_INIT_MULTITHREADED);
+    defer win32.RoUninitialize();
+    try std.testing.expectEqual(win32.S_OK, started);
 }
 
 test "a picture reads back the same after it's saved" {
