@@ -381,6 +381,9 @@ expect shortcuts_in("{ \"shortcuts\": { \"quit\": [\"Ctrl+Alt+Q\"] } }") == Ok([
 expect shortcuts_in(Settings.with_defaults) == shortcuts_in(Settings.without_file)
 expect look_in(Settings.with_defaults) == Ok(Look.defaults)
 expect records(Settings.with_defaults) == Ok(False)
+
+# Its settings are one to a line, with nothing after the comma between them.
+expect Settings.with_defaults.ends_with("false,\n  \"recording_space_gb\": 2\n}\n")
 expect Settings.with_defaults.contains("\n  \"record_presses\": ")
 expect {
 	lines = Settings.with_defaults.split_on("\n")

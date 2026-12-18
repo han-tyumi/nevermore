@@ -2414,3 +2414,14 @@ expect {
 	shown = search_words(["to spirit", "cast speed", "maximum life", "fire resistance"])
 	shown.ends_with(" \"maximum life\" or another stat your build wants.")
 }
+
+# A start without what was remembered says whether the old file was kept.
+expect texts_of(Cards.started_afresh(Ok("state.unreadable.json"))) == [
+	"I've started afresh",
+	"I couldn't read what I remembered. It's kept as state.unreadable.json.",
+]
+expect {
+	why = "I couldn't read what I remembered, so I'm leaving it alone."
+		.concat(" What I learn now is forgotten when Nevermore closes.")
+	texts_of(Cards.started_afresh(Err(NotKept))) == ["I've started afresh", why]
+}
