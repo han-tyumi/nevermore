@@ -120,7 +120,7 @@ Cards := [].{
 	## Says what to do next and what the checked items are for, or how things are when there's nothing
 	## to do. The items that aren't for this build were never checked, so it isn't known what else to do
 	## with them.
-	status : { steps : List(Next.Step), to_do : List({ action : Str, count : U64 }), not_for_build : U64, seen_now : SeenNow, level : U64, orbs : Verdict.Orbs, play : Try(Planned, [NothingPlanned]), look : Look.Choices } -> Overlay.Card
+	status : { steps : List(Next.Step), to_do : List({ action : Verdict.Action, count : U64 }), not_for_build : U64, seen_now : SeenNow, level : U64, orbs : Verdict.Orbs, play : Try(Planned, [NothingPlanned]), look : Look.Choices } -> Overlay.Card
 	status = |{ steps, to_do, not_for_build, seen_now, level, orbs, play, look }| {
 		in_bag = you_have(to_do)
 		if !(steps.is_empty()) or !(in_bag.is_empty()) or not_for_build > 0 {
@@ -128,7 +128,7 @@ Cards := [].{
 			shown = card([heading(title)].concat(steps.map(|step| step_line(step, look))).append(body(if (look.color_key) "" else in_bag, plain)).append(body(outlined_to_point_at(not_for_build), point_at_color)))
 
 			# With the key on, the counts are in the colours of their outlines, so they explain them.
-			counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| key_line("${count.to_str()} to ${action.with_ascii_lowercased()}", action_color(action, look)))
+			counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| key_line("${count.to_str()} to ${action_word(action).with_ascii_lowercased()}", action_color(action, look)))
 			if (look.color_key) { ..shown, row: counts } else shown
 		} else {
 			match seen_now {
@@ -177,13 +177,13 @@ Cards := [].{
 
 	## Says how many checked items are for the window that's open, or which other one to go to. The ones
 	## that aren't for this build could be for either.
-	for_window : { action : Str, count : U64, for_others : List({ action : Str, count : U64 }), has_more_to_check : Bool, has_unchecked : Bool, not_for_build : U64, look : Look.Choices } -> Overlay.Card
+	for_window : { action : Verdict.Action, count : U64, for_others : List({ action : Verdict.Action, count : U64 }), has_more_to_check : Bool, has_unchecked : Bool, not_for_build : U64, look : Look.Choices } -> Overlay.Card
 	for_window = |{ action, count, for_others, has_more_to_check, has_unchecked, not_for_build, look }| {
-		lowercase = action.with_ascii_lowercased()
+		lowercase = action_word(action).with_ascii_lowercased()
 		title = if count == 1 {
-			"${action} the outlined item"
+			"${action_word(action)} the outlined item"
 		} else if count > 1 {
-			"${action} the ${count.to_str()} outlined items"
+			"${action_word(action)} the ${count.to_str()} outlined items"
 		} else if has_more_to_check {
 			"Nothing to ${lowercase} yet"
 		} else {
@@ -204,7 +204,7 @@ Cards := [].{
 	verdict = |item, verdict_on_it, { look, is_for_window, can_see_worn }|
 		card(
 			[
-				headline(if (is_for_window) "${verdict_on_it.action} here" else verdict_on_it.action, action_color(verdict_on_it.action, look)),
+				headline(if (is_for_window) "${action_word(verdict_on_it.action)} here" else action_word(verdict_on_it.action), action_color(verdict_on_it.action, look)),
 				body(item.name, muted),
 				body(verdict_on_it.reason, plain),
 			]
@@ -222,29 +222,29 @@ Cards := [].{
 			SpiritGem => { title: "Uncut Spirit Gem", warning: " An Uncut Skill Gem lists it too, but can't make it." }
 		}
 		card([
-			headline(title, other_action_color("Use")),
+			headline(title, other_action_color(Use)),
 			body(name, muted),
 			body("Cut it from one of level ${level.to_str()} or higher.${warning}", plain),
 			body(note, plain),
 		])
 	}
 
-	crafting : { orb : Str, item : Str, advice : { action : Str, reason : Str } } -> Overlay.Card
+	crafting : { orb : Str, item : Str, advice : { action : Verdict.Action, reason : Str } } -> Overlay.Card
 	crafting = |{ orb, item, advice }| Cards.advise("${orb} on ${item}", advice)
 
-	advise : Str, { action : Str, reason : Str, .. } -> Overlay.Card
+	advise : Str, { action : Verdict.Action, reason : Str, .. } -> Overlay.Card
 	advise = |about, { action, reason, .. }|
 		card([
-			headline(action, other_action_color(action)),
+			headline(action_word(action), other_action_color(action)),
 			body(about, muted),
 			body(reason, plain),
 		])
 
 	## Says whether a random item that's for sale is worth the gold.
-	random_item : Str, { action : Str, reason : Str }, Look.Choices -> Overlay.Card
+	random_item : Str, { action : Verdict.Action, reason : Str }, Look.Choices -> Overlay.Card
 	random_item = |name, { action, reason }, look|
 		card([
-			headline(action, action_color(action, look)),
+			headline(action_word(action), action_color(action, look)),
 			body(name, muted),
 			body(reason, plain),
 		])
@@ -288,7 +288,7 @@ Cards := [].{
 	mark_not_for_build = |shown, areas| with_outlines(shown, areas, { word: "Point at", color: point_at_color })
 
 	## Outlines the checked items in the bag in the colour of what to do with them.
-	mark_checked : Overlay.Card, List({ area : Overlay.ScreenArea, action : Str }), { look : Look.Choices } -> Overlay.Card
+	mark_checked : Overlay.Card, List({ area : Overlay.ScreenArea, action : Verdict.Action }), { look : Look.Choices } -> Overlay.Card
 	mark_checked = |shown, marks, { look }| marks.fold(shown, |so_far, { area, action }| with_outlines(so_far, [area], { word: key_word(action), color: action_color(action, look) }))
 
 	## Says how many outlines of each colour there are and what to do with them, such as "2 to sell"
@@ -312,7 +312,7 @@ skills_in_short = |{ pack, boss }| {
 
 ## The words for what the outlines' colours mean, in the order they're said.
 key_words : List(Str)
-key_words = ["Wear", "Keep", "Identify", "Use", "Upgrade", "Sell", "Disenchant", "Salvage", "Stash", "Point at"]
+key_words = [Wear, Keep, Identify, Use, Upgrade, Sell, Disenchant, Salvage, Stash].map(action_word).append("Point at")
 
 ## Where a count such as "2 to sell" goes in the row, so every card has them in the same order.
 place_in_key : Overlay.Line -> U64
@@ -323,8 +323,8 @@ place_in_key = |line|
 		.map_ok(|{ place, .. }| place)
 		.ok_or(key_words.len())
 
-key_word : Str -> Str
-key_word = |action| if (action == "Quest item") "Keep" else action
+key_word : Verdict.Action -> Str
+key_word = |action| if (action == QuestItem) "Keep" else action_word(action)
 
 with_outlines : Overlay.Card, List(Overlay.ScreenArea), { word : Str, color : U32 } -> Overlay.Card
 with_outlines = |shown, areas, { word, color }| { ..shown, outlines: shown.outlines.concat(areas.map(|area| { area, color })), row: shown.row.concat(areas.map(|_| key_line(word, color))) }
@@ -368,7 +368,7 @@ step_line : Next.Step, Look.Choices -> Overlay.Line
 step_line = |step, look|
 	match step {
 		PointAtGear => point_at_gear
-		Wear(items) => body("Wear ${Verdict.joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color("Wear", look))
+		Wear(items) => body("Wear ${Verdict.joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color(Wear, look))
 		CheckBag({ some_are_outlined }) => body(if (some_are_outlined) "Point at the bag items without an outline to check them." else "Point at the items in your bag to check them.", plain)
 		UseOrb({ orb, item, item_place, last_count, is_in_sight }) => {
 			which = if (is_in_sight) "the outlined ${short_orb(orb)}" else an_orb(orb)
@@ -416,9 +416,9 @@ step_line = |step, look|
 	}
 
 ## How many checked items there are to do something with, such as "You have 2 to sell and 1 to stash."
-you_have : List({ action : Str, count : U64 }) -> Str
+you_have : List({ action : Verdict.Action, count : U64 }) -> Str
 you_have = |to_do| {
-	counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| "${count.to_str()} to ${action.with_ascii_lowercased()}")
+	counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| "${count.to_str()} to ${action_word(action).with_ascii_lowercased()}")
 	if (counts.is_empty()) "" else "You have ${Verdict.joined(counts)}."
 }
 
@@ -518,23 +518,58 @@ point_at_color = 0xffffff
 
 ## What to do with an item is in the colour the filter gives gear worth trying and gear to salvage.
 ## An item to identify is gear worth trying too.
-action_color : Str, Look.Choices -> U32
+action_color : Verdict.Action, Look.Choices -> U32
 action_color = |action, look|
 	match action {
-		"Wear" | "Keep" | "Quest item" | "Identify" | "Buy" | "Buy to upgrade" | "Worth a try" => look.try_color
-		"Salvage" => look.salvage_color
+		Wear | Keep | QuestItem | Identify | Buy | BuyToUpgrade | WorthATry => look.try_color
+		Salvage => look.salvage_color
 		_ => other_action_color(action)
 	}
 
-other_action_color : Str -> U32
+other_action_color : Verdict.Action -> U32
 other_action_color = |action|
 	match action {
-		"Disenchant" | "It's worse than yours" | "This build doesn't use it" => disenchant_color
-		"Use" | "Use it" | "Upgrade" | "Pick this" => tip_color
-		"Stash" | "Save it" => save_color
-		"Sell" => sell_color
+		Disenchant | WorseThanYours | NotForThisBuild => disenchant_color
+		Use | UseIt | Upgrade | PickThis => tip_color
+		Stash | SaveIt => save_color
+		Sell => sell_color
 		_ => muted
 	}
+
+action_word : Verdict.Action -> Str
+action_word = |action|
+	match action {
+		Wear => "Wear"
+		Keep => "Keep"
+		Identify => "Identify"
+		Use => "Use"
+		Upgrade => "Upgrade"
+		Sell => "Sell"
+		Disenchant => "Disenchant"
+		Salvage => "Salvage"
+		Stash => "Stash"
+		QuestItem => "Quest item"
+		Buy => "Buy"
+		BuyToUpgrade => "Buy to upgrade"
+		DontBuy => "Don't buy"
+		DontBuyYet => "Don't buy yet"
+		YourCall => "Your call"
+		UseIt => "Use it"
+		SaveIt => "Save it"
+		CantUseIt => "Can't use it"
+		PickThis => "Pick this"
+		DontPickOne => "Don't pick one"
+		NotForThisBuild => "This build doesn't use it"
+		WorseThanYours => "It's worse than yours"
+		WorthATry => "Worth a try"
+		TryAnotherFirst => "Try another first"
+		LookAgain => "Look again"
+		CantTellYet => "Can't tell yet"
+	}
+
+# Each action is said in its own words, which the player reads first.
+expect [Wear, Keep, Identify, Use, Upgrade, Sell, Disenchant, Salvage, Stash, QuestItem, Buy, BuyToUpgrade, DontBuy, DontBuyYet, YourCall].map(action_word) == ["Wear", "Keep", "Identify", "Use", "Upgrade", "Sell", "Disenchant", "Salvage", "Stash", "Quest item", "Buy", "Buy to upgrade", "Don't buy", "Don't buy yet", "Your call"]
+expect [UseIt, SaveIt, CantUseIt, PickThis, DontPickOne, NotForThisBuild, WorseThanYours, WorthATry, TryAnotherFirst, LookAgain, CantTellYet].map(action_word) == ["Use it", "Save it", "Can't use it", "Pick this", "Don't pick one", "This build doesn't use it", "It's worse than yours", "Worth a try", "Try another first", "Look again", "Can't tell yet"]
 
 shown_by_build_failure : Build.Failure -> List(Str)
 shown_by_build_failure = |failure| Cards.build_failure(failure).lines.map(|line| line.text)
@@ -590,7 +625,7 @@ expect Cards.settings_failure(OutOfRange({ place: "filter: sound", found: 17, le
 expect {
 	look = { ..Look.defaults, try_color: 0x010203, salvage_color: 0x040506 }
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	marks = ["Wear", "Keep", "Identify", "Salvage", "Stash", "Disenchant", "Sell"].map(|action| { area, action })
+	marks = [Wear, Keep, Identify, Salvage, Stash, Disenchant, Sell].map(|action| { area, action })
 	Cards.mark_checked(Cards.nothing, marks, { look: look }).outlines.map(|outline| outline.color) == [0x010203, 0x010203, 0x010203, 0x040506, 0xff3344, 0xffb400, 0x808080]
 }
 
@@ -598,9 +633,9 @@ expect {
 # what the card already says in that colour.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	marks = ["Sell", "Stash", "Sell", "Quest item", "Wear"].map(|action| { area, action })
+	marks = [Sell, Stash, Sell, QuestItem, Wear].map(|action| { area, action })
 	key = |shown, look| Cards.with_key(Cards.mark_checked(shown, marks, { look: look }) |> Cards.mark_not_for_build([area]), look).row.map(|line| (line.text, line.color))
-	sell = Cards.advise("Linen Belt", { action: "Sell", reason: "It's no better than what you're wearing." })
+	sell = Cards.advise("Linen Belt", { action: Sell, reason: "It's no better than what you're wearing." })
 	[key(Cards.nothing, Look.defaults), key(sell, Look.defaults), key(Cards.nothing, { ..Look.defaults, color_key: False })] == [
 		[("1 to wear", 0xcd5aff), ("1 to keep", 0xcd5aff), ("2 to sell", 0x808080), ("1 to stash", 0xff3344), ("1 to point at", 0xffffff)],
 		[("1 to wear", 0xcd5aff), ("1 to keep", 0xcd5aff), ("1 to stash", 0xff3344), ("1 to point at", 0xffffff)],
@@ -611,8 +646,8 @@ expect {
 # The counts a card came with and the ones for its other outlines are in one order.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	status = Cards.status({ steps: [], to_do: [{ action: "Sell", count: 2 }, { action: "Stash", count: 1 }], not_for_build: 0, seen_now: Part, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look: Look.defaults })
-	Cards.with_key(Cards.mark_checked(status, [{ area, action: "Quest item" }], { look: Look.defaults }), Look.defaults).row.map(|line| line.text) == ["1 to keep", "2 to sell", "1 to stash"]
+	status = Cards.status({ steps: [], to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }], not_for_build: 0, seen_now: Part, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look: Look.defaults })
+	Cards.with_key(Cards.mark_checked(status, [{ area, action: QuestItem }], { look: Look.defaults }), Look.defaults).row.map(|line| line.text) == ["1 to keep", "2 to sell", "1 to stash"]
 }
 
 # Every two colours of outlines look different, also with each of the common kinds of colour
@@ -669,7 +704,7 @@ deuteranopia = [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.
 tritanopia : List(F64)
 tritanopia = [1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.303900]
 
-shown_as_status : { steps : List(Next.Step), to_do : List((Str, U64)), not_for_build : U64, seen_now : Cards.SeenNow } -> List(Str)
+shown_as_status : { steps : List(Next.Step), to_do : List((Verdict.Action, U64)), not_for_build : U64, seen_now : Cards.SeenNow } -> List(Str)
 shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
 	shown = Cards.status({ steps, to_do: to_do.map(|(action, count)| { action, count }), not_for_build, seen_now, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look: Look.defaults })
 	shown.lines.concat(shown.row).map(|line| line.text)
@@ -677,7 +712,7 @@ shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
 
 # The counts come last, and are enough by themselves. They're in the colours of their outlines.
 expect {
-	to_do = [("Identify", 0), ("Sell", 2), ("Disenchant", 5), ("Stash", 1)]
+	to_do = [(Identify, 0), (Sell, 2), (Disenchant, 5), (Stash, 1)]
 	[
 		shown_as_status({ steps: [CheckBag({ some_are_outlined: True })], to_do, not_for_build: 0, seen_now: Part }),
 		shown_as_status({ steps: [], to_do, not_for_build: 0, seen_now: Nothing }),
@@ -689,7 +724,7 @@ expect {
 
 # Without the key, the counts are a sentence.
 expect {
-	status = |look| Cards.status({ steps: [], to_do: [{ action: "Sell", count: 2 }, { action: "Stash", count: 1 }], not_for_build: 0, seen_now: Part, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look })
+	status = |look| Cards.status({ steps: [], to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }], not_for_build: 0, seen_now: Part, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look })
 	said = |shown| shown.lines.concat(shown.row).map(|line| (line.text, line.color))
 	said(status(Look.defaults)) == [("What to do next", plain), ("2 to sell", sell_color), ("1 to stash", save_color)] and said(status({ ..Look.defaults, color_key: False })) == [("What to do next", plain), ("You have 2 to sell and 1 to stash.", plain)]
 }
@@ -716,7 +751,7 @@ expect {
 }
 
 # It only says that there's nothing to do, and how much room there is, when it can see everything.
-expect [Everything({ free_squares: 27 }), Part, Nothing].map(|seen_now| shown_as_status({ steps: [], to_do: [("Sell", 0)], not_for_build: 0, seen_now })) == [
+expect [Everything({ free_squares: 27 }), Part, Nothing].map(|seen_now| shown_as_status({ steps: [], to_do: [(Sell, 0)], not_for_build: 0, seen_now })) == [
 	["Nothing to do right now", "Level 8, 27 of 60 bag squares free"],
 	["Nothing to do that I can see", "The tooltip is over some of your gear and bag."],
 	["Nothing to do that I know of", "Look again with just your inventory open to be sure."],
@@ -742,25 +777,25 @@ expect Cards.skills_to_use({ pack: [{ skill: "Contagion", how: "First, on the pa
 ]
 
 # What isn't for this build is something to do, whether or not anything else is.
-expect [1, 3].map(|not_for_build| shown_as_status({ steps: [], to_do: [("Sell", 2)], not_for_build, seen_now: Part }).drop_first(1)) == [
+expect [1, 3].map(|not_for_build| shown_as_status({ steps: [], to_do: [(Sell, 2)], not_for_build, seen_now: Part }).drop_first(1)) == [
 	["The one outlined in white isn't for this build. Point at it before you sell it.", "2 to sell"],
 	["The 3 outlined in white aren't for this build. Point at each before you sell it.", "2 to sell"],
 ]
 expect shown_as_status({ steps: [], to_do: [], not_for_build: 1, seen_now: Part }).first() == Ok("What to do next")
 
-shown_for_window : { action : Str, count : U64, others : List((Str, U64)) } -> List(Str)
+shown_for_window : { action : Verdict.Action, count : U64, others : List((Verdict.Action, U64)) } -> List(Str)
 shown_for_window = |{ action, count, others }| {
 	for_others = others.map(|(other, other_count)| { action: other, count: other_count })
 	Cards.for_window({ action, count, for_others, has_more_to_check: False, has_unchecked: False, not_for_build: 0, look: Look.defaults }).lines.map(|line| line.text)
 }
 
-expect [1, 3].map(|count| shown_for_window({ action: "Sell", count, others: [("Disenchant", 2)] })) == [["Sell the outlined item"], ["Sell the 3 outlined items"]]
-expect shown_for_window({ action: "Disenchant", count: 0, others: [("Sell", 2), ("Salvage", 1)] }) == ["Nothing left to disenchant", "You have 2 to sell and 1 to salvage."]
-expect shown_for_window({ action: "Sell", count: 0, others: [] }) == ["Nothing left to sell"]
+expect [1, 3].map(|count| shown_for_window({ action: Sell, count, others: [(Disenchant, 2)] })) == [["Sell the outlined item"], ["Sell the 3 outlined items"]]
+expect shown_for_window({ action: Disenchant, count: 0, others: [(Sell, 2), (Salvage, 1)] }) == ["Nothing left to disenchant", "You have 2 to sell and 1 to salvage."]
+expect shown_for_window({ action: Sell, count: 0, others: [] }) == ["Nothing left to sell"]
 
 # While others still have to be checked anyway, the ones that aren't for this build go without saying.
 expect {
-	shown = |{ has_unchecked, not_for_build }| Cards.for_window({ action: "Sell", count: 0, for_others: [], has_more_to_check: True, has_unchecked, not_for_build, look: Look.defaults }).lines.map(|line| line.text)
+	shown = |{ has_unchecked, not_for_build }| Cards.for_window({ action: Sell, count: 0, for_others: [], has_more_to_check: True, has_unchecked, not_for_build, look: Look.defaults }).lines.map(|line| line.text)
 	[shown({ has_unchecked: False, not_for_build: 1 }), shown({ has_unchecked: False, not_for_build: 2 }), shown({ has_unchecked: True, not_for_build: 2 })] == [
 		["Nothing to sell yet", "1 unchecked item isn't for this build. Point at it to see if it goes here."],
 		["Nothing to sell yet", "2 unchecked items aren't for this build. Point at each to see if it goes here."],

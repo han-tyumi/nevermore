@@ -86,7 +86,7 @@ Next := [].{
 better_items : Next.Known -> List(Item)
 better_items = |{ checked, unsure_of, .. }|
 	checked
-		.keep_if(|{ item, verdict, .. }| verdict.action == "Wear" and !(Next.is_unsure(item, unsure_of)))
+		.keep_if(|{ item, verdict, .. }| verdict.action == Wear and !(Next.is_unsure(item, unsure_of)))
 		.sort_by(|{ verdict, .. }| verdict.worn_score - verdict.score)
 		.fold([], |better, { item, .. }| if (better.any(|other| Kind.compete(item.class, other.class))) better else better.append(item))
 
@@ -378,12 +378,12 @@ expect {
 					about = { worn, found, level: 8, can_salvage: False, orbs }
 					verdicts = Upgrade.judge(about, test_profile)
 					cards = worn.map(|item| { item, orb: Upgrade.improve(item, about, test_profile).orb, is_put_on_first: False })
-						.concat(List.map2(found, verdicts, |item, { action, orb_tip, .. }| { item, orb: orb_tip.orb, is_put_on_first: action == "Wear" }))
+						.concat(List.map2(found, verdicts, |item, { action, orb_tip, .. }| { item, orb: orb_tip.orb, is_put_on_first: action == Wear }))
 					menu_agrees = cards.all(
 						|{ item, orb, .. }| Verdict.orb_names.keep_if(|other| Verdict.count_of(orbs, other) > 0 and is_offered(other, item)).all(
 							|other| {
 								others = { ..about, found: found.drop_if(|known| known == item) }
-								(Upgrade.craft(other, item, others, test_profile).action == "Use it") == (orb == other)
+								(Upgrade.craft(other, item, others, test_profile).action == UseIt) == (orb == other)
 							},
 						),
 					)

@@ -15,26 +15,26 @@ Gamble := [].{
 	Known : { gear : Upgrade.Known, gold : Try(U64, [Unclear]), unsure_of : List(Str), seen_slots : List(Str) }
 
 	## Whether a random item is worth its price, going by its class and the defences it shows.
-	advise : { class : Str, defences : List(Str) }, Try(U64, [Unclear]), { known : Known, profile : Verdict.Profile } -> { action : Str, reason : Str }
+	advise : { class : Str, defences : List(Str) }, Try(U64, [Unclear]), { known : Known, profile : Verdict.Profile } -> { action : Verdict.Action, reason : Str }
 	advise = |{ class, defences }, price, { known, profile }|
 		match look_at_slot(class, known, profile) {
-			NotUsed => { action: "Don't buy", reason: "This build doesn't use it." }
-			NeedsSkill(skill) => { action: "Don't buy", reason: "This build wants one with ${skill}, and a random one can come with another skill." }
-			HasBetter => { action: "Don't buy", reason: "There's a better one in your bag." }
-			WearsUnique => { action: "Your call", reason: "I can't compare it with the unique item you're wearing there." }
-			Unsure => { action: "Can't tell yet", reason: "Point at what you're wearing there first, so I can compare." }
-			Good(count) => { action: "Don't buy", reason: "What you're wearing there already has ${count.to_str()} good stats." }
-			Weak({ needs_only_energy_shield: True, .. }) if defences.is_empty() => { action: "Look again", reason: "I couldn't read if it has energy shield." }
-			Weak({ needs_only_energy_shield: True, .. }) if defences != ["ENERGY SHIELD"] => { action: "Don't buy", reason: "Look for the one with only Energy Shield. The others need Strength or Dexterity." }
+			NotUsed => { action: DontBuy, reason: "This build doesn't use it." }
+			NeedsSkill(skill) => { action: DontBuy, reason: "This build wants one with ${skill}, and a random one can come with another skill." }
+			HasBetter => { action: DontBuy, reason: "There's a better one in your bag." }
+			WearsUnique => { action: YourCall, reason: "I can't compare it with the unique item you're wearing there." }
+			Unsure => { action: CantTellYet, reason: "Point at what you're wearing there first, so I can compare." }
+			Good(count) => { action: DontBuy, reason: "What you're wearing there already has ${count.to_str()} good stats." }
+			Weak({ needs_only_energy_shield: True, .. }) if defences.is_empty() => { action: LookAgain, reason: "I couldn't read if it has energy shield." }
+			Weak({ needs_only_energy_shield: True, .. }) if defences != ["ENERGY SHIELD"] => { action: DontBuy, reason: "Look for the one with only Energy Shield. The others need Strength or Dexterity." }
 			Weak(weak) =>
 				match (price, known.gold) {
-					(Ok(cost), Ok(owned)) if cost > Upgrade.gold_to_risk(owned) => { action: "Don't buy yet", reason: "It could help, but it's too much gold to risk. Wait until you have ${Upgrade.gold_needed_to_risk(cost).to_str()}." }
+					(Ok(cost), Ok(owned)) if cost > Upgrade.gold_to_risk(owned) => { action: DontBuyYet, reason: "It could help, but it's too much gold to risk. Wait until you have ${Upgrade.gold_needed_to_risk(cost).to_str()}." }
 					(Ok(_), Ok(owned)) =>
 						match Gamble.best(known, profile) {
-							Ok(first) if rank(first) < rank(weak) => { action: "Try another first", reason: "Look at ${Gamble.a_random(first.class)} first. If that costs more than ${Upgrade.gold_to_risk(owned).to_str()} gold, this one is worth a try." }
-							_ => { action: "Worth a try", reason: weakness_of(weak) }
+							Ok(first) if rank(first) < rank(weak) => { action: TryAnotherFirst, reason: "Look at ${Gamble.a_random(first.class)} first. If that costs more than ${Upgrade.gold_to_risk(owned).to_str()} gold, this one is worth a try." }
+							_ => { action: WorthATry, reason: weakness_of(weak) }
 						}
-					_ => { action: "Look again", reason: "I couldn't read the price or your gold." }
+					_ => { action: LookAgain, reason: "I couldn't read the price or your gold." }
 				}
 		}
 
@@ -155,7 +155,7 @@ known_with = |others, { instead_of, gold }| {
 	{ gear: { worn: kept.concat(others.keep_oks(Item.parse)), found: [], level: 10, can_salvage: False, orbs: Verdict.no_orbs }, gold: Ok(gold), unsure_of: [], seen_slots: Kind.all_slots }
 }
 
-action_for : Str, U64, Gamble.Known -> Str
+action_for : Str, U64, Gamble.Known -> Verdict.Action
 action_for = |class, price, known| Gamble.advise(only_energy_shield(class), Ok(price), { known, profile: test_profile }).action
 
 only_energy_shield : Str -> { class : Str, defences : List(Str) }
@@ -165,23 +165,23 @@ best_class : Gamble.Known -> Str
 best_class = |known| Gamble.best(known, test_profile).map_ok(|weak| weak.class).ok_or("")
 
 # It takes a slot with one good stat at most, and a quarter of the gold at most.
-expect [0, 1, 2].map(|good_stats| action_for("Boots", 500, known_with([worn_with("Boots", good_stats)], { instead_of: ["Boots"], gold: 2000 }))) == ["Worth a try", "Worth a try", "Don't buy"]
+expect [0, 1, 2].map(|good_stats| action_for("Boots", 500, known_with([worn_with("Boots", good_stats)], { instead_of: ["Boots"], gold: 2000 }))) == [WorthATry, WorthATry, DontBuy]
 expect {
 	known = known_with([], { instead_of: ["Boots"], gold: 2175 })
-	[543, 544].map(|price| action_for("Boots", price, known)) == ["Worth a try", "Don't buy yet"]
+	[543, 544].map(|price| action_for("Boots", price, known)) == [WorthATry, DontBuyYet]
 		and Gamble.advise(only_energy_shield("Boots"), Ok(635), { known, profile: test_profile }).reason == "It could help, but it's too much gold to risk. Wait until you have 2540."
-		and Gamble.advise(only_energy_shield("Boots"), Err(Unclear), { known, profile: test_profile }).action == "Look again"
+		and Gamble.advise(only_energy_shield("Boots"), Err(Unclear), { known, profile: test_profile }).action == LookAgain
 }
 
 # Nothing is bought for a slot the build has no use for, or that isn't sold here.
-expect ["Bows", "Charms", "Life Flasks"].map(|class| action_for(class, 1, known_with([], { instead_of: [], gold: 2000 }))) == ["Don't buy", "Don't buy", "Don't buy"]
+expect ["Bows", "Charms", "Life Flasks"].map(|class| action_for(class, 1, known_with([], { instead_of: [], gold: 2000 }))) == [DontBuy, DontBuy, DontBuy]
 expect best_class(known_with([], { instead_of: [], gold: 2000 })) == ""
 
 # A random sceptre or wand can come with a skill this build has no use for.
-expect action_for("Sceptres", 1, known_with([], { instead_of: ["Sceptres"], gold: 2000 })) == "Don't buy"
+expect action_for("Sceptres", 1, known_with([], { instead_of: ["Sceptres"], gold: 2000 })) == DontBuy
 expect {
 	wand = |skill| "Item Class: Wands\nRarity: Normal\nBone Wand\n--------\nGrants Skill: Level 3 ${skill}"
-	["Bone Blast", "Chaos Bolt"].map(|skill| action_for("Wands", 1, known_with([wand(skill)], { instead_of: ["Wands"], gold: 2000 }))) == ["Don't buy", "Worth a try"]
+	["Bone Blast", "Chaos Bolt"].map(|skill| action_for("Wands", 1, known_with([wand(skill)], { instead_of: ["Wands"], gold: 2000 }))) == [DontBuy, WorthATry]
 }
 
 # Only one kind is worth a try at a time. Jewellery costs more, so it waits for the rest.
@@ -189,32 +189,32 @@ expect {
 	known = known_with([worn_with("Boots", 1), worn_with("Belts", 0), worn_with("Rings", 2)], { instead_of: ["Boots", "Belts", "Rings"], gold: 2000 })
 	dressed = known_with([worn_with("Belts", 0), worn_with("Rings", 2)], { instead_of: ["Belts", "Rings"], gold: 2000 })
 	[known, dressed].map(best_class) == ["Boots", "Rings"]
-		and ["Boots", "Rings", "Belts"].map(|class| action_for(class, 500, known)) == ["Worth a try", "Try another first", "Try another first"]
+		and ["Boots", "Rings", "Belts"].map(|class| action_for(class, 500, known)) == [WorthATry, TryAnotherFirst, TryAnotherFirst]
 		and Gamble.advise(only_energy_shield("Rings"), Ok(500), { known, profile: test_profile }).reason == "Look at random boots first. If that costs more than 500 gold, this one is worth a try."
 		and Gamble.advise(only_energy_shield("Belts"), Ok(500), { known: dressed, profile: test_profile }).reason == "Look at a random ring first. If that costs more than 500 gold, this one is worth a try."
 }
 
 # The weaker of two rings is the one to beat.
-expect [0, 2].map(|good_stats| action_for("Rings", 500, known_with([worn_with("Rings", 2), worn_with("Rings", good_stats)], { instead_of: ["Rings"], gold: 2000 }))) == ["Worth a try", "Don't buy"]
+expect [0, 2].map(|good_stats| action_for("Rings", 500, known_with([worn_with("Rings", 2), worn_with("Rings", good_stats)], { instead_of: ["Rings"], gold: 2000 }))) == [WorthATry, DontBuy]
 
 # Something better in the bag comes first.
 expect {
 	known = known_with([worn_with("Boots", 0)], { instead_of: ["Boots"], gold: 2000 })
 	with_found = |class| { ..known, gear: { ..known.gear, found: [worn_with(class, 2)].keep_oks(Item.parse) } }
-	["Boots", "Bows"].map(|class| action_for("Boots", 500, with_found(class))) == ["Don't buy", "Worth a try"]
+	["Boots", "Bows"].map(|class| action_for("Boots", 500, with_found(class))) == [DontBuy, WorthATry]
 }
 
 # A unique item's special effects can't be scored, so it isn't taken to be weak.
 expect {
 	known = known_with([worn_with("Boots", 0).replace_first("Magic", "Unique")], { instead_of: ["Boots"], gold: 2000 })
-	action_for("Boots", 500, known) == "Your call" and best_class(known) == ""
+	action_for("Boots", 500, known) == YourCall and best_class(known) == ""
 }
 
 # What's worn there has to be known, and a slot that can't be seen may not be empty.
 expect {
 	known = known_with([], { instead_of: ["Boots"], gold: 2000 })
 	others = known.seen_slots.drop_if(|slot| slot == "boots")
-	[{ ..known, unsure_of: ["boots"] }, { ..known, seen_slots: others }, known].map(|about| (action_for("Boots", 500, about), best_class(about))) == [("Can't tell yet", ""), ("Can't tell yet", ""), ("Worth a try", "Boots")]
+	[{ ..known, unsure_of: ["boots"] }, { ..known, seen_slots: others }, known].map(|about| (action_for("Boots", 500, about), best_class(about))) == [(CantTellYet, ""), (CantTellYet, ""), (WorthATry, "Boots")]
 }
 
 # Sellers have armour with each defence and each pair of them. Which one to get only matters to a build that
@@ -222,8 +222,8 @@ expect {
 expect {
 	known = known_with([worn_with("Gloves", 0)], { instead_of: ["Gloves"], gold: 2000 })
 	actions = |class, about, profile| [["ENERGY SHIELD"], ["ARMOUR", "ENERGY SHIELD"], ["ARMOUR"], []].map(|defences| Gamble.advise({ class, defences }, Ok(500), { known: about, profile }).action)
-	actions("Gloves", known, test_profile) == ["Worth a try", "Don't buy", "Don't buy", "Look again"]
-		and actions("Gloves", known, { ..test_profile, energy_shield_weight: 0 }) == List.repeat("Worth a try", 4)
-		and actions("Belts", known_with([worn_with("Belts", 0)], { instead_of: ["Belts"], gold: 2000 }), test_profile) == List.repeat("Worth a try", 4)
+	actions("Gloves", known, test_profile) == [WorthATry, DontBuy, DontBuy, LookAgain]
+		and actions("Gloves", known, { ..test_profile, energy_shield_weight: 0 }) == List.repeat(WorthATry, 4)
+		and actions("Belts", known_with([worn_with("Belts", 0)], { instead_of: ["Belts"], gold: 2000 }), test_profile) == List.repeat(WorthATry, 4)
 		and Gamble.best(known, test_profile).map_ok(Gamble.reason_for) == Ok("What you're wearing there has no good stats. Get the one with only Energy Shield.")
 }

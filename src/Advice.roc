@@ -47,11 +47,11 @@ Advice := [].{
 	on_worn = |item, memory, profile| Upgrade.improve(item, Advice.known_to(memory, profile), profile)
 
 	## Whether to use an orb on an item in the crafting menu.
-	on_orb : Str, Item, Memory, Verdict.Profile -> { action : Str, reason : Str }
+	on_orb : Str, Item, Memory, Verdict.Profile -> { action : Verdict.Action, reason : Str }
 	on_orb = |orb, item, memory, profile| Upgrade.craft(orb, item, known_beside(item, memory, profile), profile)
 
 	## Which worn item to use a forgemark material on.
-	on_material : Item, Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> Try({ target : Try(Item, [NoneFits]), action : Str, reason : Str }, [NotAMaterial])
+	on_material : Item, Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> Try({ target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Str }, [NotAMaterial])
 	on_material = |item, memory, { unsure_of, profile }|
 		Forgemark.material(item).map_ok(
 			|material| {
@@ -70,7 +70,7 @@ with_place_for = |verdict, item, memory, { unsure_of, profile }|
 				Ok(Cut(skill)) => { ..verdict, reason: "Cut ${Skill.readable(skill)} from it." }
 				Ok(Level({ skill, to })) => { ..verdict, reason: "Level ${Skill.readable(skill)} to ${to.to_str()}." }
 				Err(NotSeen) => { ..verdict, reason: "Look once with the skills window open, so I can say which skill to level." }
-				Err(NoneBelow) => { ..verdict, action: "Keep", reason: "None of your build's skills is below level ${uncut.level.to_str()}. Save it for later." }
+				Err(NoneBelow) => { ..verdict, action: Keep, reason: "None of your build's skills is below level ${uncut.level.to_str()}. Save it for later." }
 			}
 		Err(NotUncut) =>
 			match Upgrade.without_socket(Advice.known_to(memory, profile), profile).find_first(|gear| !(Next.is_unsure(gear, unsure_of))) {
@@ -139,7 +139,7 @@ expect {
 # An item that's read again doesn't compete with itself for the only orb.
 expect {
 	on_belt = |in_bag| Item.parse(plain_belt).map_ok(|item| Advice.on_item(item, remember({ worn: [worn_belt], in_bag }), { unsure_of: [], profile: test_profile }).action)
-	[[], [plain_belt]].map(on_belt) == [Ok("Upgrade"), Ok("Upgrade")]
+	[[], [plain_belt]].map(on_belt) == [Ok(Upgrade), Ok(Upgrade)]
 }
 
 # A forgemark isn't for a wand that may be gone, or is about to be.
@@ -168,17 +168,17 @@ expect {
 	orbs = { ..Verdict.no_orbs, augmentation: 1 }
 	memory = { ..remember({ worn: [worn_belt, blue_wand], in_bag: [worn_belt, plain_bow] }), orbs }
 	on_both = |text| Item.parse(text).map_ok(|item| (Advice.on_worn(item, memory, test_profile).orb, Advice.on_orb("Orb of Augmentation", item, memory, test_profile).action))
-	[worn_belt, blue_wand].map(on_both) == [Ok(("", "Save it")), Ok(("Orb of Augmentation", "Use it"))] and Advice.on_bag(memory, { unsure_of: [], profile: test_profile }).map(|{ item, verdict, .. }| (item.name, verdict.action)) == [("Crude Bow", "Sell")]
+	[worn_belt, blue_wand].map(on_both) == [Ok(("", SaveIt)), Ok(("Orb of Augmentation", UseIt))] and Advice.on_bag(memory, { unsure_of: [], profile: test_profile }).map(|{ item, verdict, .. }| (item.name, verdict.action)) == [("Crude Bow", Sell)]
 }
 
 # An uncut gem says which skill to level, once the skills window has been seen.
 expect {
 	gem = Item.parse("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 3)")
 	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 1, is_cut: True }] }
-	advice_with = |skill_levels| gem.map_ok(|item| Advice.on_item(item, { ..remember({ worn: [], in_bag: [] }), skill_levels }, { unsure_of: [], profile })).map_ok(|{ action, reason, .. }| "${action}: ${reason}")
+	advice_with = |skill_levels| gem.map_ok(|item| Advice.on_item(item, { ..remember({ worn: [], in_bag: [] }), skill_levels }, { unsure_of: [], profile })).map_ok(|{ action, reason, .. }| (action, reason))
 	[[], [{ name: "BONE CAGE", level: 2, is_raised: False }], [{ name: "BONE CAGE", level: 3, is_raised: False }]].map(advice_with) == [
-		Ok("Use: Look once with the skills window open, so I can say which skill to level."),
-		Ok("Use: Level Bone Cage to 3."),
-		Ok("Keep: None of your build's skills is below level 3. Save it for later."),
+		Ok((Use, "Look once with the skills window open, so I can say which skill to level.")),
+		Ok((Use, "Level Bone Cage to 3.")),
+		Ok((Keep, "None of your build's skills is below level 3. Save it for later.")),
 	]
 }

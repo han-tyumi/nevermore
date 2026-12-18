@@ -66,7 +66,7 @@ Judge := [].{
 				card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
 					Ok(advice) => forgemark_card(item, advice)
 					Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: puts_on and Kind.is_gear(item.class) })
-					Err(NotAMaterial) => verdict_card(item, Advice.on_item(item, memory, { unsure_of: [], profile }), { look, purpose: "", can_see_worn: True })
+					Err(NotAMaterial) => verdict_card(item, Advice.on_item(item, memory, { unsure_of: [], profile }), { look, window: Err(NoWindow), can_see_worn: True })
 				}
 				{ memory, card }
 			}
@@ -88,7 +88,7 @@ Judge := [].{
 					PointedAt => item_card(known)
 					PointedAtRandom(random) => random_item_card(random, known)
 					RandomItems => random_items_card(known)
-					OpenWindow => window_card(known)
+					OpenWindow(action) => window_card(action, known)
 					StashTab => stash_tab_card(known)
 					Skills => skills_card(known) |> with_gem_to_use(known)
 					WhatToDo => to_do_card(known) |> with_resistances(known)
@@ -102,15 +102,15 @@ Judge := [].{
 
 ## What the card is about, out of everything on screen. Someone who points at a quest item isn't asking
 ## about it, because the cursor is often there when the bag opens.
-topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom(Tooltip.Random), RandomItems, OpenWindow, StashTab, Skills, WhatToDo]
+topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom(Tooltip.Random), RandomItems, OpenWindow(Verdict.Action), StashTab, Skills, WhatToDo]
 topic = |subject, { pointed_at, random_item, sells_random, purpose, is_gear_shown, is_stash_open, is_skills_open, .. }|
-	match random_item {
-		Ok(random) if subject == InFocus => PointedAtRandom(random)
+	match (random_item, window_action(purpose)) {
+		(Ok(random), _) if subject == InFocus => PointedAtRandom(random)
 		_ if subject == InFocus and pointed_at != Err(NoTooltip) and !(pointed_at.map_ok(Item.is_for_quest).ok_or(False)) => PointedAt
 		_ if subject == InFocus and is_skills_open => Skills
 		_ if subject == Status or !(is_gear_shown) => WhatToDo
 		_ if sells_random => RandomItems
-		_ if !(purpose.is_empty()) => OpenWindow
+		(_, Ok(action)) => OpenWindow(action)
 		_ if is_stash_open => StashTab
 		_ => WhatToDo
 	}
@@ -126,7 +126,7 @@ item_card = |known| {
 	used = to_use_with_item(known)
 	if !(used.is_empty()) {
 		Cards.mark_use(card, used)
-	} else if known.seen.purpose.is_empty() {
+	} else if window_action(known.seen.purpose).is_err() {
 		card |> mark_bag(in_sight(known), known) |> mark_not_for_build(known)
 	} else {
 		# Whether these go in the window isn't known.
@@ -156,13 +156,13 @@ about_item = |known| {
 		(Ok(item), Err(NotCrafting)) if seen.place_in_bag.is_ok() and Worn.holds(memory.worn, item, profile) => {
 			fitting = Kind.slots_for(item.class)
 			is_still_worn = seen.gear.any(|entry| fitting.contains(entry.slot)) and !(unsure_of.any(|slot| fitting.contains(slot)))
-			if (is_still_worn) verdict_card(item, verdict_on(item, known), { look, purpose: seen.purpose, can_see_worn }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
+			if (is_still_worn) verdict_card(item, verdict_on(item, known), { look, window: window_action(seen.purpose), can_see_worn }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
 		}
 		(Ok(item), Err(NotCrafting)) =>
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
 				Ok(advice) => forgemark_card(item, advice)
 				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: memory.worn != before.worn and (seen.worn == seen.pointed_at or seen.crafting_on.is_ok()) })
-				Err(NotAMaterial) => verdict_card(item, verdict_on(item, known), { look, purpose: seen.purpose, can_see_worn })
+				Err(NotAMaterial) => verdict_card(item, verdict_on(item, known), { look, window: window_action(seen.purpose), can_see_worn })
 			}
 	}
 }
@@ -194,18 +194,18 @@ verdict_on = |item, { seen, looked, bag, profile, .. }|
 	}
 
 ## The card for the window that's open, which is only about what it's for.
-window_card : Known -> Overlay.Card
-window_card = |known| {
-	{ seen: { purpose, .. }, looked: { has_unchecked, not_for_build, .. }, bag, look, .. } = known
-	for_window = in_sight(known).keep_if(|{ verdict, .. }| verdict.action == purpose)
+window_card : Verdict.Action, Known -> Overlay.Card
+window_card = |action, known| {
+	{ looked: { has_unchecked, not_for_build, .. }, bag, look, .. } = known
+	for_window = in_sight(known).keep_if(|{ verdict, .. }| verdict.action == action)
 	settled = for_window.keep_if(|{ is_settled, .. }| is_settled)
 	is_waiting = settled.len() < for_window.len()
 
 	# These can be greyed out here, so they don't have to be in sight.
-	for_others = ["Sell", "Disenchant", "Salvage"]
-		.drop_if(|action| action == purpose)
-		.map(|action| { action, count: bag.count_if(|{ verdict, is_settled, .. }| is_settled and verdict.action == action) })
-	Cards.for_window({ action: purpose, count: settled.len(), for_others, has_more_to_check: is_waiting or has_unchecked or !(not_for_build.is_empty()), has_unchecked, not_for_build: not_for_build.len(), look })
+	for_others = [Sell, Disenchant, Salvage]
+		.drop_if(|other| other == action)
+		.map(|other| { action: other, count: bag.count_if(|{ verdict, is_settled, .. }| is_settled and verdict.action == other) })
+	Cards.for_window({ action, count: settled.len(), for_others, has_more_to_check: is_waiting or has_unchecked or !(not_for_build.is_empty()), has_unchecked, not_for_build: not_for_build.len(), look })
 		|> with_news(known)
 		|> Cards.point_out(if (is_waiting) unsure_frames(known) else [])
 		|> mark_bag(settled, known)
@@ -218,7 +218,7 @@ random_item_card = |{ name, class, defences }, known| {
 		Gold(amount) => Ok(amount)
 		_ => Err(Unclear)
 	}
-	advice = class.map_ok(|kind| Gamble.advise({ class: kind, defences }, price, { known: known_for_gamble(known), profile: known.profile })).ok_or({ action: "Your call", reason: "I don't know this kind of item yet." })
+	advice = class.map_ok(|kind| Gamble.advise({ class: kind, defences }, price, { known: known_for_gamble(known), profile: known.profile })).ok_or({ action: YourCall, reason: "I don't know this kind of item yet." })
 	Cards.random_item(name, advice, known.look) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 }
 
@@ -284,7 +284,7 @@ to_do_card : Known -> Overlay.Card
 to_do_card = |known| {
 	{ seen, looked: { memory, still_there, not_for_build, .. }, bag, profile, look, .. } = known
 	steps = Next.steps(known_for_steps(known), profile)
-	to_do = ["Identify", "Use", "Sell", "Disenchant", "Salvage", "Stash"].map(|action| { action, count: bag.count_if(|{ place, verdict, is_settled, .. }| is_settled and still_there.contains(place) and verdict.action == action) })
+	to_do = [Identify, Use, Sell, Disenchant, Salvage, Stash].map(|action| { action, count: bag.count_if(|{ place, verdict, is_settled, .. }| is_settled and still_there.contains(place) and verdict.action == action) })
 	seen_now = if (!(seen.is_gear_shown)) Nothing else if (seen.pointed_at == Err(NoTooltip)) Everything({ free_squares: seen.free_squares }) else Part
 	Cards.status({ steps, to_do, not_for_build: not_for_build.len(), seen_now, level: memory.level, orbs: memory.orbs, play: planned_now(known), look })
 		|> with_news(known)
@@ -325,7 +325,7 @@ to_use_in_steps = |steps, known, { needs_both }| {
 		|step|
 			match step {
 				UseOrb({ orb, item, item_place, .. }) => {
-					target = if (item_place == Worn) frames_of(item, known) else in_sight(known).keep_if(|entry| entry.item == item and entry.verdict.action == "Upgrade").map(|{ area, .. }| area)
+					target = if (item_place == Worn) frames_of(item, known) else in_sight(known).keep_if(|entry| entry.item == item and entry.verdict.action == Upgrade).map(|{ area, .. }| area)
 					with_target(orb, target)
 				}
 				UseRune({ rune, item, .. }) => with_target(rune.name, frames_of(item, known))
@@ -411,8 +411,17 @@ found_in_tab = |stash, { orbs, in_stash, .. }|
 worn_card : Memory, Item, { profile : Verdict.Profile, newly_worn : Bool } -> Overlay.Card
 worn_card = |memory, item, { profile, newly_worn }| Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Advice.on_worn(item, memory, profile) })
 
-verdict_card : Item, Verdict, { look : Look.Choices, purpose : Str, can_see_worn : Bool } -> Overlay.Card
-verdict_card = |item, verdict, { look, purpose, can_see_worn }| Cards.verdict(item, verdict, { look, is_for_window: verdict.action == purpose, can_see_worn })
+verdict_card : Item, Verdict, { look : Look.Choices, window : Try(Verdict.Action, [NoWindow]), can_see_worn : Bool } -> Overlay.Card
+verdict_card = |item, verdict, { look, window, can_see_worn }| Cards.verdict(item, verdict, { look, is_for_window: window == Ok(verdict.action), can_see_worn })
+
+## What to do with an item that belongs in the open window.
+window_action : Str -> Try(Verdict.Action, [NoWindow])
+window_action = |purpose|
+	match purpose {
+		"Disenchant" => Ok(Disenchant)
+		"Sell" => Ok(Sell)
+		_ => Err(NoWindow)
+	}
 
 sale_card : Memory, Item, { price : [NotForSale, Unclear, Gold(U64)], gold : Str, profile : Verdict.Profile, look : Look.Choices, can_see_worn : Bool } -> Overlay.Card
 sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
@@ -424,7 +433,7 @@ sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 	Cards.verdict(item, advice, { look, is_for_window: False, can_see_worn })
 }
 
-forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Str, reason : Str } -> Overlay.Card
+forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Str } -> Overlay.Card
 forgemark_card = |material, { target, action, reason }|
 	match target {
 		Ok(item) => Cards.crafting({ orb: material.name, item: item.name, advice: { action, reason } })
@@ -448,7 +457,7 @@ picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { 
 ## The game already says when an orb can't be used at all.
 crafting_card : Memory, Item, { name : Str, refusal : Str }, Verdict.Profile -> Overlay.Card
 crafting_card = |memory, item, orb, profile| {
-	advice = if (orb.refusal.is_empty()) Advice.on_orb(orb.name, item, memory, profile) else { action: "Can't use it", reason: orb.refusal }
+	advice = if (orb.refusal.is_empty()) Advice.on_orb(orb.name, item, memory, profile) else { action: CantUseIt, reason: orb.refusal }
 	Cards.crafting({ orb: orb.name, item: item.name, advice })
 }
 
