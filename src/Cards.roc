@@ -586,8 +586,6 @@ short_orb = |orb|
 		Exalted => "Exalted"
 	}
 
-expect Verdict.every_orb.map(an_orb) == ["a Transmutation", "an Augmentation", "a Regal", "an Exalted"]
-
 describe_setting : Settings.Problem -> Str
 describe_setting = |problem|
 	match problem {
@@ -625,8 +623,6 @@ key_line = |text, color| { text, color, size: 14, bold: True }
 short : Dec -> Str
 short = |number| ((number * 10).round() / 10).to_str().drop_suffix(".0")
 
-expect [103.333333333333333333, 14.55, 87.5, 12, 0].map(short) == ["103.3", "14.6", "87.5", "12", "0"]
-
 plain : U32
 plain = 0xf6e9df
 
@@ -639,14 +635,6 @@ stat_color = 0xe39a63
 ## The item filter's blue for orbs to spend.
 tip_color : U32
 tip_color = 0x78b4ff
-
-## The item filter's amber for gear to disenchant.
-disenchant_color : U32
-disenchant_color = 0xffb400
-
-## The item filter's red for orbs to save.
-save_color : U32
-save_color = 0xff3344
 
 sell_color : U32
 sell_color = 0x808080
@@ -737,10 +725,6 @@ action_word = |action|
 		CantTellYet => "Can't tell yet"
 	}
 
-# Each action is said in its own words, which the player reads first.
-expect [Wear, Keep, Identify, Use, Upgrade, Sell, Disenchant, Salvage, Stash, QuestItem, Buy, BuyToUpgrade, DontBuy, DontBuyYet, YourCall].map(action_word) == ["Wear", "Keep", "Identify", "Use", "Upgrade", "Sell", "Disenchant", "Salvage", "Stash", "Quest item", "Buy", "Buy to upgrade", "Don't buy", "Don't buy yet", "Your call"]
-expect [UseIt, SaveIt, CantUseIt, PickThis, DontPickOne, NotForThisBuild, WorseThanYours, WorthATry, TryAnotherFirst, LookAgain, CantTellYet].map(action_word) == ["Use it", "Save it", "Can't use it", "Pick this", "Don't pick one", "This build doesn't use it", "It's worse than yours", "Worth a try", "Try another first", "Look again", "Can't tell yet"]
-
 ## Why to do what a verdict says.
 reason_words : Verdict.Reason -> Str
 reason_words = |reason|
@@ -776,18 +760,101 @@ reason_words = |reason|
 		ArtificerFor({ count, gear, is_worn }) => "You have ${count.to_str()}. Use one on ${if (is_worn) Worn.your(gear) else gear.name}, for a rune."
 	}
 
-# Where to use an uncut gem or an Artificer's Orb reads as its card says it.
-expect [CutSkill("BoneCage"), LevelSkill({ skill: "BoneCage", to: 3 }), SeeSkills, NoneBelow(3)].map(reason_words) == [
-	"Cut Bone Cage from it.",
-	"Level Bone Cage to 3.",
-	"Look once with the skills window open, so I can say which skill to level.",
-	"None of your build's skills is below level 3. Save it for later.",
-]
-expect {
-	wand = Item.parse("Item Class: Wands\nRarity: Rare\nDoom Song\nBone Wand")
-	for_wand = |is_worn| wand.map_ok(|gear| reason_words(ArtificerFor({ count: 2, gear, is_worn })))
-	[True, False].map(for_wand) == [Ok("You have 2. Use one on your wand, for a rune."), Ok("You have 2. Use one on Doom Song, for a rune.")]
+## Names in a list, such as "level 8, 9 Strength and 12 Dexterity".
+joined : List(Str) -> Str
+joined = |names|
+	match names {
+		[.. as others, last] if !others.is_empty() => "${others |> Str.join_with(", ")} and ${last}"
+		_ => names |> Str.join_with(", ")
+	}
+
+## Why to use an orb in the crafting menu or not.
+craft_words : Upgrade.Reason -> Str
+craft_words = |reason|
+	match reason {
+		NotForBuild => "This build doesn't use the item."
+		UnknownOrb => "I don't know this one yet."
+		Adds({ orb, good_stats }) => adds_words(orb, good_stats)
+		WouldBeat(beaten) => would_beat_words(beaten)
+		LastOne => "It's your last one."
+		TooFewGoodStats => "The item has too few good stats."
+		RoomForAugmentation => "The item still has room for an Augmentation."
+		BetterInBag => "There's a better one in your bag."
+		NeedsItMore(other) => "${needs(other)} it more."
+		NeedsTwoGoodStats => "Use it on an item with two good stats."
+		AddsSocket => "It adds a socket for a rune."
+		AsItIs(as_it_is) => reason_words(as_it_is)
+		Refused(refusal) => refusal
+	}
+
+## Why to buy a random item or not.
+gamble_words : Gamble.Reason -> Str
+gamble_words = |reason|
+	match reason {
+		NotUsed => "This build doesn't use it."
+		NeedsSkill(skill) => "This build wants one with ${skill}, and a random one can come with another skill."
+		HasBetter => "There's a better one in your bag."
+		WearsUnique => "I can't compare it with the unique item you're wearing there."
+		Unsure => "Point at what you're wearing there first, so I can compare."
+		Good(count) => "What you're wearing there already has ${count.to_str()} good stats."
+		UnreadDefences => "I couldn't read if it has energy shield."
+		NotOnlyEnergyShield => "Look for the one with only Energy Shield. The others need Strength or Dexterity."
+		TooMuchGold({ needed }) => "It could help, but it's too much gold to risk. Wait until you have ${needed.to_str()}."
+		TryFirst({ class, most_gold }) => "Look at ${a_random(class)} first. If that costs more than ${most_gold.to_str()} gold, this one is worth a try."
+		Weak(weak) => weakness_words(weak)
+		UnreadPrice => "I couldn't read the price or your gold."
+		UnknownKind => "I don't know this kind of item yet."
+	}
+
+## Why a kind of random item is worth a try, and which one to get when there are several.
+worth_a_try : Gamble.Weak -> Str
+worth_a_try = |weak| if (weak.needs_only_energy_shield) "${weakness_words(weak)} Get the one with only Energy Shield." else weakness_words(weak)
+
+## Such as "a random belt" or "random boots".
+a_random : Str -> Str
+a_random = |class| {
+	called = Kind.called(class)
+	"${if (class.caseless_ascii_equals(called)) "" else "a "}random ${called}"
 }
+
+## Why to use a forgemark material on an item, or what to keep it for.
+forgemark_words : Forgemark.Reason -> Str
+forgemark_words = |reason|
+	match reason {
+		Mark({ effect: Upgrades, modifier }) => "Mark its ${modifier}. Reforging raises that a tier. ${reforged_once}"
+		Mark({ effect: Swaps, modifier }) => "Mark its ${modifier}, which this build has no use for. Reforging swaps it for a random one. ${reforged_once}"
+		PastLimit({ effect, limit }) => "${forgemark_purpose(effect)} It only works up to item level ${limit.to_str()}, and what you find by now is likely higher."
+		KeepFor({ effect, goes_on, limit }) => {
+			wanted = match effect {
+				Upgrades => "a stat this build wants"
+				Swaps => "two good stats and one to lose"
+			}
+			up_to = limit.map_ok(|level| ", up to item level ${level.to_str()}") ?? ""
+			"${forgemark_purpose(effect)} Keep it for a yellow ${goes_on} with ${wanted}${up_to}."
+		}
+	}
+
+## Why to pick a modifier to mark, or none.
+pick_words : Forgemark.PickReason -> Str
+pick_words = |reason|
+	match reason {
+		Pick({ modifier, why: MostWorth }) => "${modifier}. It's worth the most to this build."
+		Pick({ modifier, why: Useless({ may_take_another: False }) }) => "${modifier}. This build has no use for it."
+		Pick({ modifier, why: Useless({ may_take_another: True }) }) => "${modifier}. This build has no use for it. If it shares its tier with the line above or below, they go together."
+		PickAnyway({ modifier, scores }) => "${scores_words(scores)}An item can only be reforged once. If you still want to, pick ${modifier}."
+		UseElsewhere(scores) => "${scores_words(scores)}Go back and use this on another item."
+		NoUseForAny => "This build has no use for any of these. Go back and use this on another item."
+		WantsAll => "This build wants all of these. Go back and use this on another item."
+		UnknownEffect({ most_wanted }) => "I don't know what happens to the one you pick.${most_wanted.map_ok(|modifier| " This build wants ${modifier} most.") ?? ""}"
+	}
+
+## The item filter's amber for gear to disenchant.
+disenchant_color : U32
+disenchant_color = 0xffb400
+
+## The item filter's red for orbs to save.
+save_color : U32
+save_color = 0xff3344
 
 waste_words : Verdict.Waste -> Str
 waste_words = |waste|
@@ -837,13 +904,81 @@ use_of = |name|
 		_ => ""
 	}
 
-## Names in a list, such as "level 8, 9 Strength and 12 Dexterity".
-joined : List(Str) -> Str
-joined = |names|
-	match names {
-		[.. as others, last] if !others.is_empty() => "${others |> Str.join_with(", ")} and ${last}"
-		_ => names |> Str.join_with(", ")
+adds_words : Verdict.Orb, U64 -> Str
+adds_words = |orb, good_stats|
+	match orb {
+		Transmutation => "It adds a first stat."
+		Augmentation => "It adds a second stat."
+		Regal if good_stats == 2 => "Both stats are good, and it adds a third."
+		Regal | Exalted => "It has ${good_stats.to_str()} good ${if (good_stats == 1) "stat" else "stats"}, and this adds another."
 	}
+
+would_beat_words : { missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) } -> Str
+would_beat_words = |{ missing_stats, level_to_check }| {
+	stats = if (missing_stats == 1) "One more good stat" else "Two more good stats"
+	match level_to_check {
+		Ok(level) => "${stats} would beat yours if you're level ${level.to_str()}."
+		Err(LevelIsFine) => "${stats} would beat yours."
+	}
+}
+
+## Calls an item that's worn by its slot, when it has only one.
+needs : { name : Str, class : Str, is_worn : Bool } -> Str
+needs = |{ name, class, is_worn }| {
+	called = Kind.called(class)
+	if !is_worn or Kind.slots_for(class).len() != 1 {
+		"${name} needs"
+	} else {
+		"Your ${called} ${if (class.caseless_ascii_equals(called)) "need" else "needs"}"
+	}
+}
+
+weakness_words : Gamble.Weak -> Str
+weakness_words = |{ good_stats, .. }|
+	match good_stats {
+		Err(EmptySlot) => "You have an empty slot for it."
+		Ok(0) => "What you're wearing there has no good stats."
+		Ok(_) => "What you're wearing there has just one good stat."
+	}
+
+reforged_once : Str
+reforged_once = "An item can only be reforged once, so look again before you pick."
+
+forgemark_purpose : Forgemark.Effect -> Str
+forgemark_purpose = |effect|
+	match effect {
+		Upgrades => "It raises one modifier a tier when you reforge the item."
+		Swaps => "It swaps one modifier for a random one when you reforge the item."
+	}
+
+## The scores, when they're shown.
+scores_words : Forgemark.Scores -> Str
+scores_words = |scores|
+	match scores {
+		Ok({ score, worn_score }) => "Score ${score.to_str().drop_suffix(".0")}, yours ${worn_score.to_str().drop_suffix(".0")}. "
+		Err(NotShown) => ""
+	}
+
+expect Verdict.every_orb.map(an_orb) == ["a Transmutation", "an Augmentation", "a Regal", "an Exalted"]
+
+expect [103.333333333333333333, 14.55, 87.5, 12, 0].map(short) == ["103.3", "14.6", "87.5", "12", "0"]
+
+# Each action is said in its own words, which the player reads first.
+expect [Wear, Keep, Identify, Use, Upgrade, Sell, Disenchant, Salvage, Stash, QuestItem, Buy, BuyToUpgrade, DontBuy, DontBuyYet, YourCall].map(action_word) == ["Wear", "Keep", "Identify", "Use", "Upgrade", "Sell", "Disenchant", "Salvage", "Stash", "Quest item", "Buy", "Buy to upgrade", "Don't buy", "Don't buy yet", "Your call"]
+expect [UseIt, SaveIt, CantUseIt, PickThis, DontPickOne, NotForThisBuild, WorseThanYours, WorthATry, TryAnotherFirst, LookAgain, CantTellYet].map(action_word) == ["Use it", "Save it", "Can't use it", "Pick this", "Don't pick one", "This build doesn't use it", "It's worse than yours", "Worth a try", "Try another first", "Look again", "Can't tell yet"]
+
+# Where to use an uncut gem or an Artificer's Orb reads as its card says it.
+expect [CutSkill("BoneCage"), LevelSkill({ skill: "BoneCage", to: 3 }), SeeSkills, NoneBelow(3)].map(reason_words) == [
+	"Cut Bone Cage from it.",
+	"Level Bone Cage to 3.",
+	"Look once with the skills window open, so I can say which skill to level.",
+	"None of your build's skills is below level 3. Save it for later.",
+]
+expect {
+	wand = Item.parse("Item Class: Wands\nRarity: Rare\nDoom Song\nBone Wand")
+	for_wand = |is_worn| wand.map_ok(|gear| reason_words(ArtificerFor({ count: 2, gear, is_worn })))
+	[True, False].map(for_wand) == [Ok("You have 2. Use one on your wand, for a rune."), Ok("You have 2. Use one on Doom Song, for a rune.")]
+}
 
 # Each reason a verdict gives reads as the card says it.
 expect {
@@ -900,54 +1035,6 @@ expect [UncutSupport, UncutSkill, Shard(3), Stack({ name: "Orb of Transmutation"
 	"Wand or Staff: 25% Increased Spell Damage. Armour: +10% to Fire Resistance. It can't be taken back out, so use it on gear you'll keep.",
 ]
 
-## Why to use an orb in the crafting menu or not.
-craft_words : Upgrade.Reason -> Str
-craft_words = |reason|
-	match reason {
-		NotForBuild => "This build doesn't use the item."
-		UnknownOrb => "I don't know this one yet."
-		Adds({ orb, good_stats }) => adds_words(orb, good_stats)
-		WouldBeat(beaten) => would_beat_words(beaten)
-		LastOne => "It's your last one."
-		TooFewGoodStats => "The item has too few good stats."
-		RoomForAugmentation => "The item still has room for an Augmentation."
-		BetterInBag => "There's a better one in your bag."
-		NeedsItMore(other) => "${needs(other)} it more."
-		NeedsTwoGoodStats => "Use it on an item with two good stats."
-		AddsSocket => "It adds a socket for a rune."
-		AsItIs(as_it_is) => reason_words(as_it_is)
-		Refused(refusal) => refusal
-	}
-
-adds_words : Verdict.Orb, U64 -> Str
-adds_words = |orb, good_stats|
-	match orb {
-		Transmutation => "It adds a first stat."
-		Augmentation => "It adds a second stat."
-		Regal if good_stats == 2 => "Both stats are good, and it adds a third."
-		Regal | Exalted => "It has ${good_stats.to_str()} good ${if (good_stats == 1) "stat" else "stats"}, and this adds another."
-	}
-
-would_beat_words : { missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) } -> Str
-would_beat_words = |{ missing_stats, level_to_check }| {
-	stats = if (missing_stats == 1) "One more good stat" else "Two more good stats"
-	match level_to_check {
-		Ok(level) => "${stats} would beat yours if you're level ${level.to_str()}."
-		Err(LevelIsFine) => "${stats} would beat yours."
-	}
-}
-
-## Calls an item that's worn by its slot, when it has only one.
-needs : { name : Str, class : Str, is_worn : Bool } -> Str
-needs = |{ name, class, is_worn }| {
-	called = Kind.called(class)
-	if !is_worn or Kind.slots_for(class).len() != 1 {
-		"${name} needs"
-	} else {
-		"Your ${called} ${if (class.caseless_ascii_equals(called)) "need" else "needs"}"
-	}
-}
-
 # Each reason the crafting menu gives reads as its card says it.
 expect {
 	beat = |missing_stats| WouldBeat({ missing_stats, level_to_check: Err(LevelIsFine) })
@@ -1001,44 +1088,6 @@ expect {
 # Buying to upgrade says when the level has to be checked.
 expect reason_words(WouldBeat({ missing_stats: 1, level_to_check: Ok(8) })) == "One more good stat would beat yours if you're level 8."
 
-## Why to buy a random item or not.
-gamble_words : Gamble.Reason -> Str
-gamble_words = |reason|
-	match reason {
-		NotUsed => "This build doesn't use it."
-		NeedsSkill(skill) => "This build wants one with ${skill}, and a random one can come with another skill."
-		HasBetter => "There's a better one in your bag."
-		WearsUnique => "I can't compare it with the unique item you're wearing there."
-		Unsure => "Point at what you're wearing there first, so I can compare."
-		Good(count) => "What you're wearing there already has ${count.to_str()} good stats."
-		UnreadDefences => "I couldn't read if it has energy shield."
-		NotOnlyEnergyShield => "Look for the one with only Energy Shield. The others need Strength or Dexterity."
-		TooMuchGold({ needed }) => "It could help, but it's too much gold to risk. Wait until you have ${needed.to_str()}."
-		TryFirst({ class, most_gold }) => "Look at ${a_random(class)} first. If that costs more than ${most_gold.to_str()} gold, this one is worth a try."
-		Weak(weak) => weakness_words(weak)
-		UnreadPrice => "I couldn't read the price or your gold."
-		UnknownKind => "I don't know this kind of item yet."
-	}
-
-## Why a kind of random item is worth a try, and which one to get when there are several.
-worth_a_try : Gamble.Weak -> Str
-worth_a_try = |weak| if (weak.needs_only_energy_shield) "${weakness_words(weak)} Get the one with only Energy Shield." else weakness_words(weak)
-
-weakness_words : Gamble.Weak -> Str
-weakness_words = |{ good_stats, .. }|
-	match good_stats {
-		Err(EmptySlot) => "You have an empty slot for it."
-		Ok(0) => "What you're wearing there has no good stats."
-		Ok(_) => "What you're wearing there has just one good stat."
-	}
-
-## Such as "a random belt" or "random boots".
-a_random : Str -> Str
-a_random = |class| {
-	called = Kind.called(class)
-	"${if (class.caseless_ascii_equals(called)) "" else "a "}random ${called}"
-}
-
 # Each reason to buy a random item or not reads as its card says it.
 expect {
 	weak = |good_stats| Weak({ class: "Boots", good_stats, needs_only_energy_shield: False })
@@ -1071,55 +1120,6 @@ expect {
 		"What you're wearing there has no good stats. Get the one with only Energy Shield.",
 	]
 }
-
-## Why to use a forgemark material on an item, or what to keep it for.
-forgemark_words : Forgemark.Reason -> Str
-forgemark_words = |reason|
-	match reason {
-		Mark({ effect: Upgrades, modifier }) => "Mark its ${modifier}. Reforging raises that a tier. ${reforged_once}"
-		Mark({ effect: Swaps, modifier }) => "Mark its ${modifier}, which this build has no use for. Reforging swaps it for a random one. ${reforged_once}"
-		PastLimit({ effect, limit }) => "${forgemark_purpose(effect)} It only works up to item level ${limit.to_str()}, and what you find by now is likely higher."
-		KeepFor({ effect, goes_on, limit }) => {
-			wanted = match effect {
-				Upgrades => "a stat this build wants"
-				Swaps => "two good stats and one to lose"
-			}
-			up_to = limit.map_ok(|level| ", up to item level ${level.to_str()}") ?? ""
-			"${forgemark_purpose(effect)} Keep it for a yellow ${goes_on} with ${wanted}${up_to}."
-		}
-	}
-
-reforged_once : Str
-reforged_once = "An item can only be reforged once, so look again before you pick."
-
-forgemark_purpose : Forgemark.Effect -> Str
-forgemark_purpose = |effect|
-	match effect {
-		Upgrades => "It raises one modifier a tier when you reforge the item."
-		Swaps => "It swaps one modifier for a random one when you reforge the item."
-	}
-
-## Why to pick a modifier to mark, or none.
-pick_words : Forgemark.PickReason -> Str
-pick_words = |reason|
-	match reason {
-		Pick({ modifier, why: MostWorth }) => "${modifier}. It's worth the most to this build."
-		Pick({ modifier, why: Useless({ may_take_another: False }) }) => "${modifier}. This build has no use for it."
-		Pick({ modifier, why: Useless({ may_take_another: True }) }) => "${modifier}. This build has no use for it. If it shares its tier with the line above or below, they go together."
-		PickAnyway({ modifier, scores }) => "${scores_words(scores)}An item can only be reforged once. If you still want to, pick ${modifier}."
-		UseElsewhere(scores) => "${scores_words(scores)}Go back and use this on another item."
-		NoUseForAny => "This build has no use for any of these. Go back and use this on another item."
-		WantsAll => "This build wants all of these. Go back and use this on another item."
-		UnknownEffect({ most_wanted }) => "I don't know what happens to the one you pick.${most_wanted.map_ok(|modifier| " This build wants ${modifier} most.") ?? ""}"
-	}
-
-## The scores, when they're shown.
-scores_words : Forgemark.Scores -> Str
-scores_words = |scores|
-	match scores {
-		Ok({ score, worn_score }) => "Score ${score.to_str().drop_suffix(".0")}, yours ${worn_score.to_str().drop_suffix(".0")}. "
-		Err(NotShown) => ""
-	}
 
 # Each reason to use a forgemark material reads as its card says it.
 expect {

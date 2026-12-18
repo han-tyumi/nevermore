@@ -162,10 +162,6 @@ Kind :: [].{
 	all_classes = kinds.map(|kind| kind.class)
 }
 
-expect Kind.all_slots.all(|slot| Kind.Slot.named(slot.name()) == Ok(slot))
-expect [LeftRing, OffHand, BodyArmour, ManaFlask].map(Kind.Slot.name) == ["left ring", "off hand", "body armour", "mana flask"]
-expect Kind.Slot.named("hat") == Err(UnknownSlot)
-
 Hands : [OneHand, BothHands]
 
 Use : [Martial(Hands), Caster(Hands), OffHand, Armour(Kind.Slot), Jewellery(List(Kind.Slot)), Flask(Kind.Slot), NotGear]
@@ -224,6 +220,10 @@ needs_both_hands = |class|
 		| Flask(_)
 		| NotGear => False
 	}
+
+expect Kind.all_slots.all(|slot| Kind.Slot.named(slot.name()) == Ok(slot))
+expect [LeftRing, OffHand, BodyArmour, ManaFlask].map(Kind.Slot.name) == ["left ring", "off hand", "body armour", "mana flask"]
+expect Kind.Slot.named("hat") == Err(UnknownSlot)
 
 ## The classes that a rune's effect is for, going by the words of version 1.0 of the game.
 classes_named : Str -> List(Str)
