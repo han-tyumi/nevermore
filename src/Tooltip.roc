@@ -44,21 +44,6 @@ Tooltip := [].{
 		}
 	}
 
-	## The item on the screen for picking one of its modifiers, what happens to the one that's picked,
-	## and the ones the game lets you pick. It dims the rest.
-	picking : List(Line) -> Try({ effect : [Upgrades, Swaps, Unknown], item : Try(Str, Problem), choices : List(Str) }, [NotPicking])
-	picking = |lines| {
-		title = lines.find_first(is_picking_title) ? |_| NotPicking
-		after = title.text.with_ascii_lowercased()
-		tooltips = find_tooltips(rows_in(lines))
-		details = tooltips.first().map_ok(|tooltip| tooltip.details).ok_or([])
-		Ok({
-			effect: if (after.contains("upgrade")) Upgrades else if (after.contains("replace")) Swaps else Unknown,
-			item: first_item_text(tooltips, []),
-			choices: details.keep_if(|row| is_modifier(row) and Color.channels(row.color).blue > 160).map(|row| tidy(row.text)),
-		})
-	}
-
 	## What the item being pointed at costs. Its price is above the button that buys it.
 	price : List(Line) -> [NotForSale, Unclear, Gold(U64)]
 	price = |lines| {
@@ -145,40 +130,91 @@ Tooltip := [].{
 		Ok({ name: tidy(name_row.text), level, reserves_spirit: below.any(|row| row.text.starts_with("RESERVATION:")) })
 	}
 
-	## The orb picked in the crafting menu, and the game's reason if it can't be used. Its tooltip is under
-	## the item's, or to the left of it when another window is open.
-	picked_orb : List(Line) -> Try({ name : Str, refusal : Str }, [NotCrafting])
-	picked_orb = |lines| {
-		rows = join_rows(lines)
-		target = rows.find_first(|row| row.text.starts_with("CRAFTING TARGET")) ? |_| NotCrafting
-		name_row = rows.find_first(|row| row.top > target.bottom and row.top < target.bottom + 150 and is_currency_name(row.color)) ? |_| NotCrafting
-		below = rows.keep_if(|row| row.top > name_row.bottom and row.top < name_row.bottom + 350 and row.left < name_row.right and row.right > name_row.left)
-		refusal = below.find_first(|row| rarity_of(row.color) == "Unique").map_ok(|row| row.text).ok_or("")
-		Ok({ name: tidy(name_row.text), refusal })
+	## The item of the first tooltip found, and the rows of its modifiers.
+	first_item : List(Line) -> { text : Try(Str, Problem), modifiers : List(Line) }
+	first_item = |lines| {
+		tooltips = find_tooltips(rows_in(lines))
+		{
+			text: first_item_text(tooltips, []),
+			modifiers: tooltips.first().map_ok(|tooltip| tooltip.details.keep_if(is_modifier)).ok_or([]),
+		}
 	}
-}
 
-## Whether something is named in the colour the game has for orbs and other currency.
-is_currency_name : U32 -> Bool
-is_currency_name = |color| {
-	{ red, green, blue } = Color.channels(color)
-	[(red, 172), (green, 160), (blue, 130)].all(|(part, expected)| apart(part, expected) < 10)
+	## Whether a line is the title of the screen for picking a modifier.
+	is_picking_title : Line -> Bool
+	is_picking_title = |line| line.text.with_ascii_lowercased().contains("modifier you wish to")
+
+	## Text with gaps in it, such as "Recovers 90 Life", can be found as several lines.
+	join_rows : List(Line) -> List(Line)
+	join_rows = |lines| {
+		var $rows = []
+		for line in lines.sort_by(|unsorted| unsorted.left) {
+			continues_row = |row| apart(row.top, line.top) < 16 and line.left < row.right + 60
+			match $rows.find_first(continues_row) {
+				Ok(row) => {
+					joined = {
+						..row,
+						text: "${row.text} ${line.text}",
+						right: U32.max(row.right, line.right),
+						bottom: U32.max(row.bottom, line.bottom),
+					}
+					$rows = $rows.map(|other| if (other == row) joined else other)
+				}
+				Err(_) => {
+					$rows = $rows.append(line)
+				}
+			}
+		}
+		$rows.sort_by(|row| row.top)
+	}
+
+	## The rarity of an item whose name is in this colour.
+	rarity_of : U32 -> Str
+	rarity_of = |color| {
+		{ red, green, blue } = Color.channels(color)
+		if blue > red + 40 and green > red + 60 {
+			"Gem"
+		} else if blue > red + 40 {
+			"Magic"
+		} else if red > green + 40 and green > 60 {
+			"Unique"
+		} else if red > blue + 60 {
+			"Rare"
+		} else {
+			"Normal"
+		}
+	}
+
+	## Turns "+I TO LEVEL OF ALL SPELL SKILLS" into "+1 to Level of All Spell Skills".
+	tidy : Str -> Str
+	tidy = |text|
+		text
+			.split_on(" ")
+			.map_with_index(
+				|word, index|
+					match word {
+						"I" => "1"
+						"+I" => "+1"
+						_ => {
+							lowercase = word.with_ascii_lowercased()
+							if (index > 0 and small_words.contains(lowercase)) lowercase else capitalized(lowercase)
+						}
+					},
+			)
+			|> Str.join_with(" ")
 }
 
 text_margin : U32
 text_margin = 120
 
-is_picking_title : Tooltip.Line -> Bool
-is_picking_title = |line| line.text.with_ascii_lowercased().contains("modifier you wish to")
-
 ## The rows of text, without what's beside the modifiers on the screen for picking one.
 rows_in : List(Tooltip.Line) -> List(Tooltip.Line)
 rows_in = |lines|
-	if lines.any(is_picking_title) {
-		rows = join_rows(lines.drop_if(|line| line.text == "PREFIX" or line.text == "SUFFIX"))
+	if lines.any(Tooltip.is_picking_title) {
+		rows = Tooltip.join_rows(lines.drop_if(|line| line.text == "PREFIX" or line.text == "SUFFIX"))
 		rows.map(|row| mend_number(row, rows)).keep_if(has_letters)
 	} else {
-		join_rows(lines)
+		Tooltip.join_rows(lines)
 	}
 
 ## Puts back a number such as "17(10-19)%" that was read by itself. What follows it here is always a
@@ -225,11 +261,11 @@ is_gear = |class| !(["Stackable Currency", "Uncut Gems", "Skill Gems", "Quest It
 
 ## A line about what an item does, and not one such as "QUALITY: +5%" or the skill it grants.
 is_modifier : Tooltip.Line -> Bool
-is_modifier = |row| !(row.text.contains(":")) and (rarity_of(row.color) == "Magic" or is_fractured(row))
+is_modifier = |row| !(row.text.contains(":")) and (Tooltip.rarity_of(row.color) == "Magic" or is_fractured(row))
 
 ## A reforged modifier is gold instead of blue.
 is_fractured : Tooltip.Line -> Bool
-is_fractured = |row| rarity_of(row.color) == "Rare" and Color.channels(row.color).green > 100
+is_fractured = |row| Tooltip.rarity_of(row.color) == "Rare" and Color.channels(row.color).green > 100
 
 find_tooltips = |rows| rows.map(|row| tooltip_at(row, rows)).concat(rows.map(|row| gem_at(row, rows))).keep_oks(|tooltip| tooltip)
 
@@ -240,9 +276,9 @@ first_item_text = |tooltips, sockets| {
 	} else {
 		Ok(
 			["Item Class: ${tooltip.class}", "Rarity: ${tooltip.rarity}"]
-				.concat(tooltip.titles.map(|row| tidy(row.text)))
+				.concat(tooltip.titles.map(|row| Tooltip.tidy(row.text)))
 				.append("--------")
-				.concat(tooltip.details.map(|row| "${tidy(row.text)}${tag_of(row, tooltip)}"))
+				.concat(tooltip.details.map(|row| "${Tooltip.tidy(row.text)}${tag_of(row, tooltip)}"))
 				.concat(sockets)
 				|> Str.join_with("\n"),
 		)
@@ -303,36 +339,12 @@ covered_by = |tooltip, rows| {
 	{ left: tooltip.center.minus_saturated(reach), top: top.minus_saturated(80), right: tooltip.center + reach, bottom: bottom + 130 }
 }
 
-## Text with gaps in it, such as "Recovers 90 Life", can be found as several lines.
-join_rows : List(Tooltip.Line) -> List(Tooltip.Line)
-join_rows = |lines| {
-	var $rows = []
-	for line in lines.sort_by(|unsorted| unsorted.left) {
-		continues_row = |row| apart(row.top, line.top) < 16 and line.left < row.right + 60
-		match $rows.find_first(continues_row) {
-			Ok(row) => {
-				joined = {
-					..row,
-					text: "${row.text} ${line.text}",
-					right: U32.max(row.right, line.right),
-					bottom: U32.max(row.bottom, line.bottom),
-				}
-				$rows = $rows.map(|other| if (other == row) joined else other)
-			}
-			Err(_) => {
-				$rows = $rows.append(line)
-			}
-		}
-	}
-	$rows.sort_by(|row| row.top)
-}
-
 ## Gems don't show a class, so they're known by their name or its colour.
 gem_at = |name_row, rows| {
 	has_level = rows.any(|row| row.text.starts_with("LEVEL:") and row.top > name_row.bottom and row.top < name_row.bottom + 300 and apart(row.left, name_row.left) < 250)
 	gem = if name_row.text.starts_with("UNCUT") and name_row.text.contains(" GEM") {
 		{ class: "Uncut Gems", rarity: "Currency" }
-	} else if rarity_of(name_row.color) == "Gem" and has_level {
+	} else if Tooltip.rarity_of(name_row.color) == "Gem" and has_level {
 		{ class: "Skill Gems", rarity: "Gem" }
 	} else {
 		return Err(NotFound)
@@ -360,11 +372,11 @@ tooltip_at = |class_row, rows| {
 	}
 	is_forgemark = class_row.text == "QUEST ITEM" and rows.any(|row| row.top > class_row.bottom and row.top < class_row.bottom + 300 and apart(center_of(row), center) <= off_center_limit and row.text.contains("FORGEMARK"))
 	class = if (is_forgemark) "Stackable Currency" else class_named(class_row, name_row.text)?
-	rarity = if (class == "Stackable Currency") "Currency" else rarity_of(name_row.color)
+	rarity = if (class == "Stackable Currency") "Currency" else Tooltip.rarity_of(name_row.color)
 
 	# Rare and unique items show their own name above the name of their base.
 	given_name = if rarity == "Rare" or rarity == "Unique" {
-		above.drop_last(1).keep_if(|row| row.bottom + 40 > name_row.top and rarity_of(row.color) == rarity)
+		above.drop_last(1).keep_if(|row| row.bottom + 40 > name_row.top and Tooltip.rarity_of(row.color) == rarity)
 	} else {
 		[]
 	}
@@ -373,7 +385,7 @@ tooltip_at = |class_row, rows| {
 	title_reach = reach_of(titles, center)
 	is_inside = |row| (row.left < center and row.right > center) or reach_of([row], center) <= title_reach
 
-	is_story = |row| rarity == "Unique" and rarity_of(row.color) == "Unique"
+	is_story = |row| rarity == "Unique" and Tooltip.rarity_of(row.color) == "Unique"
 
 	var $details = if (class == "Stackable Currency" and !(is_forgemark)) [class_row] else []
 	var $bottom = class_row.bottom
@@ -381,7 +393,7 @@ tooltip_at = |class_row, rows| {
 	var $next_row = []
 	below_class = rows.keep_if(|lower| lower.top > class_row.top + 16 and is_inside(lower))
 	inside = below_class.drop_if(|row| is_price_of_worn(row, below_class))
-	longest_gap = if (rows.any(is_picking_title)) 400 else 110
+	longest_gap = if (rows.any(Tooltip.is_picking_title)) 400 else 110
 	for row in inside {
 		$is_worn = $is_worn or row.text.starts_with("EQUIPPED")
 		is_after = row.text.starts_with("EQUIPPED") or row.text.starts_with("CRAFTING TARGET") or is_button_hint(row.text) or is_story(row) or is_worth(row, inside)
@@ -395,7 +407,7 @@ tooltip_at = |class_row, rows| {
 		}
 
 		# Besides what it does, currency explains how to use it. A quest item only has a story.
-		if !(["Stackable Currency", "Quest Items"].contains(class)) or rarity_of(row.color) == "Magic" or ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start)) {
+		if !(["Stackable Currency", "Quest Items"].contains(class)) or Tooltip.rarity_of(row.color) == "Magic" or ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start)) {
 			$details = $details.append(row)
 		}
 		$bottom = row.bottom
@@ -519,22 +531,6 @@ is_button_hint = |text| {
 	bytes.count_if(|byte| byte >= 'a' and byte <= 'z') > bytes.count_if(|byte| byte >= 'A' and byte <= 'Z')
 }
 
-rarity_of : U32 -> Str
-rarity_of = |color| {
-	{ red, green, blue } = Color.channels(color)
-	if blue > red + 40 and green > red + 60 {
-		"Gem"
-	} else if blue > red + 40 {
-		"Magic"
-	} else if red > green + 40 and green > 60 {
-		"Unique"
-	} else if red > blue + 60 {
-		"Rare"
-	} else {
-		"Normal"
-	}
-}
-
 ## Tooltips name the class of one item, and don't say what a flask is for. Their small capitals
 ## are sometimes read as lowercase letters.
 class_named : Tooltip.Line, Str -> Try(Str, [NotFound])
@@ -549,7 +545,7 @@ class_named = |row, name| {
 	} else {
 		# Some gear names its makers too, as in "Ezomyte Gloves". Item names end the same way, but
 		# only a plain one is grey, and that has no other name above it.
-		is_class = |shown| shown == class or (class.ends_with(" ${shown}") and !(is_button_hint(row.text)) and rarity_of(row.color) == "Normal")
+		is_class = |shown| shown == class or (class.ends_with(" ${shown}") and !(is_button_hint(row.text)) and Tooltip.rarity_of(row.color) == "Normal")
 		Kind.find_shown(is_class)
 	}
 }
@@ -594,24 +590,6 @@ count_shared = |one, other| {
 
 properties : List(Str)
 properties = ["ARMOUR", "ENERGY SHIELD", "EVASION RATING", "QUALITY", "REQUIRES", "SPIRIT", "STACK SIZE"]
-
-## Turns "+I TO LEVEL OF ALL SPELL SKILLS" into "+1 to Level of All Spell Skills".
-tidy : Str -> Str
-tidy = |text|
-	text
-		.split_on(" ")
-		.map_with_index(
-			|word, index|
-				match word {
-					"I" => "1"
-					"+I" => "+1"
-					_ => {
-						lowercase = word.with_ascii_lowercased()
-						if (index > 0 and small_words.contains(lowercase)) lowercase else capitalized(lowercase)
-					}
-				},
-		)
-		|> Str.join_with(" ")
 
 small_words : List(Str)
 small_words = ["a", "and", "as", "by", "for", "from", "in", "of", "on", "or", "over", "per", "the", "to", "with"]
@@ -823,25 +801,6 @@ expect Tooltip.gem(test_lines(planned_gem.replace_each("30 SPIRIT", "").replace_
 expect Tooltip.gem(test_lines(skill_gem)) == Err(NoGem)
 expect Tooltip.gem(test_lines(crafting)) == Err(NoGem)
 expect read_test(crafting) == Ok("Item Class: Wands\nRarity: Magic\nApprentice's Bone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n21% More Spell Damage")
-expect Tooltip.picked_orb(crafting.split_on("\n").keep_oks(test_line)) == Ok({ name: "Orb of Augmentation", refusal: "Item has no space for more Mods." })
-expect Tooltip.picked_orb(regal.split_on("\n").keep_oks(test_line)) == Err(NotCrafting)
-
-# With the stash open, only the menu's buttons are right under the item. One of them is red too.
-expect {
-	beside_stash =
-		\\4109|1965|4213|2004|164|164|164|BELT
-		\\3970|2306|4350|2341|223|198|129|CRAFTING TARGET
-		\\1575|2354|1709|2400|228|206|151|5 / 500
-		\\2071|2402|2776|2449|172|160|130|ORB OF TRANSMUTATION
-		\\3468|2452|3726|2494|242|231|174|USABLE ON
-		\\4096|2459|4121|2482|208|184|120|RI
-		\\1784|2514|3062|2556|162|162|242|UPGRADES A NORMAL ITEM TO A MAGIC ITEM WITH 1
-		\\2313|2588|2542|2622|163|163|243|MODIFIER
-		\\4062|2640|4262|2681|231|80|30|B Cancel
-		\\2064|2666|2786|2726|212|92|92|Target is not Normal Rarity.
-	Tooltip.picked_orb(test_lines(beside_stash)) == Ok({ name: "Orb of Transmutation", refusal: "Target is not Normal Rarity." })
-}
-
 expect {
 	worn_beside_seller =
 		\\3614|344|4980|392|120|149|243|DENSE MEDIUM MANA FLASK OF THE CONSTANT
@@ -984,13 +943,6 @@ picking_screen =
 
 # What's missing is the number before a row, and the skill that's dimmed because it can't be picked.
 expect Tooltip.unclear_areas(test_lines(picking_screen)) == [{ left: 2440, top: 1936, right: 2740, bottom: 2010 }, { left: 2417, top: 1733, right: 3867, bottom: 1872 }]
-expect Tooltip.picking(test_lines(picking_screen)).map_ok(|{ item, .. }| item) == Ok(Err(ShowsRanges))
-expect Tooltip.picking(test_lines("${picking_screen}\n2588|1948|2735|1996|163|163|242|17(10-\n2770|1778|3612|1824|62|62|104|GRANTS SKILL: LEVEL 3 BONE BLAST")) == Ok({
-	effect: Upgrades,
-	item: Ok("Item Class: Wands\nRarity: Rare\nPain Cry\nBone Wand\n--------\nRequires: Level 6\nGrants Skill: Level 3 Bone Blast\n+1 to Level of All Physical Spell Skills\n17% Increased Mana Regeneration Rate\n8(8-12)% Increased Mana Regeneration Rate"),
-	choices: ["+1 to Level of All Physical Spell Skills", "17% Increased Mana Regeneration Rate", "8(8-12)% Increased Mana Regeneration Rate"],
-})
-expect Tooltip.picking(test_lines(crafting)) == Err(NotPicking)
 
 ## A seller's random item, with its price above the button.
 random_tooltip : Str -> List(Tooltip.Line)

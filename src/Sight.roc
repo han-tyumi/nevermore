@@ -23,7 +23,7 @@ Sight := [].{
 
 	## What that shows.
 	Seen : {
-		## The item on the screen for picking one of its modifiers, as `Tooltip` finds it.
+		## The item on the screen for picking one of its modifiers, as `Crafting` finds it.
 		picking : Try({ effect : [Upgrades, Swaps, Unknown], item : Try(Item, Tooltip.Problem), choices : List(Str) }, [NotPicking]),
 		pointed_at : Try(Item, Tooltip.Problem),
 
@@ -90,14 +90,14 @@ Sight := [].{
 		# Comparing an item for sale can leave just the worn one to read.
 		price = if (pointed_at.is_ok() and pointed_at == worn) NotForSale else Tooltip.price(lines)
 		{
-			picking: Tooltip.picking(lines).map_ok(|{ effect, item, choices }| { effect, item: item_in(item), choices }),
+			picking: Crafting.picking(lines).map_ok(|{ effect, item, choices }| { effect, item: item_in(item), choices }),
 			pointed_at,
 			worn,
 			owned: if (price == NotForSale) pointed_at else Err(NoTooltip),
 			price,
 			gold: Gear.gold(lines, panel_side),
 			random_item: Tooltip.random_item(lines),
-			orb_in_use: Tooltip.picked_orb(lines),
+			orb_in_use: Crafting.picked_orb(lines),
 			crafting_on,
 			planned_gem: if (Window.is_build_plan(lines)) Tooltip.gem(lines) else Err(NoGem),
 			purpose,

@@ -51,7 +51,8 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   - `Bag` remembers which items in your bag you've checked.
   - `Likeness` remembers what each kind of item looks like in the bag.
   - `Window` tells which of the game's windows is open.
-  - `Crafting` finds the item that the crafting menu is working on.
+  - `Crafting` reads the crafting menu: the item it's working on, the orb that's picked, and the
+    modifiers that can be picked.
   - `Panel` says where the gear and bag are on each shape of screen.
   - `Stash` finds orbs and runes in the stash, and `Digits` reads how many there are.
   - `Color` splits a colour on screen into red, green and blue, and tells how bright it is.
