@@ -808,16 +808,16 @@ missing_words = |missing|
 	}
 
 attribute_words : Item.AttributeNeeded -> Str
-attribute_words = |{ name, amount, .. }| "${amount.to_str()} ${name}"
+attribute_words = |{ name, amount, .. }| "${amount.to_str()} ${Item.attribute_name(name)}"
 
 ## What would be enough when that's a passive or two, worded after the game's "+5 to any Attribute".
 ## Whether it's worth it is up to the player, since the build may want another attribute there.
-passive_words : List({ name : Str, passives : U64 }) -> Str
+passive_words : List({ name : Item.Attribute, passives : U64 }) -> Str
 passive_words = |ways|
 	match ways {
-		[{ name, passives: 1 }] => " Picking ${name} on one more Attribute passive is enough."
-		[{ name, .. }] => " Picking ${name} on two more Attribute passives is enough."
-		[first, second] => " Picking ${first.name} on one more Attribute passive and ${second.name} on another is enough."
+		[{ name, passives: 1 }] => " Picking ${Item.attribute_name(name)} on one more Attribute passive is enough."
+		[{ name, .. }] => " Picking ${Item.attribute_name(name)} on two more Attribute passives is enough."
+		[first, second] => " Picking ${Item.attribute_name(first.name)} on one more Attribute passive and ${Item.attribute_name(second.name)} on another is enough."
 		_ => ""
 	}
 
@@ -849,17 +849,17 @@ joined = |names|
 expect {
 	unmet = |amount, name| Attribute({ name, amount, is_unmet: True })
 	lost = |amount, name| { name, amount, is_unmet: False }
-	strength = { name: "Strength", passives: 1 }
+	strength = { name: Strength, passives: 1 }
 	[
 		Better,
-		Needs({ missing: [unmet(9, "Strength")], near: [strength] }),
-		Needs({ missing: [unmet(9, "Strength"), unmet(8, "Dexterity")], near: [strength, { name: "Dexterity", passives: 1 }] }),
-		Needs({ missing: [Level(20), unmet(9, "Strength")], near: [strength] }),
-		Needs({ missing: [unmet(16, "Strength")], near: [{ name: "Strength", passives: 2 }] }),
-		Needs({ missing: [unmet(30, "Strength")], near: [] }),
-		BetterIfYouKeep([lost(20, "Intelligence"), lost(9, "Strength")]),
-		BetterButLoses({ attributes: [lost(5, "Dexterity"), lost(12, "Intelligence")], is_needed_by_gear: False }),
-		BetterButLoses({ attributes: [lost(12, "Intelligence")], is_needed_by_gear: True }),
+		Needs({ missing: [unmet(9, Strength)], near: [strength] }),
+		Needs({ missing: [unmet(9, Strength), unmet(8, Dexterity)], near: [strength, { name: Dexterity, passives: 1 }] }),
+		Needs({ missing: [Level(20), unmet(9, Strength)], near: [strength] }),
+		Needs({ missing: [unmet(16, Strength)], near: [{ name: Strength, passives: 2 }] }),
+		Needs({ missing: [unmet(30, Strength)], near: [] }),
+		BetterIfYouKeep([lost(20, Intelligence), lost(9, Strength)]),
+		BetterButLoses({ attributes: [lost(5, Dexterity), lost(12, Intelligence)], is_needed_by_gear: False }),
+		BetterButLoses({ attributes: [lost(12, Intelligence)], is_needed_by_gear: True }),
 		NeedsGold(340),
 		BetterAtLevel(8),
 		CantTellWorth,
@@ -880,7 +880,7 @@ expect {
 }
 
 # Something to get rid of says why, and to wait when it can't be salvaged yet.
-expect [Recycle(NoBetter), Recycle(Unreachable([{ name: "Strength", amount: 60, is_unmet: True }])), SalvageLater(WantsSkill("Skeletal Warrior")), Recycle(NotForBuild), Recycle(Outgrown), Recycle(SkillBeaten)].map(reason_words) == [
+expect [Recycle(NoBetter), Recycle(Unreachable([{ name: Strength, amount: 60, is_unmet: True }])), SalvageLater(WantsSkill("Skeletal Warrior")), Recycle(NotForBuild), Recycle(Outgrown), Recycle(SkillBeaten)].map(reason_words) == [
 	"It's no better than what you're wearing.",
 	"This build won't reach 60 Strength.",
 	"This build wants one with Skeletal Warrior. Salvage it once that's unlocked.",
@@ -971,7 +971,7 @@ expect {
 		NeedsTwoGoodStats,
 		NotForBuild,
 		UnknownOrb,
-		AsItIs(Needs({ missing: [Attribute({ name: "Strength", amount: 9, is_unmet: True })], near: [{ name: "Strength", passives: 1 }] })),
+		AsItIs(Needs({ missing: [Attribute({ name: Strength, amount: 9, is_unmet: True })], near: [{ name: Strength, passives: 1 }] })),
 		Refused("Item is full"),
 	].map(craft_words) == [
 		"One more good stat would beat yours.",

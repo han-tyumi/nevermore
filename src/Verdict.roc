@@ -84,7 +84,7 @@ Verdict := {
 		CouldSuit,
 		Recycle(Waste),
 		SalvageLater(Waste),
-		Needs({ missing : List(Missing), near : List({ name : Str, passives : U64 }) }),
+		Needs({ missing : List(Missing), near : List({ name : Item.Attribute, passives : U64 }) }),
 		Better,
 		WouldBeat({ missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) }),
 		BetterIfYouKeep(List(Item.AttributeNeeded)),
@@ -360,7 +360,7 @@ halves_of = |pattern|
 choose : { item : Item, item_score : Dec, worn_score : Dec, profile : Verdict.Profile, player : Verdict.Player } -> { action : Verdict.Action, reason : Verdict.Reason }
 choose = |{ item, item_score, worn_score, profile, player }| {
 	unmet = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet)
-	wanted = Reach.attribute_names.keep_if(|name| weight_of("+# to ${name}", profile) > 0 or weight_of("+# to all Attributes", profile) > 0)
+	wanted = Reach.attributes.keep_if(|name| weight_of("+# to ${Item.attribute_name(name)}", profile) > 0 or weight_of("+# to all Attributes", profile) > 0)
 	reach = Reach.judge(unmet, { gear: player.gear, level: player.level, wanted }, profile.plan)
 	if item.rarity == Unique {
 		unique_advice(item, profile)
@@ -403,7 +403,7 @@ better_reason : Item, Reach.Gear -> Verdict.Reason
 better_reason = |item, { kept, replaced }| {
 	given_by_replaced = |name| replaced.map(|other| other.given(name)).sum()
 	at_risk = item.attributes_needed.keep_if(|{ name, .. }| given_by_replaced(name) > 0)
-	lost = Reach.attribute_names.map(|name| { name, amount: given_by_replaced(name).minus_saturated(item.given(name)), is_unmet: False }).keep_if(|{ amount, .. }| amount >= needed_by_support_gem)
+	lost = Reach.attributes.map(|name| { name, amount: given_by_replaced(name).minus_saturated(item.given(name)), is_unmet: False }).keep_if(|{ amount, .. }| amount >= needed_by_support_gem)
 	is_needed_by_gear = kept.any(|other| other.attributes_needed.any(|{ name, .. }| lost.any(|attribute| attribute.name == name)))
 	if !at_risk.is_empty() {
 		BetterIfYouKeep(at_risk)
@@ -427,7 +427,7 @@ never_reached = |reach|
 	}
 
 ## The attributes that a passive or two more would give enough of, or nothing.
-near : [Near(List({ name : Str, passives : U64 })), ..] -> List({ name : Str, passives : U64 })
+near : [Near(List({ name : Item.Attribute, passives : U64 })), ..] -> List({ name : Item.Attribute, passives : U64 })
 near = |reach|
 	match reach {
 		Near(ways) => ways
@@ -601,14 +601,14 @@ wand_needing = |requirements, worn_score| {
 
 # Only what's missing is named, and only for an item that's worth keeping.
 expect {
-	strength = |amount| Attribute({ name: "Strength", amount, is_unmet: True })
-	one_passive = { name: "Strength", passives: 1 }
+	strength = |amount| Attribute({ name: Strength, amount, is_unmet: True })
+	one_passive = { name: Strength, passives: 1 }
 	[wand_needing("Level 8, 9 Str, 30 Int", 0), wand_needing("Level 8, 9 (unmet) Str, 30 Int", 0), wand_needing("9 (unmet) Strength, 8 (unmet) Dex", 0), wand_needing("Level 20, 9 (unmet) Str, 30 Int", 0), wand_needing("16 (unmet) Str", 0), wand_needing("30 (unmet) Str", 0), wand_needing("Level 8, 9 (unmet) Str", 20)] == [
 		(Wear, Better),
 		(Stash, Needs({ missing: [strength(9)], near: [one_passive] })),
-		(Stash, Needs({ missing: [strength(9), Attribute({ name: "Dexterity", amount: 8, is_unmet: True })], near: [one_passive, { name: "Dexterity", passives: 1 }] })),
+		(Stash, Needs({ missing: [strength(9), Attribute({ name: Dexterity, amount: 8, is_unmet: True })], near: [one_passive, { name: Dexterity, passives: 1 }] })),
 		(Stash, Needs({ missing: [Level(20), strength(9)], near: [one_passive] })),
-		(Stash, Needs({ missing: [strength(16)], near: [{ name: "Strength", passives: 2 }] })),
+		(Stash, Needs({ missing: [strength(16)], near: [{ name: Strength, passives: 2 }] })),
 		(Stash, Needs({ missing: [strength(30)], near: [] })),
 		(Disenchant, Recycle(NoBetter)),
 	]
@@ -618,10 +618,10 @@ expect {
 expect {
 	gloves = |requirements, stats| test_item("Item Class: Gloves\nRarity: Rare\nThing\n--------\nRequires: ${requirements}\n--------\n${stats}")
 	reason = |stats, kept| better_reason(gloves("Level 5", stats), { kept, replaced: [gloves("Level 5", "+12 to all Attributes")] })
-	intelligence = { name: "Intelligence", amount: 12, is_unmet: False }
+	intelligence = { name: Intelligence, amount: 12, is_unmet: False }
 	[reason("+9 to Strength\n+12 to Dexterity", []), reason("+9 to Strength\n+7 to Dexterity", []), reason("+12 to all Attributes", []), reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Int", "")]), reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Str", "")])] == [
 		BetterButLoses({ attributes: [intelligence], is_needed_by_gear: False }),
-		BetterButLoses({ attributes: [{ name: "Dexterity", amount: 5, is_unmet: False }, intelligence], is_needed_by_gear: False }),
+		BetterButLoses({ attributes: [{ name: Dexterity, amount: 5, is_unmet: False }, intelligence], is_needed_by_gear: False }),
 		Better,
 		BetterButLoses({ attributes: [intelligence], is_needed_by_gear: True }),
 		BetterButLoses({ attributes: [intelligence], is_needed_by_gear: False }),
@@ -636,7 +636,7 @@ expect {
 	wand = |last_line| Item.parse("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: 60 (unmet) Str\n--------\n${last_line}")
 	owned = |last_line, profile| wand(last_line).map_ok(|item| Verdict.decide(item, 0, profile, test_player)).map_ok(|{ action, reason, .. }| (action, reason))
 	for_sale = wand("20% increased Spell Damage").map_ok(|item| Verdict.buy(item, 0, planned, { player: test_player, missing_gold: 0 })).map_ok(|{ action, reason, .. }| (action, reason))
-	strength = { name: "Strength", amount: 60, is_unmet: True }
+	strength = { name: Strength, amount: 60, is_unmet: True }
 	gone = Recycle(Unreachable([strength]))
 	[owned("20% increased Spell Damage", planned), owned("Unidentified", planned), for_sale, owned("20% increased Spell Damage", wanting)] == [
 		Ok((Disenchant, gone)),
@@ -663,7 +663,7 @@ expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: 8 }) == { 
 expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: Verdict.unknown_level }) == { action: Buy, reason: BetterAtLevel(8) }
 expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 8 }) == { action: DontBuyYet, reason: NeedsGold(340) }
 expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 7 }) == { action: DontBuyYet, reason: Needs({ missing: [Level(8)], near: [] }) }
-expect buying(wand_for_sale.replace_first("Level 8", "Level 8, 9 (unmet) Str"), { worn_score: 0, missing_gold: 0, level: 8 }) == { action: DontBuyYet, reason: Needs({ missing: [Attribute({ name: "Strength", amount: 9, is_unmet: True })], near: [{ name: "Strength", passives: 1 }] }) }
+expect buying(wand_for_sale.replace_first("Level 8", "Level 8, 9 (unmet) Str"), { worn_score: 0, missing_gold: 0, level: 8 }) == { action: DontBuyYet, reason: Needs({ missing: [Attribute({ name: Strength, amount: 9, is_unmet: True })], near: [{ name: Strength, passives: 1 }] }) }
 
 # It never says to salvage something that isn't owned.
 expect buying(wand_for_sale, { worn_score: 20, missing_gold: 340, level: 8 }) == { action: DontBuy, reason: Recycle(NoBetter) }

@@ -442,15 +442,15 @@ expect {
 		about = { ..known, worn: [yellow("Gloves", "+5 to maximum Life\n${stats}"), yellow("Belts", "+9 to Intelligence")] }
 		[Upgrade.decide(gloves, about, test_profile).reason, Upgrade.buy(gloves, { price: Ok(1), gold: Ok(100) }, about, test_profile).reason]
 	}
-	intelligence = { name: "Intelligence", amount: 20, is_unmet: False }
-	strength = { name: "Strength", amount: 9, is_unmet: False }
+	intelligence = { name: Intelligence, amount: 20, is_unmet: False }
+	strength = { name: Strength, amount: 9, is_unmet: False }
 	[reasons("Level 5, 20 Int", "+9 to Intelligence"), reasons("20 Int, 9 Str", "+9 to all Attributes"), reasons("20 Int", "+9 to Strength"), reasons("Level 5", "+9 to Intelligence"), reasons("Level 5", "+4 to Intelligence"), reasons("20 (unmet) Int", "+9 to Intelligence")] == [
 		List.repeat(BetterIfYouKeep([intelligence]), 2),
 		List.repeat(BetterIfYouKeep([intelligence, strength]), 2),
 		List.repeat(BetterButLoses({ attributes: [strength], is_needed_by_gear: False }), 2),
-		List.repeat(BetterButLoses({ attributes: [{ name: "Intelligence", amount: 9, is_unmet: False }], is_needed_by_gear: False }), 2),
+		List.repeat(BetterButLoses({ attributes: [{ name: Intelligence, amount: 9, is_unmet: False }], is_needed_by_gear: False }), 2),
 		[Better, Better],
-		List.repeat(Needs({ missing: [Attribute({ ..intelligence, is_unmet: True })], near: [{ name: "Intelligence", passives: 1 }] }), 2),
+		List.repeat(Needs({ missing: [Attribute({ ..intelligence, is_unmet: True })], near: [{ name: Intelligence, passives: 1 }] }), 2),
 	]
 }
 
@@ -527,7 +527,7 @@ expect [life(5), "+5 to Accuracy"].map(|stats| crafting("Orb of Augmentation", b
 	{ action: UseIt, reason: WouldBeat({ missing_stats: 1, level_to_check: Err(LevelIsFine) }) },
 	{ action: SaveIt, reason: TooFewGoodStats },
 ]
-expect crafting("Orb of Augmentation", blue("Gloves", "Requires: 9 (unmet) Str\n+15 to maximum Life"), wearing("Gloves", life(14))) == { action: SaveIt, reason: AsItIs(Needs({ missing: [Attribute({ name: "Strength", amount: 9, is_unmet: True })], near: [{ name: "Strength", passives: 1 }] })) }
+expect crafting("Orb of Augmentation", blue("Gloves", "Requires: 9 (unmet) Str\n+15 to maximum Life"), wearing("Gloves", life(14))) == { action: SaveIt, reason: AsItIs(Needs({ missing: [Attribute({ name: Strength, amount: 9, is_unmet: True })], near: [{ name: Strength, passives: 1 }] })) }
 expect {
 	worn_gloves = blue("Gloves", "+5 to maximum Life\n+5 to Accuracy")
 	about = { ..known, worn: [worn_gloves] }

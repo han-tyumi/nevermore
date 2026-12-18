@@ -21,7 +21,7 @@ Reach :: [].{
 
 	## Near says how many more attribute passives are enough for each attribute. Never is for what can't
 	## be undone, so anything that isn't clear is Unsure.
-	judge : List(Item.AttributeNeeded), { gear : Gear, level : U64, wanted : List(Str) }, Plan -> [Near(List({ name : Str, passives : U64 })), Never(List(Item.AttributeNeeded)), Unsure]
+	judge : List(Item.AttributeNeeded), { gear : Gear, level : U64, wanted : List(Item.Attribute) }, Plan -> [Near(List({ name : Item.Attribute, passives : U64 })), Never(List(Item.AttributeNeeded)), Unsure]
 	judge = |unmet, { gear, level, wanted }, plan| {
 		out_of_reach = unmet.keep_if(|{ name, amount, .. }| !wanted.contains(name) and is_out_of_reach(amount, { name, owned: least_owned(name, gear, plan), level }, plan))
 		gaps = unmet.map(|{ name, amount, .. }| { name, gap: amount.minus_saturated(least_owned(name, gear, plan)) })
@@ -35,13 +35,13 @@ Reach :: [].{
 		}
 	}
 
-	## The three attributes, as the game names them.
-	attribute_names : List(Str)
-	attribute_names = ["Strength", "Dexterity", "Intelligence"]
+	## The three attributes.
+	attributes : List(Item.Attribute)
+	attributes = [Strength, Dexterity, Intelligence]
 
 	## Whether a passive adds to an attribute or lowers what gear needs of it.
 	is_attribute_passive : Str -> Bool
-	is_attribute_passive = |id| is_free_choice(id) or Reach.attribute_names.any(|name| leans_to(id, name))
+	is_attribute_passive = |id| is_free_choice(id) or Reach.attributes.any(|name| leans_to(id, name))
 }
 
 ## Each attribute passive is "+5 to any Attribute", and the player picks which.
@@ -59,7 +59,7 @@ from_quests = 24
 ## The limit is what the character surely has, with every planned passive that isn't near another
 ## attribute's put into this one, and a few more to be on the safe side. A plan that already leans to
 ## the attribute, has no attribute passives or ends before this level gives no limit.
-is_out_of_reach : U64, { name : Str, owned : U64, level : U64 }, Reach.Plan -> Bool
+is_out_of_reach : U64, { name : Item.Attribute, owned : U64, level : U64 }, Reach.Plan -> Bool
 is_out_of_reach = |amount, { name, owned, level }, { attribute_passives, length, .. }| {
 	free_choices = attribute_passives.count_if(is_free_choice)
 	is_telling = !attribute_passives.is_empty() and length >= level + from_quests and !attribute_passives.any(|id| leans_to(id, name))
@@ -68,7 +68,7 @@ is_out_of_reach = |amount, { name, owned, level }, { attribute_passives, length,
 
 ## What the class starts with and the gear that stays on adds, or what worn gear needs, since that
 ## could be put on. Part of that can have come from what's replaced.
-least_owned : Str, Reach.Gear, Reach.Plan -> U64
+least_owned : Item.Attribute, Reach.Gear, Reach.Plan -> U64
 least_owned = |name, { kept, replaced }, { ascendancy, .. }| {
 	given_by = |items| items.map(|item| item.given(name)).sum()
 	met = kept.concat(replaced).join_map(|item| item.attributes_needed).keep_if(|needed| needed.name == name and !needed.is_unmet).map(|needed| needed.amount)
@@ -77,26 +77,26 @@ least_owned = |name, { kept, replaced }, { ascendancy, .. }| {
 
 ## The classes start with 15 of their own attribute or 11 of each of two, and 7 of the others. An
 ## ascendancy is named after its class, such as "Witch2".
-start_with : Str, Str -> U64
+start_with : Item.Attribute, Str -> U64
 start_with = |name, ascendancy| {
 	own = class_attributes.find_first(|{ class, .. }| ascendancy.starts_with(class)).map_ok(|{ attributes, .. }| attributes) ?? []
 	if (!own.contains(name)) 7 else if (own.len() == 1) 15 else 11
 }
 
-class_attributes : List({ class : Str, attributes : List(Str) })
+class_attributes : List({ class : Str, attributes : List(Item.Attribute) })
 class_attributes = [
-	{ class: "Warrior", attributes: ["Strength"] },
-	{ class: "Marauder", attributes: ["Strength"] },
-	{ class: "Ranger", attributes: ["Dexterity"] },
-	{ class: "Huntress", attributes: ["Dexterity"] },
-	{ class: "Witch", attributes: ["Intelligence"] },
-	{ class: "Sorceress", attributes: ["Intelligence"] },
-	{ class: "Mercenary", attributes: ["Strength", "Dexterity"] },
-	{ class: "Duelist", attributes: ["Strength", "Dexterity"] },
-	{ class: "Druid", attributes: ["Strength", "Intelligence"] },
-	{ class: "Templar", attributes: ["Strength", "Intelligence"] },
-	{ class: "Monk", attributes: ["Dexterity", "Intelligence"] },
-	{ class: "Shadow", attributes: ["Dexterity", "Intelligence"] },
+	{ class: "Warrior", attributes: [Strength] },
+	{ class: "Marauder", attributes: [Strength] },
+	{ class: "Ranger", attributes: [Dexterity] },
+	{ class: "Huntress", attributes: [Dexterity] },
+	{ class: "Witch", attributes: [Intelligence] },
+	{ class: "Sorceress", attributes: [Intelligence] },
+	{ class: "Mercenary", attributes: [Strength, Dexterity] },
+	{ class: "Duelist", attributes: [Strength, Dexterity] },
+	{ class: "Druid", attributes: [Strength, Intelligence] },
+	{ class: "Templar", attributes: [Strength, Intelligence] },
+	{ class: "Monk", attributes: [Dexterity, Intelligence] },
+	{ class: "Shadow", attributes: [Dexterity, Intelligence] },
 ]
 
 ## An attribute passive that's between the parts of the tree for each attribute, such as "attributes33".
@@ -105,15 +105,15 @@ is_free_choice = |id| is_numbered(id, "attributes")
 
 ## Whether a plan with this passive can be after the attribute. The attribute passives in its part of
 ## the tree are named after it, such as "strength89".
-leans_to : Str, Str -> Bool
+leans_to : Str, Item.Attribute -> Bool
 leans_to = |id, name| {
 	others = match name {
-		"Strength" => strength_passives
-		"Dexterity" => dexterity_passives
-		_ => intelligence_passives
+		Strength => strength_passives
+		Dexterity => dexterity_passives
+		Intelligence => intelligence_passives
 	}
 	listed = |ids| ids.split_on("\n").any(|line| line.split_on(" ").contains(without_underscores(id)))
-	is_numbered(id, name.with_ascii_lowercased()) or is_numbered(id, "all_attributes") or listed(others) or listed(every_attribute_passives)
+	is_numbered(id, Item.attribute_name(name).with_ascii_lowercased()) or is_numbered(id, "all_attributes") or listed(others) or listed(every_attribute_passives)
 }
 
 is_numbered : Str, Str -> Bool
@@ -178,24 +178,29 @@ intelligence_passives =
 # The ids are from the published tree.
 expect ["attributes33", "intelligence35_", "intelligence41__", "strength78_", "fire_penetration23_", "AscendancyMonk1Small7", "all_attributes6"].all(Reach.is_attribute_passive)
 expect !["spells18", "cast_speed28__", "energy_shield9", "AscendancyWitch2Notable3", "intelligence", "attributes", ""].any(Reach.is_attribute_passive)
-expect ["intelligence35_", "witch_sorceress_notable1", "attributes33", "azmerianimals16"].all(|id| !leans_to(id, "Strength"))
+expect ["intelligence35_", "witch_sorceress_notable1", "attributes33", "azmerianimals16"].all(|id| !leans_to(id, Strength))
+
+# Each attribute has passives of its own in the tree.
+expect [Strength, Dexterity, Intelligence].map(|attribute| leans_to("accuracy48", attribute)) == [False, True, False]
+expect [Strength, Dexterity, Intelligence].map(|attribute| leans_to("cast_speed38", attribute)) == [False, False, True]
+expect [Strength, Dexterity, Intelligence].map(|attribute| leans_to("armour32", attribute)) == [True, False, False]
 
 ## A plan of 90 passives for a class that starts with 7 Strength, with two that can go either way.
 caster : Reach.Plan
 caster = { ascendancy: "Witch2", attribute_passives: ["intelligence15", "attributes33", "intelligence16", "attributes78"], length: 90 }
 
 strength : U64 -> Item.AttributeNeeded
-strength = |amount| { name: "Strength", amount, is_unmet: True }
+strength = |amount| { name: Strength, amount, is_unmet: True }
 
-at_level_50 : { gear : Reach.Gear, level : U64, wanted : List(Str) }
+at_level_50 : { gear : Reach.Gear, level : U64, wanted : List(Item.Attribute) }
 at_level_50 = { gear: Reach.nothing_worn, level: 50, wanted: [] }
 
 # One passive is enough up to 12 and two up to 17. The limit is 27: 7, two passives that can go either
 # way and two more.
 expect [12, 13, 17, 18, 27, 28].map(|amount| Reach.judge([strength(amount)], at_level_50, caster)) == [
-	Near([{ name: "Strength", passives: 1 }]),
-	Near([{ name: "Strength", passives: 2 }]),
-	Near([{ name: "Strength", passives: 2 }]),
+	Near([{ name: Strength, passives: 1 }]),
+	Near([{ name: Strength, passives: 2 }]),
+	Near([{ name: Strength, passives: 2 }]),
 	Unsure,
 	Unsure,
 	Never([strength(28)]),
@@ -203,9 +208,9 @@ expect [12, 13, 17, 18, 27, 28].map(|amount| Reach.judge([strength(amount)], at_
 
 # Two attributes share the few passives, and one that's out of reach is enough.
 expect {
-	dexterity = |amount| { ..strength(amount), name: "Dexterity" }
+	dexterity = |amount| { ..strength(amount), name: Dexterity }
 	judge = |first, second| Reach.judge([strength(first), dexterity(second)], at_level_50, caster)
-	[judge(9, 8), judge(9, 13), judge(9, 60)] == [Near([{ name: "Strength", passives: 1 }, { name: "Dexterity", passives: 1 }]), Unsure, Never([dexterity(60)])]
+	[judge(9, 8), judge(9, 13), judge(9, 60)] == [Near([{ name: Strength, passives: 1 }, { name: Dexterity, passives: 1 }]), Unsure, Never([dexterity(60)])]
 }
 
 # It's never out of reach when the plan leans to the attribute, says nothing about attributes or ends
@@ -215,17 +220,17 @@ expect {
 	plans = [with_passive("strength89"), with_passive("stun13"), with_passive("all_attributes3"), { ..caster, attribute_passives: [] }, Reach.no_plan, { ..caster, length: 73 }]
 	plans.all(|plan| Reach.judge([strength(200)], at_level_50, plan) == Unsure)
 }
-expect Reach.judge([strength(200)], { ..at_level_50, wanted: ["Strength"] }, caster) == Unsure
+expect Reach.judge([strength(200)], { ..at_level_50, wanted: [Strength] }, caster) == Unsure
 expect Reach.judge([strength(200)], at_level_50, { ..caster, length: 74 }) == Never([strength(200)])
 
 # It's the same for another class, which starts with more of its own attributes.
 expect {
 	fighter = { ascendancy: "Mercenary1", attribute_passives: ["strength89", "dexterity3"], length: 90 }
 	judge = |name, amount| Reach.judge([{ ..strength(amount), name }], at_level_50, fighter)
-	[judge("Intelligence", 60), judge("Dexterity", 60), judge("Dexterity", 16), judge("Intelligence", 16)] == [Never([{ ..strength(60), name: "Intelligence" }]), Unsure, Near([{ name: "Dexterity", passives: 1 }]), Near([{ name: "Intelligence", passives: 2 }])]
+	[judge(Intelligence, 60), judge(Dexterity, 60), judge(Dexterity, 16), judge(Intelligence, 16)] == [Never([{ ..strength(60), name: Intelligence }]), Unsure, Near([{ name: Dexterity, passives: 1 }]), Near([{ name: Intelligence, passives: 2 }])]
 }
 
-expect [("Strength", "Warrior2"), ("Strength", "Druid1"), ("Strength", "Witch2"), ("Strength", ""), ("Intelligence", "Witch2")].map(|(name, ascendancy)| start_with(name, ascendancy)) == [15, 11, 7, 7, 15]
+expect [(Strength, "Warrior2"), (Strength, "Druid1"), (Strength, "Witch2"), (Strength, ""), (Intelligence, "Witch2")].map(|(name, ascendancy)| start_with(name, ascendancy)) == [15, 11, 7, 7, 15]
 
 ## Something worn, with what it needs and gives.
 worn : Str, Str -> Try(List(Item), [NotAnItem])
@@ -240,8 +245,8 @@ expect {
 	[judge({ kept: giving, replaced: [] }), judge({ kept: [], replaced: giving }), judge({ kept: needing, replaced: [] }), judge({ kept: [], replaced: needing }), judge({ kept: [], replaced: needing.concat(giving) }), judge({ kept: worn("35 (unmet) Str", "")?, replaced: [] }), judge({ kept: worn("35 Dex", "")?, replaced: [] })] == [
 		Unsure,
 		Never([strength(45)]),
-		Near([{ name: "Strength", passives: 2 }]),
-		Near([{ name: "Strength", passives: 2 }]),
+		Near([{ name: Strength, passives: 2 }]),
+		Near([{ name: Strength, passives: 2 }]),
 		Never([strength(45)]),
 		Never([strength(45)]),
 		Never([strength(45)]),

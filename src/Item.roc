@@ -45,8 +45,20 @@ Item := {
 }.{
 	is_eq : _
 
+	## One of the three attributes.
+	Attribute : [Strength, Dexterity, Intelligence]
+
+	## An attribute as the game names it.
+	attribute_name : Item.Attribute -> Str
+	attribute_name = |attribute|
+		match attribute {
+			Strength => "Strength"
+			Dexterity => "Dexterity"
+			Intelligence => "Intelligence"
+		}
+
 	## What an item needs of an attribute. Unmet means the character doesn't have that much.
-	AttributeNeeded : { name : Str, amount : U64, is_unmet : Bool }
+	AttributeNeeded : { name : Item.Attribute, amount : U64, is_unmet : Bool }
 
 	## A line about what an item does, as its text with # for each number and the numbers' average,
 	## such as "Adds # to # Physical Damage" and 4.
@@ -154,13 +166,13 @@ Item := {
 		}
 
 	## How much wearing it adds to an attribute. A stat can be for two or all of them.
-	given : Item, Str -> U64
+	given : Item, Item.Attribute -> U64
 	given = |item, attribute|
 		item.stats
 			.keep_if(
 				|stat| {
 					named = stat.pattern.with_ascii_lowercased().drop_prefix("+").drop_prefix("# to ")
-					named == "all attributes" or named.split_on(" and ").contains(attribute.with_ascii_lowercased())
+					named == "all attributes" or named.split_on(" and ").contains(Item.attribute_name(attribute).with_ascii_lowercased())
 				},
 			)
 			.map(|stat| stat.value.to_u64_wrap())
@@ -326,7 +338,7 @@ required_attributes = |requirements|
 		.keep_oks(
 			|requirement| {
 				shown_name = (requirement.split_on(" ").last() ?? "").with_ascii_lowercased()
-				known = [("str", "Strength"), ("dex", "Dexterity"), ("int", "Intelligence")].find_first(|(start, _)| shown_name.starts_with(start))
+				known = [("str", Strength), ("dex", Dexterity), ("int", Intelligence)].find_first(|(start, _)| shown_name.starts_with(start))
 				known.map_ok(|(_, name)| { name, amount: first_number(requirement).to_u64_wrap(), is_unmet: requirement.contains("(unmet)") })
 			},
 		)
@@ -470,9 +482,9 @@ expect granted_skill("Spirit: 100") == Err(NoSkill)
 expect required_level("11 Int") == 0
 expect required_level("Level 60 (unmet), 9 (unmet) Str") == 60
 expect required_attributes("Level 5") == []
-expect [required_attributes("Level 5, 9 (unmet) Str, 80 (augmented) Int"), required_attributes("9 (unmet) Strength, 80 Int")] == List.repeat([{ name: "Strength", amount: 9, is_unmet: True }, { name: "Intelligence", amount: 80, is_unmet: False }], 2)
+expect [required_attributes("Level 5, 9 (unmet) Str, 80 (augmented) Int"), required_attributes("9 (unmet) Strength, 80 Int")] == List.repeat([{ name: Strength, amount: 9, is_unmet: True }, { name: Intelligence, amount: 80, is_unmet: False }], 2)
 expect {
-	given = |stat| Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\n${stat}").map_ok(|item| item.given("Strength"))
+	given = |stat| Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\n${stat}").map_ok(|item| item.given(Strength))
 	["+6 TO STRENGTH", "+6 to Strength and Dexterity", "+6 to all Attributes\n+9 to Strength", "+6 to Dexterity", "+1 to Armour per Strength"].map(given) == [Ok(6), Ok(6), Ok(15), Ok(0), Ok(0)]
 }
 expect stack_count("3/40") == 3
