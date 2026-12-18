@@ -88,7 +88,10 @@ Item := {
 	with_stack_size : Item, U64 -> Item
 	with_stack_size = |item, count| {
 		..item,
-		text: item.text.replace_first("Stack Size: ${item.stack_size.to_str()}/", "Stack Size: ${count.to_str()}/"),
+		text: item.text.replace_first(
+			"Stack Size: ${item.stack_size.to_str()}/",
+			"Stack Size: ${count.to_str()}/",
+		),
 		stack_size: count,
 	}
 
@@ -99,7 +102,10 @@ Item := {
 	has_room = |item|
 		match item.rarity {
 			Normal => True
-			Magic => item.modifier_lines == 1 or (item.modifier_lines > 1 and !item.name.with_ascii_lowercased().contains(" of "))
+			Magic => {
+				has_ending = item.name.with_ascii_lowercased().contains(" of ")
+				item.modifier_lines == 1 or (item.modifier_lines > 1 and !has_ending)
+			}
 			Rare => item.modifier_lines > 0 and item.modifier_lines < 6
 			Unique | Currency | Gem | Other(_) => False
 		}
@@ -109,13 +115,17 @@ Item := {
 	## and keeps it.
 	can_become : Item, Item -> Bool
 	can_become = |before, now| {
-		contains = |longer, shorter| longer.with_ascii_lowercased().contains(shorter.with_ascii_lowercased())
+		contains = |longer, shorter|
+			longer.with_ascii_lowercased().contains(shorter.with_ascii_lowercased())
 		is_same = |one, other| one.caseless_ascii_equals(other)
 		fits = match (before.rarity, now.rarity) {
 			(Normal, _) => contains(now.base, before.name.drop_prefix("Superior "))
 			(Magic, Magic) => contains(now.name, before.name) or contains(before.name, now.name)
 			(Magic, Rare) => contains(before.name, now.base)
-			_ => before.rarity == now.rarity and is_same(before.name, now.name) and is_same(before.base, now.base)
+			_ => before.rarity == now.rarity and is_same(before.name, now.name) and is_same(
+				before.base,
+				now.base,
+			)
 		}
 		before.class == now.class and fits
 	}
@@ -124,15 +134,30 @@ Item := {
 	## recovers and uses, and the rest of a flask's text without a number is how to use it.
 	keeps_stats : Item, Item -> Bool
 	keeps_stats = |before, now| {
-		is_compared = |stat| !Kind.is_flask(before.class) or (stat.pattern.contains("#") and !["Recovers ", "Consumes "].any(|start| stat.pattern.starts_with(start)))
-		before.stats.keep_if(is_compared).all(|stat| now.stats.any(|other| Item.is_same_stat(stat.pattern, other.pattern) and stat.value == other.value))
+		is_compared = |stat| !Kind.is_flask(before.class) or (
+			stat.pattern.contains("#") and ![
+				"Recovers ",
+				"Consumes ",
+			].any(|start| stat.pattern.starts_with(start))
+		)
+		before.stats.keep_if(is_compared).all(
+			|stat| now.stats.any(
+				|other| Item.is_same_stat(
+					stat.pattern,
+					other.pattern,
+				) and stat.value == other.value,
+			),
+		)
 	}
 
 	## Whether one item is surely what the other was before using orbs on it. Two yellow items
 	## hardly ever have the same name, and any other is known by the stats it keeps, or is left
 	## with.
 	is_before : Item, Item -> Bool
-	is_before = |before, now| before.can_become(now) and (before.rarity == Rare or before.keeps_stats(now) or (now.rarity == Magic and now.keeps_stats(before)))
+	is_before = |before, now| {
+		is_kept = before.keeps_stats(now) or (now.rarity == Magic and now.keeps_stats(before))
+		before.can_become(now) and (before.rarity == Rare or is_kept)
+	}
 
 	## Whether an item has anything that tells it from others of its base.
 	has_own_stats : Item -> Bool
@@ -173,8 +198,12 @@ Item := {
 		item.stats
 			.keep_if(
 				|stat| {
-					named = stat.pattern.with_ascii_lowercased().drop_prefix("+").drop_prefix("# to ")
-					named == "all attributes" or named.split_on(" and ").contains(Item.attribute_name(attribute).with_ascii_lowercased())
+					named = stat.pattern.with_ascii_lowercased()
+						.drop_prefix("+")
+						.drop_prefix("# to ")
+					named == "all attributes" or named.split_on(" and ").contains(
+						Item.attribute_name(attribute).with_ascii_lowercased(),
+					)
 				},
 			)
 			.map(|stat| stat.value.to_u64_wrap())
@@ -195,7 +224,10 @@ Item := {
 
 		# A white item has nothing else than what comes from its base, which the screen doesn't
 		# mark.
-		own_modifiers = if (rarity == Normal) [] else effects.drop_if(|line| [" (implicit)", " (rune)", " (enchant)"].any(|tag| line.ends_with(tag)))
+		own_modifiers = if (rarity == Normal) [] else effects.drop_if(
+			|line| [" (implicit)", " (rune)", " (enchant)"].any(|tag| line.ends_with(tag)),
+		)
+		is_rune = rarity == Currency and name.contains("Rune")
 
 		Ok({
 			text,
@@ -205,11 +237,16 @@ Item := {
 			base: titles.last() ?? name,
 			level_needed,
 			attributes_needed: property(lines, "Requires").map_ok(required_attributes) ?? [],
-			lowest_item_level: property(lines, "Item Level").map_ok(|shown| first_number(shown).to_u64_wrap()) ?? level_needed,
+			lowest_item_level: property(lines, "Item Level").map_ok(
+				|shown| first_number(shown).to_u64_wrap(),
+			) ?? level_needed,
 			stack_size: property(lines, "Stack Size").map_ok(stack_count) ?? 1,
 			energy_shield: property(lines, "Energy Shield").map_ok(first_number) ?? 0,
-			has_armour_or_evasion: ["Armour", "Evasion Rating"].any(|defence| property(lines, defence).is_ok()),
-			flask_strength: lines.find_first(|line| line.starts_with("Recovers ")).map_ok(recovery_strength) ?? 0,
+			has_armour_or_evasion: ["Armour", "Evasion Rating"].any(
+				|defence| property(lines, defence).is_ok(),
+			),
+			flask_strength: lines.find_first(|line| line.starts_with("Recovers "))
+				.map_ok(recovery_strength) ?? 0,
 			quality: property(lines, "Quality").map_ok(first_number) ?? 0,
 			socket: socket_in(lines),
 			is_corrupted: lines.contains("Corrupted"),
@@ -220,7 +257,7 @@ Item := {
 			modifiers: own_modifiers.drop_if(is_locked).map(Item.without_ranges),
 			modifier_lines: own_modifiers.len(),
 			is_fractured: own_modifiers.any(is_locked),
-			rune_effects: if (rarity == Currency and name.contains("Rune")) sections.join_map(rune_effects) else [],
+			rune_effects: if (is_rune) sections.join_map(rune_effects) else [],
 		})
 	}
 }
@@ -276,7 +313,10 @@ rune_effects = |lines|
 				"${gear}: ${stat}" if Kind.is_gear_name(gear) => effects.append({ gear, stat })
 				_ =>
 					match effects.last() {
-						Ok(effect) => effects.drop_last(1).append({ ..effect, stat: "${effect.stat} ${line}" })
+						Ok(effect) => effects.drop_last(1).append({
+							..effect,
+							stat: "${effect.stat} ${line}",
+						})
 						Err(_) => effects
 					}
 			},
@@ -287,7 +327,11 @@ split_sections = |text|
 	text
 		.replace_each("\r\n", "\n")
 		.split_on("--------")
-		.map(|section| section.split_on("\n").map(|line| line.trim()).drop_if(|line| line.is_empty()))
+		.map(
+			|section| section.split_on("\n")
+				.map(|line| line.trim())
+				.drop_if(|line| line.is_empty()),
+		)
 		.drop_if(|section| section.is_empty())
 
 property : List(Str), Str -> Try(Str, [NotFound])
@@ -303,7 +347,10 @@ is_property = |line| line.contains(": ") or line.ends_with(":")
 ## Detailed copies describe each modifier in braces on the line above it. A flask says how full it
 ## is.
 is_note : Str -> Bool
-is_note = |line| line.starts_with("{") or line == "Unidentified" or line == "Corrupted" or line.with_ascii_lowercased().starts_with("currently has ")
+is_note = |line| {
+	is_fullness = line.with_ascii_lowercased().starts_with("currently has ")
+	line.starts_with("{") or line == "Unidentified" or line == "Corrupted" or is_fullness
+}
 
 ## Scores "Recovers 90 Life over 5 Seconds" as the amount plus the amount per second, so a
 ## faster flask beats a slower one of the same size.
@@ -343,8 +390,16 @@ required_attributes = |requirements|
 		.keep_oks(
 			|requirement| {
 				shown_name = (requirement.split_on(" ").last() ?? "").with_ascii_lowercased()
-				known = [("str", Strength), ("dex", Dexterity), ("int", Intelligence)].find_first(|(start, _)| shown_name.starts_with(start))
-				known.map_ok(|(_, name)| { name, amount: first_number(requirement).to_u64_wrap(), is_unmet: requirement.contains("(unmet)") })
+				known = [("str", Strength), ("dex", Dexterity), ("int", Intelligence)].find_first(
+					|(start, _)| shown_name.starts_with(start),
+				)
+				known.map_ok(
+					|(_, name)| {
+						name,
+						amount: first_number(requirement).to_u64_wrap(),
+						is_unmet: requirement.contains("(unmet)"),
+					},
+				)
 			},
 		)
 
@@ -361,7 +416,8 @@ is_misread = |one, other| {
 	before = count_shared_at_start(one, other)
 	after = count_shared_at_start(one.drop_first(before).rev(), other.drop_first(before).rev())
 	changed = |text| text.sublist({ start: before, len: text.len() - before - after })
-	[changed(one), changed(other)].all(|letters| letters.len() <= 2 and !letters.any(|letter| letter == '#' or letter == '%'))
+	has_no_sign = |letters| !letters.any(|letter| letter == '#' or letter == '%')
+	[changed(one), changed(other)].all(|letters| letters.len() <= 2 and has_no_sign(letters))
 }
 
 ## How many letters two texts have in common at the start.
@@ -446,18 +502,80 @@ expect Item.parse(wand).map_ok(|item| item.base) == Ok("Bone Wand")
 expect Item.parse(wand).map_ok(|item| item.level_needed) == Ok(12)
 expect Item.parse(wand).map_ok(|item| item.quality) == Ok(8)
 expect Item.parse(wand).map_ok(|item| item.socket) == Ok(Empty)
-expect Item.parse("${wand}\n+10% to Fire Resistance (rune)").map_ok(|item| item.socket) == Ok(Filled)
-expect ["", "\nSockets: S"].map(|sockets| Item.parse("Item Class: Boots\nRarity: Normal\nRough Greaves\n--------\nArmour: 22${sockets}").map_ok(|item| item.socket)) == [Ok(NoSocket), Ok(Unsure)]
+expect {
+	runed = Item.parse("${wand}\n+10% to Fire Resistance (rune)")
+	runed.map_ok(|item| item.socket) == Ok(Filled)
+}
+expect {
+	socket_with = |sockets| {
+		boots = Item.parse(
+			\\Item Class: Boots
+			\\Rarity: Normal
+			\\Rough Greaves
+			\\--------
+			\\Armour: 22${sockets}
+		)
+		boots.map_ok(|item| item.socket)
+	}
+	["", "\nSockets: S"].map(socket_with) == [Ok(NoSocket), Ok(Unsure)]
+}
 expect Item.parse("hello").is_err()
-expect rune_effects(["Stack Size: 2/10", "Wand Or Staff: Gain 12% of Damage As Extra Lightning", "Damage", "All Equipment: +6 to Strength"]) == [{ gear: "Wand Or Staff", stat: "Gain 12% of Damage As Extra Lightning Damage" }, { gear: "All Equipment", stat: "+6 to Strength" }]
-expect Item.parse("Item Class: Stackable Currency\nRarity: Currency\nRune of Vitality\n--------\nStack Size: 1/10\nRequires: Level 15\nWeapon: +80 to maximum Life\nShields: Recover 15 Life when you Block").map_ok(|item| item.rune_effects) == Ok([{ gear: "Weapon", stat: "+80 to maximum Life" }, { gear: "Shields", stat: "Recover 15 Life when you Block" }])
-expect Item.parse("Item Class: Body Armours\nRarity: Normal\nRuneforged Rusted Cuirass\n--------\nArmour: 45").map_ok(|item| item.rune_effects) == Ok([])
-expect to_stat("35(25-40)% increased Spell Damage") == { pattern: "#% increased Spell Damage", value: 35 }
-expect to_stat("Adds 2 to 6 Physical Damage") == { pattern: "Adds # to # Physical Damage", value: 4 }
-expect to_stat("+12.5% to Fire Resistance (implicit)") == { pattern: "+#% to Fire Resistance", value: 12.5 }
+expect rune_effects([
+	"Stack Size: 2/10",
+	"Wand Or Staff: Gain 12% of Damage As Extra Lightning",
+	"Damage",
+	"All Equipment: +6 to Strength",
+]) == [
+	{ gear: "Wand Or Staff", stat: "Gain 12% of Damage As Extra Lightning Damage" },
+	{ gear: "All Equipment", stat: "+6 to Strength" },
+]
+expect {
+	rune = Item.parse(
+		\\Item Class: Stackable Currency
+		\\Rarity: Currency
+		\\Rune of Vitality
+		\\--------
+		\\Stack Size: 1/10
+		\\Requires: Level 15
+		\\Weapon: +80 to maximum Life
+		\\Shields: Recover 15 Life when you Block
+	)
+	rune.map_ok(|item| item.rune_effects) == Ok([
+		{ gear: "Weapon", stat: "+80 to maximum Life" },
+		{ gear: "Shields", stat: "Recover 15 Life when you Block" },
+	])
+}
+expect {
+	armour = Item.parse(
+		\\Item Class: Body Armours
+		\\Rarity: Normal
+		\\Runeforged Rusted Cuirass
+		\\--------
+		\\Armour: 45
+	)
+	armour.map_ok(|item| item.rune_effects) == Ok([])
+}
+expect to_stat("35(25-40)% increased Spell Damage") == {
+	pattern: "#% increased Spell Damage",
+	value: 35,
+}
+expect to_stat("Adds 2 to 6 Physical Damage") == {
+	pattern: "Adds # to # Physical Damage",
+	value: 4,
+}
+expect to_stat("+12.5% to Fire Resistance (implicit)") == {
+	pattern: "+#% to Fire Resistance",
+	value: 12.5,
+}
 
-expect Item.is_same_stat("+# to Level of all Physical Spell Skills", "+# TO LEVEL OF ALL {YSICAL SPELL SKILLS")
-expect Item.is_same_stat("#% increased Mana Regeneration Rate", "#% Increased Manqregeneration Rate")
+expect Item.is_same_stat(
+	"+# to Level of all Physical Spell Skills",
+	"+# TO LEVEL OF ALL {YSICAL SPELL SKILLS",
+)
+expect Item.is_same_stat(
+	"#% increased Mana Regeneration Rate",
+	"#% Increased Manqregeneration Rate",
+)
 expect !Item.is_same_stat("+# to maximum Life", "+#% to maximum Life")
 expect !Item.is_same_stat("+#% to Fire Resistance", "+#% to Cold Resistance")
 expect !Item.is_same_stat("# to maximum Life", "# to maximum Mana")
@@ -481,16 +599,42 @@ robe =
 
 expect Item.parse(robe).map_ok(|item| item.level_needed) == Ok(5)
 expect Item.parse(robe).map_ok(|item| item.energy_shield) == Ok(35)
-expect Item.parse(robe).map_ok(|item| item.stats) == Ok([{ pattern: "# to # Physical Thorns damage", value: 2 }])
-expect ["Grants", "[O Grants", "@grants"].map(|start| granted_skill("${start} Skill: Level 3 Discipline")) == [Ok("Level 3 Discipline"), Ok("Level 3 Discipline"), Ok("Level 3 Discipline")]
+expect Item.parse(robe).map_ok(|item| item.stats) == Ok([
+	{ pattern: "# to # Physical Thorns damage", value: 2 },
+])
+expect ["Grants", "[O Grants", "@grants"].map(
+	|start| granted_skill("${start} Skill: Level 3 Discipline"),
+) == [
+	Ok("Level 3 Discipline"),
+	Ok("Level 3 Discipline"),
+	Ok("Level 3 Discipline"),
+]
 expect granted_skill("Spirit: 100") == Err(NoSkill)
 expect required_level("11 Int") == 0
 expect required_level("Level 60 (unmet), 9 (unmet) Str") == 60
 expect required_attributes("Level 5") == []
-expect [required_attributes("Level 5, 9 (unmet) Str, 80 (augmented) Int"), required_attributes("9 (unmet) Strength, 80 Int")] == List.repeat([{ name: Strength, amount: 9, is_unmet: True }, { name: Intelligence, amount: 80, is_unmet: False }], 2)
+expect [
+	required_attributes("Level 5, 9 (unmet) Str, 80 (augmented) Int"),
+	required_attributes("9 (unmet) Strength, 80 Int"),
+] == List.repeat(
+	[
+		{ name: Strength, amount: 9, is_unmet: True },
+		{ name: Intelligence, amount: 80, is_unmet: False },
+	],
+	2,
+)
 expect {
-	given = |stat| Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\n${stat}").map_ok(|item| item.given(Strength))
-	["+6 TO STRENGTH", "+6 to Strength and Dexterity", "+6 to all Attributes\n+9 to Strength", "+6 to Dexterity", "+1 to Armour per Strength"].map(given) == [Ok(6), Ok(6), Ok(15), Ok(0), Ok(0)]
+	given = |stat|
+		Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\n${stat}")
+			.map_ok(|item| item.given(Strength))
+	stats = [
+		"+6 TO STRENGTH",
+		"+6 to Strength and Dexterity",
+		"+6 to all Attributes\n+9 to Strength",
+		"+6 to Dexterity",
+		"+1 to Armour per Strength",
+	]
+	stats.map(given) == [Ok(6), Ok(6), Ok(15), Ok(0), Ok(0)]
 }
 expect stack_count("3/40") == 3
 expect stack_count("40") == 1
@@ -498,39 +642,115 @@ expect stack_count("x/40") == 1
 
 # The text has to agree, because that's what is saved.
 expect {
-	stack = |count| Item.parse("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: ${count}/20")
+	stack = |count| Item.parse(
+		\\Item Class: Stackable Currency
+		\\Rarity: Currency
+		\\Regal Orb
+		\\--------
+		\\Stack Size: ${count}/20
+	)
 	stack("3").map_ok(|item| item.with_stack_size(12)) == stack("12")
 }
 expect recovery_strength("Recovers 90 Life over 5 Seconds") == 108
 expect recovery_strength("Recovers 70 Mana over 2.50 (augmented) Seconds") == 98
-expect Item.without_ranges("1(1-2) to 3(3-4) Physical Thorns damage") == "1 to 3 Physical Thorns damage"
+expect {
+	thorns = "1(1-2) to 3(3-4) Physical Thorns damage"
+	Item.without_ranges(thorns) == "1 to 3 Physical Thorns damage"
+}
 
 # A range that isn't closed takes the rest of the line with it.
 expect Item.without_ranges("17(10-19% increased Spell Damage") == "17"
 
-expect Item.parse("Item Class: Rings\nRarity: Rare\nThing\nIron Ring\n--------\nItem Level: 12\n--------\n+8% to Cold Resistance (implicit)\n--------\n+2 to Strength (fractured)\n+6(5-9) to maximum Life").map_ok(|item| { modifiers: item.modifiers, is_fractured: item.is_fractured, lowest_item_level: item.lowest_item_level }) == Ok({ modifiers: ["+6 to maximum Life"], is_fractured: True, lowest_item_level: 12 })
+expect {
+	ring = Item.parse(
+		\\Item Class: Rings
+		\\Rarity: Rare
+		\\Thing
+		\\Iron Ring
+		\\--------
+		\\Item Level: 12
+		\\--------
+		\\+8% to Cold Resistance (implicit)
+		\\--------
+		\\+2 to Strength (fractured)
+		\\+6(5-9) to maximum Life
+	)
+	ring.map_ok(
+		|item| {
+			modifiers: item.modifiers,
+			is_fractured: item.is_fractured,
+			lowest_item_level: item.lowest_item_level,
+		},
+	) == Ok({ modifiers: ["+6 to maximum Life"], is_fractured: True, lowest_item_level: 12 })
+}
 
 room_in : Str -> Try(Bool, [NotAnItem])
 room_in = |text| Item.parse("Item Class: Rings\nRarity: ${text}").map_ok(Item.has_room)
 
 fire_ring : Str
-fire_ring = "Magic\nRuby Ring of Skill\n--------\nItem Level: 12\n--------\n+25% to Fire Resistance (implicit)\n--------\n9% increased Cast Speed"
+fire_ring =
+	\\Magic
+	\\Ruby Ring of Skill
+	\\--------
+	\\Item Level: 12
+	\\--------
+	\\+25% to Fire Resistance (implicit)
+	\\--------
+	\\9% increased Cast Speed
 
 # What every item of a base has takes no room, and nor does a rune.
-expect [fire_ring, "${fire_ring}\n+9 to maximum Life", fire_ring.replace_first(" (implicit)", ""), fire_ring.replace_first("(implicit)", "(rune)")].map(room_in) == [Ok(True), Ok(False), Ok(False), Ok(True)]
+expect {
+	rings = [
+		fire_ring,
+		"${fire_ring}\n+9 to maximum Life",
+		fire_ring.replace_first(" (implicit)", ""),
+		fire_ring.replace_first("(implicit)", "(rune)"),
+	]
+	rings.map(room_in) == [Ok(True), Ok(False), Ok(False), Ok(True)]
+}
 
 # Without "of" in its name, both lines are from one modifier.
-expect room_in("Magic\nBeetle's Gloves\n--------\n10% increased Armour\n+9 to maximum Life") == Ok(True)
+expect room_in(
+	\\Magic
+	\\Beetle's Gloves
+	\\--------
+	\\10% increased Armour
+	\\+9 to maximum Life
+) == Ok(True)
 expect room_in("Magic\nGloves\n--------\nUnidentified") == Ok(False)
 
 # A stat from its base is still shown and scored, and a reforged one is its own.
-expect Item.parse("Item Class: Rings\nRarity: ${fire_ring}\n+2 to Strength (fractured)").map_ok(|item| { all: item.stats.len(), own: item.own_stats }) == Ok({ all: 3, own: [{ pattern: "#% increased Cast Speed", value: 9 }, { pattern: "+# to Strength", value: 2 }] })
+expect {
+	ring = Item.parse("Item Class: Rings\nRarity: ${fire_ring}\n+2 to Strength (fractured)")
+	ring.map_ok(|item| { all: item.stats.len(), own: item.own_stats }) == Ok({
+		all: 3,
+		own: [
+			{ pattern: "#% increased Cast Speed", value: 9 },
+			{ pattern: "+# to Strength", value: 2 },
+		],
+	})
+}
 
-expect Item.parse("Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\nHas 1 Charm Slot").map_ok(|item| item.modifiers) == Ok([])
+expect {
+	belt = Item.parse("Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\nHas 1 Charm Slot")
+	belt.map_ok(|item| item.modifiers) == Ok([])
+}
 
 # A reforged modifier takes room too.
 expect {
-	yellow = |count| room_in("Rare\nThing\nRuby Ring\n--------\n+25% to Fire Resistance (implicit)\n--------\n+2 to Strength (fractured)\n${Str.join_with(List.repeat("+9 to maximum Life", count), "\n")}")
+	yellow = |count| {
+		lives = Str.join_with(List.repeat("+9 to maximum Life", count), "\n")
+		room_in(
+			\\Rare
+			\\Thing
+			\\Ruby Ring
+			\\--------
+			\\+25% to Fire Resistance (implicit)
+			\\--------
+			\\+2 to Strength (fractured)
+			\\${lives}
+		)
+	}
 	[yellow(4), yellow(5)] == [Ok(True), Ok(False)]
 }
 
@@ -538,31 +758,59 @@ expect {
 became : List(Str) -> Try(List({ can_become : Bool, is_before : Bool }), [NotAnItem])
 became = |texts| {
 	items = texts.map_try(|text| Item.parse("Item Class: ${text}"))?
-	Ok(List.map2(items, items.drop_first(1), |before, now| { can_become: before.can_become(now), is_before: before.is_before(now) }))
+	Ok(
+		List.map2(
+			items,
+			items.drop_first(1),
+			|before, now| { can_become: before.can_become(now), is_before: before.is_before(now) },
+		),
+	)
 }
 
 # Orbs turned a white ring blue, gave it a second stat, turned it yellow, swapped a stat, took two
 # away and changed the last number. It's read in other capitals now and then.
 expect {
 	ring = |text| "Rings\nRarity: ${text}"
-	became(
-		[
-			"Normal\nSuperior Iron Ring",
-			"Magic\nIron Ring of Skill\n--------\n9% increased Cast Speed",
-			"Magic\nHale Iron Ring of Skill\n--------\n+9 to maximum Life\n9% increased Cast Speed",
-			"Rare\nDoom Loop\nIRON RING\n--------\n+9 to maximum Life\n9% increased Cast Speed\n+5 to Strength",
-			"Rare\nDOOM LOOP\nIron Ring\n--------\n+9 to maximum Life\n+8 to maximum Mana\n+5 to Strength",
-			"Rare\nDoom Loop\nIron Ring\n--------\n+5 to Strength",
-			"Rare\nDoom Loop\nIron Ring\n--------\n+6 to Strength",
-		].map(ring),
-	)? == List.repeat({ can_become: True, is_before: True }, 6)
+	yellow =
+		\\Rare
+		\\Doom Loop
+		\\IRON RING
+		\\--------
+		\\+9 to maximum Life
+		\\9% increased Cast Speed
+		\\+5 to Strength
+	swapped =
+		\\Rare
+		\\DOOM LOOP
+		\\Iron Ring
+		\\--------
+		\\+9 to maximum Life
+		\\+8 to maximum Mana
+		\\+5 to Strength
+	rings = [
+		"Normal\nSuperior Iron Ring",
+		"Magic\nIron Ring of Skill\n--------\n9% increased Cast Speed",
+		"Magic\nHale Iron Ring of Skill\n--------\n+9 to maximum Life\n9% increased Cast Speed",
+		yellow,
+		swapped,
+		"Rare\nDoom Loop\nIron Ring\n--------\n+5 to Strength",
+		"Rare\nDoom Loop\nIron Ring\n--------\n+6 to Strength",
+	]
+	became(rings.map(ring))? == List.repeat({ can_become: True, is_before: True }, 6)
 }
 
 # A blue item can lose a stat too. With other numbers, it can be another one of its base.
 expect {
 	blue = |name, stats| "Rings\nRarity: Magic\n${name}\n--------\n${stats}"
 	hale = blue("Hale Iron Ring of Skill", "+9 to maximum Life\n9% increased Cast Speed")
-	became([hale, blue("Iron Ring of Skill", "9% increased Cast Speed"), blue("Hale Iron Ring of Skill", "+9 to maximum Life\n8% increased Cast Speed")])? == [{ can_become: True, is_before: True }, { can_become: True, is_before: False }]
+	became([
+		hale,
+		blue("Iron Ring of Skill", "9% increased Cast Speed"),
+		blue(
+			"Hale Iron Ring of Skill",
+			"+9 to maximum Life\n8% increased Cast Speed",
+		),
+	])? == [{ can_become: True, is_before: True }, { can_become: True, is_before: False }]
 }
 
 # None of these can be the same item.
@@ -580,16 +828,54 @@ expect {
 
 # More charges change how many a flask uses, and the text below can be another one.
 expect {
-	flask = "Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nRecovers 90 Life over 5 Seconds\nConsumes 10 of 65 Charges on Use\nRefill At Wells"
-	wide = "Life Flasks\nRarity: Magic\nMedium Life Flask of the Wide\n--------\nRecovers 90 Life over 5 Seconds\nConsumes 10 of 81 Charges on Use\n25% increased Maximum Charges\nRefill in Town"
+	flask =
+		\\Life Flasks
+		\\Rarity: Normal
+		\\Medium Life Flask
+		\\--------
+		\\Recovers 90 Life over 5 Seconds
+		\\Consumes 10 of 65 Charges on Use
+		\\Refill At Wells
+	wide =
+		\\Life Flasks
+		\\Rarity: Magic
+		\\Medium Life Flask of the Wide
+		\\--------
+		\\Recovers 90 Life over 5 Seconds
+		\\Consumes 10 of 81 Charges on Use
+		\\25% increased Maximum Charges
+		\\Refill in Town
 	became([flask, wide])? == [{ can_become: True, is_before: True }]
 }
 expect {
-	wide = "Life Flasks\nRarity: Magic\nMedium Life Flask of the Wide\n--------\nRecovers 90 Life over 5 Seconds\nConsumes 10 of 81 Charges on Use\n25% increased Maximum Charges\nRefill in Town"
+	wide =
+		\\Life Flasks
+		\\Rarity: Magic
+		\\Medium Life Flask of the Wide
+		\\--------
+		\\Recovers 90 Life over 5 Seconds
+		\\Consumes 10 of 81 Charges on Use
+		\\25% increased Maximum Charges
+		\\Refill in Town
 	became([wide, wide.replace_first("25%", "20%")])? == [{ can_become: True, is_before: False }]
 }
 
 # A rarity the game hasn't shown before is kept as it's written, so it matches none of the others.
-expect ["Rare", "Relic"].map(|rarity| Item.parse("Item Class: Rings\nRarity: ${rarity}\nRing").map_ok(|item| item.rarity)) == [Ok(Rare), Ok(Other("Relic"))]
+expect ["Rare", "Relic"].map(
+	|rarity| Item.parse("Item Class: Rings\nRarity: ${rarity}\nRing").map_ok(|item| item.rarity),
+) == [
+	Ok(Rare),
+	Ok(Other("Relic")),
+]
 
-expect [Normal, Magic, Rare, Unique, Currency, Gem, Other("Relic")].map(|rarity| rarity_named(Item.rarity_text(rarity))) == [Normal, Magic, Rare, Unique, Currency, Gem, Other("Relic")]
+expect [Normal, Magic, Rare, Unique, Currency, Gem, Other("Relic")].map(
+	|rarity| rarity_named(Item.rarity_text(rarity)),
+) == [
+	Normal,
+	Magic,
+	Rare,
+	Unique,
+	Currency,
+	Gem,
+	Other("Relic"),
+]
