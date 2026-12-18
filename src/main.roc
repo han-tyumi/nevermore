@@ -448,7 +448,7 @@ use_screen! = |running, subject| {
 		Err(NotInFront) => { model: running, card: Err(NoCard) }
 		Ok(seen) => {
 			with_reading = { ..running, first_reading: Ok(seen) }
-			if Options.is_hdr_on(options) {
+			if options.is_hdr_on() {
 				{ model: { ..running, last_recording: Err(NoCardYet) }, card: Ok(Cards.hdr_is_on) }
 			} else if Overlay.is_pressed_twice!({}) {
 				{ model: with_reading, card: Err(NoCard) }
@@ -467,7 +467,7 @@ read_game! = |memory, options| {
 			return Err(NotInFront)
 		}
 		Err(Unreadable) => Sight.unreadable
-		Ok(read) => look_closer!({ ..read, width: if (Options.can_use_controller(options)) read.width else Panel.unknown_width }, memory)
+		Ok(read) => look_closer!({ ..read, width: if (options.can_use_controller()) read.width else Panel.unknown_width }, memory)
 	}
 	Ok({ screen, started, read_at: Overlay.milliseconds!({}) })
 }
@@ -493,7 +493,7 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 	}
 	judged = Judge.press({ ..memory, level, area, options }, reading, { subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
 	if is_saving and judged.memory != memory {
-		match Overlay.save!({ app_name: app_name, text: Memory.to_saved(judged.memory) }) {
+		match Overlay.save!({ app_name: app_name, text: judged.memory.to_saved() }) {
 			Ok({}) => {}
 			Err(NotWritten) => Overlay.log!("What I remember couldn't be saved")
 		}
@@ -506,11 +506,11 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 		recording = {
 			subject,
 			reading,
-			state: Memory.to_saved(memory),
+			state: memory.to_saved(),
 			level,
 			area,
 			trip,
-			options: Options.to_lines(options),
+			options: options.to_lines(),
 			builds,
 			settings: settings.text,
 			card: judged.card,
@@ -683,7 +683,7 @@ look_closer! = |read, memory| {
 			$stash = $stash.append(picture.concat(number))
 		}
 		if !Stash.count_orbs($stash).is_empty() {
-			for place in Memory.orb_places(memory) {
+			for place in memory.orb_places() {
 				$stash = $stash.append(Overlay.colors_in!(Digits.area(Squares.frame(place, panel_side)), Digits.grid))
 			}
 		}

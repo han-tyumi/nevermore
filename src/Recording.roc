@@ -217,7 +217,7 @@ recorded_with = |{ worn_belt, build, settings }| {
 	unshown = {
 		subject: InFocus,
 		reading: belt_screen,
-		state: Memory.to_saved({ ..new_memory, worn: [worn_belt].keep_oks(Item.parse) }),
+		state: { ..new_memory, worn: [worn_belt].keep_oks(Item.parse) }.to_saved(),
 		level: 8,
 		area: Err(Unsure),
 		trip: "2026/12/15 21:06:10 30892781 2caa05ff [DEBUG",
@@ -315,7 +315,7 @@ expect {
 	weights = ["#% increased Mana Regeneration Rate", "#% increased Mana Recovery from Flasks", "Gain #% of Damage as Extra Fire Damage"].map(|stat| "{ \"stat\": \"${stat}\", \"weight\": 1 }")
 	build = "{ \"nevermore\": { \"slots\": [{ \"class\": \"Wands\", \"needs_energy_shield\": false }], \"granted_skills\": [], \"energy_shield_weight\": 0, \"weights\": [${Str.join_with(weights, ", ")}] } }"
 	memory = { ..new_memory, worn: [wand].keep_oks(Item.parse), in_stash: { ..new_memory.in_stash, runes: ["Lesser Desert Rune"], has_seen_runes: True } }
-	press = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), state: Memory.to_saved(memory), builds: [{ path: "one.build", character: Ok("Ann"), text: Ok(build) }] }
+	press = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), state: memory.to_saved(), builds: [{ path: "one.build", character: Ok("Ann"), text: Ok(build) }] }
 	suggests = |options| Recording.judge_again({ ..press, options }, press.reading).lines.contains(Cards.show_sockets)
 	[suggests(["always_show_sockets=false"]), suggests([])] == [True, False]
 }
@@ -323,7 +323,7 @@ expect {
 # Resistances read on the character screen are in what was read, and the one from before is in the
 # state, so the card is the same.
 expect {
-	press = { ..recorded, reading: Showed(Fixture.read(Fixture.character)), state: Memory.to_saved({ ..new_memory, resistances: [{ damage: "Cold", percent: 18 }] }) }
+	press = { ..recorded, reading: Showed(Fixture.read(Fixture.character)), state: { ..new_memory, resistances: [{ damage: "Cold", percent: 18 }] }.to_saved() }
 	last_line = |known| Recording.judge_again(known, known.reading).lines.last().map_ok(|line| line.text)
 	read_back(press).map_ok(last_line) == Ok(Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning."))
 }

@@ -25,7 +25,7 @@ Worn :: [].{
 	## The one of some items that surely became another one by using orbs on it.
 	before_orbs : List(Item), Item -> Try(Item, [Unsure])
 	before_orbs = |items, now|
-		match items.keep_if(|item| Item.is_before(item, now)) {
+		match items.keep_if(|item| item.is_before(now)) {
 			[old] => Ok(old)
 			_ => Err(Unsure)
 		}

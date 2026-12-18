@@ -56,7 +56,7 @@ Judge :: [].{
 		match Item.parse(text) {
 			Err(NotAnItem) => { memory: before, card: Cards.message("That isn't an item", "Point at an item first.") }
 			Ok(item) => {
-				memory = Memory.after_copy(before, item, { profile, puts_on })
+				memory = before.after_copy(item, { profile, puts_on })
 				card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
 					Ok(advice) => forgemark_card(item, advice)
 					Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: puts_on and Kind.is_gear(item.class) })
@@ -75,7 +75,7 @@ Judge :: [].{
 			Ok(_) if subject == Status => Judge.screen(before, Sight.unreadable, { subject, profile, trip, look })
 			Ok(picking) => { memory: before, card: Cards.with_key(picking_card(before, picking, { slots: shown.slots, gear_frames: seen.gear_frames, profile }), look) }
 			Err(NotPicking) => {
-				looked = Memory.after_look(before, seen, { profile, trip })
+				looked = before.after_look(seen, { profile, trip })
 				{ memory, unsure_of, .. } = looked
 				known = { before, seen, looked, bag: Advice.on_bag(memory, { unsure_of, profile }), profile, look }
 				card = match topic(subject, seen) {
@@ -416,7 +416,7 @@ suggest_sockets = |card, steps, { options, suggested, .. }| {
 			UseRune({ item, .. }) => item.socket != Empty
 			_ => False
 		}
-	if (steps.any(is_left_to_you) and Options.sockets(options) == Hidden and !suggested.contains(Options.sockets_name)) { ..card, lines: card.lines.append(Cards.show_sockets) } else card
+	if (steps.any(is_left_to_you) and options.sockets() == Hidden and !suggested.contains(Options.sockets_name)) { ..card, lines: card.lines.append(Cards.show_sockets) } else card
 }
 
 found_in_tab : List(Squares.Picture), Memory -> Cards.Found
@@ -625,7 +625,7 @@ expect {
 	row = { text: "LVL:I BONE CAGE", left: 558, top: 1841, right: 981, bottom: 1880, color: 0xd9d4c0 }
 	profile = { ..Fixture.wand_and_belt_profile, skills: [{ name: "BoneCage", note: "", from_level: 1, is_cut: True }] }
 	seen = Sight.of({ ..Sight.unreadable, width: 5120, lines: [skills_window, row] })
-	looked = Memory.after_look({ ..new_memory, level: 8 }, seen, { profile, trip: "" })
+	looked = { ..new_memory, level: 8 }.after_look(seen, { profile, trip: "" })
 	place = { column: 0, row: 0, columns: 1, rows: 1 }
 	in_bag = |name| Item.parse("Item Class: Uncut Gems\nRarity: Currency\n${name}").map_ok(|item| [{ item, place, verdict: Advice.on_item(item, looked.memory, { unsure_of: [], profile }), is_settled: True }]).ok_or([])
 	card_with = |name| with_gem_to_use(Cards.nothing, { before: new_memory, seen, looked: { ..looked, in_sight: [place] }, bag: in_bag(name), profile, look: Look.defaults })
@@ -941,7 +941,7 @@ with_text = |screen, added| { ..screen, lines: screen.lines.concat(added.map(|te
 look_at_unused_belt : Squares.Picture, { lines : List(Str), subject : Judge.Subject } -> Judge.Judged
 look_at_unused_belt = |squares, { lines, subject }| {
 	screen = screen_from(Fixture.full_bag)
-	before = Memory.from_saved(Memory.to_saved({ ..after_belt, worn: [], pictures: screen.slots }))
+	before = Memory.from_saved({ ..after_belt, worn: [], pictures: screen.slots }.to_saved())
 	Judge.screen(before, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject, profile: unused_belt_profile, trip: "next", look: Look.defaults })
 }
 

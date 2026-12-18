@@ -335,7 +335,7 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 		} else {
 			{ action: Stash, reason: NotForBuild }
 		}
-	} else if Item.is_for_quest(item) {
+	} else if item.is_for_quest() {
 		{ action: QuestItem, reason: ForQuest }
 	} else if !Kind.is_gear(item.class) {
 		# Nothing else is ever recommended for recycling, so a jewel is safe.
@@ -364,9 +364,9 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 ## isn't known, so the player has to check.
 better_reason : Item, Reach.Gear -> Verdict.Reason
 better_reason = |item, { kept, replaced }| {
-	given_by_replaced = |name| replaced.map(|other| Item.given(other, name)).sum()
+	given_by_replaced = |name| replaced.map(|other| other.given(name)).sum()
 	at_risk = item.attributes_needed.keep_if(|{ name, .. }| given_by_replaced(name) > 0)
-	lost = Reach.attribute_names.map(|name| { name, amount: given_by_replaced(name).minus_saturated(Item.given(item, name)), is_unmet: False }).keep_if(|{ amount, .. }| amount >= needed_by_support_gem)
+	lost = Reach.attribute_names.map(|name| { name, amount: given_by_replaced(name).minus_saturated(item.given(name)), is_unmet: False }).keep_if(|{ amount, .. }| amount >= needed_by_support_gem)
 	is_needed_by_gear = kept.any(|other| other.attributes_needed.any(|{ name, .. }| lost.any(|attribute| attribute.name == name)))
 	if !at_risk.is_empty() {
 		BetterIfYouKeep(at_risk)
@@ -490,7 +490,7 @@ recycle = |item, player, waste|
 orb_between : Item, Item -> Try(Verdict.Orb, [NoOrb])
 orb_between = |before, now| {
 	has_more = now.stats.len() > before.stats.len() and before.socket == NoSocket
-	if !Item.can_become(before, now) or !Item.keeps_stats(before, now) or !(before.is_identified and now.is_identified) {
+	if !before.can_become(now) or !before.keeps_stats(now) or !(before.is_identified and now.is_identified) {
 		return Err(NoOrb)
 	}
 	match (before.rarity, now.rarity) {

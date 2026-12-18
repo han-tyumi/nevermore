@@ -436,7 +436,7 @@ step_line = |step, look|
 			}
 
 			# The crafting menu shows it too, but a white item in the bag looks like any other of its base there.
-			then = if (item_place == Worn or Item.has_own_stats(item)) "look at it again" else "point there again"
+			then = if (item_place == Worn or item.has_own_stats()) "look at it again" else "point there again"
 			tip("Use ${which} on ${target}, then ${then}.${count}")
 		}
 		UseRune({ rune, item, stat, rune_place }) => {

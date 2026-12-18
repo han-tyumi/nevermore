@@ -50,7 +50,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		just_read = if (read.is_ok()) bag.checked.keep_if(|entry| Ok(entry.place) == Squares.pointed_at(in_bag)) else []
 		likenesses = just_read.fold(before.likenesses, Likeness.remember)
 		not_for_build = Likeness.not_for_build(likenesses, { squares: in_bag.squares, unchecked: checked.unchecked }, profile)
-		with_empty_socket = if (Options.sockets(before.options) == Shown) not_for_build.keep_if(|place| Squares.has_empty_socket(in_bag.squares, place)) else []
+		with_empty_socket = if (before.options.sockets() == Shown) not_for_build.keep_if(|place| Squares.has_empty_socket(in_bag.squares, place)) else []
 		{ orbs, in_stash } = owned_after(before, seen, { bag, crafted, profile })
 		still_true = if (gear.remembered.worn == before.worn) before.resistances else []
 		shows_sellers_gear = seen.purpose == Ok(Sell) and !seen.sells_random and seen.random_item.is_err()
@@ -158,7 +158,7 @@ remembered = |saved| {
 ## The numbers that could be read on the stacks of orbs in the bag while the currency tab was open.
 numbers_on_stacks : Memory, List(Squares.Picture) -> List({ place : Squares.Place, count : U64 })
 numbers_on_stacks = |before, stash|
-	List.map2(Memory.orb_places(before), stash.drop_first(Stash.slots.len()), |place, colors| Digits.read(colors).map_ok(|count| { place, count })).keep_oks(|number| number)
+	List.map2(before.orb_places(), stash.drop_first(Stash.slots.len()), |place, colors| Digits.read(colors).map_ok(|count| { place, count })).keep_oks(|number| number)
 
 ## The gear, with a checked item that was put on since the last look.
 gear_after : Memory, Sight.Seen, { gone : List(Bag.Checked), profile : Verdict.Profile } -> { remembered : Gear.Remembered, unsure_of : List(Str) }
@@ -177,9 +177,9 @@ crafted_item = |{ worn, bag, .. }, { crafting_on, owned, .. }, profile| {
 	item = owned ? |_| Unclear
 	match crafting_on {
 		Ok(Worn) if Worn.is_place_clear(worn, item, profile) => Ok(Worn)
-		Ok(InBag(place)) if bag.checked.any(|entry| entry.place == place and Item.can_become(entry.item, item)) => Ok(InBag(place))
+		Ok(InBag(place)) if bag.checked.any(|entry| entry.place == place and entry.item.can_become(item)) => Ok(InBag(place))
 		Ok(Unseen) => {
-			is_this = |other| Item.has_own_stats(other) and Item.is_before(other, item)
+			is_this = |other| other.has_own_stats() and other.is_before(item)
 			match (worn.keep_if(is_this), bag.checked.keep_if(|entry| is_this(entry.item))) {
 				([_], []) => Ok(Worn)
 				([], [{ place, .. }]) => Ok(InBag(place))
@@ -237,7 +237,7 @@ screen_from : Str -> Sight.Screen
 screen_from = Fixture.read
 
 look_at : Memory, Sight.Screen -> Memory
-look_at = |memory, screen| Memory.after_look(memory, Sight.of(screen), { profile: Fixture.wand_and_belt_profile, trip: "" }).memory
+look_at = |memory, screen| memory.after_look(Sight.of(screen), { profile: Fixture.wand_and_belt_profile, trip: "" }).memory
 
 look : Memory, Str -> Memory
 look = |memory, text| look_at(memory, screen_from(text))
@@ -250,7 +250,7 @@ look_with = |memory, text, { line }| {
 }
 
 copy : Memory, Str, { puts_on : Bool } -> Memory
-copy = |memory, text, { puts_on }| Item.parse(text).map_ok(|item| Memory.after_copy(memory, item, { profile: Fixture.wand_and_belt_profile, puts_on })).ok_or(memory)
+copy = |memory, text, { puts_on }| Item.parse(text).map_ok(|item| memory.after_copy(item, { profile: Fixture.wand_and_belt_profile, puts_on })).ok_or(memory)
 
 copied_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased Mana Recovery from Flasks"
 
@@ -305,7 +305,7 @@ expect {
 	number = Fixture.stash_tabs.currency.get(1).ok_or([]).drop_first(20)
 	memory = look_in_stash(after_orb, Fixture.stash_tabs.currency.append(number))
 	stacks = memory.bag.checked.keep_if(|{ item, .. }| item.name == "Orb of Transmutation").map(|{ item, .. }| item.stack_size)
-	Memory.orb_places(after_orb).len() == 1 and memory.orbs.transmutation == 23 and stacks == [12]
+	after_orb.orb_places().len() == 1 and memory.orbs.transmutation == 23 and stacks == [12]
 }
 
 # If it can't be read, the stack is still as big as it was.
@@ -422,13 +422,13 @@ expect copy(new_memory, copied_belt, { puts_on: False }) == new_memory
 expect copy(new_memory, "Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 3/20", { puts_on: True }).orbs == { ..Verdict.no_orbs, regal: 3 }
 expect copy(new_memory, "Item Class: Jewels\nRarity: Magic\nEmerald", { puts_on: True }) == new_memory
 
-expect Memory.from_saved(Memory.to_saved(after_belt)) == after_belt
-expect Memory.from_saved(Memory.to_saved(after_bench)) == after_bench
+expect Memory.from_saved(after_belt.to_saved()) == after_belt
+expect Memory.from_saved(after_bench.to_saved()) == after_bench
 
 # Files from before the bag was remembered, from before the visit to a town was, and from before the
 # trip was.
 expect {
-	text = Memory.to_saved(after_belt)
+	text = after_belt.to_saved()
 	after_bag = text.split_first(",\"level\":").map_ok(|parts| parts.after).ok_or("")
 	without_bag = "{\"level\":${after_bag}"
 	without_visit = text.replace_first(",\"trip\":\"\"", "")
@@ -439,7 +439,7 @@ expect {
 # A file says which version saved it, and one from a newer version isn't read. Files from before
 # they did are from the first.
 expect {
-	text = Memory.to_saved(after_belt)
+	text = after_belt.to_saved()
 	newer = text.replace_first("\"version\":1", "\"version\":2")
 	older = text.replace_first(",\"version\":1", "")
 	newer != text and older != text and [text, older, newer].map(Memory.from_saved) == [after_belt, after_belt, new_memory] and Memory.read_saved(newer) == Err(Newer(2))
@@ -456,7 +456,7 @@ expect {
 
 # A file from before salvaging was remembered.
 expect {
-	text = Memory.to_saved(after_belt)
+	text = after_belt.to_saved()
 	older = text.replace_first("\"can_salvage\":false,", "")
 	older != text and Memory.from_saved(older) == after_belt
 }
@@ -465,23 +465,23 @@ expect {
 # again on each press.
 expect {
 	suggested = { ..after_belt, suggested: [Options.sockets_name], options: Options.from_lines(["always_show_sockets=false"]) }
-	text = Memory.to_saved(suggested)
+	text = suggested.to_saved()
 	older = text.replace_first(",\"suggested\":[\"always_show_sockets\"]", "")
 	older != text and [text, older].map(Memory.from_saved) == [{ ..suggested, options: Options.unknown }, after_belt]
 }
 
 # What the belt looks like outlasts the trip, unlike the belt, and isn't in older files.
 expect {
-	text = Memory.to_saved(after_belt)
+	text = after_belt.to_saved()
 	older = text.split_first(",\"likenesses\":[").map_ok(|{ before, after }| "${before}${after.split_first("}],").map_ok(|rest| ",${rest.after}").ok_or("")}").ok_or("")
-	next_trip = Memory.after_look(after_belt, Sight.of(screen_from(Fixture.full_bag)), { profile: Fixture.wand_and_belt_profile, trip: "next" }).memory
+	next_trip = after_belt.after_look(Sight.of(screen_from(Fixture.full_bag)), { profile: Fixture.wand_and_belt_profile, trip: "next" }).memory
 	after_belt.likenesses.map(|{ class, .. }| class) == ["Belts"] and next_trip.bag.checked == [] and next_trip.likenesses == after_belt.likenesses and Memory.from_saved(older) == { ..after_belt, likenesses: [] }
 }
 
 # Something else in the bag still has to be checked, beside a belt that the build has no use for.
 expect {
 	profile = { ..Fixture.wand_and_belt_profile, slots: [{ class: "Wands", needs_energy_shield: False }] }
-	{ not_for_build, has_unchecked, .. } = Memory.after_look(after_belt, Sight.of(screen_from(Fixture.full_bag)), { profile, trip: "next" })
+	{ not_for_build, has_unchecked, .. } = after_belt.after_look(Sight.of(screen_from(Fixture.full_bag)), { profile, trip: "next" })
 	not_for_build == [{ column: 0, row: 3, columns: 2, rows: 1 }] and has_unchecked
 }
 
@@ -489,7 +489,7 @@ expect {
 # the same.
 expect {
 	in_stash = "\"in_stash\":{\"has_seen_runes\":false,\"is_counted\":false,\"orbs\":{\"augmentation\":0,\"exalted\":0,\"regal\":0,\"transmutation\":0},\"runes\":[]},"
-	text = Memory.to_saved(after_orb)
+	text = after_orb.to_saved()
 	older = text.replace_first(in_stash, "")
 	older != text and Memory.from_saved(older) == after_orb
 }
@@ -497,7 +497,7 @@ expect {
 # What's known about the stash is kept, even from before it was remembered that its runes were seen.
 expect {
 	memory = look_in_stash(look_in_stash(after_wand, Fixture.stash_tabs.currency), Fixture.stash_tabs.runes)
-	text = Memory.to_saved(memory)
+	text = memory.to_saved()
 	older = text.replace_first("\"has_seen_runes\":true,", "")
 	older != text and [text, older].map(Memory.from_saved) == [memory, memory]
 }
@@ -525,7 +525,7 @@ expect {
 	grey = { ..screen.bag, squares: screen.bag.squares.map(|color| if (Color.brightness(color) > 10) 0x1e1e3c else color) }
 	has_unchecked_with = |lines| {
 		texts = lines.map(|text| { text, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })
-		Memory.after_look(new_memory, Sight.of({ ..screen, lines: screen.lines.concat(texts), bag: grey }), { profile: Fixture.wand_and_belt_profile, trip: "" }).has_unchecked
+		new_memory.after_look(Sight.of({ ..screen, lines: screen.lines.concat(texts), bag: grey }), { profile: Fixture.wand_and_belt_profile, trip: "" }).has_unchecked
 	}
 	[has_unchecked_with([]), has_unchecked_with(["Buy or Sell"])] == [True, False]
 }
@@ -566,9 +566,9 @@ expect {
 # Below 0 too, and from a file from before resistances were remembered.
 expect {
 	known = { ..after_belt, resistances: [{ damage: "Fire", percent: 6 }, { damage: "Chaos", percent: -5 }] }
-	text = Memory.to_saved(after_belt)
+	text = after_belt.to_saved()
 	older = text.replace_first("\"resistances\":[],", "")
-	Memory.from_saved(Memory.to_saved(known)) == known and older != text and Memory.from_saved(older) == after_belt
+	Memory.from_saved(known.to_saved()) == known and older != text and Memory.from_saved(older) == after_belt
 }
 
 # A look with the skills window open remembers each skill's level, which a file from before that
@@ -578,15 +578,15 @@ expect {
 	row = { text: "LVL:I CONTAGION", left: 558, top: 1841, right: 981, bottom: 1880, color: 0xd9d4c0 }
 	screen = screen_from(Fixture.worn_wand)
 	known = look_at(after_belt, { ..screen, lines: screen.lines.concat([skills_window, row]) })
-	text = Memory.to_saved(after_belt)
+	text = after_belt.to_saved()
 	older = text.replace_first(",\"skill_levels\":[]", "")
-	known.skill_levels == [{ name: "CONTAGION", level: 1, is_raised: False }] and Memory.from_saved(Memory.to_saved(known)) == known and older != text and Memory.from_saved(older) == after_belt
+	known.skill_levels == [{ name: "CONTAGION", level: 1, is_raised: False }] and Memory.from_saved(known.to_saved()) == known and older != text and Memory.from_saved(older) == after_belt
 }
 
 # The level a seller's gear was seen at is kept, and older files have none.
 expect {
 	seen = { ..after_belt, seller_seen_at: Ok(12) }
-	text = Memory.to_saved(seen)
+	text = seen.to_saved()
 	older = text.replace_first(",\"seller_seen_at\":{\"Ok\":12}", "")
 	older != text and [text, older].map(Memory.from_saved) == [seen, after_belt]
 }

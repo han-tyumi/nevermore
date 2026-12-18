@@ -224,9 +224,9 @@ next_orb = |item, profile, orbs| {
 	}
 	match item.rarity {
 		Normal if orbs.transmutation > 0 => Ok(Transmutation)
-		Magic if good_stats >= needed(1, orbs.augmentation) and Item.has_room(item) and orbs.augmentation > 0 => Ok(Augmentation)
+		Magic if good_stats >= needed(1, orbs.augmentation) and item.has_room() and orbs.augmentation > 0 => Ok(Augmentation)
 		Magic if good_stats >= needed(2, orbs.regal) and !Kind.is_flask(item.class) and orbs.regal > 0 => Ok(Regal)
-		Rare if good_stats >= needed(3, orbs.exalted) and Item.has_room(item) and orbs.exalted > 1 => Ok(Exalted)
+		Rare if good_stats >= needed(3, orbs.exalted) and item.has_room() and orbs.exalted > 1 => Ok(Exalted)
 		_ => Err(NoOrb)
 	}
 }

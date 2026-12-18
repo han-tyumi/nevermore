@@ -53,17 +53,17 @@ options_of = Options.from_lines
 # Nothing else in the file is kept, not even an option whose name ends like one that matters.
 expect options_of(["[LOGIN]", "account_name=Someone", "hdr=false", "use_hdr=true", "always_show_sockets=true"]).to_lines() == ["hdr=false", "always_show_sockets=true"]
 
-expect Options.is_hdr_on(options_of(["hdr=true"])) and !Options.is_hdr_on(options_of(["hdr=false"])) and !Options.is_hdr_on(Options.unknown)
+expect options_of(["hdr=true"]).is_hdr_on() and !options_of(["hdr=false"]).is_hdr_on() and !Options.unknown.is_hdr_on()
 
 # The game writes the last value it has.
-expect Options.is_hdr_on(options_of(["hdr=false", "hdr=true"]))
+expect options_of(["hdr=false", "hdr=true"]).is_hdr_on()
 
-expect ["true", "false", "", "yes"].map(|shown| Options.sockets(options_of(["always_show_sockets=${shown}"]))) == [Shown, Hidden, Unknown, Unknown]
-expect Options.sockets(Options.unknown) == Unknown
+expect ["true", "false", "", "yes"].map(|shown| options_of(["always_show_sockets=${shown}"]).sockets()) == [Shown, Hidden, Unknown, Unknown]
+expect Options.unknown.sockets() == Unknown
 
 # Mouse and keyboard only move the panels when the game can't switch to a controller.
 expect {
-	can_use = |lines| Options.can_use_controller(options_of(lines))
+	can_use = |lines| options_of(lines).can_use_controller()
 	[
 		[],
 		["user_input_mode=gamepad", "auto_input_method_switching=false"],

@@ -41,7 +41,7 @@ Bag :: [].{
 		# New items go in the squares that old ones left, and can look the same. Nothing looks like a quest
 		# item, which can stay in the bag for many trips, so that's remembered until something else is read
 		# in its place.
-		known = if (is_same_trip(before, moment)) before.checked else before.checked.keep_if(|entry| Item.is_for_quest(entry.item))
+		known = if (is_same_trip(before, moment)) before.checked else before.checked.keep_if(|entry| entry.item.is_for_quest())
 		in_view = { squares, uncovered: Squares.without_covered(squares, covered) }
 
 		now_read = match (read, Squares.pointed_at(seen)) {
@@ -52,7 +52,7 @@ Bag :: [].{
 			_ => []
 		}
 		is_replaced = |old| now_read.any(|new| Squares.overlap(old.place, new.place) and (old.place != new.place or old.item != new.item))
-		gone = known.keep_if(|old| is_replaced(old) or (!Item.is_for_quest(old.item) and Squares.has_left(in_view, old)))
+		gone = known.keep_if(|old| is_replaced(old) or (!old.item.is_for_quest() and Squares.has_left(in_view, old)))
 
 		# When one of two items that look the same is gone, there's no telling which is left.
 		checked = known
@@ -78,7 +78,7 @@ Bag :: [].{
 	## Brings the sizes of checked stacks up to date with the numbers on them.
 	recount : Remembered, List({ place : Squares.Place, count : U64 }) -> Remembered
 	recount = |remembered, counts| {
-		recounted = |entry| counts.find_first(|{ place, .. }| place == entry.place).map_ok(|{ count, .. }| { ..entry, item: Item.with_stack_size(entry.item, count) }).ok_or(entry)
+		recounted = |entry| counts.find_first(|{ place, .. }| place == entry.place).map_ok(|{ count, .. }| { ..entry, item: entry.item.with_stack_size(count) }).ok_or(entry)
 		{ ..remembered, checked: remembered.checked.map(recounted) }
 	}
 }

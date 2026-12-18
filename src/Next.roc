@@ -380,9 +380,9 @@ is_offered : Verdict.Orb, Item -> Bool
 is_offered = |orb, item|
 	match orb {
 		Transmutation => item.rarity == Normal
-		Augmentation => item.rarity == Magic and Item.has_room(item)
+		Augmentation => item.rarity == Magic and item.has_room()
 		Regal => item.rarity == Magic
-		Exalted => item.rarity == Rare and Item.has_room(item)
+		Exalted => item.rarity == Rare and item.has_room()
 	}
 
 # Every item's card, the crafting menu and the next step say the same about each orb, however many there

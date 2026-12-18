@@ -99,7 +99,7 @@ Item := {
 	## Whether one item is surely what the other was before using orbs on it. Two yellow items hardly ever
 	## have the same name, and any other is known by the stats it keeps, or is left with.
 	is_before : Item, Item -> Bool
-	is_before = |before, now| Item.can_become(before, now) and (before.rarity == Rare or Item.keeps_stats(before, now) or (now.rarity == Magic and Item.keeps_stats(now, before)))
+	is_before = |before, now| before.can_become(now) and (before.rarity == Rare or before.keeps_stats(now) or (now.rarity == Magic and now.keeps_stats(before)))
 
 	## Whether an item has anything that tells it from others of its base.
 	has_own_stats : Item -> Bool
@@ -435,7 +435,7 @@ expect required_level("Level 60 (unmet), 9 (unmet) Str") == 60
 expect required_attributes("Level 5") == []
 expect [required_attributes("Level 5, 9 (unmet) Str, 80 (augmented) Int"), required_attributes("9 (unmet) Strength, 80 Int")] == List.repeat([{ name: "Strength", amount: 9, is_unmet: True }, { name: "Intelligence", amount: 80, is_unmet: False }], 2)
 expect {
-	given = |stat| Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\n${stat}").map_ok(|item| Item.given(item, "Strength"))
+	given = |stat| Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\n${stat}").map_ok(|item| item.given("Strength"))
 	["+6 TO STRENGTH", "+6 to Strength and Dexterity", "+6 to all Attributes\n+9 to Strength", "+6 to Dexterity", "+1 to Armour per Strength"].map(given) == [Ok(6), Ok(6), Ok(15), Ok(0), Ok(0)]
 }
 expect stack_count("3/40") == 3
@@ -443,7 +443,7 @@ expect stack_count("3/40") == 3
 # The text has to agree, because that's what is saved.
 expect {
 	stack = |count| Item.parse("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: ${count}/20")
-	stack("3").map_ok(|item| Item.with_stack_size(item, 12)) == stack("12")
+	stack("3").map_ok(|item| item.with_stack_size(12)) == stack("12")
 }
 expect recovery_strength("Recovers 90 Life over 5 Seconds") == 108
 expect recovery_strength("Recovers 70 Mana over 2.50 (augmented) Seconds") == 98
@@ -477,7 +477,7 @@ expect {
 became : List(Str) -> List({ can : Bool, surely : Bool })
 became = |texts| {
 	items = texts.keep_oks(|text| Item.parse("Item Class: ${text}"))
-	List.map2(items, items.drop_first(1), |before, now| { can: Item.can_become(before, now), surely: Item.is_before(before, now) })
+	List.map2(items, items.drop_first(1), |before, now| { can: before.can_become(now), surely: before.is_before(now) })
 }
 
 # Orbs turned a white ring blue, gave it a second stat, turned it yellow, swapped a stat, took two away

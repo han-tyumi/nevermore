@@ -67,7 +67,7 @@ is_out_of_reach = |amount, { name, owned, level }, { attribute_passives, length,
 ## could be put on. Part of that can have come from what's replaced.
 least_owned : Str, Reach.Gear, Reach.Plan -> U64
 least_owned = |name, { kept, replaced }, { ascendancy, .. }| {
-	given_by = |items| items.map(|item| Item.given(item, name)).sum()
+	given_by = |items| items.map(|item| item.given(name)).sum()
 	met = kept.concat(replaced).join_map(|item| item.attributes_needed).keep_if(|needed| needed.name == name and !needed.is_unmet).map(|needed| needed.amount)
 	met.fold(0, U64.max).minus_saturated(given_by(replaced)).max(start_with(name, ascendancy) + given_by(kept))
 }
