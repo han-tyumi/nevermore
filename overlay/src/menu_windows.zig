@@ -38,7 +38,7 @@ pub fn showIcon(allocator: std.mem.Allocator, window: ?win32.HWND, tooltip: []co
     icon = shown;
 
     taskbar_created = win32.RegisterWindowMessageW(std.unicode.utf8ToUtf16LeStringLiteral("TaskbarCreated"));
-    _ = win32.SetConsoleCtrlHandler(&takeDownBeforeExit, 1);
+    _ = win32.SetConsoleCtrlHandler(&takeDownBeforeExit, win32.TRUE);
     putUp();
 }
 
@@ -65,7 +65,7 @@ fn takeDownBeforeExit(_: u32) callconv(.winapi) win32.BOOL {
         var copy = shown;
         _ = win32.Shell_NotifyIconW(win32.NIM_DELETE, &copy);
     }
-    return 0;
+    return win32.FALSE;
 }
 
 pub fn close() void {

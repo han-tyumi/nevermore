@@ -68,7 +68,7 @@ pub fn programFolder(allocator: Allocator, title: []const u8) ![]u8 {
     const owner = try findWindow(allocator, title) orelse return error.NotRunning;
     var process_id: u32 = 0;
     _ = win32.GetWindowThreadProcessId(owner, &process_id);
-    const process = win32.OpenProcess(.{ .QUERY_LIMITED_INFORMATION = 1 }, 0, process_id) orelse return error.NotRunning;
+    const process = win32.OpenProcess(.{ .QUERY_LIMITED_INFORMATION = 1 }, win32.FALSE, process_id) orelse return error.NotRunning;
     defer _ = win32.CloseHandle(process);
 
     var buffer: [std.os.windows.PATH_MAX_WIDE:0]u16 = undefined;

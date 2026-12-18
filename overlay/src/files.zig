@@ -11,6 +11,8 @@ const largest_file = 16 * 1024 * 1024;
 /// Bounds how much of a huge log is read each time.
 const largest_search = 16 * 1024 * 1024;
 
+const invalid_search: win32.FindFileHandle = @bitCast(@intFromPtr(win32.INVALID_HANDLE_VALUE));
+
 pub fn read(allocator: Allocator, io: std.Io, path: []const u8) ![]u8 {
     return Dir.cwd().readFileAlloc(io, path, allocator, .limited(largest_file));
 }
@@ -55,7 +57,7 @@ pub fn list(allocator: Allocator, folder: []const u8) ![]Listed {
     }
     var entry: win32.WIN32_FIND_DATAW = undefined;
     const search = win32.FindFirstFileW(wide_pattern, &entry);
-    if (search == @as(isize, @bitCast(@intFromPtr(win32.INVALID_HANDLE_VALUE)))) return error.FolderNotFound;
+    if (search == invalid_search) return error.FolderNotFound;
     defer _ = win32.FindClose(search);
     while (true) {
         const attributes: win32.FILE_FLAGS_AND_ATTRIBUTES = @bitCast(entry.dwFileAttributes);

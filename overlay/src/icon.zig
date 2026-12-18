@@ -27,26 +27,47 @@ pub fn main(init: std.process.Init) !void {
 /// An .ico file lists its pictures first. Each one is a bitmap, from the bottom row up, followed by
 /// an unused mask.
 fn write(output: *std.Io.Writer) !void {
-    const header_length = 6;
-    const entry_length = 16;
-    try output.writeInt(u16, 0, .little);
-    try output.writeInt(u16, 1, .little);
-    try output.writeInt(u16, sizes.len, .little);
-    var offset: u32 = header_length + entry_length * sizes.len;
+    try output.writeStruct(Header{ .count = sizes.len }, .little);
+    var offset: u32 = @sizeOf(Header) + @sizeOf(Entry) * sizes.len;
     for (sizes) |size| {
-        const length = bitmap_header_length + size * size * 4 + maskLength(size);
+        const length = @sizeOf(BitmapHeader) + size * size * 4 + maskLength(size);
         const shown_size: u8 = @truncate(size);
-        try output.writeAll(&.{ shown_size, shown_size, 0, 0 });
-        try output.writeInt(u16, 1, .little);
-        try output.writeInt(u16, 32, .little);
-        try output.writeInt(u32, length, .little);
-        try output.writeInt(u32, offset, .little);
+        const entry: Entry = .{ .width = shown_size, .height = shown_size, .length = length, .offset = offset };
+        try output.writeStruct(entry, .little);
         offset += length;
     }
     for (sizes) |size| try writeBitmap(output, size);
 }
 
-const bitmap_header_length = 40;
+const Header = extern struct { reserved: u16 = 0, is_icon: u16 = 1, count: u16 };
+
+const Entry = extern struct {
+    /// 0 stands for 256.
+    width: u8,
+    height: u8,
+    palette_colors: u8 = 0,
+    reserved: u8 = 0,
+    planes: u16 = 1,
+    bits_per_pixel: u16 = 32,
+    length: u32,
+    offset: u32,
+};
+
+/// Windows' `BITMAPINFOHEADER`. An icon's bitmap is twice as tall as its picture, with room for the
+/// mask.
+const BitmapHeader = extern struct {
+    header_length: u32 = 40,
+    width: i32,
+    height: i32,
+    planes: u16 = 1,
+    bits_per_pixel: u16 = 32,
+    compression: u32 = 0,
+    image_length: u32 = 0,
+    pixels_per_meter_across: i32 = 0,
+    pixels_per_meter_down: i32 = 0,
+    palette_colors: u32 = 0,
+    important_colors: u32 = 0,
+};
 
 /// The mask has a bit for each pixel, and its rows fill whole groups of 32.
 fn maskLength(size: u32) u32 {
@@ -54,12 +75,8 @@ fn maskLength(size: u32) u32 {
 }
 
 fn writeBitmap(output: *std.Io.Writer, size: u32) !void {
-    try output.writeInt(u32, bitmap_header_length, .little);
-    try output.writeInt(u32, size, .little);
-    try output.writeInt(u32, size * 2, .little);
-    try output.writeInt(u16, 1, .little);
-    try output.writeInt(u16, 32, .little);
-    try output.splatByteAll(0, bitmap_header_length - 16);
+    const width: i32 = @intCast(size);
+    try output.writeStruct(BitmapHeader{ .width = width, .height = width * 2 }, .little);
     for (0..size) |row| {
         for (0..size) |column| try output.writeAll(&pixel(column, size - 1 - row, size));
     }
@@ -104,4 +121,23 @@ fn isInLetter(x: f32, y: f32) bool {
     const along = (y - letter.top) / (letter.bottom - letter.top);
     const diagonal_left = letter.left + along * (letter.right - letter.left - letter.diagonal);
     return x >= diagonal_left and x <= diagonal_left + letter.diagonal;
+}
+
+test "each picture's entry says where its bitmap is and how long it is" {
+    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output.deinit();
+    try write(&output.writer);
+    const icon = output.written();
+    try std.testing.expectEqual(sizes.len, std.mem.readInt(u16, icon[4..6], .little));
+    const entries = icon[6..][0 .. 16 * sizes.len];
+    var end: usize = 6 + entries.len;
+    for (sizes, 0..) |size, index| {
+        const entry = entries[16 * index ..][0..16];
+        const offset = std.mem.readInt(u32, entry[12..16], .little);
+        try std.testing.expectEqual(end, offset);
+        try std.testing.expectEqual(40, std.mem.readInt(u32, icon[offset..][0..4], .little));
+        try std.testing.expectEqual(size, std.mem.readInt(u32, icon[offset + 4 ..][0..4], .little));
+        end = offset + std.mem.readInt(u32, entry[8..12], .little);
+    }
+    try std.testing.expectEqual(icon.len, end);
 }

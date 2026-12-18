@@ -62,7 +62,7 @@ pub const Watch = struct {
         const wide_folder = try std.unicode.utf8ToUtf16LeAllocZ(allocator, folder);
         defer allocator.free(wide_folder);
         const changes: win32.FILE_NOTIFY_CHANGE = .{ .FILE_NAME = 1, .LAST_WRITE = 1, .SIZE = 1 };
-        const folder_changed = win32.FindFirstChangeNotificationW(wide_folder, 0, changes);
+        const folder_changed = win32.FindFirstChangeNotificationW(wide_folder, win32.FALSE, changes);
         if (folder_changed == invalid_handle) return error.FolderNotWatched;
 
         var watch: Watch = .{ .allocator = allocator, .path = owned_path, .folder_changed = folder_changed, .settling = undefined };

@@ -141,7 +141,7 @@ pub fn closeOther(allocator: std.mem.Allocator, title: []const u8) !void {
     const other = win32.FindWindowW(class_name, wide_title) orelse return error.NotRunning;
     var process_id: u32 = 0;
     _ = win32.GetWindowThreadProcessId(other, &process_id);
-    const process = win32.OpenProcess(.{ .SYNCHRONIZE = 1 }, 0, process_id) orelse return error.StillRunning;
+    const process = win32.OpenProcess(.{ .SYNCHRONIZE = 1 }, win32.FALSE, process_id) orelse return error.StillRunning;
     defer _ = win32.CloseHandle(process);
     if (win32.PostMessageW(other, win32.WM_CLOSE, 0, 0) == 0) return error.StillRunning;
     if (win32.WaitForSingleObject(process, longest_close_milliseconds) != win32.WAIT_OBJECT_0) return error.StillRunning;
@@ -494,7 +494,7 @@ fn showOutlines() void {
     }
 
     // Windows frees the shape once it's in use.
-    if (win32.SetWindowRgn(outline_handle, shape, 0) == 0) _ = win32.DeleteObject(shape);
+    if (win32.SetWindowRgn(outline_handle, shape, win32.FALSE) == 0) _ = win32.DeleteObject(shape);
     place(outline_handle, bounds);
 }
 
@@ -660,7 +660,7 @@ fn blueGreenRed(color: u32) [3]u8 {
 /// Shows a window somewhere, newly drawn.
 fn place(window: ?win32.HWND, area: Rect) void {
     _ = win32.SetWindowPos(window, win32.HWND_TOPMOST, area.left, area.top, area.right - area.left, area.bottom - area.top, .{ .NOACTIVATE = 1, .SHOWWINDOW = 1 });
-    _ = win32.InvalidateRect(window, null, 0);
+    _ = win32.InvalidateRect(window, null, win32.FALSE);
     _ = win32.UpdateWindow(window);
 }
 
@@ -782,6 +782,17 @@ fn testCard(opacity: u8) [test_width * 30][4]u8 {
     return colors;
 }
 
+/// Closes the windows a test opened, and puts back what tests change as the module starts it.
+fn closeAfterTest() void {
+    clear();
+    close();
+    card_background = 0;
+    background_opacity = 255;
+    draws_solid = false;
+    shows_sign = false;
+    card_holder = null;
+}
+
 test "the game shows through the background, but not through the text or the border" {
     const colors = testCard(128);
     try std.testing.expectEqual([4]u8{ 5, 3, 12, 128 }, colors[15 * test_width + 21]);
@@ -803,8 +814,7 @@ test "a solid background looks the way it was drawn" {
 
 test "hiding takes the card and outlines away at once, even while a held key keeps the card up" {
     try open(std.testing.allocator, "");
-    defer close();
-    defer clear();
+    defer closeAfterTest();
     const out_of_sight: Rect = .{ .left = -30000, .top = -30000, .right = -29600, .bottom = -29800 };
     try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
     try addOutline(.{ .area = out_of_sight, .color = test_border });
@@ -823,7 +833,7 @@ test "the card and outlines are layered windows, which a picture of the screen l
     try open(std.testing.allocator, "");
     defer close();
     for ([_]?win32.HWND{ handle, outline_handle }) |window| {
-        const style: win32.WINDOW_EX_STYLE = @bitCast(@as(u32, @bitCast(win32.GetWindowLongW(window, win32.GWL_EXSTYLE))));
+        const style: win32.WINDOW_EX_STYLE = @bitCast(win32.GetWindowLongW(window, win32.GWL_EXSTYLE));
         try std.testing.expectEqual(1, style.LAYERED);
     }
 }
@@ -831,8 +841,7 @@ test "the card and outlines are layered windows, which a picture of the screen l
 test "the card and the sign are drawn see-through however solid they are, after opening again too" {
     for (0..2) |_| {
         try open(std.testing.allocator, "");
-        defer close();
-        defer clear();
+        defer closeAfterTest();
         try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
         card_background = test_background;
         for ([_]u8{ 0, 75, 100 }) |percent| {
@@ -848,8 +857,7 @@ test "the card and the sign are drawn see-through however solid they are, after 
 
 test "a card that can't be see-through is drawn solid instead" {
     try open(std.testing.allocator, "");
-    defer close();
-    defer clear();
+    defer closeAfterTest();
     try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
     const out_of_sight: Rect = .{ .left = -30000, .top = -30000, .right = -29600, .bottom = -29800 };
 
@@ -872,8 +880,7 @@ test "a percentage becomes how solid the background is, and no more than solid" 
 
 test "another program's request takes the card away" {
     try open(std.testing.allocator, "");
-    defer close();
-    defer clear();
+    defer closeAfterTest();
     try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
     card_background = test_background;
     try std.testing.expect(presentSeeThrough(.{ .left = -30000, .top = -30000, .right = -29600, .bottom = -29800 }));
@@ -898,8 +905,7 @@ fn testLayOut(mode: enum { measure, draw }) i32 {
 
 test "a few short lines of a row make the card one row taller" {
     try open(std.testing.allocator, "");
-    defer close();
-    defer clear();
+    defer closeAfterTest();
     try addLine("What to do next", test_line);
     const without_row = testLayOut(.measure);
     try addLine("2 to sell", test_row_line);
@@ -912,8 +918,7 @@ test "a few short lines of a row make the card one row taller" {
 
 test "a line of a row that doesn't fit beside the others starts a new row at the left" {
     try open(std.testing.allocator, "");
-    defer close();
-    defer clear();
+    defer closeAfterTest();
     try addLine("2 to sell", test_row_line);
     try addLine("12 to disenchant, 12 to salvage, 30 to sell", test_row_line);
     _ = testLayOut(.measure);
@@ -927,8 +932,7 @@ test "a line of a row that doesn't fit beside the others starts a new row at the
 
 test "a line that isn't in a row is never beside one, and ends the row before it" {
     try open(std.testing.allocator, "");
-    defer close();
-    defer clear();
+    defer closeAfterTest();
     try addLine("2 to sell", test_row_line);
     try addLine("Wear", test_line);
     try addLine("1 to keep", test_row_line);
@@ -944,8 +948,7 @@ test "a line that isn't in a row is never beside one, and ends the row before it
 
 test "the card is as tall when it's drawn as when it was measured" {
     try open(std.testing.allocator, "");
-    defer close();
-    defer clear();
+    defer closeAfterTest();
     try addLine("What to do next", test_line);
     try addLine("Point at the bag items without an outline to check them, then come back here.", .{ .color = test_text, .size = 16, .bold = false });
     for ([_][]const u8{ "2 to sell", "5 to disenchant", "1 to stash", "1 to keep", "12 to salvage" }) |text| try addLine(text, test_row_line);
@@ -972,8 +975,7 @@ test "a picture that can't be put on a canvas isn't kept" {
 
 test "showing the card, the sign and the outlines again and again holds no more drawing objects" {
     try open(std.testing.allocator, "");
-    defer close();
-    defer clear();
+    defer closeAfterTest();
     try addLine("Wear this", test_line);
     try addLine("2 to sell", test_row_line);
     try addOutline(.{ .area = .{ .left = -30000, .top = -30000, .right = -29900, .bottom = -29900 }, .color = test_border });

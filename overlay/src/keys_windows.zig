@@ -3,7 +3,6 @@ const std = @import("std");
 const win32 = @import("win32").everything;
 
 const check_milliseconds = 2;
-const timer_all_access = 0x1F0003;
 
 pub fn isDown(key: u32) bool {
     return win32.GetAsyncKeyState(@intCast(key)) < 0;
@@ -14,10 +13,10 @@ pub const Ticker = struct {
     timer: win32.HANDLE,
 
     pub fn start() !Ticker {
-        const timer = win32.CreateWaitableTimerExW(null, null, win32.CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, timer_all_access) orelse return error.TimerNotCreated;
+        const timer = win32.CreateWaitableTimerExW(null, null, win32.CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, @backingInt(win32.TIMER_ALL_ACCESS)) orelse return error.TimerNotCreated;
         errdefer _ = win32.CloseHandle(timer);
         const right_away = std.mem.zeroes(win32.LARGE_INTEGER);
-        if (win32.SetWaitableTimer(timer, &right_away, check_milliseconds, null, null, 0) == 0) return error.TimerNotSet;
+        if (win32.SetWaitableTimer(timer, &right_away, check_milliseconds, null, null, win32.FALSE) == 0) return error.TimerNotSet;
         return .{ .timer = timer };
     }
 

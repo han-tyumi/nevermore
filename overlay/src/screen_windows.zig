@@ -5,6 +5,7 @@ const zigimg = @import("zigimg");
 const Rect = @import("window_windows.zig").Rect;
 
 const Allocator = std.mem.Allocator;
+const HRESULT = win32.HRESULT;
 const Object = *anyopaque;
 const Box = extern struct { left: f32, top: f32, width: f32, height: f32 };
 
@@ -260,7 +261,6 @@ const shade_for_brightness = shades: {
     break :shades shades;
 };
 
-const HRESULT = @import("win32").zig.HRESULT;
 const OneObject = *const fn (Object, *?Object) callconv(.winapi) HRESULT;
 const OneString = *const fn (Object, *?win32.HSTRING) callconv(.winapi) HRESULT;
 const ObjectToObject = *const fn (Object, Object, *?Object) callconv(.winapi) HRESULT;
@@ -269,13 +269,10 @@ const NumberToObject = *const fn (Object, u32, *?Object) callconv(.winapi) HRESU
 const OneBox = *const fn (Object, *Box) callconv(.winapi) HRESULT;
 const BytesToObject = *const fn (Object, u32, [*]const u8, *?Object) callconv(.winapi) HRESULT;
 const BufferToBitmap = *const fn (Object, Object, i32, i32, i32, *?Object) callconv(.winapi) HRESULT;
-const QueryObject = *const fn (Object, *const win32.Guid, *?Object) callconv(.winapi) HRESULT;
-const Release = *const fn (Object) callconv(.winapi) u32;
 
-/// Where each method sits in its interface's table, as Windows' metadata lists them.
+/// Where each method sits in its interface's table, as Windows' metadata lists them. zigwin32 has
+/// types for none of these interfaces but `IUnknown`, which every one of them starts with.
 const slot = struct {
-    const query = 0;
-    const release = 2;
     const buffer_from_bytes = 9;
     const bitmap_from_buffer = 9;
     const engine_for_user = 10;
@@ -409,9 +406,9 @@ fn textOf(allocator: Allocator, found_line: Object) ![]u8 {
 }
 
 fn waitFor(operation: Object) !void {
-    var made: ?Object = null;
     const async_info: win32.Guid = .initString("00000036-0000-0000-c000-000000000046");
-    const progress = try given(method(operation, slot.query, QueryObject)(operation, &async_info, &made), made);
+    var progress: Object = undefined;
+    try check(unknown(operation).QueryInterface(&async_info, &progress));
     defer release(progress);
     const started = 0;
     const completed = 1;
@@ -453,7 +450,11 @@ fn itemOf(list: Object, index: usize) !Object {
 }
 
 fn release(object: Object) void {
-    _ = method(object, slot.release, Release)(object);
+    _ = unknown(object).Release();
+}
+
+fn unknown(object: Object) *win32.IUnknown {
+    return @ptrCast(@alignCast(object));
 }
 
 fn method(object: Object, comptime index: usize, comptime Function: type) Function {
@@ -471,6 +472,7 @@ fn check(result: HRESULT) !void {
 }
 
 test "reads nothing from an empty picture" {
+    defer stopReading();
     const original: Picture = try .blank(null, 160, 100);
     defer original.free();
     const picture = try original.enlarged();
