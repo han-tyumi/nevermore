@@ -8,6 +8,9 @@ const win32 = @import("win32").everything;
 /// Posted to the icon's window when a menu entry is picked, with the entry's place in the menu.
 pub const entry_picked = win32.WM_APP;
 
+/// What Windows sends to a window.
+const Message = struct { id: u32, wparam: win32.WPARAM, lparam: win32.LPARAM };
+
 const icon_used = win32.WM_APP + 1;
 const program_icon: [*:0]align(1) const u16 = @ptrFromInt(1);
 
@@ -87,14 +90,14 @@ pub fn close() void {
 }
 
 /// Handles what's sent to the icon's window, and says whether it was for the icon.
-pub fn handleMessage(message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) bool {
+pub fn handleMessage(message: Message) bool {
     const shown = icon orelse return false;
-    if (message == taskbar_created) {
+    if (message.id == taskbar_created) {
         putUp();
-    } else if (message == icon_used) {
-        switch (win32.zig.loword(lparam)) {
+    } else if (message.id == icon_used) {
+        switch (win32.zig.loword(message.lparam)) {
             win32.NIN_SELECT, win32.NIN_SELECT | win32.NINF_KEY, win32.WM_CONTEXTMENU => {
-                open(shown.hWnd, win32.zig.pointFromLparam(@bitCast(wparam)));
+                open(shown.hWnd, win32.zig.pointFromLparam(@bitCast(message.wparam)));
             },
             else => {},
         }

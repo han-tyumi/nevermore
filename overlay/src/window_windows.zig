@@ -884,7 +884,9 @@ fn handleMessage(
             return 0;
         },
         else => {
-            if (window == handle and menu.handleMessage(message, wparam, lparam)) return 0;
+            const was_for_icon = window == handle and
+                menu.handleMessage(.{ .id = message, .wparam = wparam, .lparam = lparam });
+            if (was_for_icon) return 0;
             return win32.DefWindowProcW(window, message, wparam, lparam);
         },
     }
