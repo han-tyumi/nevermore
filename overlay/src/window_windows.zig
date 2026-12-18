@@ -5,6 +5,7 @@ const win32 = @import("win32").everything;
 const held_shortcuts = @import("holds.zig");
 const keys = @import("keys_windows.zig");
 const menu = @import("menu_windows.zig");
+const saves = @import("saves_windows.zig");
 
 pub const Rect = win32.RECT;
 
@@ -42,7 +43,7 @@ const Line = struct { text: [:0]const u16, style: LineStyle, area: Rect = undefi
 const Outline = struct { area: Rect, color: u32 };
 const CardStyle = struct { background: u32, border: u32, seconds: u32 };
 pub const Shortcut = held_shortcuts.Shortcut;
-const Choice = union(enum) { shortcut: struct { keys: Shortcut, is_double: bool }, menu_entry: u32, no_second_press };
+const Choice = union(enum) { shortcut: struct { keys: Shortcut, is_double: bool }, menu_entry: u32, file_saved, no_second_press };
 
 /// Posted when it's too late for the second press of a double one.
 const double_press_over = win32.WM_APP + 2;
@@ -84,6 +85,8 @@ var stops_watching: std.atomic.Value(bool) = .init(false);
 var last_shortcut: ?Shortcut = null;
 var card_holder: ?Shortcut = null;
 
+var watched: ?saves.Watch = null;
+
 /// Replaces the one this program has open. Without a title, it isn't counted as open by others.
 pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
     const wide_title = try std.unicode.utf8ToUtf16LeAllocZ(allocator, title);
@@ -119,6 +122,8 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
 
 pub fn close() void {
     if (handle == null) return;
+    if (watched) |watch| watch.stop();
+    watched = null;
     forgetDouble();
     menu.close();
     _ = win32.DestroyWindow(handle);
@@ -169,6 +174,13 @@ fn shortcutId(shortcut: Shortcut) i32 {
     return @intCast(shortcut.modifiers << 8 | shortcut.key);
 }
 
+/// Makes `nextChoice` tell when this file is saved with something new in it, instead of any other.
+/// Without its folder, nothing is watched.
+pub fn watchFile(allocator: std.mem.Allocator, path: []const u8) void {
+    if (watched) |watch| watch.stop();
+    watched = saves.Watch.start(allocator, path) catch null;
+}
+
 pub fn showIcon(allocator: std.mem.Allocator, tooltip: []const u8) !void {
     try menu.showIcon(allocator, handle, tooltip);
 }
@@ -202,7 +214,15 @@ pub fn nextChoice(can_double: []const Shortcut) ?Choice {
     if (isPressedTwice()) return secondPress();
     if (shows_sign) hide();
     var message: win32.MSG = undefined;
-    while (win32.GetMessageW(&message, null, 0, 0) > 0) {
+    while (true) {
+        switch (nextMessage(&message)) {
+            .closed => return null,
+            .file_saved => {
+                last_shortcut = null;
+                return .file_saved;
+            },
+            .message => {},
+        }
         if (message.message == win32.WM_HOTKEY) {
             const shortcut: Shortcut = .{ .modifiers = @intCast(message.wParam >> 8), .key = @intCast(message.wParam & 0xFF) };
             const pressed_at = timeOf(message);
@@ -226,7 +246,16 @@ pub fn nextChoice(can_double: []const Shortcut) ?Choice {
         }
         _ = win32.DispatchMessageW(&message);
     }
-    return null;
+}
+
+/// Like `GetMessageW`, but it also wakes up when the watched file is saved.
+fn nextMessage(message: *win32.MSG) enum { message, file_saved, closed } {
+    while (win32.PeekMessageW(message, null, 0, 0, win32.PM_REMOVE) == 0) {
+        if (watched) |*watch| {
+            if (watch.waitForMessageOrSave()) return .file_saved;
+        } else _ = win32.WaitMessage();
+    }
+    return if (message.message == win32.WM_QUIT) .closed else .message;
 }
 
 /// Whether the last shortcut has been pressed again since, which makes it a double press.

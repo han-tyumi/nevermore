@@ -48,10 +48,11 @@ Overlay := [].{
 	## notification area. Each one's message goes to `update!`. However long a shortcut is held, that's
 	## one press, and pressing it again before `update!` is done with it does nothing, unless there's a
 	## message for pressing it twice. The first press has been handled by then, or is being handled, but
-	## its card isn't shown any more. Returns once the overlay's window is closed, or right away if one
-	## with this title is open.
-	run! : { title : Str, menu : List({ label : Str, message : message }), shortcuts : model -> List({ keys : Keys, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
-	run! = |{ title, menu, shortcuts, init!, update! }| {
+	## its card isn't shown any more. Once the watched file is saved with something new in it, its
+	## message goes to `update!` too, but not when it's deleted. Returns once the overlay's window is
+	## closed, or right away if one with this title is open.
+	run! : { title : Str, menu : List({ label : Str, message : message }), watched : { path : Str, message : message }, shortcuts : model -> List({ keys : Keys, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
+	run! = |{ title, menu, watched, shortcuts, init!, update! }| {
 		if !(Host.open!(title)) {
 			return Err(AlreadyRunning)
 		}
@@ -59,6 +60,7 @@ Overlay := [].{
 		var $model = init!({})
 		change_shortcuts!({ from: [], to: shortcuts($model).map(|shortcut| shortcut.keys) })?
 		Host.show_icon!({ tooltip: title, menu: menu.map(|entry| entry.label) })
+		Host.watch_file!(watched.path)
 		while True {
 			known = shortcuts($model)
 			chosen = match Host.next_choice!({ can_double: known.keep_if(|{ keys, .. }| keys.is_double).map(|{ keys, .. }| numbers_in(keys)) }) {
@@ -67,6 +69,7 @@ Overlay := [].{
 				}
 				Ok(Shortcut({ modifiers, key, is_double })) => known.find_first(|{ keys, .. }| numbers_in(keys) == { modifiers, key } and keys.is_double == is_double).map_ok(|shortcut| shortcut.message)
 				Ok(MenuEntry(index)) => menu.get(index.to_u64()).map_ok(|entry| entry.message).map_err(|_| NotFound)
+				Ok(FileSaved) => Ok(watched.message)
 			}
 			match chosen {
 				Ok(message) => {
@@ -240,15 +243,19 @@ Overlay := [].{
 			rename_file!({ from: app_file!(app_name, saved_file), to: app_file!(app_name, name) })
 		}
 
-	## Reads settings.json, beside what `save!` keeps.
+	## Where settings.json is, beside what `save!` keeps.
+	settings_file! : { app_name : Str } => Str
+	settings_file! = |{ app_name }| app_file!(app_name, "settings.json")
+
+	## Reads settings.json.
 	read_settings! : { app_name : Str } => Try(Str, [NotFound])
-	read_settings! = |{ app_name }| Host.read_file!(app_file!(app_name, "settings.json"))
+	read_settings! = |{ app_name }| Host.read_file!(Overlay.settings_file!({ app_name: app_name }))
 
 	## Opens settings.json in whatever program this person uses for it. If there's none yet, it's
 	## made first, with the text to start from.
 	open_settings! : { app_name : Str, to_start_from : Str } => Try({}, [NotOpened])
 	open_settings! = |{ app_name, to_start_from }| {
-		path = app_file!(app_name, "settings.json")
+		path = Overlay.settings_file!({ app_name: app_name })
 		_ = Host.create_file!({ path, text: to_start_from })
 		if (Host.open_file!(path)) Ok({}) else Err(NotOpened)
 	}

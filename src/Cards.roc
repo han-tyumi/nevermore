@@ -64,7 +64,7 @@ Cards := [].{
 	mark_failure : Unmarkable -> Overlay.Card
 	mark_failure = |problem|
 		match problem {
-			RecordingIsOff => message("Recording is off", "Set record_presses to true in settings.json, then choose \"Use changed settings\" from the icon's menu.")
+			RecordingIsOff => message("Recording is off", "Set record_presses to true in settings.json, and save it.")
 			NoCardYet => message("No card to mark yet", "Press this after a card that looks wrong, or that you aren't sure about.")
 			NotRecorded => message("I can't mark that card", "Its recording is gone, or couldn't be saved. The disk may be full.")
 		}

@@ -1803,15 +1803,15 @@ pub const HostNext_choiceResultTag = enum(u8) {
 /// Payload union for Try.
 pub const HostNext_choiceResultPayload = extern union {
     err: [0]u8,
-    ok: MenuEntryOrShortcut,
+    ok: FileSavedOrMenuEntryOrShortcut,
 };
 
 /// Tag union: Try
 pub const HostNext_choiceResult = if (@sizeOf(usize) == 4) extern struct {
     payload: [16]u8 align(4),
     tag: HostNext_choiceResultTag,
-    pub fn payload_ok(self: *const @This()) MenuEntryOrShortcut {
-        const ptr: *const MenuEntryOrShortcut = @ptrCast(@alignCast(&self.payload));
+    pub fn payload_ok(self: *const @This()) FileSavedOrMenuEntryOrShortcut {
+        const ptr: *const FileSavedOrMenuEntryOrShortcut = @ptrCast(@alignCast(&self.payload));
         return ptr.*;
     }
     /// Recursively decrement Roc-owned payloads.
@@ -1826,7 +1826,7 @@ pub const HostNext_choiceResult = if (@sizeOf(usize) == 4) extern struct {
 } else extern struct {
     payload: HostNext_choiceResultPayload,
     tag: HostNext_choiceResultTag,
-    pub fn payload_ok(self: *const @This()) MenuEntryOrShortcut {
+    pub fn payload_ok(self: *const @This()) FileSavedOrMenuEntryOrShortcut {
         return self.payload.ok;
     }
     /// Recursively decrement Roc-owned payloads.
@@ -1853,22 +1853,24 @@ comptime {
     }
 }
 
-/// Tag discriminant for MenuEntryOrShortcut.
-pub const MenuEntryOrShortcutTag = enum(u8) {
-    MenuEntry = 0,
-    Shortcut = 1,
+/// Tag discriminant for FileSavedOrMenuEntryOrShortcut.
+pub const FileSavedOrMenuEntryOrShortcutTag = enum(u8) {
+    FileSaved = 0,
+    MenuEntry = 1,
+    Shortcut = 2,
 };
 
-/// Payload union for MenuEntryOrShortcut.
-pub const MenuEntryOrShortcutPayload = extern union {
+/// Payload union for FileSavedOrMenuEntryOrShortcut.
+pub const FileSavedOrMenuEntryOrShortcutPayload = extern union {
+    file_saved: [0]u8,
     menu_entry: u32,
     shortcut: __AnonStruct_4ef0ed256747833f,
 };
 
-/// Tag union: MenuEntryOrShortcut
-pub const MenuEntryOrShortcut = if (@sizeOf(usize) == 4) extern struct {
+/// Tag union: FileSavedOrMenuEntryOrShortcut
+pub const FileSavedOrMenuEntryOrShortcut = if (@sizeOf(usize) == 4) extern struct {
     payload: [12]u8 align(4),
-    tag: MenuEntryOrShortcutTag,
+    tag: FileSavedOrMenuEntryOrShortcutTag,
     pub fn payload_menu_entry(self: *const @This()) u32 {
         const ptr: *const u32 = @ptrCast(@alignCast(&self.payload));
         return ptr.*;
@@ -1879,16 +1881,16 @@ pub const MenuEntryOrShortcut = if (@sizeOf(usize) == 4) extern struct {
     }
     /// Recursively decrement Roc-owned payloads.
     pub fn decref(self: @This(), roc_host: *RocHost) void {
-        decrefMenuEntryOrShortcut(self, roc_host);
+        decrefFileSavedOrMenuEntryOrShortcut(self, roc_host);
     }
 
     /// Increment Roc-owned payloads.
     pub fn incref(self: @This(), amount: isize) void {
-        increfMenuEntryOrShortcut(self, amount);
+        increfFileSavedOrMenuEntryOrShortcut(self, amount);
     }
 } else extern struct {
-    payload: MenuEntryOrShortcutPayload,
-    tag: MenuEntryOrShortcutTag,
+    payload: FileSavedOrMenuEntryOrShortcutPayload,
+    tag: FileSavedOrMenuEntryOrShortcutTag,
     pub fn payload_menu_entry(self: *const @This()) u32 {
         return self.payload.menu_entry;
     }
@@ -1897,25 +1899,25 @@ pub const MenuEntryOrShortcut = if (@sizeOf(usize) == 4) extern struct {
     }
     /// Recursively decrement Roc-owned payloads.
     pub fn decref(self: @This(), roc_host: *RocHost) void {
-        decrefMenuEntryOrShortcut(self, roc_host);
+        decrefFileSavedOrMenuEntryOrShortcut(self, roc_host);
     }
 
     /// Increment Roc-owned payloads.
     pub fn incref(self: @This(), amount: isize) void {
-        increfMenuEntryOrShortcut(self, amount);
+        increfFileSavedOrMenuEntryOrShortcut(self, amount);
     }
 };
 
 comptime {
     if (@sizeOf(usize) == 8) {
-        if (@sizeOf(MenuEntryOrShortcut) != 16) @compileError("MenuEntryOrShortcut size mismatch");
-        if (@alignOf(MenuEntryOrShortcut) != 4) @compileError("MenuEntryOrShortcut alignment mismatch");
-        if (@offsetOf(MenuEntryOrShortcut, "tag") != 12) @compileError("MenuEntryOrShortcut tag offset mismatch");
+        if (@sizeOf(FileSavedOrMenuEntryOrShortcut) != 16) @compileError("FileSavedOrMenuEntryOrShortcut size mismatch");
+        if (@alignOf(FileSavedOrMenuEntryOrShortcut) != 4) @compileError("FileSavedOrMenuEntryOrShortcut alignment mismatch");
+        if (@offsetOf(FileSavedOrMenuEntryOrShortcut, "tag") != 12) @compileError("FileSavedOrMenuEntryOrShortcut tag offset mismatch");
     }
     if (@sizeOf(usize) == 4) {
-        if (@sizeOf(MenuEntryOrShortcut) != 16) @compileError("MenuEntryOrShortcut size mismatch");
-        if (@alignOf(MenuEntryOrShortcut) != 4) @compileError("MenuEntryOrShortcut alignment mismatch");
-        if (@offsetOf(MenuEntryOrShortcut, "tag") != 12) @compileError("MenuEntryOrShortcut tag offset mismatch");
+        if (@sizeOf(FileSavedOrMenuEntryOrShortcut) != 16) @compileError("FileSavedOrMenuEntryOrShortcut size mismatch");
+        if (@alignOf(FileSavedOrMenuEntryOrShortcut) != 4) @compileError("FileSavedOrMenuEntryOrShortcut alignment mismatch");
+        if (@offsetOf(FileSavedOrMenuEntryOrShortcut, "tag") != 12) @compileError("FileSavedOrMenuEntryOrShortcut tag offset mismatch");
     }
 }
 
@@ -2385,7 +2387,7 @@ pub const HostLogArgs = extern struct {
 };
 
 /// Arguments for Host.next_choice!
-/// Roc signature: { can_double : List({ key : U32, modifiers : U32 }) } => Try([MenuEntry(U32), Shortcut({ is_double : Bool, key : U32, modifiers : U32 })], [Closed])
+/// Roc signature: { can_double : List({ key : U32, modifiers : U32 }) } => Try([FileSaved, MenuEntry(U32), Shortcut({ is_double : Bool, key : U32, modifiers : U32 })], [Closed])
 /// Refcounted fields are owned by the hosted function.
 pub const HostNext_choiceArgs = if (@sizeOf(usize) == 4) extern struct {
     can_double: RocListWith(__AnonStruct_dffaa93267ee0100, false),
@@ -2882,6 +2884,13 @@ comptime {
     }
 }
 
+/// Arguments for Host.watch_file!
+/// Roc signature: Str => {}
+/// Refcounted fields are owned by the hosted function.
+pub const HostWatch_fileArgs = extern struct {
+    arg0: RocStr,
+};
+
 /// Arguments for Host.write_file!
 /// Roc signature: { path : Str, text : Str } => Bool
 /// Refcounted fields are owned by the hosted function.
@@ -2940,11 +2949,11 @@ pub const HostFiles_in = __AnonStruct_bd4231f75dd1a5ed;
 pub const HostLines_withArg0 = __AnonStruct_b48dc60e7ed613aa;
 pub const HostNext_choiceArg0 = __AnonStruct_6174d69e702171cc;
 pub const HostNext_choiceArg0CanDouble = __AnonStruct_dffaa93267ee0100;
-pub const HostNext_choiceOk = MenuEntryOrShortcut;
-pub const HostNext_choiceOkPayload = MenuEntryOrShortcutPayload;
-pub const HostNext_choiceOkTag = MenuEntryOrShortcutTag;
+pub const HostNext_choiceOk = FileSavedOrMenuEntryOrShortcut;
+pub const HostNext_choiceOkPayload = FileSavedOrMenuEntryOrShortcutPayload;
+pub const HostNext_choiceOkTag = FileSavedOrMenuEntryOrShortcutTag;
 pub const HostNext_choiceOkShortcut = __AnonStruct_4ef0ed256747833f;
-pub const MenuEntryOrShortcutShortcut = __AnonStruct_4ef0ed256747833f;
+pub const FileSavedOrMenuEntryOrShortcutShortcut = __AnonStruct_4ef0ed256747833f;
 pub const HostRead_areaArg0 = __AnonStruct_99d16cc1b71aee2b;
 pub const HostRead_area = __AnonStruct_11b12631e9ef5fc7;
 pub const HostRead_pictureOk = __AnonStruct_6092f05dd8d464e9;
@@ -3067,8 +3076,9 @@ pub const HostNext_choiceResultRelease = struct {
     }
 };
 
-fn decrefMenuEntryOrShortcut(value: MenuEntryOrShortcut, roc_host: *RocHost) void {
+fn decrefFileSavedOrMenuEntryOrShortcut(value: FileSavedOrMenuEntryOrShortcut, roc_host: *RocHost) void {
     switch (value.tag) {
+        .FileSaved => {},
         .MenuEntry => {},
         .Shortcut => {
             value.payload_shortcut().decref(roc_host);
@@ -3076,8 +3086,9 @@ fn decrefMenuEntryOrShortcut(value: MenuEntryOrShortcut, roc_host: *RocHost) voi
     }
 }
 
-fn increfMenuEntryOrShortcut(value: MenuEntryOrShortcut, amount: isize) void {
+fn increfFileSavedOrMenuEntryOrShortcut(value: FileSavedOrMenuEntryOrShortcut, amount: isize) void {
     switch (value.tag) {
+        .FileSaved => {},
         .MenuEntry => {},
         .Shortcut => {
             value.payload_shortcut().incref(amount);
@@ -3085,8 +3096,8 @@ fn increfMenuEntryOrShortcut(value: MenuEntryOrShortcut, amount: isize) void {
     }
 }
 
-pub const MenuEntryOrShortcutRelease = struct {
-    pub fn release(value: MenuEntryOrShortcut, roc_host: *RocHost) void {
+pub const FileSavedOrMenuEntryOrShortcutRelease = struct {
+    pub fn release(value: FileSavedOrMenuEntryOrShortcut, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
@@ -3447,7 +3458,7 @@ pub extern fn overlay_log(arg0: RocStr) callconv(.c) void;
 pub extern fn overlay_milliseconds() callconv(.c) u64;
 
 /// Hosted symbol for Host.next_choice!
-/// Roc signature: { can_double : List({ key : U32, modifiers : U32 }) } => Try([MenuEntry(U32), Shortcut({ is_double : Bool, key : U32, modifiers : U32 })], [Closed])
+/// Roc signature: { can_double : List({ key : U32, modifiers : U32 }) } => Try([FileSaved, MenuEntry(U32), Shortcut({ is_double : Bool, key : U32, modifiers : U32 })], [Closed])
 /// Owned arguments. Release each exactly once before returning, unless it is
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);
@@ -3558,6 +3569,13 @@ pub extern fn overlay_wait_for_key(arg0: HostWait_for_keyArgs) callconv(.c) bool
 /// Hosted symbol for Host.wait_until_hidden!
 /// Roc signature: {} => {}
 pub extern fn overlay_wait_until_hidden() callconv(.c) void;
+
+/// Hosted symbol for Host.watch_file!
+/// Roc signature: Str => {}
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn overlay_watch_file(arg0: RocStr) callconv(.c) void;
 
 /// Hosted symbol for Host.write_file!
 /// Roc signature: { path : Str, text : Str } => Bool

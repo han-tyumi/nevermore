@@ -348,10 +348,16 @@ fn nextChoice(shortcuts: abi.HostNext_choiceArgs) callconv(.c) abi.HostNext_choi
             .no_second_press => continue,
             .shortcut => |pressed| .{ .payload = .{ .shortcut = .{ .modifiers = pressed.keys.modifiers, .key = pressed.keys.key, .is_double = pressed.is_double } }, .tag = .Shortcut },
             .menu_entry => |index| .{ .payload = .{ .menu_entry = index }, .tag = .MenuEntry },
+            .file_saved => .{ .payload = .{ .file_saved = .{} }, .tag = .FileSaved },
         } };
         result.tag = .Ok;
         return result;
     }
+}
+
+fn watchFile(path: abi.RocStr) callconv(.c) void {
+    defer path.decref(&roc_host);
+    window.watchFile(allocator, path.asSlice());
 }
 
 fn isPressedTwice() callconv(.c) bool {
@@ -454,6 +460,7 @@ comptime {
         .{ &unregisterShortcut, "overlay_unregister_shortcut" },
         .{ &waitForKey, "overlay_wait_for_key" },
         .{ &waitUntilHidden, "overlay_wait_until_hidden" },
+        .{ &watchFile, "overlay_watch_file" },
         .{ &writeFile, "overlay_write_file" },
         .{ &rocAlloc, "roc_alloc" },
         .{ &rocDealloc, "roc_dealloc" },

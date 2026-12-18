@@ -40,6 +40,7 @@ platform ""
 		"overlay_unregister_shortcut": Host.unregister_shortcut!,
 		"overlay_wait_for_key": Host.wait_for_key!,
 		"overlay_wait_until_hidden": Host.wait_until_hidden!,
+		"overlay_watch_file": Host.watch_file!,
 		"overlay_write_file": Host.write_file!,
 	}
 	targets: {

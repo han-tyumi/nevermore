@@ -86,7 +86,7 @@ wait_for_shortcuts! = |{}|
 	match read_settings!({}) {
 		Err(problem) => fail_to_start!(Cards.settings_failure(problem, "open Nevermore again"))
 		Ok(settings) =>
-			match Overlay.run!({ title: app_name, menu, shortcuts: |running| what_shortcuts_do(running.settings.shortcuts), init!: |{}| start!(settings), update!: act! }) {
+			match Overlay.run!({ title: app_name, menu, watched: { path: Overlay.settings_file!({ app_name: app_name }), message: UseSettings }, shortcuts: |running| what_shortcuts_do(running.settings.shortcuts), init!: |{}| start!(settings), update!: act! }) {
 				Err(AlreadyRunning) => fail_to_start!(Cards.already_running)
 				Err(ShortcutUnavailable(keys)) => fail_to_start!(Cards.shortcut_taken(keys, "open Nevermore again"))
 				Ok({}) => Ok({})
@@ -148,7 +148,7 @@ act! = |running, chosen|
 ## Switches to what the settings file says now, or keeps the settings from before if that can't be used.
 use_settings! : Settings.Chosen => { settings : Settings.Chosen, card : Overlay.Card }
 use_settings! = |before| {
-	then_do = "choose \"${use_settings_label}\" again"
+	then_do = "save it again"
 	match read_settings!({}) {
 		Err(problem) => { settings: before, card: Cards.settings_failure(problem, then_do) }
 		Ok(changed) =>

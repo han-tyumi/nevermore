@@ -16,7 +16,7 @@ Host := [].{
 	log! : Str => {}
 	milliseconds! : {} => U64
 	is_pressed_twice! : {} => Bool
-	next_choice! : { can_double : List({ modifiers : U32, key : U32 }) } => Try([Shortcut({ modifiers : U32, key : U32, is_double : Bool }), MenuEntry(U32)], [Closed])
+	next_choice! : { can_double : List({ modifiers : U32, key : U32 }) } => Try([Shortcut({ modifiers : U32, key : U32, is_double : Bool }), MenuEntry(U32), FileSaved], [Closed])
 	open! : Str => Bool
 	open_file! : Str => Bool
 	program_folder! : Str => Try(Str, [NotRunning])
@@ -34,5 +34,6 @@ Host := [].{
 	unregister_shortcut! : { modifiers : U32, key : U32 } => {}
 	wait_for_key! : { key : U32, is_down : Bool } => Bool
 	wait_until_hidden! : {} => {}
+	watch_file! : Str => {}
 	write_file! : { path : Str, text : Str } => Bool
 }

@@ -262,13 +262,14 @@ anything is written.
 `cards` is how the cards look. `opacity` is how solid their background is, from 0 to 100, so you see
 the game through the rest. Their text and border, and the outlines, always stay solid.
 
-After changing the file, choose "Use changed settings" from the icon's menu to switch to the new
-shortcuts and how the cards look. The filter's look is read each time the filter is updated, from
-the menu, by `nevermore filter` or by the `update_filter` shortcut. Reload the filter in the game's
-options after that.
+Once you save the file, Nevermore switches to the new shortcuts and how the cards look. "Use changed
+settings" in the icon's menu does the same. The filter's look is read each time the filter is updated,
+from the menu, by `nevermore filter` or by the `update_filter` shortcut. Reload the filter in the
+game's options after that.
 
 When something in the file is wrong, or another program has a shortcut already, Nevermore says so on
-a card. It carries on with the settings from before, or closes if it was only starting. Updating the
+a card. It carries on with the settings from before, or closes if it was only starting. Deleting the
+file keeps them too, until Nevermore starts again. Updating the
 filter says so too, and leaves your filter alone.
 
 ## Recording
