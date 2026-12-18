@@ -272,7 +272,7 @@ after_orb = {
 	{ ..after_belt, bag: checked.remembered, orbs: { ..after_belt.orbs, transmutation: 1 } }
 }
 
-expect look(after_wand, Fixture.character) == { ..after_wand, resistances: [{ damage: "Fire", percent: 6 }, { damage: "Lightning", percent: 0 }, { damage: "Chaos", percent: 0 }] }
+expect look(after_wand, Fixture.character) == { ..after_wand, resistances: [{ damage: Fire, percent: 6 }, { damage: Lightning, percent: 0 }, { damage: Chaos, percent: 0 }] }
 
 # There was less gold here, and the belt is gone.
 expect look(after_belt, Fixture.character).bag.checked == []
@@ -658,7 +658,7 @@ expect {
 
 # Below 0 too, and from a file from before resistances were remembered.
 expect {
-	known = { ..after_belt, resistances: [{ damage: "Fire", percent: 6 }, { damage: "Chaos", percent: -5 }] }
+	known = { ..after_belt, resistances: [{ damage: Fire, percent: 6 }, { damage: Chaos, percent: -5 }] }
 	Memory.from_saved(known.to_saved()) == known
 }
 expect {
@@ -711,4 +711,14 @@ expect {
 	text = seen.to_saved()
 	older = text.replace_first(",\"seller_seen_at\":{\"Ok\":12}", "")
 	[text, older].map(Memory.from_saved) == [seen, after_belt]
+}
+
+# Resistances are saved by their names, and read back the same.
+expect {
+	text = after_belt.to_saved().replace_first("\"resistances\":[]", "\"resistances\":[{\"damage\":\"Fire\",\"percent\":6},{\"damage\":\"Chaos\",\"percent\":-5}]")
+	Memory.from_saved(text).to_saved() == text
+}
+expect {
+	text = after_belt.to_saved().replace_first("\"resistances\":[]", "\"resistances\":[{\"damage\":\"Fire\",\"percent\":6},{\"damage\":\"Chaos\",\"percent\":-5}]")
+	Memory.from_saved(text).resistances == [{ damage: Fire, percent: 6 }, { damage: Chaos, percent: -5 }]
 }

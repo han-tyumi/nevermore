@@ -415,7 +415,7 @@ expect {
 # Resistances read on the character screen are in what was read, and the one from before is in the
 # state, so the card is the same.
 expect {
-	press = { ..recorded, reading: Showed(Fixture.read(Fixture.character)), state: { ..new_memory, resistances: [{ damage: "Cold", percent: 18 }] }.to_saved() }
+	press = { ..recorded, reading: Showed(Fixture.read(Fixture.character)), state: { ..new_memory, resistances: [{ damage: Cold, percent: 18 }] }.to_saved() }
 	last_line = |known| Recording.judge_again(known, known.reading).lines.last().map_ok(|line| line.text)
 	read_back(press).map_ok(last_line) == Ok(Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning."))
 }

@@ -32,7 +32,7 @@ Next :: [].{
 	RunePlace : [InSight, InBag, InStash]
 
 	## What could make the character strong enough for an area they keep dying in, if that's known.
-	DeathFix : [ReachLevel(U64), RaiseResistance({ damages : List(Str), percent : I64, target : I64 }), NothingKnown]
+	DeathFix : [ReachLevel(U64), RaiseResistance({ damages : List(Resistances.Damage), percent : I64, target : I64 }), NothingKnown]
 
 	## The checked items are the ones in the bag. The orbs are counted once the stash has shown how many
 	## there are, even if that's none, and the runes are seen once it has shown which ones there are. Some
@@ -273,8 +273,8 @@ expect {
 			[Died({ fix: found, .. })] => Ok(found)
 			_ => Err(NoDeaths)
 		}
-	low = [{ damage: "Fire", percent: 40 }, { damage: "Lightning", percent: 0 }]
-	high = [{ damage: "Fire", percent: 40 }, { damage: "Lightning", percent: 30 }, { damage: "Chaos", percent: -20 }]
+	low = [{ damage: Fire, percent: 40 }, { damage: Lightning, percent: 0 }]
+	high = [{ damage: Fire, percent: 40 }, { damage: Lightning, percent: 30 }, { damage: Chaos, percent: -20 }]
 	[
 		fix({ level: 8, area_level: 14, resistances: low }),
 		fix({ level: 12, area_level: 14, resistances: low }),
@@ -283,10 +283,10 @@ expect {
 		fix({ level: Verdict.unknown_level, area_level: 70, resistances: high }),
 	] == [
 		Ok(ReachLevel(11)),
-		Ok(RaiseResistance({ damages: ["Lightning"], percent: 0, target: 30 })),
+		Ok(RaiseResistance({ damages: [Lightning], percent: 0, target: 30 })),
 		Ok(NothingKnown),
 		Ok(NothingKnown),
-		Ok(RaiseResistance({ damages: ["Lightning"], percent: 30, target: 75 })),
+		Ok(RaiseResistance({ damages: [Lightning], percent: 30, target: 75 })),
 	]
 }
 

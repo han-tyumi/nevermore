@@ -561,7 +561,7 @@ expect {
 
 # The number for cold couldn't be read here. What to aim for depends on the area's level.
 expect {
-	dressed = { ..new_memory, level: 8, pictures: screen_from(Fixture.character).slots, resistances: [{ damage: "Cold", percent: 18 }] }
+	dressed = { ..new_memory, level: 8, pictures: screen_from(Fixture.character).slots, resistances: [{ damage: Cold, percent: 18 }] }
 	in_area = |level| look({ ..dressed, area: Ok({ level, is_there: True, deaths: 0 }) }, Fixture.character).card.lines.last().map_ok(|line| line.text)
 	[in_area(14), in_area(70)] == [
 		Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning. Aim for 30% in the campaign."),

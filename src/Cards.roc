@@ -181,11 +181,11 @@ Cards :: [].{
 
 	## Adds the resistances to a card, and which of fire, cold and lightning is lowest. One that couldn't
 	## be read now is the one last seen, with the same gear.
-	with_resistances : Overlay.Card, { known : Resistances.Known, unread : List(Str), target : Try({ percent : I64, place : Str }, [Unsure]) } -> Overlay.Card
+	with_resistances : Overlay.Card, { known : Resistances.Known, unread : List(Resistances.Damage), target : Try({ percent : I64, place : Str }, [Unsure]) } -> Overlay.Card
 	with_resistances = |shown, { known, unread, target }| {
 		percents = Resistances.damage_types.map(
 			|damage| {
-				name = damage.with_ascii_lowercased()
+				name = Resistances.damage_name(damage).with_ascii_lowercased()
 				match known.find_first(|entry| entry.damage == damage) {
 					Ok({ percent, .. }) if unread.contains(damage) => "${name} ${percent.to_str()}% last seen"
 					Ok({ percent, .. }) => "${name} ${percent.to_str()}%"
@@ -200,7 +200,7 @@ Cards :: [].{
 					Ok(least) if percent < least.percent => " Aim for ${least.percent.to_str()}% ${least.place}."
 					_ => ""
 				}
-				" Lowest: ${joined(damages.map(|damage| damage.with_ascii_lowercased()))}.${aim}"
+				" Lowest: ${joined(damages.map(|damage| Resistances.damage_name(damage).with_ascii_lowercased()))}.${aim}"
 			}
 		}
 		{ ..shown, lines: shown.lines.append(body("Resistances: ${Str.join_with(percents, ", ")}.${lowest}", plain)) }
@@ -526,7 +526,7 @@ step_line = |step, look|
 			what_to_do = match fix {
 				ReachLevel(level) => " Reach level ${level.to_str()} in lower-level areas before ${then}."
 				RaiseResistance({ damages, percent, target }) => {
-					names = joined(damages.map(|damage| damage.with_ascii_lowercased()))
+					names = joined(damages.map(|damage| Resistances.damage_name(damage).with_ascii_lowercased()))
 					resistances = if (damages.len() > 1) "resistances" else "resistance"
 					" Raise your ${names} ${resistances} from ${percent.to_str()}% to ${target.to_str()}% before ${then}."
 				}
@@ -1339,8 +1339,8 @@ expect {
 	died = |{ is_there, fix }| shown_as_status({ steps: [Died({ area: { level: 14, is_there, deaths: 3 }, fix })], to_do: [], not_for_build: 0, seen_now: Nothing }).drop_first(1)
 	[
 		died({ is_there: True, fix: ReachLevel(11) }),
-		died({ is_there: False, fix: RaiseResistance({ damages: ["Lightning"], percent: 0, target: 30 }) }),
-		died({ is_there: True, fix: RaiseResistance({ damages: ["Fire", "Cold"], percent: -5, target: 30 }) }),
+		died({ is_there: False, fix: RaiseResistance({ damages: [Lightning], percent: 0, target: 30 }) }),
+		died({ is_there: True, fix: RaiseResistance({ damages: [Fire, Cold], percent: -5, target: 30 }) }),
 		died({ is_there: False, fix: NothingKnown }),
 	] == [
 		["You've died 3 times in this area. Reach level 11 in lower-level areas before going on."],
@@ -1433,7 +1433,7 @@ resistance_line : Resistances.Known -> Str
 resistance_line = |known| Cards.with_resistances(card([]), { known, unread: [], target: Ok({ percent: 30, place: "in the campaign" }) }).lines.map(|line| line.text) |> Str.join_with("")
 
 # Chaos isn't the lowest, and nothing more is needed when all three are high enough.
-expect resistance_line([{ damage: "Fire", percent: 40 }, { damage: "Cold", percent: 40 }, { damage: "Lightning", percent: 45 }, { damage: "Chaos", percent: -10 }]) == "Resistances: fire 40%, cold 40%, lightning 45%, chaos -10%. Lowest: fire and cold."
+expect resistance_line([{ damage: Fire, percent: 40 }, { damage: Cold, percent: 40 }, { damage: Lightning, percent: 45 }, { damage: Chaos, percent: -10 }]) == "Resistances: fire 40%, cold 40%, lightning 45%, chaos -10%. Lowest: fire and cold."
 expect resistance_line([]) == "Resistances: fire ?, cold ?, lightning ?, chaos ?."
 
 # The reasons that need nothing else to be said.

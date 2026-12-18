@@ -5,12 +5,29 @@ import Tooltip
 ## Reads the resistances on the character screen, and says what to aim for.
 Resistances :: [].{
 
+	## A kind of damage that can be resisted.
+	Damage : [Fire, Cold, Lightning, Chaos]
+
 	## The resistances that could be read, as percentages that can be below 0.
-	Known : List({ damage : Str, percent : I64 })
+	Known : List({ damage : Damage, percent : I64 })
 
 	## In the order the character screen shows them.
-	damage_types : List(Str)
-	damage_types = ["Fire", "Cold", "Lightning", "Chaos"]
+	damage_types : List(Damage)
+	damage_types = [Fire, Cold, Lightning, Chaos]
+
+	## A kind of damage as the game names it.
+	damage_name : Damage -> Str
+	damage_name = |damage|
+		match damage {
+			Fire => "Fire"
+			Cold => "Cold"
+			Lightning => "Lightning"
+			Chaos => "Chaos"
+		}
+
+	## The kind of damage the game names so.
+	damage_named : Str -> Try(Damage, [UnknownDamage])
+	damage_named = |name| Resistances.damage_types.find_first(|damage| Resistances.damage_name(damage) == name).map_err(|_| UnknownDamage)
 
 	## The resistances on the character screen, if it's open. The stats list names each one, so it
 	## comes first. It can be scrolled away, and the numbers under the icons can be missed, so
@@ -54,9 +71,9 @@ Resistances :: [].{
 
 	## The fire, cold or lightning resistances that are lowest. Chaos resistance is left out, because
 	## guides call it nice to have, but not expected.
-	lowest : Known -> Try({ damages : List(Str), percent : I64 }, [NoneKnown])
+	lowest : Known -> Try({ damages : List(Damage), percent : I64 }, [NoneKnown])
 	lowest = |known| {
-		elemental = known.drop_if(|{ damage, .. }| damage == "Chaos")
+		elemental = known.drop_if(|{ damage, .. }| damage == Chaos)
 		least = elemental.map(|{ percent, .. }| percent).min() ? |_| NoneKnown
 		Ok({ damages: elemental.keep_if(|{ percent, .. }| percent == least).map(|{ damage, .. }| damage), percent: least })
 	}
@@ -84,9 +101,9 @@ list_reach = 1320
 
 ## The name of a resistance in the stats list, and the text beside it, from the left. The list is
 ## below the icons, and its name can be over the screen in an explanation too.
-list_row : List(Tooltip.Line), { damage : Str, label : Tooltip.Line } -> Try({ name : Tooltip.Line, value : Str }, [NotFound])
+list_row : List(Tooltip.Line), { damage : Resistances.Damage, label : Tooltip.Line } -> Try({ name : Tooltip.Line, value : Str }, [NotFound])
 list_row = |lines, { damage, label }| {
-	name = lines.find_first(|line| line.top > label.bottom + 150 and line.text.caseless_ascii_equals("${damage} Resistance")) ? |_| NotFound
+	name = lines.find_first(|line| line.top > label.bottom + 150 and line.text.caseless_ascii_equals("${Resistances.damage_name(damage)} Resistance")) ? |_| NotFound
 	middle = (name.top + name.bottom) // 2
 	beside = lines.keep_if(|line| line.left > name.right and line.top <= middle and line.bottom >= middle).sort_by(|line| line.left)
 	Ok({ name, value: Str.join_with(beside.map(|line| line.text), " ") })
@@ -185,7 +202,7 @@ percents = |read| (read ?? []).map(|{ percent, .. }| percent)
 
 expect Resistances.read(icons.concat(stats_list)) == Err(NotShown)
 expect percents(Resistances.read([label_line].concat(icons))) == [6, 0, 0]
-expect Resistances.read([label_line].concat(icons)).map_ok(|known| known.map(|{ damage, .. }| damage)) == Ok(["Fire", "Lightning", "Chaos"])
+expect Resistances.read([label_line].concat(icons)).map_ok(|known| known.map(|{ damage, .. }| damage)) == Ok([Fire, Lightning, Chaos])
 
 # Reading the cold row by itself finds its number.
 expect {
@@ -215,11 +232,13 @@ expect ["6%", "-12%", "75%)", "18", "%", "1É"].map(percent_in) == [Ok(6), Ok(-1
 # An explanation of fire resistance over the top of the screen isn't the list.
 expect Resistances.unclear_rows([label_line, line("Fire Resistance", (50, 726, 424, 767))]) == []
 
-expect Resistances.update([{ damage: "Cold", percent: 18 }, { damage: "Fire", percent: 2 }], [{ damage: "Fire", percent: 6 }]) == [{ damage: "Fire", percent: 6 }, { damage: "Cold", percent: 18 }]
+expect Resistances.update([{ damage: Cold, percent: 18 }, { damage: Fire, percent: 2 }], [{ damage: Fire, percent: 6 }]) == [{ damage: Fire, percent: 6 }, { damage: Cold, percent: 18 }]
 
 # Chaos is never named as lowest, even when it's below the rest or the only one known.
-expect Resistances.lowest([{ damage: "Fire", percent: 6 }, { damage: "Cold", percent: 18 }, { damage: "Lightning", percent: 0 }, { damage: "Chaos", percent: -20 }]) == Ok({ damages: ["Lightning"], percent: 0 })
-expect Resistances.lowest([{ damage: "Chaos", percent: 0 }]) == Err(NoneKnown)
-expect Resistances.lowest([{ damage: "Fire", percent: 0 }, { damage: "Lightning", percent: 0 }, { damage: "Chaos", percent: 0 }]) == Ok({ damages: ["Fire", "Lightning"], percent: 0 })
+expect Resistances.lowest([{ damage: Fire, percent: 6 }, { damage: Cold, percent: 18 }, { damage: Lightning, percent: 0 }, { damage: Chaos, percent: -20 }]) == Ok({ damages: [Lightning], percent: 0 })
+expect Resistances.lowest([{ damage: Chaos, percent: 0 }]) == Err(NoneKnown)
+expect Resistances.lowest([{ damage: Fire, percent: 0 }, { damage: Lightning, percent: 0 }, { damage: Chaos, percent: 0 }]) == Ok({ damages: [Fire, Lightning], percent: 0 })
 
 expect [64, 65].map(|level| Resistances.target(level).percent) == [30, 75]
+
+expect ["Fire", "Cold", "Lightning", "Chaos", "Physical"].map(Resistances.damage_named) == [Ok(Fire), Ok(Cold), Ok(Lightning), Ok(Chaos), Err(UnknownDamage)]
