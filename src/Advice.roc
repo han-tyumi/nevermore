@@ -4,7 +4,6 @@ import Item
 import Memory
 import Next
 import Reach
-import Skill
 import Squares
 import Upgrade
 import Verdict
@@ -67,14 +66,14 @@ with_place_for = |verdict, item, memory, { unsure_of, profile }|
 	match Gems.uncut_in(item.name) {
 		Ok(uncut) =>
 			match Gems.use_on(uncut, { known: memory.skill_levels, level: memory.level, skills: profile.skills }) {
-				Ok(Cut(skill)) => { ..verdict, reason: Said("Cut ${Skill.readable(skill)} from it.") }
-				Ok(Level({ skill, to })) => { ..verdict, reason: Said("Level ${Skill.readable(skill)} to ${to.to_str()}.") }
-				Err(NotSeen) => { ..verdict, reason: Said("Look once with the skills window open, so I can say which skill to level.") }
-				Err(NoneBelow) => { ..verdict, action: Keep, reason: Said("None of your build's skills is below level ${uncut.level.to_str()}. Save it for later.") }
+				Ok(Cut(skill)) => { ..verdict, reason: CutSkill(skill) }
+				Ok(Level({ skill, to })) => { ..verdict, reason: LevelSkill({ skill, to }) }
+				Err(NotSeen) => { ..verdict, reason: SeeSkills }
+				Err(NoneBelow) => { ..verdict, action: Keep, reason: NoneBelow(uncut.level) }
 			}
 		Err(NotUncut) =>
 			match Upgrade.without_socket(Advice.known_to(memory, profile), profile).find_first(|gear| !(Next.is_unsure(gear, unsure_of))) {
-				Ok(gear) if item.name == "Artificer's Orb" => { ..verdict, reason: Said("You have ${item.stack_size.to_str()}. Use one on ${if (memory.worn.contains(gear)) Worn.your(gear) else gear.name}, for a rune.") }
+				Ok(gear) if item.name == "Artificer's Orb" => { ..verdict, reason: ArtificerFor({ count: item.stack_size, gear, is_worn: memory.worn.contains(gear) }) }
 				_ => verdict
 			}
 	}
@@ -159,7 +158,7 @@ expect {
 	orb = "Stackable Currency\nRarity: Currency\nArtificer's Orb\n--------\nStack Size: 2/20"
 	wand = "${wand_with(20)}\n10% increased Mana Recovery from Flasks"
 	on_orb_with = |unsure_of| Item.parse("Item Class: ${orb}").map_ok(|item| Advice.on_item(item, remember({ worn: [wand], in_bag: [] }), { unsure_of, profile: test_profile }).reason)
-	[[], ["weapon"]].map(on_orb_with) == [Ok(Said("You have 2. Use one on your wand, for a rune.")), Ok(Stack({ name: "Artificer's Orb", count: 2 }))]
+	[[], ["weapon"]].map(on_orb_with) == [Item.parse(wand).map_ok(|gear| ArtificerFor({ count: 2, gear, is_worn: True })), Ok(Stack({ name: "Artificer's Orb", count: 2 }))]
 }
 
 # The card and the menu both leave the only orb to what needs it more. A belt that's put on takes the
@@ -177,8 +176,8 @@ expect {
 	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 1, is_cut: True }] }
 	advice_with = |skill_levels| gem.map_ok(|item| Advice.on_item(item, { ..remember({ worn: [], in_bag: [] }), skill_levels }, { unsure_of: [], profile })).map_ok(|{ action, reason, .. }| (action, reason))
 	[[], [{ name: "BONE CAGE", level: 2, is_raised: False }], [{ name: "BONE CAGE", level: 3, is_raised: False }]].map(advice_with) == [
-		Ok((Use, Said("Look once with the skills window open, so I can say which skill to level."))),
-		Ok((Use, Said("Level Bone Cage to 3."))),
-		Ok((Keep, Said("None of your build's skills is below level 3. Save it for later."))),
+		Ok((Use, SeeSkills)),
+		Ok((Use, LevelSkill({ skill: "BoneCage", to: 3 }))),
+		Ok((Keep, NoneBelow(3))),
 	]
 }

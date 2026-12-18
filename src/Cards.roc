@@ -10,6 +10,7 @@ import Next
 import Play
 import Resistances
 import Settings
+import Skill
 import Upgrade
 import Verdict
 import Worn
@@ -624,8 +625,25 @@ reason_words = |reason|
 		NeedsGold(gold) => "It's better, but you need ${gold.to_str()} more gold."
 		BetterAtLevel(level) => "It's better than what you're wearing if you're level ${level.to_str()}."
 		CantTellWorth => "I can't tell if it's worth the gold."
-		Said(text) => text
+		CutSkill(skill) => "Cut ${Skill.readable(skill)} from it."
+		LevelSkill({ skill, to }) => "Level ${Skill.readable(skill)} to ${to.to_str()}."
+		SeeSkills => "Look once with the skills window open, so I can say which skill to level."
+		NoneBelow(level) => "None of your build's skills is below level ${level.to_str()}. Save it for later."
+		ArtificerFor({ count, gear, is_worn }) => "You have ${count.to_str()}. Use one on ${if (is_worn) Worn.your(gear) else gear.name}, for a rune."
 	}
+
+# Where to use an uncut gem or an Artificer's Orb reads as its card says it.
+expect {
+	wand = Item.parse("Item Class: Wands\nRarity: Rare\nDoom Song\nBone Wand")
+	for_wand = |is_worn| wand.map_ok(|gear| reason_words(ArtificerFor({ count: 2, gear, is_worn })))
+	[CutSkill("BoneCage"), LevelSkill({ skill: "BoneCage", to: 3 }), SeeSkills, NoneBelow(3)].map(reason_words) == [
+		"Cut Bone Cage from it.",
+		"Level Bone Cage to 3.",
+		"Look once with the skills window open, so I can say which skill to level.",
+		"None of your build's skills is below level 3. Save it for later.",
+	]
+		and [True, False].map(for_wand) == [Ok("You have 2. Use one on your wand, for a rune."), Ok("You have 2. Use one on Doom Song, for a rune.")]
+}
 
 waste_words : Verdict.Waste -> Str
 waste_words = |waste|

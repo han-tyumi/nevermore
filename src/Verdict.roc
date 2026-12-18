@@ -63,7 +63,8 @@ Verdict := {
 	]
 
 	## Why to do what the action says, for `Cards` to word. `Upgrade` says when an orb would make an item
-	## better than what's worn. `Said` is for reasons that aren't tags yet.
+	## better than what's worn, and `Advice` which skill an uncut gem is for and where an Artificer's Orb
+	## goes.
 	Reason : [
 		UsesSkill,
 		NotForBuild,
@@ -89,7 +90,11 @@ Verdict := {
 		NeedsGold(U64),
 		BetterAtLevel(U64),
 		CantTellWorth,
-		Said(Str),
+		CutSkill(Str),
+		LevelSkill({ skill : Str, to : U64 }),
+		SeeSkills,
+		NoneBelow(U64),
+		ArtificerFor({ count : U64, gear : Item, is_worn : Bool }),
 	]
 
 	## Why an item is no use to this build.
