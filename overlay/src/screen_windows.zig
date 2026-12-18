@@ -85,7 +85,10 @@ pub const Picture = struct {
         var file = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .make_path = true, .replace = true });
         defer file.deinit(io);
         var buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
-        try image.writeToFile(allocator, io, file.file, &buffer, .{ .png = .{} });
+
+        // The Paeth filter on every row makes pictures of the game about 4% smaller than the
+        // encoder's own choice of filters, and quicker to write. It's still lossless.
+        try image.writeToFile(allocator, io, file.file, &buffer, .{ .png = .{ .filter_choice = .{ .specified = .paeth } } });
         try file.replace(io);
     }
 

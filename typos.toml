@@ -5,6 +5,9 @@ extend-exclude = ["overlay/src/roc_platform_abi.zig"]
 [default.extend-words]
 NERGY = "NERGY"
 
+# A filter of PNG pictures, named after Alan Paeth.
+paeth = "paeth"
+
 [default.extend-identifiers]
 # The start of what Windows calls notification icon messages.
 NIN_SELECT = "NIN_SELECT"
