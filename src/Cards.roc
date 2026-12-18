@@ -1281,3 +1281,13 @@ resistance_line = |known| Cards.with_resistances(card([]), { known, unread: [], 
 # Chaos isn't the lowest, and nothing more is needed when all three are high enough.
 expect resistance_line([{ damage: "Fire", percent: 40 }, { damage: "Cold", percent: 40 }, { damage: "Lightning", percent: 45 }, { damage: "Chaos", percent: -10 }]) == "Resistances: fire 40%, cold 40%, lightning 45%, chaos -10%. Lowest: fire and cold."
 expect resistance_line([]) == "Resistances: fire ?, cold ?, lightning ?, chaos ?."
+
+# The reasons that need nothing else to be said.
+expect [NotForBuild, ForQuest, UnknownKind, UniqueToIdentify, UniqueWithStats, UniqueWithoutStats].map(reason_words) == [
+	"This build doesn't use it.",
+	"Keep it until its quest is done.",
+	"I can't judge this kind of item yet.",
+	"Uniques are always worth a look.",
+	"It's unique and has stats this build wants. Read its other effects before you wear it.",
+	"It's unique, but has no stats this build wants. Keep it for another character.",
+]
