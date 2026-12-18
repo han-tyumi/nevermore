@@ -88,7 +88,7 @@ look_at_slot = |class, { gear, unsure_of, seen_slots, .. }, profile|
 			weak = { class, good_stats: if (replaced.is_empty()) Err(EmptySlot) else Ok(good_stats), needs_only_energy_shield: Kind.is_armour(class) and profile.energy_shield_weight > 0 }
 			match needed_skill(class, replaced, profile) {
 				Ok(skill) => NeedsSkill(skill)
-				_ if Upgrade.replacements(gear, profile).any(|other| Kind.compete(other.class, class)) => HasBetter
+				_ if Upgrade.replacements({ ..gear, profile }).any(|other| Kind.compete(other.class, class)) => HasBetter
 				_ if Next.is_unsure(item, unsure_of) => Unsure
 				_ if replaced.is_empty() and !Kind.slots_for(class).all(|slot| seen_slots.contains(slot)) => Unsure
 				_ if replaced.any(|worn| worn.rarity == Unique) => WearsUnique
@@ -154,7 +154,7 @@ all_good = ["Wands", "Sceptres", "Boots", "Belts", "Rings", "Rings", "Amulets", 
 known_with : List(Str), { instead_of : List(Str), gold : U64 } -> Gamble.Known
 known_with = |others, { instead_of, gold }| {
 	kept = all_good.map(Fixture.item).drop_if(|item| instead_of.contains(item.class))
-	{ gear: { worn: kept.concat(others.map(Fixture.item)), found: [], level: 10, can_salvage: False, orbs: Verdict.no_orbs }, gold: Ok(gold), unsure_of: [], seen_slots: Kind.all_slots }
+	{ gear: { worn: kept.concat(others.map(Fixture.item)), found: [], level: 10, can_salvage: False, orbs: Verdict.no_orbs, profile: test_profile }, gold: Ok(gold), unsure_of: [], seen_slots: Kind.all_slots }
 }
 
 action_for : Str, U64, Gamble.Known -> Verdict.Action

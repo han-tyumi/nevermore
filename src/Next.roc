@@ -63,7 +63,7 @@ Next :: [].{
 	steps = |known, profile| {
 		died = after_deaths(known)
 		better = better_items(known)
-		kept = Upgrade.staying(for_orbs(known), profile).drop_if(|item| Next.is_unsure(item, known.unsure_of))
+		kept = Upgrade.staying(for_orbs(known, profile)).drop_if(|item| Next.is_unsure(item, known.unsure_of))
 
 		# Someone whose stash has shown the one tab can be expected to have the other.
 		can_see_runes = known.has_counted_orbs and !known.has_seen_runes and Verdict.best_rune(Stash.runes, { worn: kept, level: known.level, profile }).is_ok()
@@ -160,7 +160,7 @@ OrbUse : { orb : Verdict.Orb, item : Item, item_place : Next.ItemPlace, last_cou
 ## The best uses of the orbs, without those on gear that may have changed or that has to be put on first.
 orb_uses : Next.Known, Verdict.Profile -> List(OrbUse)
 orb_uses = |known, profile|
-	Upgrade.uses(for_orbs(known), profile)
+	Upgrade.uses(for_orbs(known, profile))
 		.drop_if(|{ item, place, missing_stats, .. }| Next.is_unsure(item, known.unsure_of) or (place != Worn and missing_stats == 0))
 		.map(
 			|{ orb, item, place, .. }| {
@@ -173,8 +173,8 @@ orb_uses = |known, profile|
 		)
 
 ## What `Upgrade` has to know.
-for_orbs : Next.Known -> Upgrade.Known
-for_orbs = |{ worn, checked, level, orbs, .. }| { worn, found: checked.map(|{ item, .. }| item), level, can_salvage: False, orbs }
+for_orbs : Next.Known, Verdict.Profile -> Upgrade.Known
+for_orbs = |{ worn, checked, level, orbs, .. }, profile| { worn, found: checked.map(|{ item, .. }| item), level, can_salvage: False, orbs, profile }
 
 ## Enough to be worth counting, with the common ones going on almost anything.
 a_few : Verdict.Orbs
@@ -368,7 +368,7 @@ expect {
 	full = |class, life| test_item("${class}\nRarity: Magic\nThing of Life\n--------\n+${life} to maximum Life\n+1 to Accuracy")
 	mitts = test_item("Gloves\nRarity: Normal\nMitts")
 	dressed = { ..all_done, worn: [full("Gloves", "4"), full("Belts", "9")], orbs: a_few }
-	verdicts = Upgrade.judge({ worn: dressed.worn, found: [mitts], level: 8, can_salvage: False, orbs: a_few }, test_profile)
+	verdicts = Upgrade.judge({ worn: dressed.worn, found: [mitts], level: 8, can_salvage: False, orbs: a_few, profile: test_profile })
 	with_mitts = { ..dressed, checked: verdicts.map(|verdict| { item: mitts, verdict, is_in_sight: True }) }
 	with_boots = { ..with_mitts, worn: dressed.worn.append(boots) }
 	[with_mitts, with_boots, { ..with_boots, orbs_in_sight: [Transmutation] }, { ..with_mitts, unsure_of: [Gloves] }, { ..dressed, orbs: Verdict.no_orbs, checked: checked([mitts]) }].map(|known| names(next_steps(known))) == [["Orb of Transmutation on Mitts"], ["Orb of Augmentation on Boots"], ["Orb of Transmutation on Mitts"], ["gear"], ["count"]]
@@ -410,15 +410,15 @@ expect {
 		|orbs| worn_sets.all(
 			|worn| found_sets.all(
 				|found| {
-					about = { worn, found, level: 8, can_salvage: False, orbs }
-					verdicts = Upgrade.judge(about, test_profile)
-					cards = worn.map(|item| { item, orb: Upgrade.improve(item, about, test_profile).map_ok(|tip| tip.orb), is_put_on_first: False })
+					about = { worn, found, level: 8, can_salvage: False, orbs, profile: test_profile }
+					verdicts = Upgrade.judge(about)
+					cards = worn.map(|item| { item, orb: Upgrade.improve(item, about).map_ok(|tip| tip.orb), is_put_on_first: False })
 						.concat(List.map2(found, verdicts, |item, { action, orb_tip, .. }| { item, orb: orb_tip.map_ok(|tip| tip.orb), is_put_on_first: action == Wear }))
 					menu_agrees = cards.all(
 						|{ item, orb, .. }| Verdict.every_orb.keep_if(|other| Verdict.count_of(orbs, other) > 0 and is_offered(other, item)).all(
 							|other| {
 								others = { ..about, found: found.drop_if(|known| known == item) }
-								(Upgrade.craft(Counted(other), item, others, test_profile).action == UseIt) == (orb == Ok(other))
+								(Upgrade.craft(item, { orb: Counted(other), known: others }).action == UseIt) == (orb == Ok(other))
 							},
 						),
 					)

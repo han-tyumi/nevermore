@@ -8,8 +8,9 @@ import Worn
 ## one, if a good stat or two would change that. Which stat an orb adds is up to chance.
 Upgrade :: [].{
 
-	## What's worn, the items that were found, and what there is to improve them with.
-	Known : { worn : List(Item), found : List(Item), level : U64, can_salvage : Bool, orbs : Verdict.Orbs }
+	## What's worn, the items that were found, what there is to improve them with, and what the build
+	## wants.
+	Known : { worn : List(Item), found : List(Item), level : U64, can_salvage : Bool, orbs : Verdict.Orbs, profile : Verdict.Profile }
 
 	## An orb for an item that's worn, or that was found, by its place in that list. It takes this many
 	## more good stats to beat what's worn, or none if it already does.
@@ -17,23 +18,23 @@ Upgrade :: [].{
 
 	## The best uses of the orbs, with the best first. Each item takes its orb out of what the ones
 	## before it leave, so whatever says where an orb goes has to go by this.
-	uses : Known, Verdict.Profile -> List(Use)
-	uses = |known, profile| share_out(known, judge_each(known, profile), profile)
+	uses : Known -> List(Use)
+	uses = |known| share_out(known, judge_each(known))
 
 	## What's worn, without what's about to be replaced. Nothing that can't be undone is worth it on that.
-	staying : Known, Verdict.Profile -> List(Item)
-	staying = |known, profile| staying_beside(next_worn(known, judge_each(known, profile), profile), known.worn, profile)
+	staying : Known -> List(Item)
+	staying = |known| staying_beside(next_worn(known, judge_each(known)), known)
 
 	## The best item that was found for each slot, to wear now or soon.
-	replacements : Known, Verdict.Profile -> List(Item)
-	replacements = |known, profile| next_worn(known, judge_each(known, profile), profile).map(|{ item, .. }| item)
+	replacements : Known -> List(Item)
+	replacements = |known| next_worn(known, judge_each(known)).map(|{ item, .. }| item)
 
 	## What to do with each item that was found, in the same order. They share the orbs, so only as
 	## many are upgrades as those can serve.
-	judge : Known, Verdict.Profile -> List(Verdict)
-	judge = |known, profile| {
-		judged = judge_each(known, profile)
-		chosen = share_out(known, judged, profile)
+	judge : Known -> List(Verdict)
+	judge = |known| {
+		judged = judge_each(known)
+		chosen = share_out(known, judged)
 		judged.map_with_index(
 			|{ verdict, .. }, place|
 				match chosen.find_first(|use| use.place == Found(place)) {
@@ -45,28 +46,28 @@ Upgrade :: [].{
 	}
 
 	## What to do with one more item, next to the others that were found.
-	decide : Item, Known, Verdict.Profile -> Verdict
-	decide = |item, known, profile| Upgrade.judge({ ..known, found: known.found.append(item) }, profile).last() ?? judge_alone(item, known, profile)
+	decide : Item, Known -> Verdict
+	decide = |item, known| Upgrade.judge({ ..known, found: known.found.append(item) }).last() ?? judge_alone(item, known)
 
 	## The orb to use next on an item that's worn.
-	improve : Item, Known, Verdict.Profile -> Verdict.OrbTip
-	improve = |item, known, profile|
-		Upgrade.uses(known, profile)
-			.find_first(|use| use.place == Worn and Worn.holds([use.item], { item, profile }))
+	improve : Item, Known -> Verdict.OrbTip
+	improve = |item, known|
+		Upgrade.uses(known)
+			.find_first(|use| use.place == Worn and Worn.holds([use.item], { item, profile: known.profile }))
 			.map_ok(|{ orb, .. }| tip_for(orb, known.orbs))
 			.map_err(|_| NoOrb)
 
 	## Whether an item for sale is worth its price as it is, or to use an orb on. That can go wrong, so
 	## one more good stat has to be enough, for a quarter of the gold at most.
-	buy : Item, { price : Try(U64, [Unclear]), gold : Try(U64, [Unclear]) }, Known, Verdict.Profile -> Verdict
-	buy = |item, { price, gold }, known, profile| {
-		{ worn, found, level, can_salvage, orbs } = known
+	buy : Item, Known, { price : Try(U64, [Unclear]), gold : Try(U64, [Unclear]) } -> Verdict
+	buy = |item, known, { price, gold }| {
+		{ worn, found, level, can_salvage, orbs, profile } = known
 		{ missing_gold, is_cheap } = match (price, gold) {
 			(Ok(cost), Ok(owned)) => { missing_gold: cost.minus_saturated(owned), is_cheap: cost <= Upgrade.gold_to_risk(owned) }
 			_ => { missing_gold: 0, is_cheap: False }
 		}
 		as_it_is = Verdict.buy(item, { worn_score: Worn.score_to_beat(worn, { item, profile }), profile, player: { level, can_salvage, gear: Worn.beside(worn, { item, profile }) }, missing_gold })
-		upgrade = Upgrade.uses({ ..known, found: found.append(item) }, profile).find_first(|{ place, missing_stats, .. }| place == Found(found.len()) and missing_stats == 1)
+		upgrade = Upgrade.uses({ ..known, found: found.append(item) }).find_first(|{ place, missing_stats, .. }| place == Found(found.len()) and missing_stats == 1)
 		match upgrade {
 			Ok({ orb, .. }) if is_cheap => {
 				level_to_check = if (level == Verdict.unknown_level and item.level_needed > 0) Ok(item.level_needed) else Err(LevelIsFine)
@@ -86,11 +87,11 @@ Upgrade :: [].{
 
 	## The gear to add a socket to with an Artificer's Orb, with the best first. A weapon gets the most
 	## out of a rune.
-	without_socket : Known, Verdict.Profile -> List(Item)
-	without_socket = |known, profile| {
-		gear = gear_to_keep(known, next_worn(known, judge_each(known, profile), profile), profile)
+	without_socket : Known -> List(Item)
+	without_socket = |known| {
+		gear = gear_to_keep(known, next_worn(known, judge_each(known)))
 			.map(|{ item, .. }| item)
-			.keep_if(|item| item.socket == NoSocket and !item.is_corrupted and Verdict.is_keeper(item, profile))
+			.keep_if(|item| item.socket == NoSocket and !item.is_corrupted and Verdict.is_keeper(item, known.profile))
 		weapons = gear.keep_if(|item| Kind.is_martial(item.class) or Kind.is_caster(item.class))
 		weapons.concat(gear.keep_if(|item| Kind.is_armour(item.class)))
 	}
@@ -126,13 +127,14 @@ Upgrade :: [].{
 	]
 
 	## Whether to use an orb on an item in the crafting menu.
-	craft : MenuOrb, Item, Known, Verdict.Profile -> { action : Verdict.Action, reason : Reason }
-	craft = |in_menu, item, known, profile| {
+	craft : Item, { orb : MenuOrb, known : Known } -> { action : Verdict.Action, reason : Reason }
+	craft = |item, { orb: in_menu, known }| {
+		profile = known.profile
 		if !Verdict.suits(item, profile) {
 			return { action: SaveIt, reason: NotForBuild }
 		}
 		match in_menu {
-			Artificers => add_socket(item, known, profile)
+			Artificers => add_socket(item, known)
 			Unknown => { action: YourCall, reason: UnknownOrb }
 			Counted(orb) => {
 				# The menu only lets an orb be used that's owned, on an item with room for what it adds.
@@ -145,14 +147,14 @@ Upgrade :: [].{
 				} else {
 					{ ..known, orbs, found: known.found.append(target) }
 				}
-				fitting_orb = next_orb(target, profile, orbs)
+				fitting_orb = next_orb(target, { profile, orbs })
 				good_stats = Verdict.count_good_stats(item, profile)
-				all_uses = Upgrade.uses(about, profile)
+				all_uses = Upgrade.uses(about)
 				match all_uses.find_first(|use| use.item == target) {
 					Ok({ orb: best_orb, missing_stats, .. }) if best_orb == orb => { action: UseIt, reason: if (missing_stats == 0) Adds({ orb, good_stats }) else WouldBeat({ missing_stats, level_to_check: Err(LevelIsFine) }) }
 					_ if fitting_orb.is_err() => { action: SaveIt, reason: if (orb == Exalted and count == 1 and good_stats >= 3) LastOne else TooFewGoodStats }
 					_ if fitting_orb != Ok(orb) => { action: SaveIt, reason: RoomForAugmentation }
-					_ => { action: SaveIt, reason: why_not(target, about, { all_uses, orb }, profile) }
+					_ => { action: SaveIt, reason: why_not(target, about, { all_uses, orb }) }
 				}
 			}
 		}
@@ -161,17 +163,18 @@ Upgrade :: [].{
 
 ## Whether to use an Artificer's Orb on an item. How many there are is only known from a stack in the
 ## bag, so otherwise it counts as the only one.
-add_socket : Item, Upgrade.Known, Verdict.Profile -> { action : Verdict.Action, reason : Upgrade.Reason }
-add_socket = |item, known, profile| {
+add_socket : Item, Upgrade.Known -> { action : Verdict.Action, reason : Upgrade.Reason }
+add_socket = |item, known| {
+	profile = known.profile
 	is_same = |other| Worn.holds([other], { item, profile })
 	about = if (known.worn.any(is_same)) known else { ..known, found: known.found.append(item) }
-	waiting = Upgrade.without_socket(about, profile)
+	waiting = Upgrade.without_socket(about)
 	count = known.found.keep_if(|other| other.name == "Artificer's Orb").map(|stack| stack.stack_size).sum().max(1)
-	is_kept = gear_to_keep(about, next_worn(about, judge_each(about, profile), profile), profile).any(|gear| is_same(gear.item))
+	is_kept = gear_to_keep(about, next_worn(about, judge_each(about))).any(|gear| is_same(gear.item))
 	if !Verdict.is_keeper(item, profile) {
 		{ action: SaveIt, reason: NeedsTwoGoodStats }
 	} else if !is_kept {
-		{ action: SaveIt, reason: if (known.worn.any(is_same)) BetterInBag else AsItIs(judge_alone(item, known, profile).reason) }
+		{ action: SaveIt, reason: if (known.worn.any(is_same)) BetterInBag else AsItIs(judge_alone(item, known).reason) }
 	} else {
 		match waiting.first() {
 			Ok(first) if (waiting.find_first_index(is_same) ?? waiting.len()) >= count => { action: SaveIt, reason: NeedsItMore({ name: first.name, class: first.class, is_worn: known.worn.contains(first) }) }
@@ -181,14 +184,14 @@ add_socket = |item, known, profile| {
 }
 
 ## Why an orb that suits an item goes to something else.
-why_not : Item, Upgrade.Known, { all_uses : List(Upgrade.Use), orb : Verdict.Orb }, Verdict.Profile -> Upgrade.Reason
-why_not = |item, known, { all_uses, orb }, profile| {
+why_not : Item, Upgrade.Known, { all_uses : List(Upgrade.Use), orb : Verdict.Orb } -> Upgrade.Reason
+why_not = |item, known, { all_uses, orb }| {
 	is_worn = known.worn.contains(item)
-	verdict = judge_alone(item, known, profile)
+	verdict = judge_alone(item, known)
 	gap = verdict.worn_score - verdict.score
-	in_bag = next_worn(known, judge_each(known, profile), profile).map(|other| other.item).concat(all_uses.keep_if(|use| use.place != Worn).map(|use| use.item))
-	has_better = if (is_worn) !Upgrade.staying(known, profile).contains(item) else in_bag.any(|other| other != item and Kind.compete(other.class, item.class))
-	could_use_it = is_worn or verdict.action == Wear or use_on_find({ item, gap }, known, profile).is_ok()
+	in_bag = next_worn(known, judge_each(known)).map(|other| other.item).concat(all_uses.keep_if(|use| use.place != Worn).map(|use| use.item))
+	has_better = if (is_worn) !Upgrade.staying(known).contains(item) else in_bag.any(|other| other != item and Kind.compete(other.class, item.class))
+	could_use_it = is_worn or verdict.action == Wear or use_on_find(item, { gap, known }).is_ok()
 	match all_uses.find_first(|use| use.orb == orb) {
 		_ if has_better => BetterInBag
 		Ok(first) if could_use_it => NeedsItMore({ name: first.item.name, class: first.item.class, is_worn: first.place == Worn })
@@ -197,11 +200,11 @@ why_not = |item, known, { all_uses, orb }, profile| {
 }
 
 ## What to do with each item that was found, without any orbs.
-judge_each : Upgrade.Known, Verdict.Profile -> List({ item : Item, verdict : Verdict })
-judge_each = |known, profile| known.found.map(|item| { item, verdict: judge_alone(item, known, profile) })
+judge_each : Upgrade.Known -> List({ item : Item, verdict : Verdict })
+judge_each = |known| known.found.map(|item| { item, verdict: judge_alone(item, known) })
 
-judge_alone : Item, Upgrade.Known, Verdict.Profile -> Verdict
-judge_alone = |item, { worn, level, can_salvage, .. }, profile| Verdict.decide(item, { worn_score: Worn.score_to_beat(worn, { item, profile }), profile, player: { level, can_salvage, gear: Worn.beside(worn, { item, profile }) } })
+judge_alone : Item, Upgrade.Known -> Verdict
+judge_alone = |item, { worn, level, can_salvage, profile, .. }| Verdict.decide(item, { worn_score: Worn.score_to_beat(worn, { item, profile }), profile, player: { level, can_salvage, gear: Worn.beside(worn, { item, profile }) } })
 
 tip_for : Verdict.Orb, Verdict.Orbs -> { orb : Verdict.Orb, last_count : U64 }
 tip_for = |orb, orbs| { orb, last_count: Verdict.count_of(orbs, orb) }
@@ -220,8 +223,8 @@ needed = |usually, count| if (count >= several) usually - 1 else usually
 
 ## The orb that can make the most of an item, if any. The more there are, the fewer good stats it
 ## takes. The last Exalted Orb is kept, and a flask can't be yellow.
-next_orb : Item, Verdict.Profile, Verdict.Orbs -> Try(Verdict.Orb, [NoOrb])
-next_orb = |item, profile, orbs| {
+next_orb : Item, { profile : Verdict.Profile, orbs : Verdict.Orbs } -> Try(Verdict.Orb, [NoOrb])
+next_orb = |item, { profile, orbs }| {
 	good_stats = Verdict.count_good_stats(item, profile)
 	if item.is_corrupted or !item.is_identified or !Verdict.suits(item, profile) {
 		return Err(NoOrb)
@@ -236,8 +239,8 @@ next_orb = |item, profile, orbs| {
 }
 
 ## The orb that can add another stat after one of the common ones has added a good one.
-orb_after : Verdict.Orb, Item, Verdict.Profile, Verdict.Orbs -> Try(Verdict.Orb, [NoOrb])
-orb_after = |orb, item, profile, orbs|
+orb_after : Verdict.Orb, Item, { profile : Verdict.Profile, orbs : Verdict.Orbs } -> Try(Verdict.Orb, [NoOrb])
+orb_after = |orb, item, { profile, orbs }|
 	match orb {
 		Transmutation if orbs.augmentation > 0 => Ok(Augmentation)
 		Augmentation if orbs.regal > 0 and Verdict.count_good_stats(item, profile) + 1 >= needed(2, orbs.regal) => Ok(Regal)
@@ -249,38 +252,38 @@ levels_ahead : U64
 levels_ahead = 2
 
 ## The best item that was found for each slot, if it can be worn now or soon.
-next_worn : Upgrade.Known, List({ item : Item, verdict : Verdict }), Verdict.Profile -> List({ item : Item, place : U64, is_wearable : Bool })
-next_worn = |known, judged, profile|
+next_worn : Upgrade.Known, List({ item : Item, verdict : Verdict }) -> List({ item : Item, place : U64, is_wearable : Bool })
+next_worn = |known, judged|
 	judged
 		.map_with_index(|{ item, verdict }, place| { item, place, is_wearable: verdict.action == Wear, gap: verdict.worn_score - verdict.score })
-		.keep_if(|{ item, is_wearable, .. }| is_wearable or judge_alone(item, { ..known, level: known.level + levels_ahead }, profile).action == Wear)
+		.keep_if(|{ item, is_wearable, .. }| is_wearable or judge_alone(item, { ..known, level: known.level + levels_ahead }).action == Wear)
 		.sort_by(|{ gap, .. }| gap)
 		.fold([], |best, { item, place, is_wearable, .. }| if (best.any(|other| Kind.compete(item.class, other.item.class))) best else best.append({ item, place, is_wearable }))
 
-staying_beside : List({ item : Item, place : U64, is_wearable : Bool }), List(Item), Verdict.Profile -> List(Item)
-staying_beside = |replacements, worn, profile| worn.drop_if(|item| replacements.any(|other| Worn.replaced_by(worn, { item: other.item, profile }).contains(item)))
+staying_beside : List({ item : Item, place : U64, is_wearable : Bool }), Upgrade.Known -> List(Item)
+staying_beside = |replacements, { worn, profile, .. }| worn.drop_if(|item| replacements.any(|other| Worn.replaced_by(worn, { item: other.item, profile }).contains(item)))
 
 ## What's worn or about to be, with the best first. The more an item's own stats are worth, the longer
 ## it lasts. Flasks come last.
-gear_to_keep : Upgrade.Known, List({ item : Item, place : U64, is_wearable : Bool }), Verdict.Profile -> List({ item : Item, place : [Worn, Found(U64)] })
-gear_to_keep = |{ worn, .. }, replacements, profile| {
+gear_to_keep : Upgrade.Known, List({ item : Item, place : U64, is_wearable : Bool }) -> List({ item : Item, place : [Worn, Found(U64)] })
+gear_to_keep = |known, replacements| {
 	about_to_be_worn = replacements.keep_if(|{ is_wearable, .. }| is_wearable).map(|{ item, place, .. }| { item, place: Found(place) })
-	gear = staying_beside(replacements, worn, profile)
+	gear = staying_beside(replacements, known)
 		.map(|item| { item, place: Worn })
 		.concat(about_to_be_worn)
-		.sort_by_reversed(|{ item, .. }| Verdict.worth_of_own(item, profile))
+		.sort_by_reversed(|{ item, .. }| Verdict.worth_of_own(item, known.profile))
 	gear.drop_if(|{ item, .. }| Kind.is_flask(item.class)).concat(gear.keep_if(|{ item, .. }| Kind.is_flask(item.class)))
 }
 
 ## Hands out the orbs. They add the most to what's worn, or is about to be, so that comes first. The
 ## closest find for each slot comes after.
-share_out : Upgrade.Known, List({ item : Item, verdict : Verdict }), Verdict.Profile -> List(Upgrade.Use)
-share_out = |known, judged, profile| {
-	replacements = next_worn(known, judged, profile)
-	on_gear = gear_to_keep(known, replacements, profile).fold(
+share_out : Upgrade.Known, List({ item : Item, verdict : Verdict }) -> List(Upgrade.Use)
+share_out = |known, judged| {
+	replacements = next_worn(known, judged)
+	on_gear = gear_to_keep(known, replacements).fold(
 		{ chosen: [], spare: known.orbs },
 		|before, { item, place }| {
-			match next_orb(item, profile, before.spare) {
+			match next_orb(item, { profile: known.profile, orbs: before.spare }) {
 				Ok(orb) => { chosen: before.chosen.append({ orb, item, place, missing_stats: 0 }), spare: Verdict.use_one(before.spare, orb) }
 				Err(NoOrb) => before
 			}
@@ -292,7 +295,7 @@ share_out = |known, judged, profile| {
 		.fold(
 			{ chosen: on_gear.chosen, spare: on_gear.spare, served: replacements.map(|{ item, .. }| item) },
 			|before, { item, place, gap }|
-				match use_on_find({ item, gap }, { ..known, orbs: before.spare }, profile) {
+				match use_on_find(item, { gap, known: { ..known, orbs: before.spare } }) {
 					Ok({ orb, then, missing_stats }) if !before.served.any(|other| Kind.compete(item.class, other.class)) => {
 						spare = Verdict.use_one(before.spare, orb)
 						{
@@ -309,12 +312,13 @@ share_out = |known, judged, profile| {
 
 ## The orb that could make a find better than what's worn, and the one to follow it if it takes two.
 ## Only the common ones are worth using when it does. A good stat is taken to be worth what it usually is.
-use_on_find : { item : Item, gap : Dec }, Upgrade.Known, Verdict.Profile -> Try({ orb : Verdict.Orb, then : Try(Verdict.Orb, [NoOrb]), missing_stats : U64 }, [NotWorthIt])
-use_on_find = |{ item, gap }, { worn, level, orbs, .. }, profile| {
-	orb = next_orb(item, profile, orbs) ? |_| NotWorthIt
+use_on_find : Item, { gap : Dec, known : Upgrade.Known } -> Try({ orb : Verdict.Orb, then : Try(Verdict.Orb, [NoOrb]), missing_stats : U64 }, [NotWorthIt])
+use_on_find = |item, { gap, known }| {
+	{ worn, level, orbs, profile, .. } = known
+	orb = next_orb(item, { profile, orbs }) ? |_| NotWorthIt
 	{ worth, is_common } = usual_stat_on(worn, profile)
 	has_good_stat = [item].concat(Worn.replaced_by(worn, { item, profile })).any(|either| Verdict.count_good_stats(either, profile) > 0)
-	then = orb_after(orb, item, profile, orbs)
+	then = orb_after(orb, item, { profile, orbs })
 
 	# A flask is mostly worth what it recovers, which says nothing about its stats.
 	if !has_good_stat or !Verdict.missing_for(item, level).is_empty() or Kind.is_flask(item.class) {
@@ -365,14 +369,14 @@ ten_each = { transmutation: 10, augmentation: 10, regal: 10, exalted: 10 }
 
 ## A good stat on this gear is usually worth 10, and all of it is full.
 known : Upgrade.Known
-known = { worn: [yellow("Boots", "+10 to maximum Life\n+10 to maximum Mana\n+10 to Spirit\n+9 to maximum Life\n+10 to maximum Life\n+11 to maximum Mana")], found: [], level: 8, can_salvage: False, orbs: one_each }
+known = { worn: [yellow("Boots", "+10 to maximum Life\n+10 to maximum Mana\n+10 to Spirit\n+9 to maximum Life\n+10 to maximum Life\n+11 to maximum Mana")], found: [], level: 8, can_salvage: False, orbs: one_each, profile: test_profile }
 
 wearing : Str, Str -> Upgrade.Known
 wearing = |class, stats| { ..known, worn: known.worn.append(yellow(class, "${stats}\n+1 to Accuracy\n+1 to Accuracy\n+1 to Accuracy\n+1 to Accuracy\n+1 to Accuracy")) }
 
 advice : Item, Upgrade.Known -> (Verdict.Action, Try(Verdict.Orb, [NoOrb]))
 advice = |item, about| {
-	verdict = Upgrade.decide(item, about, test_profile)
+	verdict = Upgrade.decide(item, about)
 	(verdict.action, verdict.orb_tip.map_ok(|tip| tip.orb))
 }
 
@@ -382,15 +386,15 @@ beat = |missing_stats| WouldBeat({ missing_stats, level_to_check: Err(LevelIsFin
 
 # Gloves with 5 life are as good as any with 14 after one more stat, but not with 15.
 expect [14, 15].map(|amount| advice(blue("Gloves", life(5)), wearing("Gloves", life(amount)))) == [(Upgrade, Ok(Augmentation)), (Disenchant, Err(NoOrb))]
-expect Upgrade.decide(blue("Gloves", life(5)), { ..wearing("Gloves", life(14)), orbs: { ..one_each, augmentation: 2 } }, test_profile).orb_tip == Ok({ orb: Augmentation, last_count: 2 })
+expect Upgrade.decide(blue("Gloves", life(5)), { ..wearing("Gloves", life(14)), orbs: { ..one_each, augmentation: 2 } }).orb_tip == Ok({ orb: Augmentation, last_count: 2 })
 
 # With three of a common orb, it can take two more stats.
 expect {
-	far = |amount, augmentation| Upgrade.decide(blue("Gloves", life(5)), { ..wearing("Gloves", life(amount)), orbs: { ..one_each, augmentation } }, test_profile)
+	far = |amount, augmentation| Upgrade.decide(blue("Gloves", life(5)), { ..wearing("Gloves", life(amount)), orbs: { ..one_each, augmentation } })
 	[far(24, 2).action, far(25, 3).action] == [Disenchant, Disenchant]
 }
 expect {
-	far = |amount, augmentation| Upgrade.decide(blue("Gloves", life(5)), { ..wearing("Gloves", life(amount)), orbs: { ..one_each, augmentation } }, test_profile)
+	far = |amount, augmentation| Upgrade.decide(blue("Gloves", life(5)), { ..wearing("Gloves", life(amount)), orbs: { ..one_each, augmentation } })
 	[far(24, 3).reason, far(14, 3).reason] == [beat(2), beat(1)]
 }
 
@@ -440,7 +444,7 @@ expect {
 	reasons = |requirements, stats| {
 		gloves = blue("Gloves", "Requires: ${requirements}\n+15 to maximum Life")
 		about = { ..known, worn: [yellow("Gloves", "+5 to maximum Life\n${stats}"), yellow("Belts", "+9 to Intelligence")] }
-		[Upgrade.decide(gloves, about, test_profile).reason, Upgrade.buy(gloves, { price: Ok(1), gold: Ok(100) }, about, test_profile).reason]
+		[Upgrade.decide(gloves, about).reason, Upgrade.buy(gloves, about, { price: Ok(1), gold: Ok(100) }).reason]
 	}
 	intelligence = { name: Intelligence, amount: 20, is_unmet: False }
 	strength = { name: Strength, amount: 9, is_unmet: False }
@@ -456,7 +460,7 @@ expect {
 
 ## What each of some items would be.
 actions : List(Item), Upgrade.Known -> List(Verdict.Action)
-actions = |found, about| Upgrade.judge({ ..about, found }, test_profile).map(|verdict| verdict.action)
+actions = |found, about| Upgrade.judge({ ..about, found }).map(|verdict| verdict.action)
 
 well_dressed : Upgrade.Known
 well_dressed = { ..known, worn: wearing("Gloves", life(14)).worn.append(yellow("Belts", "+14 to maximum Life\n${Str.join_with(List.repeat("+1 to Accuracy", 5), "\n")}")) }
@@ -488,7 +492,7 @@ expect advice(blue("Belts", life(15)), well_dressed) == (Wear, Ok(Augmentation))
 ## What the card says about some gloves for sale, with 100 gold.
 for_sale : Item, { price : U64, about : Upgrade.Known } -> { action : Verdict.Action, reason : Verdict.Reason, orb : Try(Verdict.Orb, [NoOrb]) }
 for_sale = |item, { price, about }| {
-	{ action, reason, orb_tip, .. } = Upgrade.buy(item, { price: Ok(price), gold: Ok(100) }, about, test_profile)
+	{ action, reason, orb_tip, .. } = Upgrade.buy(item, about, { price: Ok(price), gold: Ok(100) })
 	{ action, reason, orb: orb_tip.map_ok(|tip| tip.orb) }
 }
 
@@ -503,12 +507,12 @@ expect {
 }
 expect for_sale(blue("Gloves", "Requires: Level 8\n+5 to maximum Life"), { price: 1, about: { ..wearing("Gloves", life(14)), level: Verdict.unknown_level } }).reason == WouldBeat({ missing_stats: 1, level_to_check: Ok(8) })
 expect for_sale(blue("Gloves", life(15)), { price: 100, about: wearing("Gloves", life(14)) }).action == Buy
-expect Upgrade.buy(blue("Gloves", life(5)), { price: Err(Unclear), gold: Ok(100) }, wearing("Gloves", life(14)), test_profile).action == DontBuy
+expect Upgrade.buy(blue("Gloves", life(5)), wearing("Gloves", life(14)), { price: Err(Unclear), gold: Ok(100) }).action == DontBuy
 
 suggested_for : Str -> Try(Verdict.Orb, [NoOrb])
 suggested_for = |text| {
 	item = test_item(text)
-	Upgrade.improve(item, { ..known, worn: [item], orbs: { ..one_each, exalted: 2 } }, test_profile).map_ok(|tip| tip.orb)
+	Upgrade.improve(item, { ..known, worn: [item], orbs: { ..one_each, exalted: 2 } }).map_ok(|tip| tip.orb)
 }
 
 # What's worn gets a common orb whenever there's room, but what its base comes with has to be told apart.
@@ -516,49 +520,49 @@ expect ["", " (implicit)"].map(|tag| suggested_for("Rings\nRarity: Magic\nRing o
 expect ["Rings", "Life Flasks"].map(|class| suggested_for("${class}\nRarity: Magic\nThing of Skill\n--------\n+9 to maximum Life\n+9 to maximum Mana")) == [Ok(Regal), Err(NoOrb)]
 
 ## What the crafting menu's card says about an orb on some gloves.
-crafting : Str, Item, Upgrade.Known -> { action : Verdict.Action, reason : Upgrade.Reason }
-crafting = |orb, item, about| Upgrade.craft(Upgrade.menu_orb(orb), item, about, test_profile)
+crafting : Item, { orb : Str, known : Upgrade.Known } -> { action : Verdict.Action, reason : Upgrade.Reason }
+crafting = |item, { orb, known: about }| Upgrade.craft(item, { orb: Upgrade.menu_orb(orb), known: about })
 
 # The menu shows any orb, and only some are counted.
 expect ["Regal Orb", "Artificer's Orb", "Chaos Orb"].map(Upgrade.menu_orb) == [Counted(Regal), Artificers, Unknown]
 
 # The menu agrees with the item's own card, even when the orbs haven't been counted.
-expect [life(5), "+5 to Accuracy"].map(|stats| crafting("Orb of Augmentation", blue("Gloves", stats), { ..wearing("Gloves", life(14)), orbs: Verdict.no_orbs })) == [
+expect [life(5), "+5 to Accuracy"].map(|stats| crafting(blue("Gloves", stats), { orb: "Orb of Augmentation", known: { ..wearing("Gloves", life(14)), orbs: Verdict.no_orbs } })) == [
 	{ action: UseIt, reason: WouldBeat({ missing_stats: 1, level_to_check: Err(LevelIsFine) }) },
 	{ action: SaveIt, reason: TooFewGoodStats },
 ]
-expect crafting("Orb of Augmentation", blue("Gloves", "Requires: 9 (unmet) Str\n+15 to maximum Life"), wearing("Gloves", life(14))) == { action: SaveIt, reason: AsItIs(Needs({ missing: [Attribute({ name: Strength, amount: 9, is_unmet: True })], near: [{ name: Strength, passives: 1 }] })) }
+expect crafting(blue("Gloves", "Requires: 9 (unmet) Str\n+15 to maximum Life"), { orb: "Orb of Augmentation", known: wearing("Gloves", life(14)) }) == { action: SaveIt, reason: AsItIs(Needs({ missing: [Attribute({ name: Strength, amount: 9, is_unmet: True })], near: [{ name: Strength, passives: 1 }] })) }
 expect {
 	worn_gloves = blue("Gloves", "+5 to maximum Life\n+5 to Accuracy")
 	about = { ..known, worn: [worn_gloves] }
-	[crafting("Regal Orb", worn_gloves, about), crafting("Regal Orb", worn_gloves, { ..about, orbs: ten_each })] == [
+	[crafting(worn_gloves, { orb: "Regal Orb", known: about }), crafting(worn_gloves, { orb: "Regal Orb", known: { ..about, orbs: ten_each } })] == [
 		{ action: SaveIt, reason: TooFewGoodStats },
 		{ action: UseIt, reason: Adds({ orb: Regal, good_stats: 1 }) },
 	]
 }
 expect {
 	worn_gloves = yellow("Gloves", "+5 to maximum Life\n+5 to maximum Mana\n+5 to Spirit")
-	[1, 2].map(|exalted| crafting("Exalted Orb", worn_gloves, { ..known, worn: [worn_gloves], orbs: { ..one_each, exalted } }).reason) == [LastOne, Adds({ orb: Exalted, good_stats: 3 })]
+	[1, 2].map(|exalted| crafting(worn_gloves, { orb: "Exalted Orb", known: { ..known, worn: [worn_gloves], orbs: { ..one_each, exalted } } }).reason) == [LastOne, Adds({ orb: Exalted, good_stats: 3 })]
 }
 
 # More energy shield is a good stat on armour, where it's part of the item's.
 expect {
 	worn_gloves = blue("Gloves", "Energy Shield: 30\n50% increased Energy Shield\n+5 to maximum Life")
-	Upgrade.craft(Counted(Regal), worn_gloves, { ..known, worn: [worn_gloves] }, { ..test_profile, energy_shield_weight: 0.5 }).reason == Adds({ orb: Regal, good_stats: 2 })
+	Upgrade.craft(worn_gloves, { orb: Counted(Regal), known: { ..known, worn: [worn_gloves], profile: { ..test_profile, energy_shield_weight: 0.5 } } }).reason == Adds({ orb: Regal, good_stats: 2 })
 }
 
 # Gear the build doesn't wear is kept for another, whatever the orb.
 expect {
 	helmet = blue("Helmets", "+5 to maximum Life")
-	[Counted(Augmentation), Artificers, Unknown].map(|orb| Upgrade.craft(orb, helmet, { ..known, worn: [helmet] }, test_profile)) == List.repeat({ action: SaveIt, reason: NotForBuild }, 3)
+	[Counted(Augmentation), Artificers, Unknown].map(|orb| Upgrade.craft(helmet, { orb, known: { ..known, worn: [helmet] } })) == List.repeat({ action: SaveIt, reason: NotForBuild }, 3)
 }
 
 # The menu wouldn't offer an orb for a full item, so two lines must be from one modifier.
-expect crafting("Orb of Augmentation", blue("Gloves", "+5 to maximum Life\n+5 to Accuracy"), wearing("Gloves", life(14))).action == UseIt
+expect crafting(blue("Gloves", "+5 to maximum Life\n+5 to Accuracy"), { orb: "Orb of Augmentation", known: wearing("Gloves", life(14)) }).action == UseIt
 
 ## Which items the orbs go on, in order.
 served : List(Item), Upgrade.Known -> List(Str)
-served = |worn, about| Upgrade.uses({ ..about, worn }, test_profile).map(|{ orb, item, .. }| "${Verdict.orb_name(orb)} on ${item.class}")
+served = |worn, about| Upgrade.uses({ ..about, worn }).map(|{ orb, item, .. }| "${Verdict.orb_name(orb)} on ${item.class}")
 
 # What's worth the most goes first, not what has the most good stats. A flask comes last.
 expect {
@@ -589,12 +593,12 @@ expect {
 expect {
 	gloves = blue("Gloves", life(5))
 	better_at = |level| blue("Gloves", "Requires: Level ${level.to_str()}\n+50 to maximum Life\n+1 to Accuracy")
-	[8, 10, 11].map(|level| Upgrade.staying({ ..known, worn: [gloves], found: [better_at(level)] }, test_profile)) == [[], [], [gloves]]
+	[8, 10, 11].map(|level| Upgrade.staying({ ..known, worn: [gloves], found: [better_at(level)] })) == [[], [], [gloves]]
 }
 expect {
 	gloves = blue("Gloves", life(5))
 	better_at = |level| blue("Gloves", "Requires: Level ${level.to_str()}\n+50 to maximum Life\n+1 to Accuracy")
-	crafting("Orb of Augmentation", gloves, { ..known, worn: [gloves], found: [better_at(10)] }) == { action: SaveIt, reason: BetterInBag }
+	crafting(gloves, { orb: "Orb of Augmentation", known: { ..known, worn: [gloves], found: [better_at(10)] } }) == { action: SaveIt, reason: BetterInBag }
 }
 
 # A better item that only lacks an attribute can take long to wear, so worn gear still gets the orb.
@@ -606,18 +610,18 @@ expect {
 expect {
 	gloves = blue("Gloves", life(5))
 	lacking = { ..known, worn: [gloves], found: [blue("Gloves", "Requires: Level 8, 9 (unmet) Str\n+50 to maximum Life\n+1 to Accuracy")] }
-	Upgrade.staying(lacking, test_profile) == [gloves]
+	Upgrade.staying(lacking) == [gloves]
 }
 expect {
 	gloves = blue("Gloves", life(5))
 	lacking = { ..known, worn: [gloves], found: [blue("Gloves", "Requires: Level 8, 9 (unmet) Str\n+50 to maximum Life\n+1 to Accuracy")] }
-	crafting("Orb of Augmentation", gloves, lacking).action == UseIt
+	crafting(gloves, { orb: "Orb of Augmentation", known: lacking }).action == UseIt
 }
 
 # The menu names what needs the orb more, but only when there isn't enough for both.
 expect {
 	gloves = blue("Gloves", life(5))
-	saved_for = |other, augmentation| crafting("Orb of Augmentation", gloves, { ..known, worn: [gloves, other], orbs: { ..Verdict.no_orbs, augmentation } }).reason
+	saved_for = |other, augmentation| crafting(gloves, { orb: "Orb of Augmentation", known: { ..known, worn: [gloves, other], orbs: { ..Verdict.no_orbs, augmentation } } }).reason
 	worn_for = |class| NeedsItMore({ name: "Thing of Skill", class, is_worn: True })
 	[saved_for(blue("Boots", life(9)), 1), saved_for(blue("Belts", life(9)), 1), saved_for(blue("Rings", life(9)), 1), saved_for(blue("Belts", life(9)), 2)] == [worn_for("Boots"), worn_for("Belts"), worn_for("Rings"), Adds({ orb: Augmentation, good_stats: 1 })]
 }
@@ -633,11 +637,11 @@ expect {
 	gloves = keeper("Gloves", { life: 5, others: "" })
 	boots = keeper("Boots", { life: 9, others: "" })
 	about = { ..known, worn: [gloves, keeper("Rings", { life: 30, others: "" }), boots, wand] }
-	Upgrade.without_socket(about, test_profile) == [wand, boots, gloves]
+	Upgrade.without_socket(about) == [wand, boots, gloves]
 }
 expect {
 	open_gloves = keeper("Gloves", { life: 5, others: "Sockets: S\n--------\n" })
-	Upgrade.without_socket({ ..known, worn: [open_gloves, blue("Boots", life(5)), keeper("Wands", { life: 5, others: "Corrupted\n" })] }, test_profile) == []
+	Upgrade.without_socket({ ..known, worn: [open_gloves, blue("Boots", life(5)), keeper("Wands", { life: 5, others: "Corrupted\n" })] }) == []
 }
 
 # The menu goes by the same order, and by how many there are in the bag.
@@ -647,7 +651,7 @@ expect {
 	stack = test_item("Stackable Currency\nRarity: Currency\nArtificer's Orb\n--------\nStack Size: 2/20")
 	about = { ..known, worn: [gloves, boots] }
 	better_gloves = keeper("Gloves", { life: 50, others: "" })
-	add_to = |item, found| crafting("Artificer's Orb", item, { ..about, found })
+	add_to = |item, found| crafting(item, { orb: "Artificer's Orb", known: { ..about, found } })
 	[add_to(boots, []), add_to(gloves, []), add_to(gloves, [stack]), add_to(gloves, [stack, better_gloves]), add_to(blue("Gloves", life(50)), [])] == [
 		{ action: UseIt, reason: AddsSocket },
 		{ action: SaveIt, reason: NeedsItMore({ name: "Thing of Skill", class: "Boots", is_worn: True }) },
