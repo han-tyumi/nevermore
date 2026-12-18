@@ -69,7 +69,7 @@ Crafting :: [].{
 		target_row = rows.find_first(|row| row.text.starts_with("CRAFTING TARGET")) ? |_| NotCrafting
 		name_row = rows.find_first(|row| row.top > target_row.bottom and row.top < target_row.bottom + 150 and is_currency_name(row.color)) ? |_| NotCrafting
 		below = rows.keep_if(|row| row.top > name_row.bottom and row.top < name_row.bottom + 350 and row.left < name_row.right and row.right > name_row.left)
-		refusal = below.find_first(|row| Tooltip.rarity_of(row.color) == "Unique").map_ok(|row| row.text).map_err(|_| NotRefused)
+		refusal = below.find_first(|row| Tooltip.rarity_of(row.color) == Unique).map_ok(|row| row.text).map_err(|_| NotRefused)
 		Ok({ name: Tooltip.tidy(name_row.text), refusal })
 	}
 

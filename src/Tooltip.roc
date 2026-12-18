@@ -3,6 +3,7 @@ import pf.Overlay
 import Color
 import Digits
 import Fixture
+import Item
 import Kind
 import Window
 
@@ -172,19 +173,19 @@ Tooltip :: [].{
 	}
 
 	## The rarity of an item whose name is in this colour.
-	rarity_of : U32 -> Str
+	rarity_of : U32 -> Item.Rarity
 	rarity_of = |color| {
 		{ red, green, blue } = Color.channels(color)
 		if blue > red + 40 and green > red + 60 {
-			"Gem"
+			Gem
 		} else if blue > red + 40 {
-			"Magic"
+			Magic
 		} else if red > green + 40 and green > 60 {
-			"Unique"
+			Unique
 		} else if red > blue + 60 {
-			"Rare"
+			Rare
 		} else {
-			"Normal"
+			Normal
 		}
 	}
 
@@ -260,7 +261,7 @@ areas_between = |rows, { left, right }, { more_than }|
 
 ## A tooltip that was found, and its rows. The next row is the first one below a gap where rows may
 ## not have been read.
-Found : { class : Str, rarity : Str, center : U32, class_row : Tooltip.Line, titles : List(Tooltip.Line), details : List(Tooltip.Line), next_row : List(Tooltip.Line), is_worn : Bool, shows_ranges : Bool }
+Found : { class : Str, rarity : Item.Rarity, center : U32, class_row : Tooltip.Line, titles : List(Tooltip.Line), details : List(Tooltip.Line), next_row : List(Tooltip.Line), is_worn : Bool, shows_ranges : Bool }
 
 ## Rows centred on the same place, as a tooltip's are.
 Rows : { titles : List(Tooltip.Line), details : List(Tooltip.Line), center : U32 }
@@ -280,11 +281,11 @@ is_gear = |class| !["Stackable Currency", "Uncut Gems", "Skill Gems", "Quest Ite
 
 ## A line about what an item does, and not one such as "QUALITY: +5%" or the skill it grants.
 is_modifier : Tooltip.Line -> Bool
-is_modifier = |row| !row.text.contains(":") and (Tooltip.rarity_of(row.color) == "Magic" or is_fractured(row))
+is_modifier = |row| !row.text.contains(":") and (Tooltip.rarity_of(row.color) == Magic or is_fractured(row))
 
 ## A reforged modifier is gold instead of blue.
 is_fractured : Tooltip.Line -> Bool
-is_fractured = |row| Tooltip.rarity_of(row.color) == "Rare" and Color.channels(row.color).green > 100
+is_fractured = |row| Tooltip.rarity_of(row.color) == Rare and Color.channels(row.color).green > 100
 
 find_tooltips : List(Tooltip.Line) -> List(Found)
 find_tooltips = |rows| rows.keep_oks(|row| tooltip_at(row, rows)).concat(rows.keep_oks(|row| gem_at(row, rows)))
@@ -296,7 +297,7 @@ first_item_text = |tooltips, sockets| {
 		Err(if (tooltip.shows_ranges) ShowsRanges else Unclear)
 	} else {
 		Ok(
-			["Item Class: ${tooltip.class}", "Rarity: ${tooltip.rarity}"]
+			["Item Class: ${tooltip.class}", "Rarity: ${Item.rarity_text(tooltip.rarity)}"]
 				.concat(tooltip.titles.map(|row| Tooltip.tidy(row.text)))
 				.append("--------")
 				.concat(tooltip.details.map(|row| "${Tooltip.tidy(row.text)}${tag_of(row, tooltip)}"))
@@ -310,7 +311,7 @@ first_item_text = |tooltips, sockets| {
 is_clear : Found -> Bool
 is_clear = |tooltip| {
 	{ class, rarity, titles, details, .. } = tooltip
-	has_own_name = titles.len() > 1 or !["Rare", "Unique"].contains(rarity) or details.any(|row| row.text == "UNIDENTIFIED")
+	has_own_name = titles.len() > 1 or ![Rare, Unique].contains(rarity) or details.any(|row| row.text == "UNIDENTIFIED")
 	is_complete = !is_gear(class) or (has_own_name and !details.is_empty() and titles.all(|row| is_name(row.text)))
 	is_complete and details.all(|row| is_whole(row, tooltip)) and missing_rows(tooltip).is_empty()
 }
@@ -325,7 +326,7 @@ tag_of : Tooltip.Line, Found -> Str
 tag_of = |row, { rarity, details, .. }| {
 	modifiers = details.keep_if(is_modifier)
 	has_divider_below = List.map2(modifiers, modifiers.drop_first(1), |above, below| above.top >= row.top and below.top > above.bottom + 36).any(|found| found)
-	if !["Magic", "Rare"].contains(rarity) or !is_modifier(row) {
+	if ![Magic, Rare].contains(rarity) or !is_modifier(row) {
 		""
 	} else if is_fractured(row) {
 		" (fractured)"
@@ -369,9 +370,9 @@ gem_at : Tooltip.Line, List(Tooltip.Line) -> Try(Found, [NotFound])
 gem_at = |name_row, rows| {
 	has_level = rows.any(|row| row.text.starts_with("LEVEL:") and row.top > name_row.bottom and row.top < name_row.bottom + 300 and apart(row.left, name_row.left) < 250)
 	gem = if name_row.text.starts_with("UNCUT") and name_row.text.contains(" GEM") {
-		{ class: "Uncut Gems", rarity: "Currency" }
-	} else if Tooltip.rarity_of(name_row.color) == "Gem" and has_level {
-		{ class: "Skill Gems", rarity: "Gem" }
+		{ class: "Uncut Gems", rarity: Currency }
+	} else if Tooltip.rarity_of(name_row.color) == Gem and has_level {
+		{ class: "Skill Gems", rarity: Gem }
 	} else {
 		return Err(NotFound)
 	}
@@ -399,10 +400,10 @@ tooltip_at = |class_row, rows| {
 	}
 	is_forgemark = class_row.text == "QUEST ITEM" and rows.any(|row| row.top > class_row.bottom and row.top < class_row.bottom + 300 and apart(center_of(row), center) <= off_center_limit and row.text.contains("FORGEMARK"))
 	class = if (is_forgemark) "Stackable Currency" else class_named(class_row, name_row.text)?
-	rarity = if (class == "Stackable Currency") "Currency" else Tooltip.rarity_of(name_row.color)
+	rarity = if (class == "Stackable Currency") Currency else Tooltip.rarity_of(name_row.color)
 
 	# Rare and unique items show their own name above the name of their base.
-	given_name = if rarity == "Rare" or rarity == "Unique" {
+	given_name = if rarity == Rare or rarity == Unique {
 		above.drop_last(1).keep_if(|row| row.bottom + 40 > name_row.top and Tooltip.rarity_of(row.color) == rarity)
 	} else {
 		[]
@@ -412,7 +413,7 @@ tooltip_at = |class_row, rows| {
 	title_reach = reach_of(titles, center)
 	is_inside = |row| (row.left < center and row.right > center) or reach_of([row], center) <= title_reach
 
-	is_story = |row| rarity == "Unique" and Tooltip.rarity_of(row.color) == "Unique"
+	is_story = |row| rarity == Unique and Tooltip.rarity_of(row.color) == Unique
 
 	var $details = if (class == "Stackable Currency" and !is_forgemark) [class_row] else []
 	var $bottom = class_row.bottom
@@ -434,7 +435,7 @@ tooltip_at = |class_row, rows| {
 		}
 
 		# Besides what it does, currency explains how to use it. A quest item only has a story.
-		if !["Stackable Currency", "Quest Items"].contains(class) or Tooltip.rarity_of(row.color) == "Magic" or ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start)) {
+		if !["Stackable Currency", "Quest Items"].contains(class) or Tooltip.rarity_of(row.color) == Magic or ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start)) {
 			$details = $details.append(row)
 		}
 		$bottom = row.bottom
@@ -573,7 +574,7 @@ class_named = |row, name| {
 		_ => {
 			# Some gear names its makers too, as in "Ezomyte Gloves". Item names end the same way, but
 			# only a plain one is grey, and that has no other name above it.
-			is_class = |shown| shown == class or (class.ends_with(" ${shown}") and !is_button_hint(row.text) and Tooltip.rarity_of(row.color) == "Normal")
+			is_class = |shown| shown == class or (class.ends_with(" ${shown}") and !is_button_hint(row.text) and Tooltip.rarity_of(row.color) == Normal)
 			Kind.find_shown(is_class)
 		}
 	}

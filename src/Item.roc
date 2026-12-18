@@ -55,6 +55,19 @@ Item := {
 	## As the game names it after "Rarity:". Anything else is kept as it was written.
 	Rarity : [Normal, Magic, Rare, Unique, Currency, Gem, Other(Str)]
 
+	## A rarity as the game writes it after "Rarity:".
+	rarity_text : Item.Rarity -> Str
+	rarity_text = |rarity|
+		match rarity {
+			Normal => "Normal"
+			Magic => "Magic"
+			Rare => "Rare"
+			Unique => "Unique"
+			Currency => "Currency"
+			Gem => "Gem"
+			Other(name) => name
+		}
+
 	## Whether it's only there for a quest, so there's nothing to decide about it.
 	is_for_quest : Item -> Bool
 	is_for_quest = |item| item.class == "Quest Items"
@@ -561,3 +574,5 @@ expect {
 
 # A rarity the game hasn't shown before is kept as it's written, so it matches none of the others.
 expect ["Rare", "Relic"].map(|rarity| Item.parse("Item Class: Rings\nRarity: ${rarity}\nRing").map_ok(|item| item.rarity)) == [Ok(Rare), Ok(Other("Relic"))]
+
+expect [Normal, Magic, Rare, Unique, Currency, Gem, Other("Relic")].map(|rarity| rarity_named(Item.rarity_text(rarity))) == [Normal, Magic, Rare, Unique, Currency, Gem, Other("Relic")]
