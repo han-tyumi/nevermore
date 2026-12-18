@@ -68,7 +68,7 @@ pub const Picture = struct {
         const screen = win32.GetDC(null);
         defer _ = win32.ReleaseDC(null, screen);
         if (area.right <= 0 or area.bottom <= 0) return error.NothingToRead;
-        var picture: Picture = try .blank(screen, area.right, area.bottom);
+        var picture: Picture = try .blank(screen, .{ .cx = area.right, .cy = area.bottom });
         errdefer picture.free();
         picture.source = .{
             .left = corner.x,
@@ -100,7 +100,10 @@ pub const Picture = struct {
         defer image.deinit(allocator);
         try image.convert(allocator, .bgra32);
 
-        const picture: Picture = try .blank(null, @intCast(image.width), @intCast(image.height));
+        const picture: Picture = try .blank(
+            null,
+            .{ .cx = @intCast(image.width), .cy = @intCast(image.height) },
+        );
         @memcpy(std.mem.sliceAsBytes(picture.pixels), image.rawBytes());
         return picture;
     }
@@ -151,7 +154,7 @@ pub const Picture = struct {
         );
         const height: i32 = @divTrunc(source_height * width, source_width);
 
-        var picture: Picture = try .blank(original.canvas, width, height);
+        var picture: Picture = try .blank(original.canvas, .{ .cx = width, .cy = height });
         errdefer picture.free();
         picture.source = area;
         _ = win32.SetStretchBltMode(picture.canvas, win32.HALFTONE);
@@ -173,25 +176,24 @@ pub const Picture = struct {
     }
 
     pub fn copy(original: Picture) !Picture {
-        var picture: Picture = try .blank(
-            original.canvas,
-            @intCast(original.width),
-            @intCast(original.pixels.len / original.width),
-        );
+        var picture: Picture = try .blank(original.canvas, .{
+            .cx = @intCast(original.width),
+            .cy = @intCast(original.pixels.len / original.width),
+        });
         picture.source = original.source;
         @memcpy(picture.pixels, original.pixels);
         return picture;
     }
 
-    fn blank(like: ?win32.HDC, width: i32, height: i32) !Picture {
+    fn blank(like: ?win32.HDC, size: win32.SIZE) !Picture {
         const canvas = win32.CreateCompatibleDC(like);
         errdefer _ = win32.DeleteDC(canvas);
         var info = std.mem.zeroes(win32.BITMAPINFO);
         info.bmiHeader.biSize = @sizeOf(win32.BITMAPINFOHEADER);
-        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biWidth = size.cx;
 
         // A negative height stores the picture from top to bottom.
-        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biHeight = -size.cy;
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
         var memory: ?*anyopaque = null;
@@ -210,9 +212,9 @@ pub const Picture = struct {
             .canvas = canvas,
             .bitmap = bitmap,
             .previous = previous,
-            .pixels = pixels[0..@intCast(width * height)],
-            .width = @intCast(width),
-            .source = .{ .left = 0, .top = 0, .right = width, .bottom = height },
+            .pixels = pixels[0..@intCast(size.cx * size.cy)],
+            .width = @intCast(size.cx),
+            .source = .{ .left = 0, .top = 0, .right = size.cx, .bottom = size.cy },
         };
     }
 
@@ -268,11 +270,11 @@ pub const Picture = struct {
         const shades = try allocator.alloc(u8, @as(usize, width) * (area.bottom - area.top));
         defer allocator.free(shades);
         for (area.top..area.bottom, 0..) |row, index| {
-            const pixels = picture.rowOf(row, area.left, area.right);
+            const pixels = picture.rowOf(row, .{ .left = area.left, .right = area.right });
             const row_shades = shades[index * width ..][0..width];
             for (row_shades, pixels) |*shade, pixel| shade.* = shadeOf(pixel);
         }
-        return recognize(allocator, shades, picture, area);
+        return recognize(allocator, shades, .{ .picture = picture, .area = area });
     }
 
     /// The average colour of each cell when an area is split into a grid.
@@ -280,9 +282,10 @@ pub const Picture = struct {
         picture: Picture,
         allocator: Allocator,
         area: Area,
-        columns: u32,
-        rows: u32,
+        grid: struct { columns: u32, rows: u32 },
     ) ![]u32 {
+        const columns = grid.columns;
+        const rows = grid.rows;
         const height = picture.pixels.len / picture.width;
         if (columns == 0 or rows == 0) return error.NothingToRead;
         if (area.right > picture.width or area.bottom > height) return error.NothingToRead;
@@ -304,15 +307,19 @@ pub const Picture = struct {
         return colors;
     }
 
-    fn rowOf(picture: Picture, row: usize, left: usize, right: usize) []const [4]u8 {
-        return picture.pixels[row * picture.width ..][left..right];
+    fn rowOf(
+        picture: Picture,
+        row: usize,
+        sides: struct { left: usize, right: usize },
+    ) []const [4]u8 {
+        return picture.pixels[row * picture.width ..][sides.left..sides.right];
     }
 
     /// The average of the brightest pixels, which are the insides of the letters.
     fn textColor(picture: Picture, area: Area) u32 {
         var brightest: u32 = 0;
         for (area.top..area.bottom) |row| {
-            const pixels = picture.rowOf(row, area.left, area.right);
+            const pixels = picture.rowOf(row, .{ .left = area.left, .right = area.right });
             for (pixels) |pixel| brightest = @max(brightest, brightness(pixel));
         }
         return picture.averageColor(area, brightest * letter_brightness_percent / 100);
@@ -323,7 +330,7 @@ pub const Picture = struct {
         var totals: [3]u64 = @splat(0);
         var count: u64 = 0;
         for (area.top..area.bottom) |row| {
-            for (picture.rowOf(row, area.left, area.right)) |pixel| {
+            for (picture.rowOf(row, .{ .left = area.left, .right = area.right })) |pixel| {
                 if (brightness(pixel) < dimmest) continue;
                 for (&totals, pixel[0..3]) |*total, value| total.* += value;
                 count += 1;
@@ -375,21 +382,24 @@ const BufferToBitmap = *const fn (
     *?Object,
 ) callconv(.winapi) HRESULT;
 
-/// Where each method sits in its interface's table, as Windows' metadata lists them. zigwin32 has
-/// types for none of these interfaces but `IUnknown`, which every one of them starts with.
+/// Where a method sits in its interface's table, and what it takes. Many only give an object back.
+const Slot = struct { index: usize, Function: type = OneObject };
+
+/// The methods used here, as Windows' metadata lists them. zigwin32 has types for none of these
+/// interfaces but `IUnknown`, which every one of them starts with.
 const slot = struct {
-    const buffer_from_bytes = 9;
-    const bitmap_from_buffer = 9;
-    const engine_for_user = 10;
-    const recognize = 6;
-    const operation_status = 7;
-    const operation_result = 8;
-    const list_item = 6;
-    const list_length = 7;
-    const result_lines = 6;
-    const line_words = 6;
-    const line_text = 7;
-    const word_box = 6;
+    const buffer_from_bytes: Slot = .{ .index = 9, .Function = BytesToObject };
+    const bitmap_from_buffer: Slot = .{ .index = 9, .Function = BufferToBitmap };
+    const engine_for_user: Slot = .{ .index = 10 };
+    const recognize: Slot = .{ .index = 6, .Function = ObjectToObject };
+    const operation_status: Slot = .{ .index = 7, .Function = OneNumber };
+    const operation_result: Slot = .{ .index = 8 };
+    const list_item: Slot = .{ .index = 6, .Function = NumberToObject };
+    const list_length: Slot = .{ .index = 7, .Function = OneNumber };
+    const result_lines: Slot = .{ .index = 6 };
+    const line_words: Slot = .{ .index = 6 };
+    const line_text: Slot = .{ .index = 7, .Function = OneString };
+    const word_box: Slot = .{ .index = 6, .Function = OneBox };
 };
 
 /// Whether this thread has started Windows Runtime, which recognizes the text.
@@ -407,7 +417,11 @@ pub fn stopReading() void {
     runtime_started = false;
 }
 
-fn recognize(allocator: Allocator, shades: []const u8, picture: Picture, area: Area) ![]Line {
+/// The part of a picture that's being read.
+const Part = struct { picture: Picture, area: Area };
+
+/// Finds the lines in the shades of a part, which has one for each pixel.
+fn recognize(allocator: Allocator, shades: []const u8, part: Part) ![]Line {
     startRuntime();
 
     const buffers = try factory(
@@ -427,22 +441,22 @@ fn recognize(allocator: Allocator, shades: []const u8, picture: Picture, area: A
     defer release(engines);
 
     var made: ?Object = null;
-    const from_bytes = method(buffers, slot.buffer_from_bytes, BytesToObject);
+    const from_bytes = method(buffers, slot.buffer_from_bytes);
     const buffer = try given(from_bytes(buffers, @intCast(shades.len), shades.ptr, &made), made);
     defer release(buffer);
 
     made = null;
     const gray = 62;
-    const width: i32 = @intCast(area.right - area.left);
-    const height: i32 = @intCast(area.bottom - area.top);
-    const from_buffer = method(bitmaps, slot.bitmap_from_buffer, BufferToBitmap);
+    const width: i32 = @intCast(part.area.right - part.area.left);
+    const height: i32 = @intCast(part.area.bottom - part.area.top);
+    const from_buffer = method(bitmaps, slot.bitmap_from_buffer);
     const bitmap = try given(from_buffer(bitmaps, buffer, gray, width, height, &made), made);
     defer release(bitmap);
 
     const engine = try child(engines, slot.engine_for_user);
     defer release(engine);
     made = null;
-    const recognize_bitmap = method(engine, slot.recognize, ObjectToObject);
+    const recognize_bitmap = method(engine, slot.recognize);
     const operation = try given(recognize_bitmap(engine, bitmap, &made), made);
     defer release(operation);
     try waitFor(operation);
@@ -460,7 +474,7 @@ fn recognize(allocator: Allocator, shades: []const u8, picture: Picture, area: A
     for (0..try lengthOf(found)) |index| {
         const found_line = try itemOf(found, index);
         defer release(found_line);
-        var line = try outline(allocator, found_line, picture, area);
+        var line = try outline(allocator, found_line, part);
         errdefer line.free(allocator);
         line.text = try textOf(allocator, found_line);
         try lines.append(allocator, line);
@@ -469,7 +483,8 @@ fn recognize(allocator: Allocator, shades: []const u8, picture: Picture, area: A
 }
 
 /// The smallest box around all of a line's words, and their colours.
-fn outline(allocator: Allocator, found_line: Object, picture: Picture, area: Area) !Line {
+fn outline(allocator: Allocator, found_line: Object, part: Part) !Line {
+    const area = part.area;
     const words = try child(found_line, slot.line_words);
     defer release(words);
     const word_colors = try allocator.alloc(u32, try lengthOf(words));
@@ -484,7 +499,7 @@ fn outline(allocator: Allocator, found_line: Object, picture: Picture, area: Are
         const word = try itemOf(words, index);
         defer release(word);
         var box: Box = undefined;
-        try check(method(word, slot.word_box, OneBox)(word, &box));
+        try check(method(word, slot.word_box)(word, &box));
         const word_edges: Edges = .{
             .left = box.left,
             .top = box.top,
@@ -497,7 +512,7 @@ fn outline(allocator: Allocator, found_line: Object, picture: Picture, area: Are
             .right = @max(line_edges.right, word_edges.right),
             .bottom = @max(line_edges.bottom, word_edges.bottom),
         };
-        word_color.* = picture.textColor(placed(word_edges, area));
+        word_color.* = part.picture.textColor(placed(word_edges, area));
     }
     const whole = placed(line_edges, area);
     return .{
@@ -506,7 +521,7 @@ fn outline(allocator: Allocator, found_line: Object, picture: Picture, area: Are
         .top = whole.top,
         .right = whole.right,
         .bottom = whole.bottom,
-        .color = picture.textColor(whole),
+        .color = part.picture.textColor(whole),
         .word_colors = word_colors,
     };
 }
@@ -527,7 +542,7 @@ fn placed(edges: Edges, area: Area) Area {
 
 fn textOf(allocator: Allocator, found_line: Object) ![]u8 {
     var text: ?win32.HSTRING = null;
-    try check(method(found_line, slot.line_text, OneString)(found_line, &text));
+    try check(method(found_line, slot.line_text)(found_line, &text));
     defer _ = win32.WindowsDeleteString(text);
     var length: u32 = 0;
     const characters = win32.WindowsGetStringRawBuffer(
@@ -547,7 +562,7 @@ fn waitFor(operation: Object) !void {
     var waited: u32 = 0;
     while (waited < longest_wait_milliseconds) : (waited += recognition_check_milliseconds) {
         var status: u32 = started;
-        try check(method(progress, slot.operation_status, OneNumber)(progress, &status));
+        try check(method(progress, slot.operation_status)(progress, &status));
         if (status == completed) return;
         if (status != started) return error.RecognitionFailed;
         win32.Sleep(recognition_check_milliseconds);
@@ -565,20 +580,20 @@ fn factory(comptime name: []const u8, id: win32.Guid) !Object {
     return made;
 }
 
-fn child(parent: Object, comptime index: usize) !Object {
+fn child(parent: Object, comptime wanted: Slot) !Object {
     var found: ?Object = null;
-    return given(method(parent, index, OneObject)(parent, &found), found);
+    return given(method(parent, wanted)(parent, &found), found);
 }
 
 fn lengthOf(list: Object) !u32 {
     var length: u32 = 0;
-    try check(method(list, slot.list_length, OneNumber)(list, &length));
+    try check(method(list, slot.list_length)(list, &length));
     return length;
 }
 
 fn itemOf(list: Object, index: usize) !Object {
     var found: ?Object = null;
-    const item_at = method(list, slot.list_item, NumberToObject);
+    const item_at = method(list, slot.list_item);
     return given(item_at(list, @intCast(index), &found), found);
 }
 
@@ -590,9 +605,9 @@ fn unknown(object: Object) *win32.IUnknown {
     return @ptrCast(@alignCast(object));
 }
 
-fn method(object: Object, comptime index: usize, comptime Function: type) Function {
+fn method(object: Object, comptime wanted: Slot) wanted.Function {
     const table: *const [*]const *const anyopaque = @ptrCast(@alignCast(object));
-    return @ptrCast(@alignCast(table.*[index]));
+    return @ptrCast(@alignCast(table.*[wanted.index]));
 }
 
 fn given(result: HRESULT, object: ?Object) !Object {
@@ -606,7 +621,7 @@ fn check(result: HRESULT) !void {
 
 test "reads nothing from an empty picture" {
     defer stopReading();
-    const original: Picture = try .blank(null, 160, 100);
+    const original: Picture = try .blank(null, .{ .cx = 160, .cy = 100 });
     defer original.free();
     const picture = try original.enlarged();
     defer picture.free();
@@ -616,7 +631,7 @@ test "reads nothing from an empty picture" {
 }
 
 test "Windows Runtime is started once however much is read, and stopped after" {
-    const picture: Picture = try .blank(null, 160, 100);
+    const picture: Picture = try .blank(null, .{ .cx = 160, .cy = 100 });
     defer picture.free();
     for (0..2) |_| freeLines(std.testing.allocator, try picture.read(std.testing.allocator));
     stopReading();
@@ -640,7 +655,7 @@ test "a picture reads back the same after it's saved" {
     );
     defer allocator.free(path);
 
-    const picture: Picture = try .blank(null, 33, 20);
+    const picture: Picture = try .blank(null, .{ .cx = 33, .cy = 20 });
     defer picture.free();
     for (picture.pixels, 0..) |*pixel, index| pixel.* = .{
         @truncate(index),
@@ -655,6 +670,39 @@ test "a picture reads back the same after it's saved" {
     for (picture.pixels, read_back.pixels) |pixel, found| {
         try std.testing.expectEqualSlices(u8, pixel[0..3], found[0..3]);
     }
+}
+
+test "a copy of a picture keeps its shape, and so does the larger one that's read" {
+    const original: Picture = try .blank(null, .{ .cx = 160, .cy = 100 });
+    defer original.free();
+    const copied = try original.copy();
+    defer copied.free();
+    try std.testing.expectEqual(160, copied.width);
+    try std.testing.expectEqual(original.pixels.len, copied.pixels.len);
+
+    const enlarged = try original.enlarged();
+    defer enlarged.free();
+    try std.testing.expectEqual(read_height, enlarged.pixels.len / enlarged.width);
+    try std.testing.expectEqual(read_height * 160 / 100, enlarged.width);
+}
+
+test "each cell of a grid has the average colour of its own pixels, row by row" {
+    const picture: Picture = try .blank(null, .{ .cx = 8, .cy = 6 });
+    defer picture.free();
+    const area: Area = .{ .left = 2, .top = 2, .right = 8, .bottom = 6 };
+    for (picture.pixels, 0..) |*pixel, index| {
+        const column = index % picture.width;
+        const row = index / picture.width;
+        pixel.* = .{ 0, @intCast(row / 2), @intCast(column / 2), 0 };
+    }
+    const colors = try picture.colorsIn(
+        std.testing.allocator,
+        area,
+        .{ .columns = 3, .rows = 2 },
+    );
+    defer std.testing.allocator.free(colors);
+    const expected = [_]u32{ 0x010100, 0x020100, 0x030100, 0x010200, 0x020200, 0x030200 };
+    try std.testing.expectEqualSlices(u32, &expected, colors);
 }
 
 test "a box found in part of a picture is placed in the whole, and kept inside that part" {

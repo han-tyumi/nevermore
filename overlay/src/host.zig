@@ -125,8 +125,7 @@ fn colorsIn(grid: abi.HostColors_inArgs) callconv(.c) abi.RocListWith(u32, false
     const colors = picture.colorsIn(
         allocator,
         area,
-        grid.columns,
-        grid.rows,
+        .{ .columns = grid.columns, .rows = grid.rows },
     ) catch return Colors.allocate(0, &roc_host);
     defer allocator.free(colors);
     const roc_colors = Colors.allocate(colors.len, &roc_host);
