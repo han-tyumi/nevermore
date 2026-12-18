@@ -1,10 +1,8 @@
 import Color
+import Fixture
 import Item
 import Squares
 import Trip
-import "screens/boots_in_bag.json" as boots_in_bag_text : Str
-import "screens/full_bag.json" as full_bag_text : Str
-import "screens/linen_belt.json" as linen_belt_text : Str
 
 ## Remembers which items in the bag have been checked.
 ##
@@ -106,17 +104,11 @@ count_alike : Squares.Picture, Bag.Checked -> U64
 count_alike = |squares, { place, picture, .. }|
 	Squares.places_like({ columns: place.columns, rows: place.rows }).count_if(|other| Squares.is_alike(Squares.picture_of(squares, other), picture))
 
-seen_in : Str -> Squares.Seen
-seen_in = |text| {
-	screen : Try({ bag : Squares.Seen }, [InvalidJson(Str)])
-	screen = Json.parse(text)
-	screen.map_ok(|{ bag }| bag).ok_or(Squares.hidden)
-}
+full_bag : Squares.Seen
+full_bag = Fixture.bag_in(Fixture.full_bag)
 
-full_bag = seen_in(full_bag_text)
-
-## The cursor was on the belt here, with a tooltip over the top of the bag.
-belt_bag = seen_in(linen_belt_text)
+belt_bag : Squares.Seen
+belt_bag = Fixture.bag_in(Fixture.linen_belt)
 
 belt_place = { column: 0, row: 3, columns: 2, rows: 1 }
 
@@ -334,9 +326,7 @@ expect {
 # The game makes the background of an item red when it can't be worn, and blue when it can. An item that
 # was read before that changed has to be read again, whichever way it went.
 expect {
-	boots : Try({ unusable : Squares.Picture, usable : Squares.Picture }, [InvalidJson(Str)])
-	boots = Json.parse(boots_in_bag_text)
-	{ unusable, usable } = boots.ok_or({ unusable: [], usable: [] })
+	{ unusable, usable } = Fixture.boots
 	place = { column: 3, row: 0, columns: 2, rows: 2 }
 	bag_with = |picture| {
 		is_inside = |index| index // 96 < 16 and index % 96 >= 24 and index % 96 < 40

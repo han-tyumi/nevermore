@@ -1,10 +1,10 @@
 import Bag
+import Fixture
 import Item
 import Kind
 import Reach
 import Squares
 import Verdict
-import "screens/boots_in_bag.json" as boots_in_bag_text : Str
 
 ## Remembers what each kind of item looks like in the bag, so that one can be told from another without
 ## pointing at it.
@@ -53,14 +53,6 @@ looks_like = |{ columns, rows, picture, .. }, other| Squares.matches(Squares.wit
 most_known : U64
 most_known = 200
 
-## The same boots on a red background and a blue one, as the colours of two by two squares.
-boots : { unusable : Squares.Picture, usable : Squares.Picture }
-boots = {
-	parsed : Try({ unusable : Squares.Picture, usable : Squares.Picture }, [InvalidJson(Str)])
-	parsed = Json.parse(boots_in_bag_text)
-	parsed.ok_or({ unusable: [], usable: [] })
-}
-
 first_place = { column: 3, row: 0, columns: 2, rows: 2 }
 
 other_place = { column: 8, row: 2, columns: 2, rows: 2 }
@@ -81,7 +73,7 @@ bag_with = |colors, { column, row, .. }|
 after_reading : List(Likeness.Known), Str -> List(Likeness.Known)
 after_reading = |known, text|
 	match Item.parse(text) {
-		Ok(item) => Likeness.remember(known, { item, place: first_place, picture: Squares.picture_of(bag_with(boots.unusable, first_place), first_place), lookalikes: 1 })
+		Ok(item) => Likeness.remember(known, { item, place: first_place, picture: Squares.picture_of(bag_with(Fixture.boots.unusable, first_place), first_place), lookalikes: 1 })
 		Err(NotAnItem) => known
 	}
 
@@ -104,32 +96,32 @@ found_in : Squares.Picture, List(Likeness.Known) -> List(Squares.Place)
 found_in = |squares, known| Likeness.not_for_build(known, { squares, unchecked: Squares.all_squares }, wands_and_boots)
 
 # One that's read on a red background is known on a blue one, and elsewhere in the bag.
-expect found_in(bag_with(boots.usable, other_place), after_reading([], plain_buckler)) == [other_place]
-expect found_in(bag_with(boots.usable, other_place), []) == []
+expect found_in(bag_with(Fixture.boots.usable, other_place), after_reading([], plain_buckler)) == [other_place]
+expect found_in(bag_with(Fixture.boots.usable, other_place), []) == []
 
 # Gear that the build uses always has to be pointed at, and so does what isn't gear.
-expect ["Boots", "Quest Items", "Jewels"].all(|class| found_in(bag_with(boots.usable, other_place), after_reading([], "Item Class: ${class}\nRarity: Normal\nThing")) == [])
+expect ["Boots", "Quest Items", "Jewels"].all(|class| found_in(bag_with(Fixture.boots.usable, other_place), after_reading([], "Item Class: ${class}\nRarity: Normal\nThing")) == [])
 
 # If something that matters was seen to look the same, there's no telling which it is.
-expect ["Item Class: Boots\nRarity: Normal\nThing", "Item Class: Bucklers\nRarity: Unique\nThing\nLeather Buckler"].all(|text| found_in(bag_with(boots.usable, other_place), after_reading(after_reading([], plain_buckler), text)) == [])
+expect ["Item Class: Boots\nRarity: Normal\nThing", "Item Class: Bucklers\nRarity: Unique\nThing\nLeather Buckler"].all(|text| found_in(bag_with(Fixture.boots.usable, other_place), after_reading(after_reading([], plain_buckler), text)) == [])
 
 # Another item, or the game at another brightness, is just unknown.
 expect {
-	brighter = boots.usable.map(|color| color + 0x080808)
-	with_mark = boots.usable.map_with_index(|color, index| if (index // 16 >= 10 and index // 16 < 12 and index % 16 >= 6 and index % 16 < 10) 0xc8c8c8 else color)
+	brighter = Fixture.boots.usable.map(|color| color + 0x080808)
+	with_mark = Fixture.boots.usable.map_with_index(|color, index| if (index // 16 >= 10 and index // 16 < 12 and index % 16 >= 6 and index % 16 < 10) 0xc8c8c8 else color)
 	[brighter, with_mark].all(|colors| found_in(bag_with(colors, other_place), after_reading([], plain_buckler)) == [])
 }
 
 # One with a socket is still of the same base, whichever of the two was read.
 expect {
-	with_socket = boots.usable.map_with_index(|color, index| if (index // 16 >= 5 and index // 16 < 11 and index % 16 >= 5 and index % 16 < 11) 0x090707 else color)
+	with_socket = Fixture.boots.usable.map_with_index(|color, index| if (index // 16 >= 5 and index // 16 < 11 and index % 16 >= 5 and index % 16 < 11) 0x090707 else color)
 	found_in(bag_with(with_socket, other_place), after_reading([], plain_buckler)) == [other_place]
 }
 
 # A checked square, or one that a tooltip could be over, isn't part of an unchecked item.
 expect {
 	unchecked = Squares.all_squares.drop_if(|square| square == { column: 8, row: 2, columns: 1, rows: 1 })
-	Likeness.not_for_build(after_reading([], plain_buckler), { squares: bag_with(boots.usable, other_place), unchecked }, wands_and_boots) == []
+	Likeness.not_for_build(after_reading([], plain_buckler), { squares: bag_with(Fixture.boots.usable, other_place), unchecked }, wands_and_boots) == []
 }
 
 # Belts and rings have no room for a socket, so all of them counts.

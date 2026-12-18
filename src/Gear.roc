@@ -1,7 +1,7 @@
 import Color
+import Fixture
 import Item
 import Kind
-import Reach
 import Verdict
 import Window
 import Worn
@@ -184,7 +184,7 @@ shades = |picture| {
 }
 
 test_profile : Verdict.Profile
-test_profile = { slots: [], granted_skills: [], energy_shield_weight: 0, pure_energy_shield_after_level: Err(NotSet), weights: [{ stat: "+# to maximum Life", weight: 1 }], skills: [], plan: Reach.no_plan, play: { sources: [], stages: [] } }
+test_profile = { ..Fixture.profile, weights: [{ stat: "+# to maximum Life", weight: 1 }] }
 
 test_item : Str, Str -> Item
 test_item = |class, life|

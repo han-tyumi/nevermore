@@ -1,3 +1,4 @@
+import Fixture
 import Item
 import Kind
 import Reach
@@ -163,14 +164,9 @@ a_few = { transmutation: 3, augmentation: 3, regal: 2, exalted: 2 }
 
 test_profile : Verdict.Profile
 test_profile = {
+	..Fixture.profile,
 	slots: ["Boots", "Gloves", "Belts", "Rings", "Life Flasks"].map(|class| { class, needs_energy_shield: False }),
-	granted_skills: [],
-	energy_shield_weight: 0,
-	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
-	skills: [],
-	plan: Reach.no_plan,
-	play: { sources: [], stages: [] },
 }
 
 test_item : Str -> Item

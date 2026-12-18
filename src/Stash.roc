@@ -1,8 +1,8 @@
 import Digits
+import Fixture
 import Item
 import Panel
 import Squares
-import "screens/stash_tabs.json" as stash_tabs_text : Str
 
 ## Tells what's in the stash's currency and rune tabs, where each kind has its own place. The game
 ## dims the picture of a kind that isn't there.
@@ -164,33 +164,24 @@ look_of = |{ owned, dimmed, .. }, picture| {
 	}
 }
 
-Tabs : { currency : List(Squares.Picture), runes : List(Squares.Picture) }
-
-tabs : Tabs
-tabs = {
-	parsed : Try(Tabs, [InvalidJson(Str)])
-	parsed = Json.parse(stash_tabs_text)
-	parsed.ok_or({ currency: [], runes: [] })
-}
-
 ## What's left to see when something dark is over the right half of every slot.
 half_covered : List(Squares.Picture) -> List(Squares.Picture)
 half_covered = |seen| seen.map(|picture| picture.map_with_index(|color, index| if (index >= compared_cells + 4 and index < compared_cells + border.len()) 0x0a0a0a else color))
 
-expect Stash.find(tabs.currency, "Orb of Augmentation").map_ok(|area| area.top) == Ok(778)
-expect Stash.find(tabs.runes, "Lesser Robust Rune").map_ok(|area| { left: area.left, top: area.top }) == Ok({ left: 782, top: 1320 })
-expect [Stash.find(tabs.currency, "Regal Orb"), Stash.find([], "Orb of Augmentation")] == [Err(NotInSight), Err(NotInSight)]
+expect Stash.find(Fixture.stash_tabs.currency, "Orb of Augmentation").map_ok(|area| area.top) == Ok(778)
+expect Stash.find(Fixture.stash_tabs.runes, "Lesser Robust Rune").map_ok(|area| { left: area.left, top: area.top }) == Ok({ left: 782, top: 1320 })
+expect [Stash.find(Fixture.stash_tabs.currency, "Regal Orb"), Stash.find([], "Orb of Augmentation")] == [Err(NotInSight), Err(NotInSight)]
 
 # An orb that's dimmed is one there's none of.
-expect Stash.count_orbs(tabs.currency) == [{ orb: "Orb of Transmutation", count: 11 }, { orb: "Orb of Augmentation", count: 12 }, { orb: "Regal Orb", count: 0 }, { orb: "Exalted Orb", count: 0 }]
-expect Stash.find_runes(tabs.runes) == Stash.runes.map(|rune| { rune: rune.name, is_owned: True })
+expect Stash.count_orbs(Fixture.stash_tabs.currency) == [{ orb: "Orb of Transmutation", count: 11 }, { orb: "Orb of Augmentation", count: 12 }, { orb: "Regal Orb", count: 0 }, { orb: "Exalted Orb", count: 0 }]
+expect Stash.find_runes(Fixture.stash_tabs.runes) == Stash.runes.map(|rune| { rune: rune.name, is_owned: True })
 
 # Neither tab says anything about what's in the other, and nor does one that's partly covered.
-expect [tabs.runes, half_covered(tabs.currency), []].map(Stash.count_orbs) == [[], [], []]
-expect [tabs.currency, half_covered(tabs.runes), []].map(Stash.find_runes) == [[], [], []]
+expect [Fixture.stash_tabs.runes, half_covered(Fixture.stash_tabs.currency), []].map(Stash.count_orbs) == [[], [], []]
+expect [Fixture.stash_tabs.currency, half_covered(Fixture.stash_tabs.runes), []].map(Stash.find_runes) == [[], [], []]
 
 # A number that can't be read isn't none.
-expect Stash.count_orbs(tabs.currency.map(|picture| picture.take_first(compared_cells + border.len()))).map(|{ orb, .. }| orb) == ["Regal Orb", "Exalted Orb"]
+expect Stash.count_orbs(Fixture.stash_tabs.currency.map(|picture| picture.take_first(compared_cells + border.len()))).map(|{ orb, .. }| orb) == ["Regal Orb", "Exalted Orb"]
 
 expect Stash.slots.keep_if(|{ name, .. }| is_rune(name)).map(|{ name, .. }| name) == Stash.runes.map(|rune| rune.name)
 expect [5120, 5688].map(|screen_width| Stash.slots_on(screen_width).len()) == [8, 0]

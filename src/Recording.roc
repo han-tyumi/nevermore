@@ -1,6 +1,7 @@
 import pf.Overlay
 import Build
 import Cards
+import Fixture
 import Gear
 import Item
 import Judge
@@ -12,8 +13,6 @@ import Settings
 import Sight
 import Squares
 import Tooltip
-import "screens/character.json" as character_text : Str
-import "screens/linen_belt.json" as linen_belt_text : Str
 
 ## Keeps what a press read, knew and showed, to find out later whether its card was right, and why.
 Recording := [].{
@@ -207,11 +206,7 @@ expect {
 test_build = "{ \"nevermore\": { \"slots\": [{ \"class\": \"Belts\", \"needs_energy_shield\": false }], \"granted_skills\": [], \"energy_shield_weight\": 0, \"weights\": [{ \"stat\": \"#% increased Mana Recovery from Flasks\", \"weight\": 0.1 }] } }"
 
 belt_screen : Judge.Reading
-belt_screen = {
-	screen : Try(Sight.Screen, [InvalidJson(Str)])
-	screen = Json.parse(linen_belt_text)
-	Showed(screen.ok_or(Sight.unreadable))
-}
+belt_screen = Showed(Fixture.read(Fixture.linen_belt))
 
 new_memory : Memory
 new_memory = Memory.from_saved("")
@@ -328,9 +323,7 @@ expect {
 # Resistances read on the character screen are in what was read, and the one from before is in the
 # state, so the card is the same.
 expect {
-	screen : Try(Sight.Screen, [InvalidJson(Str)])
-	screen = Json.parse(character_text)
-	press = { ..recorded, reading: Showed(screen.ok_or(Sight.unreadable)), state: Memory.to_saved({ ..new_memory, resistances: [{ damage: "Cold", percent: 18 }] }) }
+	press = { ..recorded, reading: Showed(Fixture.read(Fixture.character)), state: Memory.to_saved({ ..new_memory, resistances: [{ damage: "Cold", percent: 18 }] }) }
 	last_line = |known| Recording.judge_again(known, known.reading).lines.last().map_ok(|line| line.text)
 	read_back(press).map_ok(last_line) == Ok(Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning."))
 }
@@ -345,7 +338,7 @@ expect {
 
 # The file ends early, or is another one.
 expect Recording.from_text(Recording.to_text(recorded).drop_suffix("}")) == Err(NotARecording)
-expect Recording.from_text(linen_belt_text) == Err(NotARecording)
+expect Recording.from_text(Fixture.linen_belt) == Err(NotARecording)
 expect Recording.from_text("") == Err(NotARecording)
 
 expect Recording.compare(recorded, Cards.nothing).first() == Ok("The card that was shown was different:")

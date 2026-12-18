@@ -1,6 +1,6 @@
+import Fixture
 import Item
 import Kind
-import Reach
 import Verdict
 import Worn
 
@@ -335,14 +335,9 @@ usual_stat_on = |worn, profile| {
 
 test_profile : Verdict.Profile
 test_profile = {
+	..Fixture.profile,
 	slots: ["Wands", "Boots", "Gloves", "Belts", "Rings", "Life Flasks"].map(|class| { class, needs_energy_shield: False }),
-	granted_skills: [],
-	energy_shield_weight: 0,
-	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 1 }, { stat: "+# to maximum Mana", weight: 1 }, { stat: "+# to Spirit", weight: 1 }],
-	skills: [],
-	plan: Reach.no_plan,
-	play: { sources: [], stages: [] },
 }
 
 test_item : Str -> Item

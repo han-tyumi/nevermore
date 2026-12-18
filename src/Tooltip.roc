@@ -1,4 +1,5 @@
 import Color
+import Fixture
 import Kind
 import Window
 
@@ -601,23 +602,8 @@ capitalized = |word|
 		_ => word
 	}
 
-## Each test line is its left, top, right and bottom edges, its colour and its text.
-test_line : Str -> Try(Tooltip.Line, [BadTestLine])
-test_line = |text|
-	match text.split_on("|") {
-		[left, top, right, bottom, red, green, blue, words] => {
-			number = |digits| U32.from_str(digits).ok_or(0)
-			color = number(red) * 0x10000 + number(green) * 0x100 + number(blue)
-			Ok({ text: words, left: number(left), top: number(top), right: number(right), bottom: number(bottom), color })
-		}
-		_ => Err(BadTestLine)
-	}
-
 read_test : Str -> Try(Str, Tooltip.Problem)
-read_test = |text| Tooltip.read(test_lines(text)).pointed_at
-
-test_lines : Str -> List(Tooltip.Line)
-test_lines = |text| text.split_on("\n").keep_oks(test_line)
+read_test = |text| Tooltip.read(Fixture.lines(text)).pointed_at
 
 gloves =
 	\\2404|262|2720|310|235|235|192|INVENTORY
@@ -660,9 +646,9 @@ crown =
 armour_area = { left: 2492, top: 682, right: 3646, bottom: 754 }
 
 reread_crown = Tooltip.replace_area(
-	crown.split_on("\n").keep_oks(test_line),
+	Fixture.lines(crown),
 	armour_area,
-	["2918|698|3210|738|163|163|163|ARMOUR: 41"].keep_oks(test_line),
+	Fixture.lines("2918|698|3210|738|163|163|163|ARMOUR: 41"),
 )
 
 bow =
@@ -686,18 +672,10 @@ expect read_test(gloves) == Ok("Item Class: Gloves\nRarity: Magic\nHale Suede Br
 expect read_test(flask) == Ok("Item Class: Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nRecovers 90 Life over 5 Seconds\nConsumes 10 of 65 Charges on Use")
 expect read_test(helmet) == Ok("Item Class: Helmets\nRarity: Normal\nBrimmed Helm\n--------\nArmour: 26\nSockets: S")
 expect read_test("${gloves}\n${helmet}") == read_test(helmet)
-expect Tooltip.read(test_lines("${gloves}\n${helmet}")).worn == read_test(gloves)
-expect Tooltip.read(test_lines(helmet)).worn == Err(NoTooltip)
-expect Tooltip.covered_areas(test_lines(helmet)).first() == Ok({ left: 1279, top: 928, right: 2909, bottom: 1642 })
-expect Tooltip.covered_areas(test_lines("2901|1418|3405|1466|70|230|70|CRIMSON COPPER\n3009|1531|3290|1582|150|150|150|RELIC\n2842|1597|3464|1642|150|150|150|MAXIMUM ITEM LEVEL: 35")).first() == Ok({ left: 2338, top: 1338, right: 3968, bottom: 1772 })
-regal =
-	\\1610|1008|1910|1055|172|160|131|REGAL ORB
-	\\1860|1120|1954|1174|223|220|210|1/20
-	\\1565|1121|1837|1161|163|163|163|STACK SIZE:
-	\\1002|1212|2518|1260|162|162|242|UPGRADES A MAGIC ITEM TO A RARE ITEM, ADDING 1 MODIFIER
-	\\1106|1305|2525|1351|160|163|159|TO USE, THEN A ONA MAGIC ITEM TO APPLY/T. CURRENT
-	\\1505|1480|2050|1526|126|150|145|X Use Y Unstash
-
+expect Tooltip.read(Fixture.lines("${gloves}\n${helmet}")).worn == read_test(gloves)
+expect Tooltip.read(Fixture.lines(helmet)).worn == Err(NoTooltip)
+expect Tooltip.covered_areas(Fixture.lines(helmet)).first() == Ok({ left: 1279, top: 928, right: 2909, bottom: 1642 })
+expect Tooltip.covered_areas(Fixture.lines("2901|1418|3405|1466|70|230|70|CRIMSON COPPER\n3009|1531|3290|1582|150|150|150|RELIC\n2842|1597|3464|1642|150|150|150|MAXIMUM ITEM LEVEL: 35")).first() == Ok({ left: 2338, top: 1338, right: 3968, bottom: 1772 })
 uncut_gem =
 	\\2283|575|2463|608|230|224|159|UNCUT
 	\\1306|798|2090|862|173|160|131|UNCUT SKILL GEM (LEVEL 2)
@@ -735,16 +713,6 @@ trap =
 	\\3390|1974|4126|2016|162|162|241|GRANTS SKILL: SHRAPNEL TRAP
 	\\3540|2072|3880|2114|232|0|0|UNIDENTIFIED
 
-crafting =
-	\\1758|558|2980|612|120|149|243|APPRENTICE'S BONE WAND OF EXCITEMENT
-	\\2291|677|2446|717|165|165|165|WAND
-	\\1998|776|2840|818|163|163|242|GRANTS SKILL: LEVEL 2 BONE BLAST
-	\\2058|874|2681|916|162|162|241|21% MORE SPELL DAMAGE
-	\\2180|1032|2560|1067|223|198|129|CRAFTING TARGET
-	\\2179|1128|2858|1175|172|160|130|ORB OF AUGMENTATION
-	\\1800|1240|3238|1282|163|163|242|AUGMENTS A MAGIC ITEM WITH A NEW RANDOM MODIFIER
-	\\2083|1326|2958|1384|213|93|93|Item has no space for more Mods.
-
 robe_with_ranges =
 	\\814|1052|1545|1100|120|149|243|THORNY FEATHERED ROBE
 	\\835|1164|1530|1210|223|220|210|BODY ARMOUR: ITEM LEVEL 5
@@ -763,12 +731,12 @@ unique =
 expect read_test(unique) == Ok("Item Class: Gloves\nRarity: Unique\nFacebreaker\nStocky Mitts\n--------\nArmour: 15\n50% Increased Stun Buildup")
 expect read_test(greaves_to_disenchant) == Ok("Item Class: Boots\nRarity: Magic\nRough Greaves of the Newt\n--------\nArmour: 22\n1.2 Life Regeneration per Second")
 expect read_test(staff_to_buy).map_ok(|text| text.ends_with("\n17% More Spell Damage\n+46 to Maximum Mana")) == Ok(True)
-expect [staff_to_buy, staff_to_buy.replace_first("|597", "|1,597"), staff_to_buy.replace_first("|597", "|S97"), greaves_to_disenchant].map(|text| Tooltip.price(test_lines(text))) == [Gold(597), Gold(1597), Unclear, NotForSale]
+expect [staff_to_buy, staff_to_buy.replace_first("|597", "|1,597"), staff_to_buy.replace_first("|597", "|S97"), greaves_to_disenchant].map(|text| Tooltip.price(Fixture.lines(text))) == [Gold(597), Gold(1597), Unclear, NotForSale]
 
 # A number is only a price right above a button. Anywhere else, the rest of its line is missing.
 expect read_test(staff_to_buy.replace_first("426|834|1047|880|162|162|241|17% MORE SPELL DAMAGE", "426|834|500|880|162|162|241|17")) == Err(Unclear)
 expect read_test(trap).map_ok(|text| text.split_on("\n").first()) == Ok(Ok("Item Class: Traps"))
-expect read_test(regal) == Ok("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 1/20\nUpgrades a Magic Item to a Rare Item, Adding 1 Modifier")
+expect read_test(Fixture.regal_lines) == Ok("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 1/20\nUpgrades a Magic Item to a Rare Item, Adding 1 Modifier")
 
 # The level that a rune needs is kept, unlike how to use it. Only the row with the level is made up.
 expect {
@@ -796,11 +764,11 @@ planned_gem =
 	\\1417|1297|1747|1337|113|158|155|RESERVATION:
 	\\1417|1378|2066|1427|224|222|210|REQUIRES: LEVEL 10, 21 INT
 
-expect Tooltip.gem(test_lines(planned_gem)) == Ok({ name: "Ravenous Swarm", level: 4, reserves_spirit: True })
-expect Tooltip.gem(test_lines(planned_gem.replace_each("30 SPIRIT", "").replace_each("RESERVATION:", ""))).map_ok(|gem| gem.reserves_spirit) == Ok(False)
-expect Tooltip.gem(test_lines(skill_gem)) == Err(NoGem)
-expect Tooltip.gem(test_lines(crafting)) == Err(NoGem)
-expect read_test(crafting) == Ok("Item Class: Wands\nRarity: Magic\nApprentice's Bone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n21% More Spell Damage")
+expect Tooltip.gem(Fixture.lines(planned_gem)) == Ok({ name: "Ravenous Swarm", level: 4, reserves_spirit: True })
+expect Tooltip.gem(Fixture.lines(planned_gem.replace_each("30 SPIRIT", "").replace_each("RESERVATION:", ""))).map_ok(|gem| gem.reserves_spirit) == Ok(False)
+expect Tooltip.gem(Fixture.lines(skill_gem)) == Err(NoGem)
+expect Tooltip.gem(Fixture.lines(Fixture.augmenting_lines)) == Err(NoGem)
+expect read_test(Fixture.augmenting_lines) == Ok("Item Class: Wands\nRarity: Magic\nApprentice's Bone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n21% More Spell Damage")
 expect {
 	worn_beside_seller =
 		\\3614|344|4980|392|120|149|243|DENSE MEDIUM MANA FLASK OF THE CONSTANT
@@ -808,7 +776,7 @@ expect {
 		\\3910|523|4673|568|162|162|241|41% INCREASED RECOVERY RATE
 		\\4329|660|4374|694|202|174|88|21
 		\\4196|772|4394|814|223|198|128|EQUIPPED
-	read = Tooltip.read(test_lines(worn_beside_seller))
+	read = Tooltip.read(Fixture.lines(worn_beside_seller))
 	read.worn == Ok("Item Class: Mana Flasks\nRarity: Magic\nDense Medium Mana Flask of the Constant\n--------\n41% Increased Recovery Rate") and read.pointed_at == read.worn
 }
 expect read_test(robe_with_ranges) == Ok("Item Class: Body Armours\nRarity: Magic\nThorny Feathered Robe\n--------\nEnergy Shield: 35\nRequires: Level 5, 11 Int\n1(1-2) to 3(3-4) Physical Thorns Damage")
@@ -885,8 +853,8 @@ expect [
 ].map(read_test) == List.repeat(Err(Unclear), 3)
 
 # The place of a missing line is read again first.
-expect Tooltip.unclear_areas(test_lines(robe.replace_first("960|1231|1399|1270|165|165|165|ENERGY SHIELD: 35", ""))) == [{ left: 753, top: 1212, right: 1605, bottom: 1314 }]
-expect Tooltip.unclear_areas(crown.split_on("\n").keep_oks(test_line)) == [armour_area]
+expect Tooltip.unclear_areas(Fixture.lines(robe.replace_first("960|1231|1399|1270|165|165|165|ENERGY SHIELD: 35", ""))) == [{ left: 753, top: 1212, right: 1605, bottom: 1314 }]
+expect Tooltip.unclear_areas(Fixture.lines(crown)) == [armour_area]
 expect Tooltip.read(reread_crown).pointed_at == Ok("Item Class: Helmets\nRarity: Magic\nBlessed Iron Crown of the Newt\n--------\nArmour: 41\nEnergy Shield: 19")
 expect read_test(bow) == Ok("Item Class: Bows\nRarity: Normal\nSuperior Shortbow\n--------\nQuality: +8%")
 expect read_test(ring) == Ok("Item Class: Rings\nRarity: Rare\nHavoc Loop\nIron Ring\n--------\n+1 to Maximum Life")
@@ -929,20 +897,8 @@ expect {
 	read_test(old_key) == Ok("Item Class: Quest Items\nRarity: Normal\nOld Key\n--------")
 }
 
-picking_screen =
-	\\2660|1330|3622|1389|236|221|149|Select the modifier you wish to upgrade
-	\\3012|1432|3274|1480|243|221|83|PAIN CRY
-	\\2966|1500|3320|1548|243|221|83|BONE WAND
-	\\2891|1610|3393|1652|223|220|210|WAND: ITEM LEVEL 8
-	\\2927|1676|3360|1725|223|221|210|REQUIRES: LEVEL 6
-	\\2230|1877|2359|1910|172|173|173|PREFIX
-	\\2690|1880|3694|1921|152|150|232|+1 TO LEVEL OF ALL PHYSICAL SPELL SKILLS
-	\\2228|1946|2357|1981|171|171|172|SUFFIX
-	\\2868|1950|3807|1992|163|163|242|INCREASED MANA REGENERATION RATE
-	\\2606|2020|3779|2074|163|163|242|8(8-12)% INCREASED MANA REGENERATION RATE
-
 # What's missing is the number before a row, and the skill that's dimmed because it can't be picked.
-expect Tooltip.unclear_areas(test_lines(picking_screen)) == [{ left: 2440, top: 1936, right: 2740, bottom: 2010 }, { left: 2417, top: 1733, right: 3867, bottom: 1872 }]
+expect Tooltip.unclear_areas(Fixture.lines(Fixture.picking_lines)) == [{ left: 2440, top: 1936, right: 2740, bottom: 2010 }, { left: 2417, top: 1733, right: 3867, bottom: 1872 }]
 
 ## A seller's random item, with its price above the button.
 random_tooltip : Str -> List(Tooltip.Line)

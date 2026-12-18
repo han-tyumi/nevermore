@@ -1,7 +1,7 @@
+import Fixture
 import Item
 import Kind
 import Next
-import Reach
 import Upgrade
 import Verdict
 import Worn
@@ -127,14 +127,11 @@ rank = |{ class, good_stats, .. }| {
 
 test_profile : Verdict.Profile
 test_profile = {
+	..Fixture.profile,
 	slots: ["Wands", "Sceptres", "Boots", "Belts", "Rings", "Amulets", "Charms", "Life Flasks"].map(|class| { class, needs_energy_shield: False }).append({ class: "Gloves", needs_energy_shield: True }),
 	granted_skills: [{ class: "Sceptres", skill: "Skeletal Warrior", bases: [] }],
 	energy_shield_weight: 0.3,
-	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 1 }, { stat: "+# to maximum Mana", weight: 1 }, { stat: "Level # Bone Blast", weight: 15 }],
-	skills: [],
-	plan: Reach.no_plan,
-	play: { sources: [], stages: [] },
 }
 
 ## Something worn, with this many good stats.

@@ -1,6 +1,6 @@
+import Fixture
 import Item
 import Kind
-import Reach
 import Verdict
 
 ## Advice on forgemarks, which change a modifier when the item is reforged. That can be done once for
@@ -158,14 +158,10 @@ safest_to_lose = |modifiers, item, profile| {
 
 test_profile : Verdict.Profile
 test_profile = {
+	..Fixture.profile,
 	slots: ["Wands", "Belts", "Gloves"].map(|class| { class, needs_energy_shield: False }),
-	granted_skills: [],
 	energy_shield_weight: 0.5,
-	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "#% increased Cast Speed", weight: 5 }, { stat: "+# to maximum Life", weight: 1 }],
-	skills: [],
-	plan: Reach.no_plan,
-	play: { sources: [], stages: [] },
 }
 
 test_item : Str -> Item

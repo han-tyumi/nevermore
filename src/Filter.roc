@@ -1,6 +1,6 @@
+import Fixture
 import Kind
 import Look
-import Reach
 import Verdict
 
 ## Rules for the game's item filter, so what it shows matches the build.
@@ -138,6 +138,7 @@ quoted = |names| names.map(|name| "\"${name}\"") |> Str.join_with(" ")
 
 test_profile : Verdict.Profile
 test_profile = {
+	..Fixture.profile,
 	slots: [
 		{ class: "Wands", needs_energy_shield: False },
 		{ class: "Sceptres", needs_energy_shield: False },
@@ -147,12 +148,7 @@ test_profile = {
 		{ class: "Life Flasks", needs_energy_shield: False },
 	],
 	granted_skills: [{ class: "Sceptres", skill: "Skeletal Warrior", bases: ["Rattling Sceptre", "Lupine Sceptre"] }],
-	energy_shield_weight: 0,
 	pure_energy_shield_after_level: Ok(16),
-	weights: [],
-	skills: [],
-	plan: Reach.no_plan,
-	play: { sources: [], stages: [] },
 }
 
 Drop : { class : Str, traits : List(Str), area_level : U64 }

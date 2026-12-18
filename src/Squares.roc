@@ -1,6 +1,5 @@
 import Color
-import "screens/full_bag.json" as full_bag_text : Str
-import "screens/linen_belt.json" as linen_belt_text : Str
+import Fixture
 
 ## Where the squares of the bag are on screen, and what can be seen in them.
 Squares := [].{
@@ -285,17 +284,11 @@ is_colorless = |color| {
 	U32.min(U32.abs_diff(red, green), U32.abs_diff(green, blue)) <= 2
 }
 
-seen_in : Str -> Squares.Seen
-seen_in = |text| {
-	screen : Try({ bag : Squares.Seen }, [InvalidJson(Str)])
-	screen = Json.parse(text)
-	screen.map_ok(|{ bag }| bag).ok_or(Squares.hidden)
-}
+full_bag : Squares.Seen
+full_bag = Fixture.bag_in(Fixture.full_bag)
 
-full_bag = seen_in(full_bag_text)
-
-## The cursor was on the belt here, with a tooltip over the top of the bag.
-belt_bag = seen_in(linen_belt_text)
+belt_bag : Squares.Seen
+belt_bag = Fixture.bag_in(Fixture.linen_belt)
 
 expect Squares.pointed_at(belt_bag) == Ok({ column: 0, row: 3, columns: 2, rows: 1 })
 expect Squares.pointed_at(full_bag) == Err(NotInBag)

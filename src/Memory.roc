@@ -1,6 +1,7 @@
 import Bag
 import Color
 import Digits
+import Fixture
 import Gems
 import Gear
 import Item
@@ -8,7 +9,6 @@ import Kind
 import Likeness
 import Options
 import Owned
-import Reach
 import Ready
 import Resistances
 import Sight
@@ -17,12 +17,6 @@ import Stash
 import Tooltip
 import Verdict
 import Worn
-import "screens/character.json" as character_text : Str
-import "screens/full_bag.json" as full_bag_text : Str
-import "screens/linen_belt.json" as linen_belt_text : Str
-import "screens/regal_orb.json" as regal_orb_text : Str
-import "screens/stash_tabs.json" as stash_tabs_text : Str
-import "screens/worn_wand.json" as worn_wand_text : Str
 
 ## Everything that's remembered from one press to the next, and how it's saved. The level and area come
 ## from the game's log, and the options from its settings file. The area and options aren't saved,
@@ -229,30 +223,14 @@ swapped_in = |worn, { gone, pointed_at, place, unsure_of }, profile| {
 	}
 }
 
-test_profile : Verdict.Profile
-test_profile = {
-	slots: [{ class: "Wands", needs_energy_shield: False }, { class: "Belts", needs_energy_shield: False }],
-	granted_skills: [],
-	energy_shield_weight: 0,
-	pure_energy_shield_after_level: Err(NotSet),
-	weights: [{ stat: "#% more Spell Damage", weight: 1 }, { stat: "#% increased Mana Regeneration Rate", weight: 0.5 }, { stat: "#% increased Mana Recovery from Flasks", weight: 0.1 }],
-	skills: [],
-	plan: Reach.no_plan,
-	play: { sources: [], stages: [] },
-}
-
 new_memory : Memory
 new_memory = Memory.from_saved("")
 
 screen_from : Str -> Sight.Screen
-screen_from = |text| {
-	screen : Try(Sight.Screen, [InvalidJson(Str)])
-	screen = Json.parse(text)
-	screen.ok_or(Sight.unreadable)
-}
+screen_from = Fixture.read
 
 look_at : Memory, Sight.Screen -> Memory
-look_at = |memory, screen| Memory.after_look(memory, Sight.of(screen), { profile: test_profile, trip: "" }).memory
+look_at = |memory, screen| Memory.after_look(memory, Sight.of(screen), { profile: Fixture.wand_and_belt_profile, trip: "" }).memory
 
 look : Memory, Str -> Memory
 look = |memory, text| look_at(memory, screen_from(text))
@@ -265,39 +243,39 @@ look_with = |memory, text, { line }| {
 }
 
 copy : Memory, Str, { puts_on : Bool } -> Memory
-copy = |memory, text, { puts_on }| Item.parse(text).map_ok(|item| Memory.after_copy(memory, item, { profile: test_profile, puts_on })).ok_or(memory)
+copy = |memory, text, { puts_on }| Item.parse(text).map_ok(|item| Memory.after_copy(memory, item, { profile: Fixture.wand_and_belt_profile, puts_on })).ok_or(memory)
 
 copied_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased Mana Recovery from Flasks"
 
 worn_linen_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n31% increased Mana Recovery from Flasks"
 
 after_wand : Memory
-after_wand = look(new_memory, worn_wand_text)
+after_wand = look(new_memory, Fixture.worn_wand)
 
 after_belt : Memory
-after_belt = look(after_wand, linen_belt_text)
+after_belt = look(after_wand, Fixture.linen_belt)
 
 ## What's remembered once a stack of one orb in the bag has been checked too.
 after_orb : Memory
 after_orb = {
 	stack = Item.parse("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 1/40").map_err(|_| NothingRead)
-	bag = screen_from(full_bag_text).bag
+	bag = screen_from(Fixture.full_bag).bag
 	edges = bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
 	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: stack })
 	{ ..after_belt, bag: checked.remembered, orbs: { ..after_belt.orbs, transmutation: 1 } }
 }
 
-expect look(after_wand, character_text) == { ..after_wand, resistances: [{ damage: "Fire", percent: 6 }, { damage: "Lightning", percent: 0 }, { damage: "Chaos", percent: 0 }] }
+expect look(after_wand, Fixture.character) == { ..after_wand, resistances: [{ damage: "Fire", percent: 6 }, { damage: "Lightning", percent: 0 }, { damage: "Chaos", percent: 0 }] }
 
 # There was less gold here, and the belt is gone.
-expect look(after_belt, character_text).bag.checked == []
+expect look(after_belt, Fixture.character).bag.checked == []
 
 # With nothing pointed at, a checked belt that left the bag is the one in the slot that changed.
 expect {
 	belt = Item.parse("Item Class: Belts\nRarity: Magic\nGood Belt\n--------\nRequires: Level 9\n40% increased Mana Recovery from Flasks").map_err(|_| NothingRead)
-	checked = Bag.sync(Bag.nothing, { seen: screen_from(linen_belt_text).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: belt }).remembered
+	checked = Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: belt }).remembered
 	left_the_bag = { ..checked, checked: checked.checked.map(|entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }) }
-	screen = screen_from(full_bag_text)
+	screen = screen_from(Fixture.full_bag)
 	looked_different = screen.slots.map(|entry| if (entry.slot == "belt") { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry)
 	worn_after = |pictures| look_at({ ..after_wand, worn: [worn_linen_belt].keep_oks(Item.parse), pictures, bag: left_the_bag }, screen).worn.map(|item| item.name)
 	worn_after(looked_different) == ["Good Belt"] and worn_after(screen.slots) == ["Linen Belt"]
@@ -305,40 +283,32 @@ expect {
 
 # Disenchanting greys the gear out, which says nothing about what's worn.
 expect {
-	dressed = { ..after_belt, pictures: screen_from(character_text).slots }
-	grey = { ..screen_from(character_text), slots: dressed.pictures.map(|entry| { ..entry, picture: entry.picture.map(|_| 0x202020) }) }
+	dressed = { ..after_belt, pictures: screen_from(Fixture.character).slots }
+	grey = { ..screen_from(Fixture.character), slots: dressed.pictures.map(|entry| { ..entry, picture: entry.picture.map(|_| 0x202020) }) }
 	disenchanting = { ..grey, lines: grey.lines.append({ text: "YOUR OFFER", left: 946, top: 1646, right: 1234, bottom: 1684, color: 0x735d36 }) }
 	look_at(dressed, disenchanting).worn == dressed.worn and look_at(dressed, disenchanting).pictures == dressed.pictures and look_at(dressed, grey).worn != dressed.worn
 }
 
-## The currency tab has 11 Transmutation, 12 Augmentation and nothing else, and the other tab has runes.
-tabs : { currency : List(Squares.Picture), runes : List(Squares.Picture) }
-tabs = {
-	parsed : Try({ currency : List(Squares.Picture), runes : List(Squares.Picture) }, [InvalidJson(Str)])
-	parsed = Json.parse(stash_tabs_text)
-	parsed.ok_or({ currency: [], runes: [] })
-}
-
 ## Looks at a tab of the stash with the full bag beside it.
 look_in_stash : Memory, List(Squares.Picture) -> Memory
-look_in_stash = |memory, stash| look_at(memory, { ..screen_from(full_bag_text), stash })
+look_in_stash = |memory, stash| look_at(memory, { ..screen_from(Fixture.full_bag), stash })
 
 # The number on a checked stack in the bag, which is 12 now, adds to the one in the tab.
 expect {
-	number = tabs.currency.get(1).ok_or([]).drop_first(20)
-	memory = look_in_stash(after_orb, tabs.currency.append(number))
+	number = Fixture.stash_tabs.currency.get(1).ok_or([]).drop_first(20)
+	memory = look_in_stash(after_orb, Fixture.stash_tabs.currency.append(number))
 	stacks = memory.bag.checked.keep_if(|{ item, .. }| item.name == "Orb of Transmutation").map(|{ item, .. }| item.stack_size)
 	Memory.orb_places(after_orb).len() == 1 and memory.orbs.transmutation == 23 and stacks == [12]
 }
 
 # If it can't be read, the stack is still as big as it was.
-expect look_in_stash(after_orb, tabs.currency.append([])).orbs.transmutation == 12
+expect look_in_stash(after_orb, Fixture.stash_tabs.currency.append([])).orbs.transmutation == 12
 
 # The last orb went into the wand, so there's no stack left to point at and count.
 expect {
 	one_orb = { ..after_wand, worn: copy(new_memory, "Item Class: Wands\nRarity: Normal\nBone Wand\n--------\nGrants Skill: Level 2 Bone Blast", { puts_on: True }).worn, orbs: { ..after_wand.orbs, transmutation: 1 } }
-	used = look(one_orb, worn_wand_text)
-	used.orbs.transmutation == 0 and look(used, worn_wand_text).orbs == used.orbs
+	used = look(one_orb, Fixture.worn_wand)
+	used.orbs.transmutation == 0 and look(used, Fixture.worn_wand).orbs == used.orbs
 }
 
 # Orbs for sale aren't owned.
@@ -350,7 +320,7 @@ expect {
 ## The crafting menu open for a blue wand with two stats, with a frame around what's given.
 crafting_screen : { framed : [Weapon, SquaresInBag, Nothing] } -> Sight.Screen
 crafting_screen = |{ framed }| {
-	screen = screen_from(regal_orb_text)
+	screen = screen_from(Fixture.regal_orb)
 	cyan = 0x2e5460
 	dark = 0x0f0d0d
 	is_beside = |index| (index // 5 == 3 or index // 5 == 4) and index % 5 < 3
@@ -421,11 +391,11 @@ expect {
 }
 
 after_bench : Memory
-after_bench = look_with(after_belt, full_bag_text, { line: "SALVAGE BENCH" })
+after_bench = look_with(after_belt, Fixture.full_bag, { line: "SALVAGE BENCH" })
 
 expect after_bench == { ..after_belt, can_salvage: True }
-expect look(after_bench, full_bag_text).can_salvage
-expect !(look_with(after_belt, full_bag_text, { line: "Salvage it at the Salvage Bench" }).can_salvage)
+expect look(after_bench, Fixture.full_bag).can_salvage
+expect !(look_with(after_belt, Fixture.full_bag, { line: "Salvage it at the Salvage Bench" }).can_salvage)
 
 expect copy(new_memory, copied_belt, { puts_on: False }) == new_memory
 expect copy(new_memory, "Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 3/20", { puts_on: True }).orbs == { ..Verdict.no_orbs, regal: 3 }
@@ -483,14 +453,14 @@ expect {
 expect {
 	text = Memory.to_saved(after_belt)
 	older = text.split_first(",\"likenesses\":[").map_ok(|{ before, after }| "${before}${after.split_first("}],").map_ok(|rest| ",${rest.after}").ok_or("")}").ok_or("")
-	next_trip = Memory.after_look(after_belt, Sight.of(screen_from(full_bag_text)), { profile: test_profile, trip: "next" }).memory
+	next_trip = Memory.after_look(after_belt, Sight.of(screen_from(Fixture.full_bag)), { profile: Fixture.wand_and_belt_profile, trip: "next" }).memory
 	after_belt.likenesses.map(|{ class, .. }| class) == ["Belts"] and next_trip.bag.checked == [] and next_trip.likenesses == after_belt.likenesses and Memory.from_saved(older) == { ..after_belt, likenesses: [] }
 }
 
 # Something else in the bag still has to be checked, beside a belt that the build has no use for.
 expect {
-	profile = { ..test_profile, slots: [{ class: "Wands", needs_energy_shield: False }] }
-	{ not_for_build, has_unchecked, .. } = Memory.after_look(after_belt, Sight.of(screen_from(full_bag_text)), { profile, trip: "next" })
+	profile = { ..Fixture.wand_and_belt_profile, slots: [{ class: "Wands", needs_energy_shield: False }] }
+	{ not_for_build, has_unchecked, .. } = Memory.after_look(after_belt, Sight.of(screen_from(Fixture.full_bag)), { profile, trip: "next" })
 	not_for_build == [{ column: 0, row: 3, columns: 2, rows: 1 }] and has_unchecked
 }
 
@@ -505,7 +475,7 @@ expect {
 
 # What's known about the stash is kept, even from before it was remembered that its runes were seen.
 expect {
-	memory = look_in_stash(look_in_stash(after_wand, tabs.currency), tabs.runes)
+	memory = look_in_stash(look_in_stash(after_wand, Fixture.stash_tabs.currency), Fixture.stash_tabs.runes)
 	text = Memory.to_saved(memory)
 	older = text.replace_first("\"has_seen_runes\":true,", "")
 	older != text and [text, older].map(Memory.from_saved) == [memory, memory]
@@ -529,18 +499,18 @@ expect Memory.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":
 
 # A seller greys out what can't be sold, such as a quest item, so that doesn't need checking there.
 expect {
-	screen = screen_from(full_bag_text)
+	screen = screen_from(Fixture.full_bag)
 	grey = { ..screen.bag, squares: screen.bag.squares.map(|color| if (Color.brightness(color) > 10) 0x1e1e3c else color) }
 	has_unchecked_with = |lines| {
 		texts = lines.map(|text| { text, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })
-		Memory.after_look(new_memory, Sight.of({ ..screen, lines: screen.lines.concat(texts), bag: grey }), { profile: test_profile, trip: "" }).has_unchecked
+		Memory.after_look(new_memory, Sight.of({ ..screen, lines: screen.lines.concat(texts), bag: grey }), { profile: Fixture.wand_and_belt_profile, trip: "" }).has_unchecked
 	}
 	[has_unchecked_with([]), has_unchecked_with(["Buy or Sell"])] == [True, False]
 }
 
 # The tooltip is over the orb here, with something bright in it. Without it, the orb is gone.
 expect {
-	screen = screen_from(linen_belt_text)
+	screen = screen_from(Fixture.linen_belt)
 	under_tooltip = { column: 3, row: 0, columns: 1, rows: 1 }
 	before = { ..after_orb, bag: { ..after_orb.bag, checked: after_orb.bag.checked.keep_if(|{ item, .. }| item.class == "Stackable Currency").map(|entry| { ..entry, place: under_tooltip }) } }
 	squares = screen.bag.squares.map_with_index(|color, index| if (index % 96 // 8 == 3 and index // 96 < 8) 0xc8c8c8 else color)
@@ -551,7 +521,7 @@ expect {
 ## The character screen, with the row of cold resistance read by itself and its number found.
 cold_read_again : Sight.Screen
 cold_read_again = {
-	screen = screen_from(character_text)
+	screen = screen_from(Fixture.character)
 	{ ..screen, lines: screen.lines.map(|line| if (line.text == "(Uncapped Max 75%)") { ..line, text: "18% (Uncapped 18% Max 75%)" } else line) }
 }
 
@@ -561,14 +531,14 @@ percents_of = |memory| memory.resistances.map(|{ percent, .. }| percent)
 # A number that can't be read is the one from before, and the screen without them leaves them all.
 expect {
 	first = look_at(after_wand, cold_read_again)
-	[percents_of(look(after_wand, character_text)), percents_of(first), percents_of(look(first, character_text)), percents_of(look(first, worn_wand_text))] == [[6, 0, 0], [6, 18, 0, 0], [6, 18, 0, 0], [6, 18, 0, 0]]
+	[percents_of(look(after_wand, Fixture.character)), percents_of(first), percents_of(look(first, Fixture.character)), percents_of(look(first, Fixture.worn_wand))] == [[6, 0, 0], [6, 18, 0, 0], [6, 18, 0, 0], [6, 18, 0, 0]]
 }
 
 # Resistances come from gear, so they're forgotten when it changes.
 expect {
 	known = look_at(after_wand, cold_read_again)
 	before_wand = look_at(new_memory, cold_read_again)
-	[copy(known, worn_linen_belt, { puts_on: False }), copy(known, worn_linen_belt, { puts_on: True }), before_wand, look(before_wand, worn_wand_text)].map(percents_of) == [[6, 18, 0, 0], [], [6, 18, 0, 0], []]
+	[copy(known, worn_linen_belt, { puts_on: False }), copy(known, worn_linen_belt, { puts_on: True }), before_wand, look(before_wand, Fixture.worn_wand)].map(percents_of) == [[6, 18, 0, 0], [], [6, 18, 0, 0], []]
 }
 
 # Below 0 too, and from a file from before resistances were remembered.
@@ -584,7 +554,7 @@ expect {
 expect {
 	skills_window = { text: "SUPPORT GEM CAPACITY:", left: 793, top: 2603, right: 1387, bottom: 2643, color: 0xaeae8d }
 	row = { text: "LVL:I CONTAGION", left: 558, top: 1841, right: 981, bottom: 1880, color: 0xd9d4c0 }
-	screen = screen_from(worn_wand_text)
+	screen = screen_from(Fixture.worn_wand)
 	known = look_at(after_belt, { ..screen, lines: screen.lines.concat([skills_window, row]) })
 	text = Memory.to_saved(after_belt)
 	older = text.replace_first(",\"skill_levels\":[]", "")

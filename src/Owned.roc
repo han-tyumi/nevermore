@@ -1,8 +1,8 @@
+import Fixture
 import Item
 import Squares
 import Stash
 import Verdict
-import "screens/stash_tabs.json" as stash_tabs_text : Str
 
 ## Keeps count of the orbs and remembers the runes, going by what the stash and bag show.
 Owned := [].{
@@ -65,14 +65,6 @@ Owned := [].{
 	}
 }
 
-## The currency tab has 11 Transmutation, 12 Augmentation and nothing else, and the other tab has runes.
-tabs : { currency : List(Squares.Picture), runes : List(Squares.Picture) }
-tabs = {
-	parsed : Try({ currency : List(Squares.Picture), runes : List(Squares.Picture) }, [InvalidJson(Str)])
-	parsed = Json.parse(stash_tabs_text)
-	parsed.ok_or({ currency: [], runes: [] })
-}
-
 stack_of : Str, U64 -> List(Item)
 stack_of = |orb, count| [Item.parse("Item Class: Stackable Currency\nRarity: Currency\n${orb}\n--------\nStack Size: ${count.to_str()}/40")].keep_oks(|item| item)
 
@@ -83,28 +75,28 @@ stack_read : Str, U64, { is_in_bag : Bool } -> Try({ item : Item, is_in_bag : Bo
 stack_read = |orb, count, { is_in_bag }| stack_of(orb, count).first().map_ok(|item| { item, is_in_bag }).map_err(|_| NoStack)
 
 after_tab : Owned.Known
-after_tab = Owned.update({ ..Owned.nothing, orbs: { ..Verdict.no_orbs, regal: 5 } }, { ..no_signs, tab: tabs.currency })
+after_tab = Owned.update({ ..Owned.nothing, orbs: { ..Verdict.no_orbs, regal: 5 } }, { ..no_signs, tab: Fixture.stash_tabs.currency })
 
 expect after_tab.orbs == { ..Verdict.no_orbs, transmutation: 11, augmentation: 12 }
 expect after_tab.in_stash.is_counted
 expect Owned.update(after_tab, no_signs) == after_tab
 
 # Stacks in the bag add to it, whichever of the two is seen last.
-expect Owned.update(Owned.nothing, { ..no_signs, tab: tabs.currency, bag: stack_of("Orb of Transmutation", 3) }).orbs.transmutation == 14
+expect Owned.update(Owned.nothing, { ..no_signs, tab: Fixture.stash_tabs.currency, bag: stack_of("Orb of Transmutation", 3) }).orbs.transmutation == 14
 expect Owned.update(after_tab, { ..no_signs, bag: stack_of("Orb of Transmutation", 3), stack: stack_read("Orb of Transmutation", 3, { is_in_bag: True }) }).orbs == { ..after_tab.orbs, transmutation: 14 }
 expect Owned.update(after_tab, { ..no_signs, bag: stack_of("Orb of Transmutation", 3), stack: stack_read("Orb of Transmutation", 9, { is_in_bag: False }) }).orbs == { ..after_tab.orbs, transmutation: 12 }
 
 # An orb that was used is taken off once, and not at all if the count was read since.
 expect Owned.update(after_tab, { ..no_signs, spent: Ok(Augmentation) }).orbs.augmentation == 11
-expect Owned.update(after_tab, { ..no_signs, tab: tabs.currency, spent: Ok(Augmentation) }).orbs.augmentation == 12
+expect Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.currency, spent: Ok(Augmentation) }).orbs.augmentation == 12
 
 # Runes are remembered while another tab is open, until their own tab shows they're gone.
 expect {
-	after_runes = Owned.update(after_tab, { ..no_signs, tab: tabs.runes })
-	without_desert = tabs.runes.map_with_index(|picture, index| if (index == 4) Stash.slots.get(index).map_ok(|slot| slot.dimmed).ok_or([]).concat(picture.drop_first(12)) else picture)
+	after_runes = Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.runes })
+	without_desert = Fixture.stash_tabs.runes.map_with_index(|picture, index| if (index == 4) Stash.slots.get(index).map_ok(|slot| slot.dimmed).ok_or([]).concat(picture.drop_first(12)) else picture)
 	names = Stash.runes.map(|rune| rune.name)
 	after_runes.orbs == after_tab.orbs
 		and [after_tab, after_runes].map(|{ in_stash, .. }| in_stash.has_seen_runes) == [False, True]
-		and Owned.update(after_runes, { ..no_signs, tab: tabs.currency }).in_stash.runes == names
+		and Owned.update(after_runes, { ..no_signs, tab: Fixture.stash_tabs.currency }).in_stash.runes == names
 		and Owned.update(after_runes, { ..no_signs, tab: without_desert }).in_stash.runes == names.drop_first(1)
 }

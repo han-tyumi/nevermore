@@ -1,4 +1,5 @@
 import Color
+import Fixture
 import Gear
 import Squares
 import Tooltip
@@ -181,42 +182,8 @@ expect Crafting.target({ sides: [], lines_in_bag: [] }) == Unseen
 
 expect Crafting.lines_in_bag(5120).len() * 5 == plain_lines.len()
 
-## Each test line is its left, top, right and bottom edges, its colour and its text.
-test_lines : Str -> List(Tooltip.Line)
-test_lines = |text|
-	text
-		.split_on("\n")
-		.keep_oks(
-			|line|
-				match line.split_on("|") {
-					[left, top, right, bottom, red, green, blue, words] => {
-						number = |digits| U32.from_str(digits).ok_or(0)
-						Ok({ text: words, left: number(left), top: number(top), right: number(right), bottom: number(bottom), color: number(red) * 0x10000 + number(green) * 0x100 + number(blue) })
-					}
-					_ => Err(BadTestLine)
-				},
-		)
-
-crafting =
-	\\1758|558|2980|612|120|149|243|APPRENTICE'S BONE WAND OF EXCITEMENT
-	\\2291|677|2446|717|165|165|165|WAND
-	\\1998|776|2840|818|163|163|242|GRANTS SKILL: LEVEL 2 BONE BLAST
-	\\2058|874|2681|916|162|162|241|21% MORE SPELL DAMAGE
-	\\2180|1032|2560|1067|223|198|129|CRAFTING TARGET
-	\\2179|1128|2858|1175|172|160|130|ORB OF AUGMENTATION
-	\\1800|1240|3238|1282|163|163|242|AUGMENTS A MAGIC ITEM WITH A NEW RANDOM MODIFIER
-	\\2083|1326|2958|1384|213|93|93|Item has no space for more Mods.
-
-regal =
-	\\1610|1008|1910|1055|172|160|131|REGAL ORB
-	\\1860|1120|1954|1174|223|220|210|1/20
-	\\1565|1121|1837|1161|163|163|163|STACK SIZE:
-	\\1002|1212|2518|1260|162|162|242|UPGRADES A MAGIC ITEM TO A RARE ITEM, ADDING 1 MODIFIER
-	\\1106|1305|2525|1351|160|163|159|TO USE, THEN A ONA MAGIC ITEM TO APPLY/T. CURRENT
-	\\1505|1480|2050|1526|126|150|145|X Use Y Unstash
-
-expect Crafting.picked_orb(test_lines(crafting)) == Ok({ name: "Orb of Augmentation", refusal: "Item has no space for more Mods." })
-expect Crafting.picked_orb(test_lines(regal)) == Err(NotCrafting)
+expect Crafting.picked_orb(Fixture.lines(Fixture.augmenting_lines)) == Ok({ name: "Orb of Augmentation", refusal: "Item has no space for more Mods." })
+expect Crafting.picked_orb(Fixture.lines(Fixture.regal_lines)) == Err(NotCrafting)
 
 # With the stash open, only the menu's buttons are right under the item. One of them is red too.
 expect {
@@ -231,26 +198,14 @@ expect {
 		\\2313|2588|2542|2622|163|163|243|MODIFIER
 		\\4062|2640|4262|2681|231|80|30|B Cancel
 		\\2064|2666|2786|2726|212|92|92|Target is not Normal Rarity.
-	Crafting.picked_orb(test_lines(beside_stash)) == Ok({ name: "Orb of Transmutation", refusal: "Target is not Normal Rarity." })
+	Crafting.picked_orb(Fixture.lines(beside_stash)) == Ok({ name: "Orb of Transmutation", refusal: "Target is not Normal Rarity." })
 }
 
-picking_screen =
-	\\2660|1330|3622|1389|236|221|149|Select the modifier you wish to upgrade
-	\\3012|1432|3274|1480|243|221|83|PAIN CRY
-	\\2966|1500|3320|1548|243|221|83|BONE WAND
-	\\2891|1610|3393|1652|223|220|210|WAND: ITEM LEVEL 8
-	\\2927|1676|3360|1725|223|221|210|REQUIRES: LEVEL 6
-	\\2230|1877|2359|1910|172|173|173|PREFIX
-	\\2690|1880|3694|1921|152|150|232|+1 TO LEVEL OF ALL PHYSICAL SPELL SKILLS
-	\\2228|1946|2357|1981|171|171|172|SUFFIX
-	\\2868|1950|3807|1992|163|163|242|INCREASED MANA REGENERATION RATE
-	\\2606|2020|3779|2074|163|163|242|8(8-12)% INCREASED MANA REGENERATION RATE
-
 # What's missing is the number before a row, and the skill that's dimmed because it can't be picked.
-expect Crafting.picking(test_lines(picking_screen)).map_ok(|{ item, .. }| item) == Ok(Err(ShowsRanges))
-expect Crafting.picking(test_lines("${picking_screen}\n2588|1948|2735|1996|163|163|242|17(10-\n2770|1778|3612|1824|62|62|104|GRANTS SKILL: LEVEL 3 BONE BLAST")) == Ok({
+expect Crafting.picking(Fixture.lines(Fixture.picking_lines)).map_ok(|{ item, .. }| item) == Ok(Err(ShowsRanges))
+expect Crafting.picking(Fixture.lines("${Fixture.picking_lines}\n2588|1948|2735|1996|163|163|242|17(10-\n2770|1778|3612|1824|62|62|104|GRANTS SKILL: LEVEL 3 BONE BLAST")) == Ok({
 	effect: Upgrades,
 	item: Ok("Item Class: Wands\nRarity: Rare\nPain Cry\nBone Wand\n--------\nRequires: Level 6\nGrants Skill: Level 3 Bone Blast\n+1 to Level of All Physical Spell Skills\n17% Increased Mana Regeneration Rate\n8(8-12)% Increased Mana Regeneration Rate"),
 	choices: ["+1 to Level of All Physical Spell Skills", "17% Increased Mana Regeneration Rate", "8(8-12)% Increased Mana Regeneration Rate"],
 })
-expect Crafting.picking(test_lines(crafting)) == Err(NotPicking)
+expect Crafting.picking(Fixture.lines(Fixture.augmenting_lines)) == Err(NotPicking)
