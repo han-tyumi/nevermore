@@ -27,8 +27,9 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 
 	## What a look at the screen leaves behind: what's remembered from then on, the gear slots that have
 	## to be pointed at, and where the checked items are that should still be there and that can be seen.
-	## The unchecked ones that are known not to be for the build don't count as unchecked.
-	Looked : { memory : Memory, unsure_of : List(Str), still_there : List(Squares.Place), in_sight : List(Squares.Place), not_for_build : List(Squares.Place), has_unchecked : Bool }
+	## The unchecked ones that are known not to be for the build don't count as unchecked. Those that
+	## show an empty socket are apart from the rest, because they're for the salvage bench.
+	Looked : { memory : Memory, unsure_of : List(Str), still_there : List(Squares.Place), in_sight : List(Squares.Place), not_for_build : List(Squares.Place), with_empty_socket : List(Squares.Place), has_unchecked : Bool }
 
 	## Brings everything up to date with the screen.
 	after_look : Memory, Sight.Seen, { profile : Verdict.Profile, trip : Str } -> Looked
@@ -48,6 +49,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		just_read = if (read.is_ok()) bag.checked.keep_if(|entry| Ok(entry.place) == Squares.pointed_at(in_bag)) else []
 		likenesses = just_read.fold(before.likenesses, Likeness.remember)
 		not_for_build = Likeness.not_for_build(likenesses, { squares: in_bag.squares, unchecked: checked.unchecked }, profile)
+		with_empty_socket = if (Options.sockets(before.options) == Shown) not_for_build.keep_if(|place| Squares.has_empty_socket(in_bag.squares, place)) else []
 		{ orbs, in_stash } = owned_after(before, seen, { bag, crafted, profile })
 		still_true = if (gear.remembered.worn == before.worn) before.resistances else []
 		{
@@ -55,7 +57,8 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 			unsure_of: gear.unsure_of,
 			still_there: checked.still_there.map(|entry| entry.place),
 			in_sight,
-			not_for_build,
+			not_for_build: not_for_build.drop_if(|place| with_empty_socket.contains(place)),
+			with_empty_socket,
 			has_unchecked: checked.unchecked.any(|square| !(not_for_build.any(|place| Squares.overlap(place, square)))),
 		}
 	}

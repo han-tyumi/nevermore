@@ -154,6 +154,41 @@ Squares := [].{
 		picture.map_with_index(|color, index| if (columns * rows >= 3 and is_near(index % width + 2, columns * cells // 2) and is_near(index // width + 1, rows * cells // 2)) unseen else color)
 	}
 
+	## The four by four cells around the middle of an item with one empty socket.
+	empty_socket : Picture
+	empty_socket = [
+		0x2b2621,
+		0x0c0b09,
+		0x0c0a09,
+		0x2e2924,
+		0x0a0807,
+		0x0a0808,
+		0x090807,
+		0x0d0b0a,
+		0x0a0808,
+		0x0a0808,
+		0x0a0808,
+		0x151210,
+		0x1b1714,
+		0x141110,
+		0x1e1a18,
+		0x2f2924,
+	]
+
+	## Whether an empty socket can be seen in the middle of an item, when the game shows sockets. It's
+	## drawn the same over any item, around a hole as dark as an empty square. Anything else there,
+	## or anything over it, doesn't count.
+	has_empty_socket : Picture, Place -> Bool
+	has_empty_socket = |squares, { column, row, columns, rows }| {
+		left = column * cells + columns * cells // 2 - 2
+		top = row * cells + rows * cells // 2 - 2
+		var $middle = []
+		for down in top..<(top + 4) {
+			$middle = $middle.concat(squares.sublist({ start: down * bag_columns * cells + left, len: 4 }))
+		}
+		$middle.len() == Squares.empty_socket.len() and List.map2($middle, Squares.empty_socket, color_apart).all(|apart| apart <= 6)
+	}
+
 	## Leaves out what's under the hint that hangs below a tooltip, such as "Compare". It can cover the
 	## top of the item the tooltip is about, and always reaches past its right side.
 	without_hint : Picture, Picture, Place -> Picture
@@ -300,4 +335,37 @@ expect {
 	grey = 0x808080
 	whole = [grey, grey, grey, grey]
 	Squares.matches([grey, grey, grey, unseen], whole, 0) and !(Squares.matches([grey, grey, unseen, unseen], whole, 0))
+}
+
+## A bag with one item in it, and what's drawn over the cells around its middle.
+bag_with_middle : Squares.Place, Squares.Picture -> Squares.Picture
+bag_with_middle = |{ column, row, columns, rows }, middle| {
+	across = Squares.bag_columns * Squares.cells
+	left = column * Squares.cells + columns * Squares.cells // 2 - 2
+	top = row * Squares.cells + rows * Squares.cells // 2 - 2
+	List.repeat(0x050505, across * Squares.bag_rows * Squares.cells).map_with_index(
+		|empty, index| {
+			{ cell_column, cell_row } = { cell_column: index % across, cell_row: index // across }
+			if cell_column >= left and cell_column < left + 4 and cell_row >= top and cell_row < top + 4 {
+				middle.get((cell_row - top) * 4 + cell_column - left).ok_or(empty)
+			} else if Squares.overlap({ column: cell_column // Squares.cells, row: cell_row // Squares.cells, columns: 1, rows: 1 }, { column, row, columns, rows }) {
+				0x3a322b
+			} else {
+				empty
+			}
+		},
+	)
+}
+
+# A socket is seen on an item of any width.
+expect [{ column: 6, row: 0, columns: 2, rows: 3 }, { column: 3, row: 1, columns: 1, rows: 4 }].all(|place| Squares.has_empty_socket(bag_with_middle(place, Squares.empty_socket), place))
+
+# Something in the hole, a tooltip over it, or a socket away from the middle isn't an empty socket.
+expect {
+	sword = { column: 6, row: 0, columns: 2, rows: 3 }
+	with_rune = Squares.empty_socket.map_with_index(|color, index| if (index == 5 or index == 6 or index == 9 or index == 10) 0x6a4a9c else color)
+	covered = Squares.empty_socket.map_with_index(|color, index| if (index == 0) unseen else color)
+	!(Squares.has_empty_socket(bag_with_middle(sword, with_rune), sword))
+		and !(Squares.has_empty_socket(bag_with_middle(sword, covered), sword))
+		and !(Squares.has_empty_socket(bag_with_middle(sword, Squares.empty_socket), { ..sword, rows: 2 }))
 }
