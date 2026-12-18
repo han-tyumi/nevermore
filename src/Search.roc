@@ -178,7 +178,10 @@ expect {
 # The build can say what to search for, in its own order, after the skills.
 expect {
 	granted_skills = [{ class: "Sceptres", skill: "Skeletal Warrior", bases: [] }]
-	weights = [{ stat: "#% increased Cast Speed", weight: 1 }, { stat: "+# to maximum Life", weight: 0.3 }]
+	weights = [
+		{ stat: "#% increased Cast Speed", weight: 1 },
+		{ stat: "+# to maximum Life", weight: 0.3 },
+	]
 	search = Ok(["+# to maximum Life", "#% increased Cast Speed"])
 	copied = Search.for_build({ ..Fixture.wand_and_belt_profile, granted_skills, weights, search })?
 	copied.stats == ["skeletal warrior", "to maximum life", "increased cast speed"]

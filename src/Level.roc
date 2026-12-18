@@ -59,6 +59,12 @@ expect Level.level_up_in("${header} : Ann (Witch) is now level x") == Err(NotLev
 
 # Others level up too, and a line about something else can come after the last level.
 expect {
-	lines = ["Ann (Witch) is now level 8", "Ann (Witch) is now level 9", "Anna (Witch) is now level 30", "Ann (Witch) has been slain"].map(|message| "${header} : ${message}")
+	messages = [
+		"Ann (Witch) is now level 8",
+		"Ann (Witch) is now level 9",
+		"Anna (Witch) is now level 30",
+		"Ann (Witch) has been slain",
+	]
+	lines = messages.map(|message| "${header} : ${message}")
 	["Ann", "Anna", "Bea"].map(|name| Level.last_of(lines, name)) == [Ok(9), Ok(30), Err(NoLevelUp)]
 }

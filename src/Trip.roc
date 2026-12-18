@@ -21,7 +21,10 @@ Trip :: [].{
 			|{ left, trip }, line|
 				match Trip.event_in(line) {
 					Ok({ header, event: LoggedIn }) => { left: Wild, trip: Ok(header) }
-					Ok({ header, event: Entered({ place, .. }) }) => { left: place, trip: if (ends_trip(left, place)) Ok(header) else trip }
+					Ok({ header, event: Entered({ place, .. }) }) => {
+						left: place,
+						trip: if (ends_trip(left, place)) Ok(header) else trip,
+					}
 					Err(NothingNew) => { left, trip }
 				},
 		).trip
@@ -33,7 +36,10 @@ Trip :: [].{
 
 	## Chat lines can have the same words after a player's name, so the text before them has to be
 	## only the log's own header.
-	event_in : Str -> Try({ header : Str, event : [Entered({ place : Place, level : U64, code : Str }), LoggedIn] }, [NothingNew])
+	event_in : Str -> Try(
+		{ header : Str, event : [Entered({ place : Place, level : U64, code : Str }), LoggedIn] },
+		[NothingNew],
+	)
 	event_in = |line| {
 		match line {
 			"${header} Client ${_}] ${message}" =>
@@ -77,23 +83,41 @@ without_monsters : List(Str)
 without_monsters = ["g2_13", "g4_4_3", "g4_12", "g4_13", "g4_14", "g6_7"]
 
 is_numbered : Str -> Bool
-is_numbered = |name| name.starts_with("g") and name.contains("_") and name.drop_prefix("g").to_utf8().all(|byte| byte == '_' or Digits.is_digit(byte))
+is_numbered = |name| {
+	is_number_part = |byte| byte == '_' or Digits.is_digit(byte)
+	is_numbered_after_g = name.drop_prefix("g").to_utf8().all(is_number_part)
+	name.starts_with("g") and name.contains("_") and is_numbered_after_g
+}
+
+debug_header : Str -> Str
+debug_header = |time| "2026/12/15 ${time} 30892781 2caa05ff [DEBUG Client 18028]"
+
+info_header : Str -> Str
+info_header = |time| "2026/12/15 ${time} 30892781 3ef23181 [INFO Client 18028]"
 
 entering : Str, Str -> Str
-entering = |time, code| "2026/12/15 ${time} 30892781 2caa05ff [DEBUG Client 18028] Generating level 4 area \"${code}\" with seed 1"
+entering = |time, code| "${debug_header(time)} Generating level 4 area \"${code}\" with seed 1"
 
 logging_in : Str -> Str
-logging_in = |time| "2026/12/15 ${time} 30892781 3ef23181 [INFO Client 18028] Connected to abc.login.pathofexile2.com in 16ms."
+logging_in = |time| "${info_header(time)} Connected to abc.login.pathofexile2.com in 16ms."
 
 ## The time the trip started, after going to each of these places a minute apart.
 started : List(Str) -> Try(Str, [Untold])
 started = |codes| {
-	lines = codes.map_with_index(|code, index| if (code == "login") logging_in("21:0${index.to_str()}") else entering("21:0${index.to_str()}", code))
+	line_at = |code, index| {
+		time = "21:0${index.to_str()}"
+		if (code == "login") logging_in(time) else entering(time, code)
+	}
+	lines = codes.map_with_index(line_at)
 	Trip.current(lines).map_ok(|header| header.split_on(" ").get(1) ?? "")
 }
 
 # It lasts through other areas and back into town, until leaving again.
-expect ["G9_town", "G9_4", "G9_5_1", "G9_town"].map_with_index(|_, index| started(["G9_town", "G9_4", "G9_5_1", "G9_town"].take_first(index + 1))) == [Err(Untold), Ok("21:01"), Ok("21:01"), Ok("21:01")]
+expect {
+	codes = ["G9_town", "G9_4", "G9_5_1", "G9_town"]
+	started_after = |_, index| started(codes.take_first(index + 1))
+	codes.map_with_index(started_after) == [Err(Untold), Ok("21:01"), Ok("21:01"), Ok("21:01")]
+}
 expect started(["G9_town", "G9_4", "G9_town", "G9_4", "G9_town"]) == Ok("21:03")
 expect started(["G_Nine_Town", "MapNine"]) == Ok("21:01")
 
@@ -112,10 +136,17 @@ expect started(["G9_town", "G9_4", "login", "G9_4"]) == Ok("21:02")
 
 expect Trip.current([]) == Err(Untold)
 expect {
-	chat = "2026/12/15 21:06:10 30892781 3ef23181 [INFO Client 18028] #Mallory:"
-	lies = ["${chat} [DEBUG Client 1] Generating level 4 area \"G9_town\" with seed 1", "${chat} ] Generating level 4 area \"G9_town\" with seed 1", "${chat} ] Connected to abc.login.pathofexile2.com in 16ms."]
+	chat = "${info_header("21:06:10")} #Mallory:"
+	lies = [
+		"${chat} [DEBUG Client 1] Generating level 4 area \"G9_town\" with seed 1",
+		"${chat} ] Generating level 4 area \"G9_town\" with seed 1",
+		"${chat} ] Connected to abc.login.pathofexile2.com in 16ms.",
+	]
 	Trip.current(lies.append(entering("21:07", "G9_4"))) == Err(Untold)
 }
 
 # Connecting to an area's server isn't logging in.
-expect Trip.event_in("2026/12/15 21:06:10 30892781 3ef23181 [INFO Client 18028] Connected to abc.pathofexile2.com in 9ms.") == Err(NothingNew)
+expect {
+	connected = "${info_header("21:06:10")} Connected to abc.pathofexile2.com in 9ms."
+	Trip.event_in(connected) == Err(NothingNew)
+}

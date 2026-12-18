@@ -36,4 +36,11 @@ rounding : U32
 rounding = 4
 
 # 16:10, 16:9, 1366x768, 21:9 and 3:2.
-expect [5120, 5688, 5691, 7644, 4800, Panel.unknown_width].map(Panel.side) == [Ok(5120), Ok(5468), Ok(5471), Err(UnknownShape), Err(UnknownShape), Err(UnknownShape)]
+expect [5120, 5688, 5691, 7644, 4800, Panel.unknown_width].map(Panel.side) == [
+	Ok(5120),
+	Ok(5468),
+	Ok(5471),
+	Err(UnknownShape),
+	Err(UnknownShape),
+	Err(UnknownShape),
+]

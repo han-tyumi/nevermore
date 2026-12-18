@@ -10,7 +10,8 @@ Options := { lines : List(Str) }.{
 
 	## Keeps the lines of the options that matter.
 	from_lines : List(Str) -> Options
-	from_lines = |lines| { lines: lines.keep_if(|line| wanted.any(|start| line.starts_with(start))) }
+	from_lines = |lines|
+		{ lines: lines.keep_if(|line| wanted.any(|start| line.starts_with(start))) }
 
 	## The kept lines of the game's settings file, as they were read.
 	to_lines : Options -> List(Str)
@@ -26,7 +27,10 @@ Options := { lines : List(Str) }.{
 
 	## Whether the gear and bag can be where a controller's panels are.
 	can_use_controller : Options -> Bool
-	can_use_controller = |options| (value(options, "user_input_mode") ?? "gamepad") == "gamepad" or value(options, "auto_input_method_switching") != Ok("false")
+	can_use_controller = |options| {
+		mode = value(options, "user_input_mode") ?? "gamepad"
+		mode == "gamepad" or value(options, "auto_input_method_switching") != Ok("false")
+	}
 
 	## Whether a socket shows on its item, so that someone can see if it's empty.
 	sockets : Options -> [Shown, Hidden, Unknown]
@@ -47,13 +51,25 @@ names = ["hdr", "user_input_mode", "auto_input_method_switching", Options.socket
 
 ## The last value the file gives an option.
 value : Options, Str -> Try(Str, [NotFound])
-value = |{ lines }, name| lines.keep_oks(|line| line.split_first("=")).find_last(|{ before, .. }| before == name).map_ok(|{ after, .. }| after)
+value = |{ lines }, name|
+	lines.keep_oks(|line| line.split_first("="))
+		.find_last(|{ before, .. }| before == name)
+		.map_ok(|{ after, .. }| after)
 
 options_of : List(Str) -> Options
 options_of = Options.from_lines
 
 # Nothing else in the file is kept, not even an option whose name ends like one that matters.
-expect options_of(["[LOGIN]", "account_name=Someone", "hdr=false", "use_hdr=true", "always_show_sockets=true"]).to_lines() == ["hdr=false", "always_show_sockets=true"]
+expect {
+	options = options_of([
+		"[LOGIN]",
+		"account_name=Someone",
+		"hdr=false",
+		"use_hdr=true",
+		"always_show_sockets=true",
+	])
+	options.to_lines() == ["hdr=false", "always_show_sockets=true"]
+}
 
 expect options_of(["hdr=true"]).is_hdr_on()
 expect !options_of(["hdr=false"]).is_hdr_on()
@@ -62,7 +78,10 @@ expect !Options.unknown.is_hdr_on()
 # The game writes the last value it has.
 expect options_of(["hdr=false", "hdr=true"]).is_hdr_on()
 
-expect ["true", "false", "", "yes"].map(|shown| options_of(["always_show_sockets=${shown}"]).sockets()) == [Shown, Hidden, Unknown, Unknown]
+expect {
+	sockets_with = |shown| options_of(["always_show_sockets=${shown}"]).sockets()
+	["true", "false", "", "yes"].map(sockets_with) == [Shown, Hidden, Unknown, Unknown]
+}
 expect Options.unknown.sockets() == Unknown
 
 # Mouse and keyboard only move the panels when the game can't switch to a controller.
