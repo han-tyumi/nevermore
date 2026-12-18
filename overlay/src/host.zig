@@ -212,24 +212,28 @@ fn saveWithCard(picture: abi.HostSave_with_cardArgs) callconv(.c) void {
     );
 }
 
+/// A picture on its way to a file, and the save that has to be done before it.
+const Save = struct { picture: screen.Picture, path: []const u8, before: ?std.Thread };
+
 /// Hands a picture over to a thread of its own, because writing one takes about a second.
 fn saveInBackground(picture: screen.Picture, path: []const u8) void {
     const owned_path = allocator.dupe(u8, path) catch return picture.free();
-    last_save = std.Thread.spawn(.{}, saveInTurn, .{ picture, owned_path, last_save }) catch {
+    const save: Save = .{ .picture = picture, .path = owned_path, .before = last_save };
+    last_save = std.Thread.spawn(.{}, saveInTurn, .{save}) catch {
         allocator.free(owned_path);
         picture.free();
         return;
     };
 }
 
-fn saveInTurn(picture: screen.Picture, path: []const u8, save_before: ?std.Thread) void {
-    defer allocator.free(path);
-    defer picture.free();
-    if (save_before) |thread| thread.join();
+fn saveInTurn(save: Save) void {
+    defer allocator.free(save.path);
+    defer save.picture.free();
+    if (save.before) |thread| thread.join();
     programs.yieldToOthers();
 
     // A picture that can't be saved is only missing beside its recording, which keeps the rest.
-    picture.save(allocator, saving_io.io(), path) catch return;
+    save.picture.save(allocator, saving_io.io(), save.path) catch return;
 }
 
 fn finishSaving() void {
