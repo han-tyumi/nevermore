@@ -112,7 +112,7 @@ what_shortcuts_do : List({ keys : Overlay.Keys, message : Settings.Action }) -> 
 what_shortcuts_do = |shortcuts|
 	shortcuts.map(
 		|{ keys, message }| {
-			has_first = shortcuts.any(|other| Overlay.same_keys(other.keys, { ..keys, is_double: False }))
+			has_first = shortcuts.any(|other| Overlay.is_same_keys(other.keys, { ..keys, is_double: False }))
 			{ keys, message: if (keys.is_double and has_first) ActOnSecondPress(message) else Act(message) }
 		},
 	)
@@ -172,7 +172,7 @@ use_settings! = |before| {
 					Overlay.set_card_opacity!(changed.card_opacity.to_u8_wrap())
 
 					# Whether the cards have a key to the colours makes no difference to the filter.
-					{ settings: changed, card: Cards.settings_used({ look_changed: { ..changed.look, color_key: before.look.color_key } != before.look }) }
+					{ settings: changed, card: Cards.settings_used({ look_changed: { ..changed.look, shows_color_key: before.look.shows_color_key } != before.look }) }
 				}
 			}
 	}
@@ -509,7 +509,7 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 			Err(NotWritten) => Overlay.log!("What I remember couldn't be saved")
 		}
 	}
-	if settings.record_presses {
+	if settings.records_presses {
 		judged_at = Overlay.milliseconds!()
 
 		# The card is up before any of the work of recording starts.
@@ -562,7 +562,7 @@ recordings_folder! = || "${Overlay.app_folder!({ app_name: app_name })}/recordin
 mark_card! : Running => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 mark_card! = |running|
 	match running.last_recording {
-		_ if !running.settings.record_presses => { model: running, card: Ok(Cards.mark_failure(RecordingIsOff)) }
+		_ if !running.settings.records_presses => { model: running, card: Ok(Cards.mark_failure(RecordingIsOff)) }
 		Err(problem) => { model: running, card: Ok(Cards.mark_failure(problem)) }
 		Ok(name) => {
 			folder = recordings_folder!()

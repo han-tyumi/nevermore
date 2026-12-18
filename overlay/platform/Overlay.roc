@@ -33,18 +33,18 @@ Overlay :: [].{
 		if held.any(|part| !["alt", "ctrl", "shift"].contains(part)) {
 			return Err(UnknownKeys)
 		}
-		{ key, types } = key_named(parts.last().ok_or("")) ? |_| UnknownKeys
+		{ key, is_for_typing } = key_named(parts.last().ok_or("")) ? |_| UnknownKeys
 		modifier = |part, number| if (held.contains(part)) number else 0
 		modifiers = modifier("alt", 1) + modifier("ctrl", 2) + modifier("shift", 4)
-		is_typed = types and (modifiers == 0 or modifiers == 4)
+		is_typed = is_for_typing and (modifiers == 0 or modifiers == 4)
 		is_copy = modifiers == 2 and key == 67
 		if (is_typed or is_copy) Err(NeededElsewhere) else Ok({ name, modifiers, key, is_double })
 	}
 
 	## Whether two shortcuts are the same, however they're written. One key can be used both ways, once
 	## and twice.
-	same_keys : Keys, Keys -> Bool
-	same_keys = |one, other| numbers_in(one) == numbers_in(other) and one.is_double == other.is_double
+	is_same_keys : Keys, Keys -> Bool
+	is_same_keys = |one, other| numbers_in(one) == numbers_in(other) and one.is_double == other.is_double
 
 	## Makes a model, then waits for shortcuts, and for choices from the menu of an icon in the
 	## notification area. Each one's message goes to [Overlay.update!]. However long a shortcut is
@@ -312,13 +312,13 @@ missing_from = |known, others| {
 }
 
 ## Letters and digits have their own character codes, and the function keys are in order.
-key_named : Str -> Try({ key : U32, types : Bool }, [NotFound])
+key_named : Str -> Try({ key : U32, is_for_typing : Bool }, [NotFound])
 key_named = |name|
 	match (name.to_utf8(), U32.from_str(name.drop_prefix("f"))) {
-		([byte], _) if byte >= 'a' and byte <= 'z' => Ok({ key: byte.to_u32() - 32, types: True })
-		([byte], _) if byte >= '0' and byte <= '9' => Ok({ key: byte.to_u32(), types: True })
-		(['f', ..], Ok(number)) if number >= 1 and number <= 24 => Ok({ key: 0x6F + number, types: False })
-		_ => other_keys.find_first(|other| other.name == name).map_ok(|other| { key: other.key, types: False })
+		([byte], _) if byte >= 'a' and byte <= 'z' => Ok({ key: byte.to_u32() - 32, is_for_typing: True })
+		([byte], _) if byte >= '0' and byte <= '9' => Ok({ key: byte.to_u32(), is_for_typing: True })
+		(['f', ..], Ok(number)) if number >= 1 and number <= 24 => Ok({ key: 0x6F + number, is_for_typing: False })
+		_ => other_keys.find_first(|other| other.name == name).map_ok(|other| { key: other.key, is_for_typing: False })
 	}
 
 other_keys : List({ name : Str, key : U32 })

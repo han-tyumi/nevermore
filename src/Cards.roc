@@ -182,11 +182,11 @@ Cards :: [].{
 		in_bag = you_have(to_do)
 		if !steps.is_empty() or !in_bag.is_empty() or not_for_build > 0 {
 			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
-			shown = card([heading(title)].concat(steps.map(|step| step_line(step, look))).append(body(if (look.color_key) "" else in_bag, plain)).append(body(outlined_to_point_at(not_for_build), point_at_color)))
+			shown = card([heading(title)].concat(steps.map(|step| step_line(step, look))).append(body(if (look.shows_color_key) "" else in_bag, plain)).append(body(outlined_to_point_at(not_for_build), point_at_color)))
 
 			# With the key on, the counts are in the colours of their outlines, so they explain them.
 			counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| key_line("${count.to_str()} to ${action_word(action).with_ascii_lowercased()}", action_color(action, look)))
-			if (look.color_key) { ..shown, row: counts } else shown
+			if (look.shows_color_key) { ..shown, row: counts } else shown
 		} else {
 			match seen_now {
 				Everything({ free_squares }) => {
@@ -363,7 +363,7 @@ Cards :: [].{
 		is_said = |{ text, color, .. }| shown.lines.concat(written).any(|line| line.color == color and line.text.with_ascii_lowercased().contains(text.with_ascii_lowercased()))
 		outlined = |word| shown.row.find_first(|line| line.text == word).map_ok(|line| { line, count: shown.row.count_if(|other| other.text == word) })
 		key = key_words.keep_oks(outlined).drop_if(|{ line, .. }| is_said(line)).map(|{ line, count }| { ..line, text: "${count.to_str()} ${after_count(line.text)}" })
-		{ ..shown, row: if (look.color_key) written.concat(key).sort_by(place_in_key) else written }
+		{ ..shown, row: if (look.shows_color_key) written.concat(key).sort_by(place_in_key) else written }
 	}
 }
 
@@ -713,7 +713,7 @@ reason_words = |reason|
 		Better => "It's better than what you're wearing."
 		WouldBeat(beaten) => would_beat_words(beaten)
 		BetterIfYouKeep(attributes) => "It's better, if you still have ${joined(attributes.map(attribute_words))} without yours."
-		BetterButLoses({ attributes, also_gear }) => "It's better, but you'd lose ${joined(attributes.map(attribute_words))}. Check that your gems ${if (also_gear) "and other gear " else ""}still work."
+		BetterButLoses({ attributes, is_needed_by_gear }) => "It's better, but you'd lose ${joined(attributes.map(attribute_words))}. Check that your gems ${if (is_needed_by_gear) "and other gear " else ""}still work."
 		UniqueToIdentify => "Uniques are always worth a look."
 		UniqueWithStats => "It's unique and has stats this build wants. Read its other effects before you wear it."
 		UniqueWithoutStats => "It's unique, but has no stats this build wants. Keep it for another character."
@@ -815,8 +815,8 @@ expect {
 		Needs({ missing: [unmet(16, "Strength")], near: [{ name: "Strength", passives: 2 }] }),
 		Needs({ missing: [unmet(30, "Strength")], near: [] }),
 		BetterIfYouKeep([lost(20, "Intelligence"), lost(9, "Strength")]),
-		BetterButLoses({ attributes: [lost(5, "Dexterity"), lost(12, "Intelligence")], also_gear: False }),
-		BetterButLoses({ attributes: [lost(12, "Intelligence")], also_gear: True }),
+		BetterButLoses({ attributes: [lost(5, "Dexterity"), lost(12, "Intelligence")], is_needed_by_gear: False }),
+		BetterButLoses({ attributes: [lost(12, "Intelligence")], is_needed_by_gear: True }),
 		NeedsGold(340),
 		BetterAtLevel(8),
 		CantTellWorth,
@@ -1184,7 +1184,7 @@ expect {
 	marks = [Sell, Stash, Sell, QuestItem, Wear].map(|action| { area, action })
 	key = |shown, look| Cards.with_key(Cards.mark_checked(shown, marks, { look: look }) |> Cards.mark_not_for_build([area]), look).row.map(|line| (line.text, line.color))
 	sell = advise("Linen Belt", { action: Sell, reason: "It's no better than what you're wearing." })
-	[key(Cards.nothing, Look.defaults), key(sell, Look.defaults), key(Cards.nothing, { ..Look.defaults, color_key: False })] == [
+	[key(Cards.nothing, Look.defaults), key(sell, Look.defaults), key(Cards.nothing, { ..Look.defaults, shows_color_key: False })] == [
 		[("1 to wear", 0xcd5aff), ("1 to keep", 0xcd5aff), ("2 to sell", 0x808080), ("1 to stash", 0xff3344), ("1 to point at", 0xffffff)],
 		[("1 to wear", 0xcd5aff), ("1 to keep", 0xcd5aff), ("1 to stash", 0xff3344), ("1 to point at", 0xffffff)],
 		[],
@@ -1284,7 +1284,7 @@ expect {
 expect {
 	status = |look| Cards.status({ steps: [], to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }], not_for_build: 0, seen_now: Part, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look })
 	said = |shown| shown.lines.concat(shown.row).map(|line| (line.text, line.color))
-	said(status({ ..Look.defaults, color_key: False })) == [("What to do next", plain), ("You have 2 to sell and 1 to stash.", plain)]
+	said(status({ ..Look.defaults, shows_color_key: False })) == [("What to do next", plain), ("You have 2 to sell and 1 to stash.", plain)]
 }
 
 expect [True, False].map(|is_there| shown_as_status({ steps: [LevelUp({ level: 8, area: { level: 14, is_there, deaths: 0 }, level_to_reach: 11 })], to_do: [], not_for_build: 0, seen_now: Nothing }).last()) == [

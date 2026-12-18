@@ -88,7 +88,7 @@ Verdict := {
 		Better,
 		WouldBeat({ missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) }),
 		BetterIfYouKeep(List(Item.AttributeNeeded)),
-		BetterButLoses({ attributes : List(Item.AttributeNeeded), also_gear : Bool }),
+		BetterButLoses({ attributes : List(Item.AttributeNeeded), is_needed_by_gear : Bool }),
 		UniqueToIdentify,
 		UniqueWithStats,
 		UniqueWithoutStats,
@@ -408,7 +408,7 @@ better_reason = |item, { kept, replaced }| {
 	if !at_risk.is_empty() {
 		BetterIfYouKeep(at_risk)
 	} else if !lost.is_empty() {
-		BetterButLoses({ attributes: lost, also_gear: is_needed_by_gear })
+		BetterButLoses({ attributes: lost, is_needed_by_gear: is_needed_by_gear })
 	} else {
 		Better
 	}
@@ -616,11 +616,11 @@ expect {
 	reason = |stats, kept| better_reason(gloves("Level 5", stats), { kept, replaced: [gloves("Level 5", "+12 to all Attributes")] })
 	intelligence = { name: "Intelligence", amount: 12, is_unmet: False }
 	[reason("+9 to Strength\n+12 to Dexterity", []), reason("+9 to Strength\n+7 to Dexterity", []), reason("+12 to all Attributes", []), reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Int", "")]), reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Str", "")])] == [
-		BetterButLoses({ attributes: [intelligence], also_gear: False }),
-		BetterButLoses({ attributes: [{ name: "Dexterity", amount: 5, is_unmet: False }, intelligence], also_gear: False }),
+		BetterButLoses({ attributes: [intelligence], is_needed_by_gear: False }),
+		BetterButLoses({ attributes: [{ name: "Dexterity", amount: 5, is_unmet: False }, intelligence], is_needed_by_gear: False }),
 		Better,
-		BetterButLoses({ attributes: [intelligence], also_gear: True }),
-		BetterButLoses({ attributes: [intelligence], also_gear: False }),
+		BetterButLoses({ attributes: [intelligence], is_needed_by_gear: True }),
+		BetterButLoses({ attributes: [intelligence], is_needed_by_gear: False }),
 	]
 }
 

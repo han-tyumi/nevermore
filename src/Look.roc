@@ -21,8 +21,8 @@ Look :: [].{
 
 		## One of the game's names for colours, for the beam of light and the map icon.
 		marker_color : Str,
-		beams : Bool,
-		map_icons : Bool,
+		shows_beams : Bool,
+		shows_map_icons : Bool,
 
 		## The game's number for the sound of the best finds, or 0 for none.
 		sound : U64,
@@ -37,7 +37,7 @@ Look :: [].{
 		last_area_level : U64,
 
 		## Whether the cards count the outlines of each colour and say what they're for.
-		color_key : Bool,
+		shows_color_key : Bool,
 	}
 
 	## A range of numbers the game accepts.
@@ -51,15 +51,15 @@ Look :: [].{
 		white_jewellery_color: 0x9646be,
 		background_color: 0x3e005c,
 		marker_color: "Purple",
-		beams: True,
-		map_icons: True,
+		shows_beams: True,
+		shows_map_icons: True,
 		sound: 3,
 		volume: 300,
 		high_tier_size: 45,
 		yellow_size: 43,
 		blue_size: 39,
 		last_area_level: 64,
-		color_key: True,
+		shows_color_key: True,
 	}
 
 	## The label sizes settings.json may choose, which the game allows.

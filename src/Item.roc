@@ -481,10 +481,10 @@ expect {
 }
 
 ## Whether each of some items can have become the next one, and surely did.
-became : List(Str) -> Try(List({ can : Bool, surely : Bool }), [NotAnItem])
+became : List(Str) -> Try(List({ can_become : Bool, is_before : Bool }), [NotAnItem])
 became = |texts| {
 	items = texts.map_try(|text| Item.parse("Item Class: ${text}"))?
-	Ok(List.map2(items, items.drop_first(1), |before, now| { can: before.can_become(now), surely: before.is_before(now) }))
+	Ok(List.map2(items, items.drop_first(1), |before, now| { can_become: before.can_become(now), is_before: before.is_before(now) }))
 }
 
 # Orbs turned a white ring blue, gave it a second stat, turned it yellow, swapped a stat, took two away
@@ -501,14 +501,14 @@ expect {
 			"Rare\nDoom Loop\nIron Ring\n--------\n+5 to Strength",
 			"Rare\nDoom Loop\nIron Ring\n--------\n+6 to Strength",
 		].map(ring),
-	)? == List.repeat({ can: True, surely: True }, 6)
+	)? == List.repeat({ can_become: True, is_before: True }, 6)
 }
 
 # A blue item can lose a stat too. With other numbers, it can be another one of its base.
 expect {
 	blue = |name, stats| "Rings\nRarity: Magic\n${name}\n--------\n${stats}"
 	hale = blue("Hale Iron Ring of Skill", "+9 to maximum Life\n9% increased Cast Speed")
-	became([hale, blue("Iron Ring of Skill", "9% increased Cast Speed"), blue("Hale Iron Ring of Skill", "+9 to maximum Life\n8% increased Cast Speed")])? == [{ can: True, surely: True }, { can: True, surely: False }]
+	became([hale, blue("Iron Ring of Skill", "9% increased Cast Speed"), blue("Hale Iron Ring of Skill", "+9 to maximum Life\n8% increased Cast Speed")])? == [{ can_become: True, is_before: True }, { can_become: True, is_before: False }]
 }
 
 # None of these can be the same item.
@@ -521,18 +521,18 @@ expect {
 		["Rings\nRarity: Magic\nRuby Ring of Skill", yellow],
 		["Rings\nRarity: Normal\nRuby Ring", yellow],
 		["Amulets\nRarity: Normal\nIron Ring", yellow],
-	].all(|texts| became(texts) == Ok([{ can: False, surely: False }]))
+	].all(|texts| became(texts) == Ok([{ can_become: False, is_before: False }]))
 }
 
 # More charges change how many a flask uses, and the text below can be another one.
 expect {
 	flask = "Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nRecovers 90 Life over 5 Seconds\nConsumes 10 of 65 Charges on Use\nRefill At Wells"
 	wide = "Life Flasks\nRarity: Magic\nMedium Life Flask of the Wide\n--------\nRecovers 90 Life over 5 Seconds\nConsumes 10 of 81 Charges on Use\n25% increased Maximum Charges\nRefill in Town"
-	became([flask, wide])? == [{ can: True, surely: True }]
+	became([flask, wide])? == [{ can_become: True, is_before: True }]
 }
 expect {
 	wide = "Life Flasks\nRarity: Magic\nMedium Life Flask of the Wide\n--------\nRecovers 90 Life over 5 Seconds\nConsumes 10 of 81 Charges on Use\n25% increased Maximum Charges\nRefill in Town"
-	became([wide, wide.replace_first("25%", "20%")])? == [{ can: True, surely: False }]
+	became([wide, wide.replace_first("25%", "20%")])? == [{ can_become: True, is_before: False }]
 }
 
 # A rarity the game hasn't shown before is kept as it's written, so it matches none of the others.

@@ -444,8 +444,8 @@ expect {
 	[reasons("Level 5, 20 Int", "+9 to Intelligence"), reasons("20 Int, 9 Str", "+9 to all Attributes"), reasons("20 Int", "+9 to Strength"), reasons("Level 5", "+9 to Intelligence"), reasons("Level 5", "+4 to Intelligence"), reasons("20 (unmet) Int", "+9 to Intelligence")] == [
 		List.repeat(BetterIfYouKeep([intelligence]), 2),
 		List.repeat(BetterIfYouKeep([intelligence, strength]), 2),
-		List.repeat(BetterButLoses({ attributes: [strength], also_gear: False }), 2),
-		List.repeat(BetterButLoses({ attributes: [{ name: "Intelligence", amount: 9, is_unmet: False }], also_gear: False }), 2),
+		List.repeat(BetterButLoses({ attributes: [strength], is_needed_by_gear: False }), 2),
+		List.repeat(BetterButLoses({ attributes: [{ name: "Intelligence", amount: 9, is_unmet: False }], is_needed_by_gear: False }), 2),
 		[Better, Better],
 		List.repeat(Needs({ missing: [Attribute({ ..intelligence, is_unmet: True })], near: [{ name: "Intelligence", passives: 1 }] }), 2),
 	]

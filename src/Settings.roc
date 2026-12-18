@@ -24,7 +24,7 @@ Settings :: [].{
 	## The text is the whole file, to keep with what was judged by it.
 	## The card opacity is how solid the background of a card is, in percent. The recording space is
 	## the most bytes recordings may take.
-	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }), look : Look.Choices, card_opacity : U64, record_presses : Bool, recording_space : U64, text : Str }
+	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }), look : Look.Choices, card_opacity : U64, records_presses : Bool, recording_space : U64, text : Str }
 
 	## Places are worded the way they're written in the file, such as "shortcuts: look entry 2".
 	Problem : [
@@ -66,7 +66,7 @@ Settings :: [].{
 		names = sections ? |_| WrongType({ place: "everything", should_be: "inside { and }" })
 		Lenient.check_field_names(names.keys(), { needed: [], optional: section_names })?
 
-		Ok({ shortcuts: read_shortcuts(text)?, look: read_look(text)?, card_opacity: read_card_opacity(text)?, record_presses: read_record_presses(text)?, recording_space: read_recording_space(text)?, text })
+		Ok({ shortcuts: read_shortcuts(text)?, look: read_look(text)?, card_opacity: read_card_opacity(text)?, records_presses: read_record_presses(text)?, recording_space: read_recording_space(text)?, text })
 	}
 }
 
@@ -101,7 +101,7 @@ read_shortcuts = |text| {
 	for { name, message, default_keys } in actions {
 		raw = given.get(name) ?? Fine(default_keys.map(|keys| Fine(keys)))
 		for keys in Lenient.read_list(raw, { list: "shortcuts: ${name}", each_is: "text", read_entry: read_keys })? {
-			match $named.find_first(|other| Overlay.same_keys(other.keys, keys)) {
+			match $named.find_first(|other| Overlay.is_same_keys(other.keys, keys)) {
 				Ok(first) => {
 					return Err(KeysUsedTwice({ keys: keys.name, first: first.name, second: name }))
 				}
@@ -136,15 +136,15 @@ default_look = {
 		{ name: "white_jewellery_color", value: color(look.white_jewellery_color) },
 		{ name: "background_color", value: color(look.background_color) },
 		{ name: "marker_color", value: quoted(look.marker_color) },
-		{ name: "beams", value: on_or_off(look.beams) },
-		{ name: "map_icons", value: on_or_off(look.map_icons) },
+		{ name: "beams", value: on_or_off(look.shows_beams) },
+		{ name: "map_icons", value: on_or_off(look.shows_map_icons) },
 		{ name: "sound", value: look.sound.to_str() },
 		{ name: "volume", value: look.volume.to_str() },
 		{ name: "high_tier_size", value: look.high_tier_size.to_str() },
 		{ name: "yellow_size", value: look.yellow_size.to_str() },
 		{ name: "blue_size", value: look.blue_size.to_str() },
 		{ name: "last_area_level", value: look.last_area_level.to_str() },
-		{ name: "color_key", value: on_or_off(look.color_key) },
+		{ name: "color_key", value: on_or_off(look.shows_color_key) },
 	]
 }
 
@@ -232,15 +232,15 @@ read_look = |text| {
 		white_jewellery_color: color("white_jewellery_color", defaults.white_jewellery_color)?,
 		background_color: color("background_color", defaults.background_color)?,
 		marker_color: read_field(named, { name: "marker_color", should_be: "text", default: defaults.marker_color, check: read_game_color })?,
-		beams: on_or_off("beams", defaults.beams)?,
-		map_icons: on_or_off("map_icons", defaults.map_icons)?,
+		shows_beams: on_or_off("beams", defaults.shows_beams)?,
+		shows_map_icons: on_or_off("map_icons", defaults.shows_map_icons)?,
 		sound: between("sound", defaults.sound, Look.sound_limit)?,
 		volume: between("volume", defaults.volume, Look.volume_limit)?,
 		high_tier_size: between("high_tier_size", defaults.high_tier_size, Look.size_limit)?,
 		yellow_size: between("yellow_size", defaults.yellow_size, Look.size_limit)?,
 		blue_size: between("blue_size", defaults.blue_size, Look.size_limit)?,
 		last_area_level: between("last_area_level", defaults.last_area_level, Look.area_level_limit)?,
-		color_key: on_or_off("color_key", defaults.color_key)?,
+		shows_color_key: on_or_off("color_key", defaults.shows_color_key)?,
 	})
 }
 
@@ -338,7 +338,7 @@ expect look_in("{ \"shortcuts\": { \"look\": [\"F13\"] } }") == Ok(Look.defaults
 expect look_in("{ \"filter\": {} }") == Ok(Look.defaults)
 
 # What's chosen replaces the default, and what isn't stays.
-expect look_in(filter_with("\"try_color\": \"#ff8800\", \"marker_color\": \"orange\", \"beams\": false, \"sound\": 0, \"yellow_size\": 30, \"last_area_level\": 45")) == Ok({ ..Look.defaults, try_color: 0xff8800, marker_color: "Orange", beams: False, sound: 0, yellow_size: 30, last_area_level: 45 })
+expect look_in(filter_with("\"try_color\": \"#ff8800\", \"marker_color\": \"orange\", \"beams\": false, \"sound\": 0, \"yellow_size\": 30, \"last_area_level\": 45")) == Ok({ ..Look.defaults, try_color: 0xff8800, marker_color: "Orange", shows_beams: False, sound: 0, yellow_size: 30, last_area_level: 45 })
 
 # The limits themselves are fine.
 expect look_in(filter_with("\"sound\": 16, \"volume\": 1, \"blue_size\": 18, \"high_tier_size\": 45, \"last_area_level\": 100")) == Ok({ ..Look.defaults, sound: 16, volume: 1, blue_size: 18, high_tier_size: 45, last_area_level: 100 })
@@ -371,7 +371,7 @@ expect look_in(filter_with("\"last_area_level\": 0")) == Err(OutOfRange({ place:
 expect look_in(filter_with("\"last_area_level\": 101")) == Err(OutOfRange({ place: "filter: last_area_level", found: 101, least: 1, most: 100 }))
 
 records : Str -> Try(Bool, Settings.Problem)
-records = |text| Settings.read(text).map_ok(|chosen| chosen.record_presses)
+records = |text| Settings.read(text).map_ok(|chosen| chosen.records_presses)
 
 # Nothing is recorded unless someone asks for it.
 expect records(Settings.without_file) == Ok(False)
@@ -385,7 +385,7 @@ expect records("{ \"filter\": { \"record_presses\": true } }") == Err(UnknownFie
 expect ["\"true\"", "1", "null", "{}"].all(|value| records("{ \"record_presses\": ${value} }") == Err(WrongType({ place: "record_presses", should_be: "true or false" })))
 
 # The shortcuts still work beside it, and a mistake in either is found.
-expect Settings.read("{ \"shortcuts\": { \"look\": [\"F13\"] }, \"filter\": { \"beams\": false } }").map_ok(|chosen| (chosen.shortcuts.len(), chosen.look.beams)) == Ok((1, False))
+expect Settings.read("{ \"shortcuts\": { \"look\": [\"F13\"] }, \"filter\": { \"beams\": false } }").map_ok(|chosen| (chosen.shortcuts.len(), chosen.look.shows_beams)) == Ok((1, False))
 expect Settings.read("{ \"shortcuts\": { \"look\": [\"F25\"] }, \"filter\": { \"beams\": false } }").is_err()
 
 # Hiding is a shortcut like the others, and can be the second press of looking.

@@ -333,8 +333,8 @@ expect {
 }
 
 ## The full bag with one square greyed out, as it is while disenchanting.
-greyed : { place : Squares.Place, with_cursor : Bool } -> Squares.Seen
-greyed = |{ place, with_cursor }| {
+greyed : { place : Squares.Place, has_cursor : Bool } -> Squares.Seen
+greyed = |{ place, has_cursor }| {
 	squares = full_bag.squares.map_with_index(
 		|color, index| {
 			is_inside = index % 96 // Squares.cells == place.column and index // 96 // Squares.cells == place.row
@@ -342,7 +342,7 @@ greyed = |{ place, with_cursor }| {
 			if (is_inside) grey * 0x10101 + 0x1a else color
 		},
 	)
-	edges = full_bag.edges.map_with_index(|color, index| if (with_cursor and index // 20 // 2 == place.column and index % 20 // 4 == place.row) 0xebd37f else color)
+	edges = full_bag.edges.map_with_index(|color, index| if (has_cursor and index // 20 // 2 == place.column and index % 20 // 4 == place.row) 0xebd37f else color)
 	{ squares, edges, stacks: [] }
 }
 
@@ -351,7 +351,7 @@ sync_greyed : Bag.Remembered, Squares.Seen, Try(Item, [NothingRead]) -> Bag.Sync
 sync_greyed = |before, seen, read| Bag.sync(before, { seen: Squares.without_greyed_out(seen, before.checked), covered: no_tooltips, moment: in_field, read })
 
 offered : Squares.Seen
-offered = greyed({ place: first_gem, with_cursor: False })
+offered = greyed({ place: first_gem, has_cursor: False })
 
 # What's greyed out for disenchanting hasn't left, doesn't need checking, and isn't remembered the way
 # it looks now.
@@ -360,7 +360,7 @@ expect {
 	in_sight == ["belt", "second gem"]
 }
 expect {
-	read_there = sync_greyed(after_gems, greyed({ place: first_gem, with_cursor: True }), Ok(test_item("first gem")))
+	read_there = sync_greyed(after_gems, greyed({ place: first_gem, has_cursor: True }), Ok(test_item("first gem")))
 	[sync_greyed(after_gems, offered, Err(NothingRead)).remembered, read_there.remembered].all(|remembered| marked(remembered, full_bag) == ["belt", "first gem", "second gem"])
 }
 expect {

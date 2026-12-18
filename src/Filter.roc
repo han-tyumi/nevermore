@@ -120,7 +120,7 @@ sound = |look| if (look.sound == 0) [] else ["PlayAlertSound ${look.sound.to_str
 
 beam : Look.Choices, [Steady, Temporary] -> List(Str)
 beam = |look, lasts|
-	if look.beams {
+	if look.shows_beams {
 		[
 			match lasts {
 				Steady => "PlayEffect ${look.marker_color}"
@@ -133,7 +133,7 @@ beam = |look, lasts|
 
 ## The bigger the icon on the map, the smaller its size.
 map_icon : Look.Choices, U64 -> List(Str)
-map_icon = |look, size| if (look.map_icons) ["MinimapIcon ${size.to_str()} ${look.marker_color} Diamond"] else []
+map_icon = |look, size| if (look.shows_map_icons) ["MinimapIcon ${size.to_str()} ${look.marker_color} Diamond"] else []
 
 quoted : List(Str) -> Str
 quoted = |names| names.map(|name| "\"${name}\"") |> Str.join_with(" ")
@@ -294,16 +294,16 @@ expect {
 expect {
 	signal_lines = |look, name| lines_of(rule_named(look, name)).keep_if(|line| line.starts_with("Play") or line.starts_with("Minimap"))
 	high_tier = "Try: jewellery, yellow, high tier"
-	signal_lines({ ..Look.defaults, beams: False }, high_tier) == ["PlayAlertSound 3 300", "MinimapIcon 0 Purple Diamond"]
+	signal_lines({ ..Look.defaults, shows_beams: False }, high_tier) == ["PlayAlertSound 3 300", "MinimapIcon 0 Purple Diamond"]
 }
 expect {
 	signal_lines = |look, name| lines_of(rule_named(look, name)).keep_if(|line| line.starts_with("Play") or line.starts_with("Minimap"))
 	high_tier = "Try: jewellery, yellow, high tier"
-	signal_lines({ ..Look.defaults, map_icons: False }, high_tier) == ["PlayAlertSound 3 300", "PlayEffect Purple"]
+	signal_lines({ ..Look.defaults, shows_map_icons: False }, high_tier) == ["PlayAlertSound 3 300", "PlayEffect Purple"]
 }
 expect {
 	signal_lines = |look, name| lines_of(rule_named(look, name)).keep_if(|line| line.starts_with("Play") or line.starts_with("Minimap"))
-	signal_lines({ ..Look.defaults, beams: False, map_icons: False }, "Try: jewellery, blue") == []
+	signal_lines({ ..Look.defaults, shows_beams: False, shows_map_icons: False }, "Try: jewellery, blue") == []
 }
 
 # The last area level moves where the rules stop, and armour still stops sooner if the build says so.

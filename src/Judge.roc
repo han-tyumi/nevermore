@@ -88,7 +88,7 @@ judge_copied = |before, text, { profile, puts_on, look }|
 			memory = before.after_copy(item, { profile, puts_on })
 			card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
 				Ok(advice) => forgemark_card(item, advice)
-				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: puts_on and Kind.is_gear(item.class) })
+				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, is_newly_worn: puts_on and Kind.is_gear(item.class) })
 				Err(NotAMaterial) => verdict_card(item, Advice.on_item(item, memory, { unsure_of: [], profile }), { look, window: Err(NoWindow), can_see_worn: True })
 			}
 			{ memory, card }
@@ -156,7 +156,7 @@ about_item = |known| {
 		(Ok(item), Err(NotCrafting)) =>
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
 				Ok(advice) => forgemark_card(item, advice)
-				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: memory.worn != before.worn and (seen.worn == seen.pointed_at or seen.crafting_on.is_ok()) })
+				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, is_newly_worn: memory.worn != before.worn and (seen.worn == seen.pointed_at or seen.crafting_on.is_ok()) })
 				Err(NotAMaterial) => verdict_card(item, verdict_on(item, known), { look, window: seen.purpose.map_ok(window_action), can_see_worn })
 			}
 	}
@@ -445,8 +445,8 @@ found_in_tab = |stash, { orbs, in_stash, .. }|
 		NothingKnown
 	}
 
-worn_card : Memory, Item, { profile : Verdict.Profile, newly_worn : Bool } -> Overlay.Card
-worn_card = |memory, item, { profile, newly_worn }| Cards.worn({ name: item.name, is_new: newly_worn, orb_tip: Advice.on_worn(item, memory, profile) })
+worn_card : Memory, Item, { profile : Verdict.Profile, is_newly_worn : Bool } -> Overlay.Card
+worn_card = |memory, item, { profile, is_newly_worn }| Cards.worn({ name: item.name, is_new: is_newly_worn, orb_tip: Advice.on_worn(item, memory, profile) })
 
 verdict_card : Item, Verdict, { look : Look.Choices, window : Try(Verdict.Action, [NoWindow]), can_see_worn : Bool } -> Overlay.Card
 verdict_card = |item, verdict, { look, window, can_see_worn }| Cards.verdict(item, verdict, { look, is_for_window: window == Ok(verdict.action), can_see_worn })
