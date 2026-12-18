@@ -1190,12 +1190,13 @@ expect {
 expect texts(Judge.screen(with_plain_belt, { ..Sight.unreadable, lines: ["RANDOM BELT", "635", "Y Buy Item"].map_with_index(|text, index| { text, left: 1547, top: 800 + index.to_u32_wrap() * 140, right: 1856, bottom: 847 + index.to_u32_wrap() * 140, color: 0xaca082 }) }, { subject: Status, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })).first().map_ok(|text| text.contains("from memory")) == Ok(True)
 
 ## Body armour that the build has no use for and that looks the same as one read before, alone in the
-## bag, with something drawn around its middle.
-look_at_armour : Squares.Picture, { memory : Memory, shown : Str, lines : List(Str) } -> Judge.Judged
-look_at_armour = |middle, { memory, shown, lines }| {
+## bag but for some squares of something unknown, with something drawn around its middle.
+look_at_armour : Squares.Picture, { memory : Memory, shown : Str, lines : List(Str), unknown : List(Squares.Place) } -> Judge.Judged
+look_at_armour = |middle, { memory, shown, lines, unknown }| {
 	place = { column: 6, row: 0, columns: 2, rows: 3 }
 	is_in = |index, { left, top, across, down }| index % 96 >= left and index % 96 < left + across and index // 96 >= top and index // 96 < top + down
-	plain = List.repeat(0x050505, 96 * 40).map_with_index(|empty, index| if (is_in(index, { left: 48, top: 0, across: 16, down: 24 })) 0x3a322b else empty)
+	is_unknown = |index| unknown.any(|square| is_in(index, { left: square.column * 8, top: square.row * 8, across: 8, down: 8 }))
+	plain = List.repeat(0x050505, 96 * 40).map_with_index(|empty, index| if (is_in(index, { left: 48, top: 0, across: 16, down: 24 })) 0x3a322b else if (is_unknown(index)) 0x806040 else empty)
 	squares = plain.map_with_index(|color, index| if (is_in(index, { left: 54, top: 10, across: 4, down: 4 })) middle.get((index // 96 - 10) * 4 + index % 96 - 54).ok_or(color) else color)
 	known = { class: "Body Armours", is_unique: False, columns: 2, rows: 3, picture: Squares.without_background(Squares.picture_of(plain, place)) }
 	screen = screen_from(Fixture.full_bag)
@@ -1208,7 +1209,7 @@ armour_area = Squares.frame({ column: 6, row: 0, columns: 2, rows: 3 }, 5120)
 
 # Gear that isn't for the build and shows an empty socket is for the salvage bench, as soon as that's
 # unlocked, and counted as that.
-expect [after_belt, after_bench].map(|memory| look_at_armour(Squares.empty_socket, { memory, shown: "true", lines: [] })).map(|judged| (texts(judged).first(), bag_outlines(judged), judged.card.row.map(|line| line.text))) == [
+expect [after_belt, after_bench].map(|memory| look_at_armour(Squares.empty_socket, { memory, shown: "true", lines: [], unknown: [] })).map(|judged| (texts(judged).first(), bag_outlines(judged), judged.card.row.map(|line| line.text))) == [
 	(Ok("What to do next"), [{ area: armour_area, color: 0xff3344 }], ["1 to stash"]),
 	(Ok("What to do next"), [{ area: armour_area, color: 0x46dc5f }], ["1 to salvage"]),
 ]
@@ -1216,8 +1217,11 @@ expect [after_belt, after_bench].map(|memory| look_at_armour(Squares.empty_socke
 # Something in the socket, or a game that may hide sockets, leaves it to be pointed at.
 expect {
 	with_rune = Squares.empty_socket.map_with_index(|color, index| if (index == 5 or index == 6 or index == 9 or index == 10) 0x6a4a9c else color)
-	[(with_rune, "true"), (Squares.empty_socket, "false"), (Squares.empty_socket, "")].all(|(middle, shown)| bag_outlines(look_at_armour(middle, { memory: after_bench, shown, lines: [] })) == [{ area: armour_area, color: 0xffffff }])
+	[(with_rune, "true"), (Squares.empty_socket, "false"), (Squares.empty_socket, "")].all(|(middle, shown)| bag_outlines(look_at_armour(middle, { memory: after_bench, shown, lines: [], unknown: [] })) == [{ area: armour_area, color: 0xffffff }])
 }
 
 # A window that's for something else says it's there.
-expect texts(look_at_armour(Squares.empty_socket, { memory: after_bench, shown: "true", lines: ["YOUR OFFER"] })).take_first(2) == ["Nothing left to disenchant", "You have 1 to salvage."]
+expect texts(look_at_armour(Squares.empty_socket, { memory: after_bench, shown: "true", lines: ["YOUR OFFER"], unknown: [] })).take_first(2) == ["Nothing left to disenchant", "You have 1 to salvage."]
+
+# Beside something unknown, it's the only outlined one, and the rest is to point at.
+expect texts(look_at_armour(Squares.empty_socket, { memory: after_bench, shown: "true", lines: [], unknown: [{ column: 0, row: 4, columns: 1, rows: 1 }] })).get(1) == Ok("Point at the bag items without an outline to check them.")
