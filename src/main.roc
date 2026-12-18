@@ -49,21 +49,21 @@ use_settings_label = "Use changed settings"
 main! : List(Str) => Try({}, _)
 main! = |arguments|
 	match arguments.drop_first(1) {
-		[] => wait_for_shortcuts!({})
-		["filter"] => print_outcome!(update_filter!({}))
-		["hide"] => hide_card!({})
-		["quit"] => quit!({})
+		[] => wait_for_shortcuts!()
+		["filter"] => print_outcome!(update_filter!())
+		["hide"] => hide_card!()
+		["quit"] => quit!()
 		["keys", name] => print_presses!(name)
 		["replay", .. as rest] =>
 			match replay_request(rest) {
 				Ok({ paths, options }) => replay!(paths, options)
-				Err(Unclear) => explain_usage!({})
+				Err(Unclear) => explain_usage!()
 			}
-		_ => explain_usage!({})
+		_ => explain_usage!()
 	}
 
-explain_usage! : {} => Try({}, [Exit(I32)])
-explain_usage! = |{}| {
+explain_usage! : () => Try({}, [Exit(I32)])
+explain_usage! = || {
 	Overlay.log!("Usage: nevermore [filter | hide | quit | keys <key> | replay [--status] [--save <folder>] <screenshot or recording>...]")
 	Err(Exit(2))
 }
@@ -84,9 +84,9 @@ expect replay_request(["one.png", "two.png"]) == Ok({ paths: ["one.png", "two.pn
 expect replay_request(["--save", "folder", "--status", "one.png"]) == Ok({ paths: ["one.png"], options: { subject: Status, save_to: Ok("folder") } })
 expect [[], ["--status"], ["--save", "folder"], ["--save"], ["--other", "one.png"]].all(|arguments| replay_request(arguments) == Err(Unclear))
 
-wait_for_shortcuts! : {} => Try({}, [Exit(I32)])
-wait_for_shortcuts! = |{}|
-	match read_settings!({}) {
+wait_for_shortcuts! : () => Try({}, [Exit(I32)])
+wait_for_shortcuts! = ||
+	match read_settings!() {
 		Err(problem) => fail_to_start!(Cards.settings_failure(problem, "open Nevermore again"))
 		Ok(settings) =>
 			match Overlay.run!({ title: app_name, menu, watched: { path: Overlay.settings_file!({ app_name: app_name }), message: UseSettings }, shortcuts: |running| what_shortcuts_do(running.settings.shortcuts), init!: |{}| start!(settings), update!: act! }) {
@@ -99,7 +99,7 @@ wait_for_shortcuts! = |{}|
 start! : Settings.Chosen => Running
 start! = |settings| {
 	Overlay.set_card_opacity!(settings.card_opacity.to_u8_wrap())
-	{ memory, is_saving } = start_memory!({})
+	{ memory, is_saving } = start_memory!()
 	{ memory, is_saving, settings, last_recording: Err(NoCardYet), first_reading: Err(NotRead), unmarked_name: Err(NotMarked) }
 }
 
@@ -152,7 +152,7 @@ act! = |running, chosen|
 use_settings! : Settings.Chosen => { settings : Settings.Chosen, card : Overlay.Card }
 use_settings! = |before| {
 	then_do = "save it again"
-	match read_settings!({}) {
+	match read_settings!() {
 		Err(problem) => { settings: before, card: Cards.settings_failure(problem, then_do) }
 		Ok(changed) =>
 			match Overlay.change_shortcuts!({ from: before.shortcuts.map(|shortcut| shortcut.keys), to: changed.shortcuts.map(|shortcut| shortcut.keys) }) {
@@ -167,8 +167,8 @@ use_settings! = |before| {
 	}
 }
 
-read_settings! : {} => Try(Settings.Chosen, Settings.Problem)
-read_settings! = |{}| Settings.read(Overlay.read_settings!({ app_name: app_name }).ok_or(Settings.without_file))
+read_settings! : () => Try(Settings.Chosen, Settings.Problem)
+read_settings! = || Settings.read(Overlay.read_settings!({ app_name: app_name }).ok_or(Settings.without_file))
 
 ## Says why Nevermore can't start on the screen, and in the terminal it was started from.
 fail_to_start! : Overlay.Card => Try({}, [Exit(I32)])
@@ -194,8 +194,8 @@ print_outcome! = |outcome|
 		}
 	}
 
-quit! : {} => Try({}, [Exit(I32)])
-quit! = |{}|
+quit! : () => Try({}, [Exit(I32)])
+quit! = ||
 	match Overlay.close_other!({ title: app_name }) {
 		Ok({}) => Ok(Overlay.log!("Nevermore has closed"))
 		Err(NotRunning) => Ok(Overlay.log!("Nevermore isn't running"))
@@ -205,8 +205,8 @@ quit! = |{}|
 		}
 	}
 
-hide_card! : {} => Try({}, [Exit(I32)])
-hide_card! = |{}|
+hide_card! : () => Try({}, [Exit(I32)])
+hide_card! = ||
 	match Overlay.hide_other!({ title: app_name }) {
 		Ok({}) => Ok({})
 		Err(NotRunning) => Ok(Overlay.log!("Nevermore isn't running"))
@@ -247,14 +247,14 @@ print_presses! = |name|
 ## so a test can use a real screen without the picture.
 replay! : List(Str), ReplayOptions => Try({}, [Exit(I32)])
 replay! = |paths, { subject, save_to }| {
-	look = match read_settings!({}) {
+	look = match read_settings!() {
 		Ok(chosen) => chosen.look
 		Err(_) => {
 			Overlay.log!("settings.json has a mistake, so the default colours are used")
 			Look.defaults
 		}
 	}
-	var $memory = load_memory!({})
+	var $memory = load_memory!()
 	var $all_read = True
 	for path in paths {
 		Overlay.log!(path)
@@ -269,7 +269,7 @@ replay! = |paths, { subject, save_to }| {
 				Ok(read) => {
 					screen = look_closer!(read, $memory)
 					$all_read = save_screen!(screen, path, { save_to: save_to }) and $all_read
-					judged = Judge.press($memory, Showed(screen), { subject, build: read_profile!({}), trip: "", look })
+					judged = Judge.press($memory, Showed(screen), { subject, build: read_profile!(), trip: "", look })
 					$memory = judged.memory
 					print_judged!(judged.card)
 				}
@@ -363,13 +363,13 @@ expect file_name("C:\\Pictures\\one.two.png") == "one.two"
 expect file_name("shots/one") == "one"
 
 ## What was saved, which a replay never changes.
-load_memory! : {} => Memory
-load_memory! = |{}| Memory.from_saved(Overlay.load!({ app_name: app_name }).ok_or(""))
+load_memory! : () => Memory
+load_memory! = || Memory.from_saved(Overlay.load!({ app_name: app_name }).ok_or(""))
 
 ## What was saved, or nothing at first. A file that can't be read is set aside, so that saving
 ## doesn't replace it, and a card says so.
-start_memory! : {} => { memory : Memory, is_saving : Bool }
-start_memory! = |{}| {
+start_memory! : () => { memory : Memory, is_saving : Bool }
+start_memory! = || {
 	why = match Overlay.load!({ app_name: app_name }) {
 		Err(NothingSaved) => {
 			return { memory: Memory.from_saved(""), is_saving: True }
@@ -384,7 +384,7 @@ start_memory! = |{}| {
 				Err(Newer(version)) => "a newer Nevermore saved it, as version ${version.to_str()}"
 			}
 	}
-	kept = set_aside_state!({})
+	kept = set_aside_state!()
 	Overlay.log!("What I remembered couldn't be read, because ${why}. ${kept.map_ok(|name| "It's kept as ${name}.").ok_or("It couldn't be set aside, so nothing is saved until the next start.")}")
 	{ is_saving, card } = after_unreadable(kept)
 	Overlay.show!({ ..card, seconds: 15 })
@@ -404,8 +404,8 @@ expect [after_unreadable(Ok("state.unreadable.json")).is_saving, after_unreadabl
 
 ## Keeps the file under a name of its own. One kept before isn't replaced, so a later one has the time
 ## in its name.
-set_aside_state! : {} => Try(Str, [NotKept])
-set_aside_state! = |{}| {
+set_aside_state! : () => Try(Str, [NotKept])
+set_aside_state! = || {
 	set_aside_as! = |name| Overlay.set_aside!({ app_name: app_name, name }).map_ok(|{}| name)
 	match set_aside_as!("state.unreadable.json") {
 		Err(Taken) => set_aside_as!("state.unreadable.${Recording.name_at(Overlay.local_time!({}))}.json").map_err(|_| NotKept)
@@ -425,9 +425,9 @@ update! = |running, shortcut|
 		JudgeCopy => use_copy!(running, { puts_on: False })
 		WearCopy => use_copy!(running, { puts_on: True })
 		MarkCard => mark_card!(running)
-		CopySearch => { model: running, card: Ok(copy_search!({})) }
+		CopySearch => { model: running, card: Ok(copy_search!()) }
 		UpdateFilter =>
-			match update_filter!({}) {
+			match update_filter!() {
 				Ok(card) | Err(card) => { model: running, card: Ok(card) }
 			}
 		Quit => {
@@ -439,7 +439,7 @@ update! = |running, shortcut|
 ## A second press goes by what the first one read. Once it has come, the first has nothing left to do.
 use_screen! : Running, Judge.Subject => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 use_screen! = |running, subject| {
-	options = read_options!({})
+	options = read_options!()
 	read = match running.first_reading {
 		Ok(seen) => Ok(seen)
 		Err(NotRead) => read_game!(running.memory, options)
@@ -478,7 +478,7 @@ judge_press! : Running, Judge.Reading, { subject : Judge.Subject, started : U64,
 judge_press! = |running, reading, { subject, started, read_at, options }| {
 	judged_from = Overlay.milliseconds!({})
 	{ memory, is_saving, settings, .. } = running
-	builds = read_builds!({})
+	builds = read_builds!()
 	build = Build.profile_of(builds)
 	log = logged!(Trip.line_parts.concat([Level.line_part, Ready.line_part]))
 
@@ -526,7 +526,7 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 ## Returns its name.
 record! : Recording.Press, { limit : U64 } => Try(Str, Cards.Unmarkable)
 record! = |recording, { limit }| {
-	folder = recordings_folder!({})
+	folder = recordings_folder!()
 	for old in Recording.to_delete(Overlay.files_in!(folder), { limit: limit }) {
 		Overlay.delete_file!("${folder}/${old}")
 	}
@@ -543,8 +543,8 @@ record! = |recording, { limit }| {
 	}
 }
 
-recordings_folder! : {} => Str
-recordings_folder! = |{}| "${Overlay.app_folder!({ app_name: app_name })}/recordings"
+recordings_folder! : () => Str
+recordings_folder! = || "${Overlay.app_folder!({ app_name: app_name })}/recordings"
 
 ## Renames the last recording, so that it stands out and is kept longer, and adds how its card looks
 ## over the game if that's still up. Marking it again would only show the card that says it's marked.
@@ -554,7 +554,7 @@ mark_card! = |running|
 		_ if !running.settings.record_presses => { model: running, card: Ok(Cards.mark_failure(RecordingIsOff)) }
 		Err(problem) => { model: running, card: Ok(Cards.mark_failure(problem)) }
 		Ok(name) => {
-			folder = recordings_folder!({})
+			folder = recordings_folder!()
 			marked = Recording.marked_name(name)
 			match Overlay.rename_file!({ from: "${folder}/${name}.json", to: "${folder}/${marked}.json" }) {
 				Err(NotRenamed) => { model: running, card: Ok(Cards.mark_failure(NotRecorded)) }
@@ -576,7 +576,7 @@ unmark! : Running => Running
 unmark! = |running|
 	match (running.unmarked_name, running.last_recording) {
 		(Ok(name), Ok(marked)) => {
-			folder = recordings_folder!({})
+			folder = recordings_folder!()
 			unmarked = { ..running, unmarked_name: Err(NotMarked) }
 			match Overlay.rename_file!({ from: "${folder}/${marked}.json", to: "${folder}/${name}.json" }) {
 				Err(NotRenamed) => unmarked
@@ -590,11 +590,11 @@ unmark! = |running|
 		_ => running
 	}
 
-read_profile! : {} => Try(Verdict.Profile, Build.Failure)
-read_profile! = |{}| Build.profile_of(read_builds!({})).map_ok(|picked| picked.profile)
+read_profile! : () => Try(Verdict.Profile, Build.Failure)
+read_profile! = || Build.profile_of(read_builds!()).map_ok(|picked| picked.profile)
 
-read_builds! : {} => List(Build.File)
-read_builds! = |{}| {
+read_builds! : () => List(Build.File)
+read_builds! = || {
 	var $builds = []
 	for build in Build.active_builds(read_setting!("active_builds").ok_or("")) {
 		$builds = $builds.append({ path: build.path, character: build.character, text: Overlay.read_file!(build.path) })
@@ -602,27 +602,27 @@ read_builds! = |{}| {
 	$builds
 }
 
-game_files! : {} => Str
-game_files! = |{}| "${Overlay.documents_folder!({})}/My Games/Path of Exile 2"
+game_files! : () => Str
+game_files! = || "${Overlay.documents_folder!({})}/My Games/Path of Exile 2"
 
 ## The game's settings have lines such as "item_filter=My filter.filter".
 read_setting! : Str => Try(Str, [NotFound])
 read_setting! = |name| {
-	lines = Overlay.lines_with!({ path: game_settings_file!({}), texts: ["${name}="] })
+	lines = Overlay.lines_with!({ path: game_settings_file!(), texts: ["${name}="] })
 	lines.keep_if(|line| line.starts_with("${name}=")).last().map_ok(|line| line.drop_prefix("${name}=")).map_err(|_| NotFound)
 }
 
 ## Reads the game's options that change what's on screen, and nothing else, in one go.
-read_options! : {} => Options
-read_options! = |{}| Options.from_lines(Overlay.lines_with!({ path: game_settings_file!({}), texts: Options.wanted }))
+read_options! : () => Options
+read_options! = || Options.from_lines(Overlay.lines_with!({ path: game_settings_file!(), texts: Options.wanted }))
 
-game_settings_file! : {} => Str
-game_settings_file! = |{}| "${game_files!({})}/poe2_production_Config.ini"
+game_settings_file! : () => Str
+game_settings_file! = || "${game_files!()}/poe2_production_Config.ini"
 
 ## Brings the item filter picked in the game up to date with the build, and says how it went.
-update_filter! : {} => Try(Overlay.Card, Overlay.Card)
-update_filter! = |{}|
-	match read_settings!({}) {
+update_filter! : () => Try(Overlay.Card, Overlay.Card)
+update_filter! = ||
+	match read_settings!() {
 		Err(problem) => Err(Cards.settings_failure(problem, "update the filter again"))
 		Ok({ look, .. }) => update_filter_for!({ look: look })
 	}
@@ -631,8 +631,8 @@ update_filter! = |{}|
 update_filter_for! : { look : Look.Choices } => Try(Overlay.Card, Overlay.Card)
 update_filter_for! = |{ look }| {
 	name = read_setting!("item_filter").ok_or("")
-	path = "${game_files!({})}/${name}"
-	match (read_profile!({}), Overlay.read_file!(path)) {
+	path = "${game_files!()}/${name}"
+	match (read_profile!(), Overlay.read_file!(path)) {
 		(Err(failure), _) => Err(Cards.build_failure(failure))
 		(_, Err(NotFound)) => Err(Cards.message("I can't find your item filter", "Pick one in the game's options that's on this computer."))
 		(Ok(profile), Ok(filter)) =>
@@ -652,7 +652,7 @@ use_copy! : Running, { puts_on : Bool } => { model : Running, card : Try(Overlay
 use_copy! = |running, { puts_on }| {
 	started = Overlay.milliseconds!({})
 	copied = Overlay.copy_from!(game_title)
-	times = { subject: InFocus, started, read_at: Overlay.milliseconds!({}), options: read_options!({}) }
+	times = { subject: InFocus, started, read_at: Overlay.milliseconds!({}), options: read_options!() }
 	match copied {
 		Err(NotInFront) => { model: running, card: Err(NoCard) }
 		Err(NothingCopied) => judge_press!(running, Copied({ text: "", puts_on }), times)
@@ -744,9 +744,9 @@ logged! = |texts|
 	}
 
 ## Puts a search made from the build on the clipboard, in place of what was copied before.
-copy_search! : {} => Overlay.Card
-copy_search! = |{}|
-	match read_profile!({}) {
+copy_search! : () => Overlay.Card
+copy_search! = ||
+	match read_profile!() {
 		Err(failure) => Cards.build_failure(failure)
 		Ok(profile) =>
 			match Search.for_build(profile) {
