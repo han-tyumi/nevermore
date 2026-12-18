@@ -1,6 +1,7 @@
 import pf.Overlay
 import Build
 import Color
+import Forgemark
 import Gamble
 import Item
 import Kind
@@ -233,6 +234,14 @@ Cards := [].{
 
 	crafting : { orb : Str, item : Str, advice : { action : Verdict.Action, reason : Upgrade.Reason } } -> Overlay.Card
 	crafting = |{ orb, item, advice }| Cards.advise("${orb} on ${item}", { action: advice.action, reason: craft_words(advice.reason) })
+
+	## Where to use a forgemark material, or what to keep it for.
+	forgemark : { material : Str, target : Try(Str, [NoneFits]), action : Verdict.Action, reason : Forgemark.Reason } -> Overlay.Card
+	forgemark = |{ material, target, action, reason }| Cards.advise(target.map_ok(|item| "${material} on ${item}").ok_or(material), { action, reason: forgemark_words(reason) })
+
+	## Which modifier to mark on an item, if any.
+	pick : Str, { action : Verdict.Action, reason : Forgemark.PickReason } -> Overlay.Card
+	pick = |item, { action, reason }| Cards.advise(item, { action, reason: pick_words(reason) })
 
 	advise : Str, { action : Verdict.Action, reason : Str, .. } -> Overlay.Card
 	advise = |about, { action, reason, .. }|
@@ -898,6 +907,95 @@ expect {
 		"One thing is worth a try",
 		"Buy random gloves if the price is 500 gold or less.",
 		"What you're wearing there has no good stats. Get the one with only Energy Shield.",
+	]
+}
+
+## Why to use a forgemark material on an item, or what to keep it for.
+forgemark_words : Forgemark.Reason -> Str
+forgemark_words = |reason|
+	match reason {
+		Mark({ effect: Upgrades, modifier }) => "Mark its ${modifier}. Reforging raises that a tier. ${reforged_once}"
+		Mark({ effect: Swaps, modifier }) => "Mark its ${modifier}, which this build has no use for. Reforging swaps it for a random one. ${reforged_once}"
+		PastLimit({ effect, limit }) => "${forgemark_purpose(effect)} It only works up to item level ${limit.to_str()}, and what you find by now is likely higher."
+		KeepFor({ effect, goes_on, limit }) => {
+			wanted = match effect {
+				Upgrades => "a stat this build wants"
+				Swaps => "two good stats and one to lose"
+			}
+			up_to = limit.map_ok(|level| ", up to item level ${level.to_str()}").ok_or("")
+			"${forgemark_purpose(effect)} Keep it for a yellow ${goes_on} with ${wanted}${up_to}."
+		}
+	}
+
+reforged_once : Str
+reforged_once = "An item can only be reforged once, so look again before you pick."
+
+forgemark_purpose : Forgemark.Effect -> Str
+forgemark_purpose = |effect|
+	match effect {
+		Upgrades => "It raises one modifier a tier when you reforge the item."
+		Swaps => "It swaps one modifier for a random one when you reforge the item."
+	}
+
+## Why to pick a modifier to mark, or none.
+pick_words : Forgemark.PickReason -> Str
+pick_words = |reason|
+	match reason {
+		Pick({ modifier, why: MostWorth }) => "${modifier}. It's worth the most to this build."
+		Pick({ modifier, why: Useless({ may_take_another: False }) }) => "${modifier}. This build has no use for it."
+		Pick({ modifier, why: Useless({ may_take_another: True }) }) => "${modifier}. This build has no use for it. If it shares its tier with the line above or below, they go together."
+		PickAnyway({ modifier, scores }) => "${scores_words(scores)}An item can only be reforged once. If you still want to, pick ${modifier}."
+		UseElsewhere(scores) => "${scores_words(scores)}Go back and use this on another item."
+		NoUseForAny => "This build has no use for any of these. Go back and use this on another item."
+		WantsAll => "This build wants all of these. Go back and use this on another item."
+		UnknownEffect({ most_wanted }) => "I don't know what happens to the one you pick.${most_wanted.map_ok(|modifier| " This build wants ${modifier} most.").ok_or("")}"
+	}
+
+## The scores, when they're shown.
+scores_words : Forgemark.Scores -> Str
+scores_words = |scores|
+	match scores {
+		Ok({ score, worn_score }) => "Score ${score.to_str().drop_suffix(".0")}, yours ${worn_score.to_str().drop_suffix(".0")}. "
+		Err(NotShown) => ""
+	}
+
+# Each reason to use a forgemark material reads as its card says it.
+expect {
+	marked = |effect| Mark({ effect, modifier: "9% increased Cast Speed" })
+	[marked(Upgrades), marked(Swaps), PastLimit({ effect: Upgrades, limit: 35 }), KeepFor({ effect: Upgrades, goes_on: "weapon or quiver", limit: Ok(35) }), KeepFor({ effect: Swaps, goes_on: "jewel", limit: Err(AnyLevel) })].map(forgemark_words) == [
+		"Mark its 9% increased Cast Speed. Reforging raises that a tier. An item can only be reforged once, so look again before you pick.",
+		"Mark its 9% increased Cast Speed, which this build has no use for. Reforging swaps it for a random one. An item can only be reforged once, so look again before you pick.",
+		"It raises one modifier a tier when you reforge the item. It only works up to item level 35, and what you find by now is likely higher.",
+		"It raises one modifier a tier when you reforge the item. Keep it for a yellow weapon or quiver with a stat this build wants, up to item level 35.",
+		"It swaps one modifier for a random one when you reforge the item. Keep it for a yellow jewel with two good stats and one to lose.",
+	]
+}
+
+# Each reason to pick a modifier or none reads as its card says it.
+expect {
+	useless = |modifier, may_take_another| Pick({ modifier, why: Useless({ may_take_another: may_take_another }) })
+	[
+		Pick({ modifier: "9% increased Cast Speed", why: MostWorth }),
+		useless("Gain 6 Life per Enemy Killed", False),
+		useless("5% increased Light Radius", True),
+		PickAnyway({ modifier: "20% increased Spell Damage", scores: Ok({ score: 65, worn_score: 90.25 }) }),
+		PickAnyway({ modifier: "20% increased Spell Damage", scores: Err(NotShown) }),
+		UseElsewhere(Ok({ score: 65, worn_score: 90 })),
+		NoUseForAny,
+		WantsAll,
+		UnknownEffect({ most_wanted: Ok("9% increased Cast Speed") }),
+		UnknownEffect({ most_wanted: Err(NoneFits) }),
+	].map(pick_words) == [
+		"9% increased Cast Speed. It's worth the most to this build.",
+		"Gain 6 Life per Enemy Killed. This build has no use for it.",
+		"5% increased Light Radius. This build has no use for it. If it shares its tier with the line above or below, they go together.",
+		"Score 65, yours 90.25. An item can only be reforged once. If you still want to, pick 20% increased Spell Damage.",
+		"An item can only be reforged once. If you still want to, pick 20% increased Spell Damage.",
+		"Score 65, yours 90. Go back and use this on another item.",
+		"This build has no use for any of these. Go back and use this on another item.",
+		"This build wants all of these. Go back and use this on another item.",
+		"I don't know what happens to the one you pick. This build wants 9% increased Cast Speed most.",
+		"I don't know what happens to the one you pick.",
 	]
 }
 

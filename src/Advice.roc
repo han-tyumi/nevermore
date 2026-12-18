@@ -51,7 +51,7 @@ Advice := [].{
 	on_orb = |orb, item, memory, profile| Upgrade.craft(orb, item, known_beside(item, memory, profile), profile)
 
 	## Which worn item to use a forgemark material on.
-	on_material : Item, Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> Try({ target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Str }, [NotAMaterial])
+	on_material : Item, Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> Try({ target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Forgemark.Reason }, [NotAMaterial])
 	on_material = |item, memory, { unsure_of, profile }|
 		Forgemark.material(item).map_ok(
 			|material| {

@@ -30,8 +30,15 @@ Forgemark := [].{
 		Ok({ effect, goes_on: goes_on.kinds, highest_item_level })
 	}
 
+	## Why to use a material on an item or what to keep it for, for `Cards` to word.
+	Reason : [
+		Mark({ effect : Effect, modifier : Str }),
+		PastLimit({ effect : Effect, limit : U64 }),
+		KeepFor({ effect : Effect, goes_on : Str, limit : Try(U64, [AnyLevel]) }),
+	]
+
 	## The best use of a material on some worn gear, or what to keep it for.
-	advise : Material, { worn : List(Item), level : U64 }, Verdict.Profile -> { target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Str }
+	advise : Material, { worn : List(Item), level : U64 }, Verdict.Profile -> { target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Reason }
 	advise = |{ effect, goes_on, highest_item_level }, { worn, level }, profile| {
 		highest = highest_item_level.ok_or(Verdict.unknown_level)
 		fits = |item| item.rarity == Rare and !(item.is_corrupted) and !(item.is_fractured) and item.lowest_item_level <= highest and goes_on_class(goes_on, item.class) and Verdict.suits(item, profile)
@@ -41,55 +48,54 @@ Forgemark := [].{
 			Swaps => best_to_swap(fitting, profile)
 		}
 		match (best, highest_item_level) {
-			(Ok({ item, modifier }), _) => {
-				why = match effect {
-					Upgrades => "Mark its ${modifier}. Reforging raises that a tier."
-					Swaps => "Mark its ${modifier}, which this build has no use for. Reforging swaps it for a random one."
-				}
-				{ target: Ok(item), action: UseIt, reason: "${why} An item can only be reforged once, so look again before you pick." }
-			}
-			(Err(NoneFits), Ok(limit)) if level > limit and level != Verdict.unknown_level => { target: Err(NoneFits), action: YourCall, reason: "${purpose(effect)} It only works up to item level ${limit.to_str()}, and what you find by now is likely higher." }
-			(Err(NoneFits), _) => {
-				wanted = match effect {
-					Upgrades => "a stat this build wants"
-					Swaps => "two good stats and one to lose"
-				}
-				limit = highest_item_level.map_ok(|highest_level| ", up to item level ${highest_level.to_str()}").ok_or("")
-				{ target: Err(NoneFits), action: Stash, reason: "${purpose(effect)} Keep it for a yellow ${goes_on} with ${wanted}${limit}." }
-			}
+			(Ok({ item, modifier }), _) => { target: Ok(item), action: UseIt, reason: Mark({ effect, modifier }) }
+			(Err(NoneFits), Ok(limit)) if level > limit and level != Verdict.unknown_level => { target: Err(NoneFits), action: YourCall, reason: PastLimit({ effect, limit }) }
+			(Err(NoneFits), _) => { target: Err(NoneFits), action: Stash, reason: KeepFor({ effect, goes_on, limit: highest_item_level }) }
 		}
 	}
 
+	## An item's score and that of what's worn in its place.
+	Scores : Try({ score : Dec, worn_score : Dec }, [NotShown])
+
+	## Why to pick a modifier or none, for `Cards` to word.
+	PickReason : [
+		Pick({ modifier : Str, why : [MostWorth, Useless({ may_take_another : Bool })] }),
+		PickAnyway({ modifier : Str, scores : Scores }),
+		UseElsewhere(Scores),
+		NoUseForAny,
+		WantsAll,
+		UnknownEffect({ most_wanted : Try(Str, [NoneFits]) }),
+	]
+
 	## Which of the modifiers the game lets you pick to mark. The item comes with the score of what's
 	## worn in its place.
-	pick : { effect : [Upgrades, Swaps, Unknown], choices : List(Str), worn_score : Dec }, Item, Verdict.Profile -> { action : Verdict.Action, reason : Str }
+	pick : { effect : [Upgrades, Swaps, Unknown], choices : List(Str), worn_score : Dec }, Item, Verdict.Profile -> { action : Verdict.Action, reason : PickReason }
 	pick = |{ effect, choices, worn_score }, item, profile| {
 		modifiers = choices.map(Item.without_ranges)
 		most_wanted = best_to_upgrade([{ ..item, modifiers }], profile)
 		to_lose = safest_to_lose(modifiers, item, profile)
 		choice = match (effect, most_wanted, to_lose) {
-			(Upgrades, Ok({ modifier, .. }), _) => Ok({ modifier, why: "It's worth the most to this build." })
-			(Swaps, _, Ok({ modifier, may_take_another })) => Ok({ modifier, why: if (may_take_another) "This build has no use for it. If it shares its tier with the line above or below, they go together." else "This build has no use for it." })
+			(Upgrades, Ok({ modifier, .. }), _) => Ok({ modifier, why: MostWorth })
+			(Swaps, _, Ok({ modifier, may_take_another })) => Ok({ modifier, why: Useless({ may_take_another: may_take_another }) })
 			_ => Err(NoneFits)
 		}
 		score = Verdict.score(item, profile)
-		shown = |number| number.to_str().drop_suffix(".0")
 		warning = if !(Verdict.suits(item, profile)) {
-			Ok({ problem: NotForThisBuild, scores: "" })
+			Ok({ problem: NotForThisBuild, scores: Err(NotShown) })
 		} else if score < worn_score {
-			Ok({ problem: WorseThanYours, scores: "Score ${shown(score)}, yours ${shown(worn_score)}. " })
+			Ok({ problem: WorseThanYours, scores: Ok({ score, worn_score }) })
 		} else {
 			Err(NoneNeeded)
 		}
 		match (choice, warning) {
-			(Ok({ modifier, .. }), Ok({ problem, scores })) => { action: problem, reason: "${scores}An item can only be reforged once. If you still want to, pick ${modifier}." }
-			(Ok({ modifier, why }), Err(NoneNeeded)) => { action: PickThis, reason: "${modifier}. ${why}" }
-			(Err(NoneFits), Ok({ problem, scores })) => { action: problem, reason: "${scores}Go back and use this on another item." }
+			(Ok({ modifier, .. }), Ok({ problem, scores })) => { action: problem, reason: PickAnyway({ modifier, scores }) }
+			(Ok({ modifier, why }), Err(NoneNeeded)) => { action: PickThis, reason: Pick({ modifier, why }) }
+			(Err(NoneFits), Ok({ problem, scores })) => { action: problem, reason: UseElsewhere(scores) }
 			(Err(NoneFits), Err(NoneNeeded)) =>
 				match effect {
-					Upgrades => { action: DontPickOne, reason: "This build has no use for any of these. Go back and use this on another item." }
-					Swaps => { action: DontPickOne, reason: "This build wants all of these. Go back and use this on another item." }
-					Unknown => { action: YourCall, reason: "I don't know what happens to the one you pick.${most_wanted.map_ok(|{ modifier, .. }| " This build wants ${modifier} most.").ok_or("")}" }
+					Upgrades => { action: DontPickOne, reason: NoUseForAny }
+					Swaps => { action: DontPickOne, reason: WantsAll }
+					Unknown => { action: YourCall, reason: UnknownEffect({ most_wanted: most_wanted.map_ok(|{ modifier, .. }| modifier) }) }
 				}
 		}
 	}
@@ -109,13 +115,6 @@ places = [
 
 goes_on_class : Str, Str -> Bool
 goes_on_class = |kinds, class| places.any(|place| place.kinds == kinds and (place.takes)(class))
-
-purpose : Forgemark.Effect -> Str
-purpose = |effect|
-	match effect {
-		Upgrades => "It raises one modifier a tier when you reforge the item."
-		Swaps => "It swaps one modifier for a random one when you reforge the item."
-	}
 
 ## The modifier that's worth the most, out of those on some items.
 best_to_upgrade : List(Item), Verdict.Profile -> Try({ item : Item, modifier : Str }, [NoneFits])
@@ -194,15 +193,15 @@ better_belt = test_item("Belts\nRarity: Rare\nDoom Lash\nBelt\n--------\n+90 to 
 upgrading : Str -> Forgemark.Material
 upgrading = |goes_on| { effect: Upgrades, goes_on, highest_item_level: Ok(35) }
 
-advice_for : Forgemark.Material, List(Item), { level : U64 } -> (Verdict.Action, Str)
+advice_for : Forgemark.Material, List(Item), { level : U64 } -> (Verdict.Action, Str, Forgemark.Reason)
 advice_for = |material, worn, { level }| {
 	{ target, action, reason } = Forgemark.advise(material, { worn, level }, test_profile)
-	(action, "${target.map_ok(|item| item.name).ok_or("nothing")}: ${reason.split_first(". ").map_ok(|parts| parts.before).ok_or(reason)}")
+	(action, target.map_ok(|item| item.name).ok_or("nothing"), reason)
 }
 
 # The modifier that's worth the most counts, out of the ones on the right kind of item.
-expect advice_for(upgrading("weapon or quiver"), [better_belt, wand], { level: 9 }) == (UseIt, "Doom Song: Mark its 9% increased Cast Speed")
-expect advice_for(upgrading("armour or belt"), [better_belt, wand], { level: 9 }) == (UseIt, "Doom Lash: Mark its +50 to maximum Life")
+expect advice_for(upgrading("weapon or quiver"), [better_belt, wand], { level: 9 }) == (UseIt, "Doom Song", Mark({ effect: Upgrades, modifier: "9% increased Cast Speed" }))
+expect advice_for(upgrading("armour or belt"), [better_belt, wand], { level: 9 }) == (UseIt, "Doom Lash", Mark({ effect: Upgrades, modifier: "+50 to maximum Life" }))
 
 # These can't be marked, or aren't worth it.
 expect [
@@ -212,7 +211,7 @@ expect [
 	test_item("${wand.text.replace_first("Item Class: ", "")}\nItem Level: 36"),
 	test_item(wand.text.replace_first("Item Class: Wands", "Bows")),
 ].all(|item| Forgemark.advise(upgrading("weapon or quiver"), { worn: [item], level: 9 }, test_profile).action == Stash)
-expect Forgemark.advise(upgrading("weapon or quiver"), { worn: [], level: 9 }, test_profile).reason == "It raises one modifier a tier when you reforge the item. Keep it for a yellow weapon or quiver with a stat this build wants, up to item level 35."
+expect Forgemark.advise(upgrading("weapon or quiver"), { worn: [], level: 9 }, test_profile).reason == KeepFor({ effect: Upgrades, goes_on: "weapon or quiver", limit: Ok(35) })
 
 # Past its limit, there's little left to keep it for.
 expect [36, Verdict.unknown_level].map(|level| Forgemark.advise(upgrading("jewel"), { worn: [], level }, test_profile).action) == [YourCall, Stash]
@@ -220,23 +219,23 @@ expect [36, Verdict.unknown_level].map(|level| Forgemark.advise(upgrading("jewel
 swapping : Forgemark.Material
 swapping = { effect: Swaps, goes_on: "weapon or quiver", highest_item_level: Err(AnyLevel) }
 
-expect advice_for(swapping, [wand], { level: 40 }) == (UseIt, "Doom Song: Mark its Gain 6 Life per Enemy Killed, which this build has no use for")
+expect advice_for(swapping, [wand], { level: 40 }) == (UseIt, "Doom Song", Mark({ effect: Swaps, modifier: "Gain 6 Life per Enemy Killed" }))
 expect advice_for(swapping, [test_item("Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n20% increased Spell Damage\n+5 to Strength")], { level: 40 }).0 == Stash
 
-picked : [Upgrades, Swaps, Unknown], List(Str), Dec -> { action : Verdict.Action, reason : Str }
+picked : [Upgrades, Swaps, Unknown], List(Str), Dec -> { action : Verdict.Action, reason : Forgemark.PickReason }
 picked = |effect, choices, worn_score| Forgemark.pick({ effect, choices, worn_score }, wand, test_profile)
 
-expect picked(Upgrades, ["20(15-25)% increased Spell Damage", "9(8-12)% increased Cast Speed"], 0) == { action: PickThis, reason: "9% increased Cast Speed. It's worth the most to this build." }
+expect picked(Upgrades, ["20(15-25)% increased Spell Damage", "9(8-12)% increased Cast Speed"], 0) == { action: PickThis, reason: Pick({ modifier: "9% increased Cast Speed", why: MostWorth }) }
 expect picked(Upgrades, ["+5(4-6) to Strength"], 0).action == DontPickOne
-expect picked(Upgrades, ["20% increased Spell Damage"], 90) == { action: WorseThanYours, reason: "Score 65, yours 90. An item can only be reforged once. If you still want to, pick 20% increased Spell Damage." }
+expect picked(Upgrades, ["20% increased Spell Damage"], 90) == { action: WorseThanYours, reason: PickAnyway({ modifier: "20% increased Spell Damage", scores: Ok({ score: 65, worn_score: 90 }) }) }
 
 # A line next to a wanted one could be part of the same modifier, so one further away is better.
-expect picked(Swaps, ["5% increased Light Radius", "9% increased Cast Speed", "+5 to Strength", "Gain 6 Life per Enemy Killed"], 0).reason == "Gain 6 Life per Enemy Killed. This build has no use for it."
-expect picked(Swaps, ["9% increased Cast Speed", "5% increased Light Radius"], 0).reason == "5% increased Light Radius. This build has no use for it. If it shares its tier with the line above or below, they go together."
-expect picked(Unknown, ["9% increased Cast Speed"], 0) == { action: YourCall, reason: "I don't know what happens to the one you pick. This build wants 9% increased Cast Speed most." }
+expect picked(Swaps, ["5% increased Light Radius", "9% increased Cast Speed", "+5 to Strength", "Gain 6 Life per Enemy Killed"], 0).reason == Pick({ modifier: "Gain 6 Life per Enemy Killed", why: Useless({ may_take_another: False }) })
+expect picked(Swaps, ["9% increased Cast Speed", "5% increased Light Radius"], 0).reason == Pick({ modifier: "5% increased Light Radius", why: Useless({ may_take_another: True }) })
+expect picked(Unknown, ["9% increased Cast Speed"], 0) == { action: YourCall, reason: UnknownEffect({ most_wanted: Ok("9% increased Cast Speed") }) }
 
 # Energy shield has no weight of its own on armour, where it's part of the item's.
 expect {
 	gloves = test_item("Gloves\nRarity: Rare\nDoom Grip\nGloves\n--------\nEnergy Shield: 30\n50% increased Energy Shield\n+5 to Strength")
-	Forgemark.pick({ effect: Swaps, choices: gloves.modifiers, worn_score: 0 }, gloves, test_profile).reason.starts_with("+5 to Strength.")
+	Forgemark.pick({ effect: Swaps, choices: gloves.modifiers, worn_score: 0 }, gloves, test_profile).reason == Pick({ modifier: "+5 to Strength", why: Useless({ may_take_another: True }) })
 }

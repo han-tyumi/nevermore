@@ -436,12 +436,8 @@ sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 	Cards.verdict(item, advice, { look, is_for_window: False, can_see_worn })
 }
 
-forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Str } -> Overlay.Card
-forgemark_card = |material, { target, action, reason }|
-	match target {
-		Ok(item) => Cards.advise("${material.name} on ${item.name}", { action, reason })
-		Err(NoneFits) => Cards.advise(material.name, { action, reason })
-	}
+forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Forgemark.Reason } -> Overlay.Card
+forgemark_card = |material, { target, action, reason }| Cards.forgemark({ material: material.name, target: target.map_ok(|item| item.name), action, reason })
 
 ## Says which modifier to pick, and asks for what's worn in the item's place if that has changed.
 picking_card : Memory, { effect : [Upgrades, Swaps, Unknown], item : Try(Item, Tooltip.Problem), choices : List(Str) }, { slots : List(Gear.SlotPicture), gear_frames : List({ slot : Str, frame : Gear.Area }), profile : Verdict.Profile } -> Overlay.Card
@@ -453,7 +449,7 @@ picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { 
 			frames = gear_frames
 				.keep_if(|{ slot, .. }| unsure_of.contains(slot) and Kind.slots_for(item.class).contains(slot))
 				.map(|{ frame, .. }| frame)
-			Cards.advise(item.name, Forgemark.pick({ effect, choices, worn_score: Worn.score_to_beat(worn, item, profile) }, item, profile)) |> Cards.point_out(frames)
+			Cards.pick(item.name, Forgemark.pick({ effect, choices, worn_score: Worn.score_to_beat(worn, item, profile) }, item, profile)) |> Cards.point_out(frames)
 		}
 	}
 
