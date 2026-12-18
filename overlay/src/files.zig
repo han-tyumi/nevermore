@@ -42,7 +42,7 @@ pub fn delete(io: std.Io, path: []const u8) !void {
     try Dir.cwd().deleteFile(io, path);
 }
 
-pub const Listed = struct { name: []u8, bytes: u64 };
+const Listed = struct { name: []u8, bytes: u64 };
 
 /// The files in a folder. Windows lists their sizes along with them, so none have to be opened.
 pub fn list(allocator: Allocator, folder: []const u8) ![]Listed {

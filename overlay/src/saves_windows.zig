@@ -13,35 +13,35 @@ const quiet_milliseconds = 300;
 
 /// When the file can be read, and whether what it has then is new. Only what was read decides that,
 /// so a file saved again as it was, or one that's gone, isn't new.
-pub const Settling = struct {
+const Settling = struct {
     /// A hash of the text the file had when it was last read, unless there was none yet.
     last_text: ?u64,
     changed_at: ?u64 = null,
 
-    pub fn of(text: ?[]const u8) Settling {
+    fn of(text: ?[]const u8) Settling {
         return .{ .last_text = if (text) |found| std.hash.Wyhash.hash(0, found) else null };
     }
 
-    pub fn noticeChange(settling: *Settling, now: u64) void {
+    fn noticeChange(settling: *Settling, now: u64) void {
         settling.changed_at = now;
     }
 
     /// How long until the folder has been quiet for long enough, or null with no change to wait
     /// for.
-    pub fn timeLeft(settling: Settling, now: u64) ?u64 {
+    fn timeLeft(settling: Settling, now: u64) ?u64 {
         const changed_at = settling.changed_at orelse return null;
         return quiet_milliseconds -| (now -| changed_at);
     }
 
     /// Whether the file can be read now. Once it can, the change has been dealt with.
-    pub fn isQuiet(settling: *Settling, now: u64) bool {
+    fn isQuiet(settling: *Settling, now: u64) bool {
         if (settling.timeLeft(now) != 0) return false;
         settling.changed_at = null;
         return true;
     }
 
     /// Takes in what the file has, or null if there's no file, and tells whether that's new.
-    pub fn isNew(settling: *Settling, text: ?[]const u8) bool {
+    fn isNew(settling: *Settling, text: ?[]const u8) bool {
         const found = text orelse return false;
         const hash = std.hash.Wyhash.hash(0, found);
         if (settling.last_text == hash) return false;
