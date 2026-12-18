@@ -74,7 +74,7 @@ Next :: [].{
 			.concat(gear)
 			.concat(wear)
 			.concat(bag)
-			.concat(improvement(known, kept, profile))
+			.concat(improvement(known, { kept, profile }))
 			.concat(if (died.is_empty()) levelling(known) else [])
 			.concat(if (known.orbs == Verdict.no_orbs and !known.has_counted_orbs and !orb_uses({ ..known, orbs: a_few }, profile).is_empty()) [CountOrbs] else [])
 			.concat(if (can_see_runes) [SeeRunes] else [])
@@ -137,8 +137,8 @@ sellers = |{ level, area, seller_seen_at, .. }| {
 
 ## One orb or rune to use. What's in sight comes first, because it can be used now. An orb comes
 ## before a rune, which can't be taken back out.
-improvement : Next.Known, List(Item), Verdict.Profile -> List(Next.Step)
-improvement = |known, kept, profile| {
+improvement : Next.Known, { kept : List(Item), profile : Verdict.Profile } -> List(Next.Step)
+improvement = |known, { kept, profile }| {
 	{ checked, level, orbs_in_sight, stashed_runes, .. } = known
 	uses = orb_uses(known, profile)
 	orb_use_in_sight = uses.find_first(|{ orb, .. }| orbs_in_sight.contains(orb))
