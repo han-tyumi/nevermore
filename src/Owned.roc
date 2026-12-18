@@ -33,9 +33,9 @@ Owned :: [].{
 		is_in_bag = stack.map_ok(|found| found.is_in_bag) ?? False
 		seen_in_stash = if (is_in_bag) in_tab else read.concat(in_tab)
 		in_bag = |orb| bag.keep_if(|item| item.name == Verdict.orb_name(orb)).map(|item| item.stack_size).sum()
-		stashed = seen_in_stash.fold(before.in_stash.orbs, |orbs, { orb, count }| Verdict.with_count(orbs, orb, count))
+		stashed = seen_in_stash.fold(before.in_stash.orbs, |orbs, { orb, count }| Verdict.with_count(orbs, { orb, count }))
 		news = read.concat(in_tab).map(|{ orb, .. }| orb)
-		orbs = news.fold(before.orbs, |counted, orb| Verdict.with_count(counted, orb, Verdict.count_of(stashed, orb) + in_bag(orb)))
+		orbs = news.fold(before.orbs, |counted, orb| Verdict.with_count(counted, { orb, count: Verdict.count_of(stashed, orb) + in_bag(orb) }))
 
 		# A count from this look already leaves out the orb that was used.
 		missed : Try(Verdict.Orb, [Counted])

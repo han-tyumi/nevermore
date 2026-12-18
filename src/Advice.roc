@@ -24,7 +24,7 @@ Advice :: [].{
 		judge_bag(memory, profile).map(
 			|{ item, place, verdict: as_gear }| {
 				verdict = Forgemark.material(item).map_ok(|material| { ..as_gear, action: Forgemark.advise(material, { worn, level: memory.level }, profile).action }) ?? with_place_for(as_gear, item, memory, { unsure_of, profile })
-				is_settled = !Next.is_unsure(item, unsure_of) or Verdict.decide(item, 0, profile, { level: memory.level, can_salvage: memory.can_salvage, gear: Worn.beside(memory.worn, { item, profile }) }).action == verdict.action
+				is_settled = !Next.is_unsure(item, unsure_of) or Verdict.decide(item, { worn_score: 0, profile, player: { level: memory.level, can_salvage: memory.can_salvage, gear: Worn.beside(memory.worn, { item, profile }) } }).action == verdict.action
 				{ item, place, verdict, is_settled }
 			},
 		)

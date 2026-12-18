@@ -65,7 +65,7 @@ Upgrade :: [].{
 			(Ok(cost), Ok(owned)) => { missing_gold: cost.minus_saturated(owned), is_cheap: cost <= Upgrade.gold_to_risk(owned) }
 			_ => { missing_gold: 0, is_cheap: False }
 		}
-		as_it_is = Verdict.buy(item, Worn.score_to_beat(worn, { item, profile }), profile, { player: { level, can_salvage, gear: Worn.beside(worn, { item, profile }) }, missing_gold })
+		as_it_is = Verdict.buy(item, { worn_score: Worn.score_to_beat(worn, { item, profile }), profile, player: { level, can_salvage, gear: Worn.beside(worn, { item, profile }) }, missing_gold })
 		upgrade = Upgrade.uses({ ..known, found: found.append(item) }, profile).find_first(|{ place, missing_stats, .. }| place == Found(found.len()) and missing_stats == 1)
 		match upgrade {
 			Ok({ orb, .. }) if is_cheap => {
@@ -137,7 +137,7 @@ Upgrade :: [].{
 			Counted(orb) => {
 				# The menu only lets an orb be used that's owned, on an item with room for what it adds.
 				count = Verdict.count_of(known.orbs, orb)
-				orbs = if (count == 0) Verdict.with_count(known.orbs, orb, 2) else known.orbs
+				orbs = if (count == 0) Verdict.with_count(known.orbs, { orb, count: 2 }) else known.orbs
 				target = if (orb == Regal) item else { ..item, modifier_lines: 1 }
 				is_same = |other| Worn.holds([other], { item, profile })
 				about = if known.worn.any(is_same) {
@@ -201,7 +201,7 @@ judge_each : Upgrade.Known, Verdict.Profile -> List({ item : Item, verdict : Ver
 judge_each = |known, profile| known.found.map(|item| { item, verdict: judge_alone(item, known, profile) })
 
 judge_alone : Item, Upgrade.Known, Verdict.Profile -> Verdict
-judge_alone = |item, { worn, level, can_salvage, .. }, profile| Verdict.decide(item, Worn.score_to_beat(worn, { item, profile }), profile, { level, can_salvage, gear: Worn.beside(worn, { item, profile }) })
+judge_alone = |item, { worn, level, can_salvage, .. }, profile| Verdict.decide(item, { worn_score: Worn.score_to_beat(worn, { item, profile }), profile, player: { level, can_salvage, gear: Worn.beside(worn, { item, profile }) } })
 
 tip_for : Verdict.Orb, Verdict.Orbs -> { orb : Verdict.Orb, last_count : U64 }
 tip_for = |orb, orbs| { orb, last_count: Verdict.count_of(orbs, orb) }
@@ -332,7 +332,7 @@ use_on_find = |{ item, gap }, { worn, level, orbs, .. }, profile| {
 ## whether at least a third of the stats there are good.
 usual_stat_on : List(Item), Verdict.Profile -> { worth : Dec, is_common : Bool }
 usual_stat_on = |worn, profile| {
-	worths = worn.drop_if(|item| Kind.is_flask(item.class) or item.rarity == Unique).join_map(|item| item.modifiers.map(|modifier| Verdict.worth_of(modifier, item, profile)))
+	worths = worn.drop_if(|item| Kind.is_flask(item.class) or item.rarity == Unique).join_map(|item| item.modifiers.map(|modifier| Verdict.worth_of(modifier, { item, profile })))
 	good = worths.keep_if(|worth| worth > 0).sort_by(|worth| worth)
 	{ worth: good.get(good.len() // 2) ?? 0, is_common: good.len() * 3 >= worths.len() }
 }

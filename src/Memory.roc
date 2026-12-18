@@ -151,7 +151,7 @@ remembered = |saved| {
 	}
 
 	# A count from before the two were told apart can be of the stack in the bag.
-	others = bag.checked.fold(orbs, |counts, { item, .. }| Verdict.orb_named(item.name).map_ok(|orb| Verdict.with_count(counts, orb, 0)) ?? counts)
+	others = bag.checked.fold(orbs, |counts, { item, .. }| Verdict.orb_named(item.name).map_ok(|orb| Verdict.with_count(counts, { orb, count: 0 })) ?? counts)
 	in_stash = match saved.?in_stash {
 		Ok({ orbs: stashed, runes, is_counted, .. } as known) => { orbs: stashed, runes, is_counted, has_seen_runes: known.?has_seen_runes ?? !runes.is_empty() }
 		Err(_) => { ..Owned.nothing.in_stash, orbs: others }

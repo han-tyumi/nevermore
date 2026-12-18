@@ -66,7 +66,7 @@ Next :: [].{
 		kept = Upgrade.staying(for_orbs(known), profile).drop_if(|item| Next.is_unsure(item, known.unsure_of))
 
 		# Someone whose stash has shown the one tab can be expected to have the other.
-		can_see_runes = known.has_counted_orbs and !known.has_seen_runes and Verdict.best_rune({ runes: Stash.runes, worn: kept, level: known.level }, profile).is_ok()
+		can_see_runes = known.has_counted_orbs and !known.has_seen_runes and Verdict.best_rune(Stash.runes, { worn: kept, level: known.level, profile }).is_ok()
 		gear = if (known.unsure_of.is_empty()) [] else [PointAtGear]
 		wear = if (better.is_empty()) [] else [Wear(better.map(|item| { name: item.name, level_to_check: if (known.level == Verdict.unknown_level and item.level_needed > 0) Ok(item.level_needed) else Err(LevelIsFine) }))]
 		bag = if (known.has_unchecked) [CheckBag({ some_are_outlined: known.some_not_for_build or !known.checked.is_empty() })] else []
@@ -142,7 +142,7 @@ improvement = |known, kept, profile| {
 	{ checked, level, orbs_in_sight, stashed_runes, .. } = known
 	uses = orb_uses(known, profile)
 	orb_use_in_sight = uses.find_first(|{ orb, .. }| orbs_in_sight.contains(orb))
-	best_rune = |runes| Verdict.best_rune({ runes, worn: kept, level }, profile)
+	best_rune = |runes| Verdict.best_rune(runes, { worn: kept, level, profile })
 	in_bag = checked.map(|{ item, is_in_sight, .. }| { rune: item, is_in_sight })
 	runes = in_bag.concat(stashed_runes)
 	rune_place = |rune| if (in_bag.any(|other| other.rune == rune)) InBag else InStash
@@ -227,7 +227,7 @@ next_steps = |known| Next.steps(known, test_profile)
 
 ## Checks some items in the bag while wearing nothing that scores.
 checked : List(Item) -> List({ item : Item, verdict : Verdict, is_in_sight : Bool })
-checked = |items| items.map(|item| { item, verdict: Verdict.decide(item, 0, test_profile, { level: 8, can_salvage: False, gear: Reach.nothing_worn }), is_in_sight: True })
+checked = |items| items.map(|item| { item, verdict: Verdict.decide(item, { worn_score: 0, profile: test_profile, player: { level: 8, can_salvage: False, gear: Reach.nothing_worn } }), is_in_sight: True })
 
 names : List(Next.Step) -> List(Str)
 names = |found|

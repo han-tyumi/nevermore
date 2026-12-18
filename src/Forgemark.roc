@@ -126,7 +126,7 @@ best_to_upgrade = |items, profile| {
 	var $best = { worth: 0, found: Err(NoneFits) }
 	for item in items {
 		for modifier in item.modifiers {
-			worth = Verdict.worth_of(modifier, item, profile)
+			worth = Verdict.worth_of(modifier, { item, profile })
 			if worth > $best.worth {
 				$best = { worth, found: Ok({ item, modifier }) }
 			}
@@ -149,7 +149,7 @@ best_to_swap = |items, profile|
 ## wanted one might take it along.
 safest_to_lose : List(Str), Item, Verdict.Profile -> Try({ modifier : Str, may_take_another : Bool }, [NoneFits])
 safest_to_lose = |modifiers, item, profile| {
-	is_wanted = |modifier| Verdict.worth_of(modifier, item, profile) > 0
+	is_wanted = |modifier| Verdict.worth_of(modifier, { item, profile }) > 0
 	before = [""].concat(modifiers)
 	after = modifiers.drop_first(1).append("")
 	useless = modifiers

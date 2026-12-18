@@ -108,7 +108,7 @@ needed_skill = |class, replaced, profile| {
 		.keep_oks(
 			|item|
 				match item.granted_skill {
-					Ok(skill) if Verdict.worth_of(skill, item, profile) > 0 => Ok(Item.stat_of(skill).pattern.drop_prefix("Level # "))
+					Ok(skill) if Verdict.worth_of(skill, { item, profile }) > 0 => Ok(Item.stat_of(skill).pattern.drop_prefix("Level # "))
 					_ => Err(NotWorthIt)
 				},
 		)
