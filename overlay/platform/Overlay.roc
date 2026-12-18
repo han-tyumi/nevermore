@@ -51,13 +51,13 @@ Overlay :: [].{
 	## its card isn't shown any more. Once the watched file is saved with something new in it, its
 	## message goes to `update!` too, but not when it's deleted. Returns once the overlay's window is
 	## closed, or right away if one with this title is open.
-	run! : { title : Str, menu : List({ label : Str, message : message }), watched : { path : Str, message : message }, shortcuts : model -> List({ keys : Keys, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
+	run! : { title : Str, menu : List({ label : Str, message : message }), watched : { path : Str, message : message }, shortcuts : model -> List({ keys : Keys, message : message }), init! : () => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
 	run! = |{ title, menu, watched, shortcuts, init!, update! }| {
 		if !Host.open!(title) {
 			return Err(AlreadyRunning)
 		}
 
-		var $model = init!({})
+		var $model = init!()
 		change_shortcuts!({ from: [], to: shortcuts($model).map(|shortcut| shortcut.keys) })?
 		Host.show_icon!({ tooltip: title, menu: menu.map(|entry| entry.label) })
 		Host.watch_file!(watched.path)
@@ -109,12 +109,12 @@ Overlay :: [].{
 	## Shows a card right away, for when there's more to do once it's up. The card of a press that has
 	## become a double one stays away, because another is coming.
 	show! : Card => {}
-	show! = |card| if (Overlay.is_pressed_twice!({})) {} else Host.show_card!(card)
+	show! = |card| if (Overlay.is_pressed_twice!()) {} else Host.show_card!(card)
 
 	## Takes the card, its outlines and the sign off the screen at once. A shortcut that's held no
 	## longer keeps the card up.
-	hide! : {} => {}
-	hide! = |{}| Host.hide_card!({})
+	hide! : () => {}
+	hide! = || Host.hide_card!()
 
 	## How solid the background of the card and the sign is from now on, from 0 to 100 percent. Their
 	## text and border, and the outlines, stay solid. It's solid until this is used.
@@ -123,8 +123,8 @@ Overlay :: [].{
 
 	## Whether the shortcut that's being handled has been pressed again, and there's a message for that.
 	## What's left to do for the first press can be skipped then.
-	is_pressed_twice! : {} => Bool
-	is_pressed_twice! = |{}| Host.is_pressed_twice!({})
+	is_pressed_twice! : () => Bool
+	is_pressed_twice! = || Host.is_pressed_twice!()
 
 	## Waits until a key is down, or until it's up. It only looks at the key, so it doesn't matter which
 	## program uses it.
@@ -137,7 +137,7 @@ Overlay :: [].{
 	show_alone! = |card| {
 		_ = Host.open!("")
 		Host.show_card!(card)
-		Host.wait_until_hidden!({})
+		Host.wait_until_hidden!()
 	}
 
 	## Closes the overlay with this title that another program is running, and waits until it has.
@@ -195,8 +195,8 @@ Overlay :: [].{
 	program_folder! = |window_title| Host.program_folder!(window_title)
 
 	## Where Windows keeps this person's documents.
-	documents_folder! : {} => Str
-	documents_folder! = |{}| Host.documents_folder!({})
+	documents_folder! : () => Str
+	documents_folder! = || Host.documents_folder!()
 
 	read_file! : Str => Try(Str, [NotFound])
 	read_file! = |path| Host.read_file!(path)
@@ -223,7 +223,7 @@ Overlay :: [].{
 
 	## Where `save!` and `read_settings!` have their files, and anything else the app keeps can go.
 	app_folder! : { app_name : Str } => Str
-	app_folder! = |{ app_name }| "${Host.app_data_folder!({})}/${app_name}"
+	app_folder! = |{ app_name }| "${Host.app_data_folder!()}/${app_name}"
 
 	## Reads the text last given to `save!`, even by an earlier run. There's none at first.
 	load! : { app_name : Str } => Try(Str, [NothingSaved, Unreadable])
@@ -265,16 +265,16 @@ Overlay :: [].{
 	}
 
 	## The date and time where this computer is, such as "2026-12-15 21:06:10.042".
-	local_time! : {} => Str
-	local_time! = |{}| Host.local_time!({})
+	local_time! : () => Str
+	local_time! = || Host.local_time!()
 
 	## Counts up steadily, to measure how long something takes.
-	milliseconds! : {} => U64
-	milliseconds! = |{}| Host.milliseconds!({})
+	milliseconds! : () => U64
+	milliseconds! = || Host.milliseconds!()
 
 	## Makes `run!` return once the current message is handled.
-	close! : {} => {}
-	close! = |{}| Host.close!({})
+	close! : () => {}
+	close! = || Host.close!()
 
 	log! : Str => {}
 	log! = |message| Host.log!(message)

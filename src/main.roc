@@ -89,7 +89,7 @@ wait_for_shortcuts! = ||
 	match read_settings!() {
 		Err(problem) => fail_to_start!(Cards.settings_failure(problem, "open Nevermore again"))
 		Ok(settings) =>
-			match Overlay.run!({ title: app_name, menu, watched: { path: Overlay.settings_file!({ app_name: app_name }), message: UseSettings }, shortcuts: |running| what_shortcuts_do(running.settings.shortcuts), init!: |{}| start!(settings), update!: act! }) {
+			match Overlay.run!({ title: app_name, menu, watched: { path: Overlay.settings_file!({ app_name: app_name }), message: UseSettings }, shortcuts: |running| what_shortcuts_do(running.settings.shortcuts), init!: || start!(settings), update!: act! }) {
 				Err(AlreadyRunning) => fail_to_start!(Cards.already_running)
 				Err(ShortcutUnavailable(keys)) => fail_to_start!(Cards.shortcut_taken(keys, "open Nevermore again"))
 				Ok({}) => Ok({})
@@ -226,7 +226,7 @@ print_presses! = |name|
 			var $is_down = True
 			var $changed_at = Err(NotPressedYet)
 			while Overlay.wait_for_key!(keys, { is_down: $is_down }).is_ok() {
-				now = Overlay.milliseconds!({})
+				now = Overlay.milliseconds!()
 				after = match $changed_at {
 					Ok(before) => " after ${(now - before).to_str()} ms"
 					Err(NotPressedYet) => ""
@@ -406,9 +406,9 @@ expect [after_unreadable(Ok("state.unreadable.json")).is_saving, after_unreadabl
 ## in its name.
 set_aside_state! : () => Try(Str, [NotKept])
 set_aside_state! = || {
-	set_aside_as! = |name| Overlay.set_aside!({ app_name: app_name, name }).map_ok(|{}| name)
+	set_aside_as! = |name| Overlay.set_aside!({ app_name: app_name, name }).map_ok(|_| name)
 	match set_aside_as!("state.unreadable.json") {
-		Err(Taken) => set_aside_as!("state.unreadable.${Recording.name_at(Overlay.local_time!({}))}.json").map_err(|_| NotKept)
+		Err(Taken) => set_aside_as!("state.unreadable.${Recording.name_at(Overlay.local_time!())}.json").map_err(|_| NotKept)
 		kept => kept.map_err(|_| NotKept)
 	}
 }
@@ -419,7 +419,7 @@ update! = |running, shortcut|
 		LookAtScreen => use_screen!(running, InFocus)
 		ShowStatus => use_screen!(running, Status)
 		Hide => {
-			Overlay.hide!({})
+			Overlay.hide!()
 			{ model: running, card: Err(NoCard) }
 		}
 		JudgeCopy => use_copy!(running, { puts_on: False })
@@ -431,7 +431,7 @@ update! = |running, shortcut|
 				Ok(card) | Err(card) => { model: running, card: Ok(card) }
 			}
 		Quit => {
-			Overlay.close!({})
+			Overlay.close!()
 			{ model: running, card: Err(NoCard) }
 		}
 	}
@@ -450,7 +450,7 @@ use_screen! = |running, subject| {
 			with_reading = { ..running, first_reading: Ok(seen) }
 			if options.is_hdr_on() {
 				{ model: { ..running, last_recording: Err(NoCardYet) }, card: Ok(Cards.hdr_is_on) }
-			} else if Overlay.is_pressed_twice!({}) {
+			} else if Overlay.is_pressed_twice!() {
 				{ model: with_reading, card: Err(NoCard) }
 			} else {
 				judge_press!(with_reading, Showed(seen.screen), { subject, started: seen.started, read_at: seen.read_at, options })
@@ -461,7 +461,7 @@ use_screen! = |running, subject| {
 
 read_game! : Memory, Options => Try(Seen, [NotInFront])
 read_game! = |memory, options| {
-	started = Overlay.milliseconds!({})
+	started = Overlay.milliseconds!()
 	screen = match Overlay.read_screen!(game_title) {
 		Err(NotInFront) => {
 			return Err(NotInFront)
@@ -469,14 +469,14 @@ read_game! = |memory, options| {
 		Err(Unreadable) => Sight.unreadable
 		Ok(read) => look_closer!({ ..read, width: if (options.can_use_controller()) read.width else Panel.unknown_width }, memory)
 	}
-	Ok({ screen, started, read_at: Overlay.milliseconds!({}) })
+	Ok({ screen, started, read_at: Overlay.milliseconds!() })
 }
 
 ## Judges what a press read with the build picked in the game, read afresh because it can change, and
 ## saves what it changed.
 judge_press! : Running, Judge.Reading, { subject : Judge.Subject, started : U64, read_at : U64, options : Options } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 judge_press! = |running, reading, { subject, started, read_at, options }| {
-	judged_from = Overlay.milliseconds!({})
+	judged_from = Overlay.milliseconds!()
 	{ memory, is_saving, settings, .. } = running
 	builds = read_builds!()
 	build = Build.profile_of(builds)
@@ -499,7 +499,7 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 		}
 	}
 	if settings.record_presses {
-		judged_at = Overlay.milliseconds!({})
+		judged_at = Overlay.milliseconds!()
 
 		# The card is up before any of the work of recording starts.
 		Overlay.show!(judged.card)
@@ -530,7 +530,7 @@ record! = |recording, { limit }| {
 	for old in Recording.to_delete(Overlay.files_in!(folder), { limit: limit }) {
 		Overlay.delete_file!("${folder}/${old}")
 	}
-	name = Recording.name_at(Overlay.local_time!({}))
+	name = Recording.name_at(Overlay.local_time!())
 	match Overlay.write_file!({ path: "${folder}/${name}.json", text: Recording.to_text(recording) }) {
 		Ok({}) => {
 			match recording.reading {
@@ -603,7 +603,7 @@ read_builds! = || {
 }
 
 game_files! : () => Str
-game_files! = || "${Overlay.documents_folder!({})}/My Games/Path of Exile 2"
+game_files! = || "${Overlay.documents_folder!()}/My Games/Path of Exile 2"
 
 ## The game's settings have lines such as "item_filter=My filter.filter".
 read_setting! : Str => Try(Str, [NotFound])
@@ -650,9 +650,9 @@ update_filter_for! = |{ look }| {
 
 use_copy! : Running, { puts_on : Bool } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 use_copy! = |running, { puts_on }| {
-	started = Overlay.milliseconds!({})
+	started = Overlay.milliseconds!()
 	copied = Overlay.copy_from!(game_title)
-	times = { subject: InFocus, started, read_at: Overlay.milliseconds!({}), options: read_options!() }
+	times = { subject: InFocus, started, read_at: Overlay.milliseconds!(), options: read_options!() }
 	match copied {
 		Err(NotInFront) => { model: running, card: Err(NoCard) }
 		Err(NothingCopied) => judge_press!(running, Copied({ text: "", puts_on }), times)

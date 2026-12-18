@@ -1,21 +1,21 @@
 ## The calls the Zig host provides. Apps use `Overlay` instead.
 Host := [].{
-	app_data_folder! : {} => Str
-	close! : {} => {}
+	app_data_folder! : () => Str
+	close! : () => {}
 	close_other! : Str => Try({}, [NotRunning, StillRunning])
 	colors_in! : { left : U32, top : U32, right : U32, bottom : U32, columns : U32, rows : U32 } => List(U32)
 	copy_from! : Str => Try(Str, [NotInFront, NothingCopied])
 	create_file! : { path : Str, text : Str } => Bool
 	delete_file! : Str => {}
-	documents_folder! : {} => Str
+	documents_folder! : () => Str
 	files_in! : Str => List({ name : Str, bytes : U64 })
-	hide_card! : {} => {}
+	hide_card! : () => {}
 	hide_other! : Str => Try({}, [NotRunning])
 	lines_with! : { path : Str, texts : List(Str) } => List(Str)
-	local_time! : {} => Str
+	local_time! : () => Str
 	log! : Str => {}
-	milliseconds! : {} => U64
-	is_pressed_twice! : {} => Bool
+	milliseconds! : () => U64
+	is_pressed_twice! : () => Bool
 	next_choice! : { can_double : List({ modifiers : U32, key : U32 }) } => Try([Shortcut({ modifiers : U32, key : U32, is_double : Bool }), MenuEntry(U32), FileSaved], [Closed])
 	open! : Str => Bool
 	open_file! : Str => Bool
@@ -34,7 +34,7 @@ Host := [].{
 	show_icon! : { tooltip : Str, menu : List(Str) } => {}
 	unregister_shortcut! : { modifiers : U32, key : U32 } => {}
 	wait_for_key! : { key : U32, is_down : Bool } => Bool
-	wait_until_hidden! : {} => {}
+	wait_until_hidden! : () => {}
 	watch_file! : Str => {}
 	write_file! : { path : Str, text : Str } => Bool
 }

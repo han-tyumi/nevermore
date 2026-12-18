@@ -292,6 +292,7 @@ new = |{}| { value: 0 }
 ```
 
 Source: langref `static-dispatch.md` › Methods.
+**Checked**.
 
 ### `!` without parentheses
 
