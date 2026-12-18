@@ -85,7 +85,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 	to_saved = |{ level, orbs, in_stash, worn, pictures, bag, likenesses, can_salvage, suggested, resistances, skill_levels, .. }| {
 		{ runes, is_counted, has_seen_runes, .. } = in_stash
 		saved : Saved
-		saved = { level, orbs, in_stash: { orbs: in_stash.orbs, runes, is_counted, has_seen_runes }, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, likenesses, can_salvage, suggested, resistances, skill_levels }
+		saved = { version: saved_version, level, orbs, in_stash: { orbs: in_stash.orbs, runes, is_counted, has_seen_runes }, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, likenesses, can_salvage, suggested, resistances, skill_levels }
 		Json.to_str(saved)
 	}
 
@@ -94,12 +94,20 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 	from_saved = |text| {
 		parsed : Try(Saved, [InvalidJson(Str)])
 		parsed = Json.parse(text)
-		remembered(parsed.ok_or(Saved.{}))
+		match parsed {
+			Ok(saved) if saved.version <= saved_version => remembered(saved)
+			_ => remembered(Saved.{})
+		}
 	}
 }
 
-## What's saved. Older files lack what was added later.
+## A newer version can save things differently, so its files aren't read.
+saved_version : U64
+saved_version = 1
+
+## What's saved. Older files lack what was added later, and the first didn't say which version saved them.
 Saved := {
+	version : U64 ?? 1,
 	level : U64 ?? Verdict.unknown_level,
 	orbs : Verdict.Orbs ?? Verdict.no_orbs,
 	in_stash ?: { orbs : Verdict.Orbs, runes : List(Str), is_counted : Bool, has_seen_runes ?: Bool },
@@ -428,6 +436,15 @@ expect {
 	without_visit = text.replace_first(",\"trip\":\"\"", "")
 	without_trip = text.replace_first("\"trip\":\"\"", "\"town_visit\":\"2026/12/15 21:06:10 30892781 2caa05ff\"")
 	[without_bag, without_visit, without_trip].all(|older| older != text and Memory.from_saved(older) == { ..after_belt, bag: Bag.nothing })
+}
+
+# A file says which version saved it, and one from a newer version isn't read. Files from before
+# they did are from the first.
+expect {
+	text = Memory.to_saved(after_belt)
+	newer = text.replace_first("\"version\":1", "\"version\":2")
+	older = text.replace_first(",\"version\":1", "")
+	newer != text and older != text and [text, older, newer].map(Memory.from_saved) == [after_belt, after_belt, new_memory]
 }
 
 # A file from before salvaging was remembered.
