@@ -134,8 +134,14 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
     class.hInstance = instance;
     class.lpszClassName = class_name;
     if (win32.RegisterClassExW(&class) == 0) return error.ClassNotRegistered;
+    errdefer _ = win32.UnregisterClassW(class_name, instance);
 
-    for ([_]*?win32.HWND{ &handle, &outline_handle }) |created| {
+    const windows = [_]*?win32.HWND{ &handle, &outline_handle };
+    errdefer for (windows) |created| {
+        if (created.*) |window| _ = win32.DestroyWindow(window);
+        created.* = null;
+    };
+    for (windows) |created| {
         const see_through_to_clicks: win32.WINDOW_EX_STYLE = .{
             .LAYERED = 1,
             .TRANSPARENT = 1,
@@ -1020,6 +1026,23 @@ fn drawingObjects() u32 {
     return win32.GetGuiResources(win32.GetCurrentProcess(), win32.GR_GDIOBJECTS);
 }
 
+/// How many more windows `refuseWindowsPastLimit` lets this thread make.
+var windows_left: u32 = 0;
+
+/// Windows asks this before it makes a window, once a test hooks it in.
+fn refuseWindowsPastLimit(
+    code: i32,
+    wparam: win32.WPARAM,
+    lparam: win32.LPARAM,
+) callconv(.winapi) win32.LRESULT {
+    const refused = 1;
+    if (code == win32.HCBT_CREATEWND) {
+        if (windows_left == 0) return refused;
+        windows_left -= 1;
+    }
+    return win32.CallNextHookEx(null, code, wparam, lparam);
+}
+
 test "the game shows through the background, but not through the text or the border" {
     const colors = testCard(128);
     try std.testing.expectEqual([4]u8{ 5, 3, 12, 128 }, colors[15 * test_width + 21]);
@@ -1184,6 +1207,26 @@ test "the card is as tall when it's drawn as when it was measured" {
     };
     for (row) |text| try addLine(text, test_row_line);
     try std.testing.expectEqual(testLayOut(.measure), testLayOut(.draw));
+}
+
+test "opening leaves nothing behind when the outlines' window can't be made" {
+    windows_left = 1;
+    const hook = win32.SetWindowsHookExW(
+        win32.WH_CBT,
+        &refuseWindowsPastLimit,
+        null,
+        win32.GetCurrentThreadId(),
+    ) orelse return error.HookNotSet;
+    const opened = open(std.testing.allocator, "");
+    _ = win32.UnhookWindowsHookEx(hook);
+    defer closeAfterTest();
+
+    try std.testing.expectError(error.WindowNotCreated, opened);
+    try std.testing.expectEqual(null, handle);
+    var class = std.mem.zeroes(win32.WNDCLASSEXW);
+    class.cbSize = @sizeOf(win32.WNDCLASSEXW);
+    const instance = win32.GetModuleHandleW(null);
+    try std.testing.expectEqual(0, win32.GetClassInfoExW(instance, class_name, &class));
 }
 
 test "closing forgets the card's window and the outlines' window" {
