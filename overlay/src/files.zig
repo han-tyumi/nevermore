@@ -43,7 +43,7 @@ pub const Listed = struct { name: []u8, bytes: u64 };
 
 /// The files in a folder. Windows lists their sizes along with them, so none have to be opened.
 pub fn list(allocator: Allocator, folder: []const u8) ![]Listed {
-    const pattern = try std.fmt.allocPrint(allocator, "{s}/*", .{folder});
+    const pattern = try allocator.print("{s}/*", .{folder});
     defer allocator.free(pattern);
     const wide_pattern = try std.unicode.utf8ToUtf16LeAllocZ(allocator, pattern);
     defer allocator.free(wide_pattern);
@@ -81,7 +81,7 @@ pub fn linesWith(allocator: Allocator, io: std.Io, path: []const u8, texts: []co
     const buffer = try allocator.alloc(u8, @intCast(length - start));
     defer allocator.free(buffer);
     var searched = buffer[0..try file.readPositionalAll(io, buffer, start)];
-    if (is_cut) searched = searched[if (std.mem.indexOfScalar(u8, searched, '\n')) |end| end + 1 else searched.len..];
+    if (is_cut) searched = searched[if (std.mem.findScalar(u8, searched, '\n')) |end| end + 1 else searched.len..];
 
     var found: std.ArrayList([]u8) = .empty;
     errdefer {
@@ -91,7 +91,7 @@ pub fn linesWith(allocator: Allocator, io: std.Io, path: []const u8, texts: []co
     var lines = std.mem.splitScalar(u8, searched, '\n');
     while (lines.next()) |line| {
         for (texts) |text| {
-            if (std.mem.indexOf(u8, line, text) == null) continue;
+            if (std.mem.find(u8, line, text) == null) continue;
             try found.append(allocator, try allocator.dupe(u8, std.mem.trimEnd(u8, line, "\r")));
             break;
         }
@@ -105,7 +105,7 @@ test "a file that exists is never replaced by a new one" {
     defer folder.cleanup();
     const path = try folder.dir.realPathFileAlloc(io, ".", std.testing.allocator);
     defer std.testing.allocator.free(path);
-    const settings = try std.fs.path.join(std.testing.allocator, &.{ path, "missing folder", "settings.json" });
+    const settings = try Dir.path.join(std.testing.allocator, &.{ path, "missing folder", "settings.json" });
     defer std.testing.allocator.free(settings);
 
     try create(io, settings, "first");
@@ -122,7 +122,7 @@ test "reads a file of a few megabytes, such as a large item filter" {
     defer folder.cleanup();
     const path = try folder.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(path);
-    const filter = try std.fs.path.join(allocator, &.{ path, "large.filter" });
+    const filter = try Dir.path.join(allocator, &.{ path, "large.filter" });
     defer allocator.free(filter);
 
     const written = try allocator.alloc(u8, 3 * 1024 * 1024);
@@ -141,7 +141,7 @@ test "a line that starts before the part of a log that's searched isn't found" {
     defer folder.cleanup();
     const path = try folder.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(path);
-    const log = try std.fs.path.join(allocator, &.{ path, "Client.txt" });
+    const log = try Dir.path.join(allocator, &.{ path, "Client.txt" });
     defer allocator.free(log);
 
     const searched = try allocator.alloc(u8, largest_search);
@@ -173,7 +173,7 @@ test "lists a folder's files with their sizes, and not what's deleted or the fol
     defer allocator.free(path);
     var names: [4][]u8 = undefined;
     for (&names, [_][]const u8{ "old", "new", "gone", "folder/inside" }) |*name, file| {
-        name.* = try std.fs.path.join(allocator, &.{ path, file });
+        name.* = try Dir.path.join(allocator, &.{ path, file });
         try save(io, name.*, "12345");
     }
     defer for (names) |name| allocator.free(name);

@@ -57,7 +57,7 @@ pub const Watch = struct {
     pub fn start(allocator: std.mem.Allocator, path: []const u8) !Watch {
         const owned_path = try allocator.dupe(u8, path);
         errdefer allocator.free(owned_path);
-        const folder = std.fs.path.dirname(path) orelse return error.NoFolder;
+        const folder = std.Io.Dir.path.dirname(path) orelse return error.NoFolder;
         try std.Io.Dir.cwd().createDirPath(currentIo(), folder);
         const wide_folder = try std.unicode.utf8ToUtf16LeAllocZ(allocator, folder);
         defer allocator.free(wide_folder);
@@ -152,7 +152,7 @@ test "a file written in several steps is reported once, even in a folder that wa
     defer folder.cleanup();
     const path = try folder.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(path);
-    const settings = try std.fs.path.join(allocator, &.{ path, "missing folder", "settings.json" });
+    const settings = try std.Io.Dir.path.join(allocator, &.{ path, "missing folder", "settings.json" });
     defer allocator.free(settings);
 
     var watch: Watch = try .start(allocator, settings);

@@ -499,7 +499,7 @@ test "a picture reads back the same after it's saved" {
     defer folder.cleanup();
     const folder_path = try folder.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(folder_path);
-    const path = try std.fs.path.join(allocator, &.{ folder_path, "missing folder", "saved.png" });
+    const path = try std.Io.Dir.path.join(allocator, &.{ folder_path, "missing folder", "saved.png" });
     defer allocator.free(path);
 
     const picture: Picture = try .blank(null, 33, 20);

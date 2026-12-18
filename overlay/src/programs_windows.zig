@@ -76,7 +76,7 @@ pub fn programFolder(allocator: Allocator, title: []const u8) ![]u8 {
     if (win32.QueryFullProcessImageNameW(process, win32.PROCESS_NAME_WIN32, &buffer, &length) == 0) return error.NotRunning;
     const program = try std.unicode.utf16LeToUtf8Alloc(allocator, buffer[0..length]);
     defer allocator.free(program);
-    return allocator.dupe(u8, std.fs.path.dirname(program) orelse return error.NotRunning);
+    return allocator.dupe(u8, std.Io.Dir.path.dirname(program) orelse return error.NotRunning);
 }
 
 /// Opens a file in the program this person uses for it, or in Notepad if there's none.
@@ -120,7 +120,7 @@ pub fn yieldToOthers() void {
 pub fn localTime(buffer: *[32]u8) []const u8 {
     var time: win32.SYSTEMTIME = undefined;
     win32.GetLocalTime(&time);
-    return std.fmt.bufPrint(buffer, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}", .{ time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, time.wMilliseconds }) catch unreachable;
+    return std.mem.print(buffer, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}", .{ time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, time.wMilliseconds }) catch unreachable;
 }
 
 fn findWindow(allocator: Allocator, title: []const u8) !?win32.HWND {
