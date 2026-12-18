@@ -70,11 +70,11 @@ Gear :: [].{
 
 	## Brings the remembered gear up to date with the worn item that was just read, if any, and
 	## the slots that can be seen. Returns the slots that need to be pointed at.
-	sync : Remembered, { read : Try(Item, [NothingRead]), seen : List(SlotPicture) }, Verdict.Profile -> { remembered : Remembered, unsure_of : List(Kind.Slot) }
-	sync = |before, { read, seen }, profile| {
+	sync : Remembered, { read : Try(Item, [NothingRead]), seen : List(SlotPicture), profile : Verdict.Profile } -> { remembered : Remembered, unsure_of : List(Kind.Slot) }
+	sync = |before, { read, seen, profile }| {
 		after_reading = match read {
 			Err(NothingRead) => before
-			Ok(item) => remember(before, item, seen, profile)
+			Ok(item) => remember(before, { item, seen, profile })
 		}
 		filled = Gear.without_empty(seen)
 		empty = seen.keep_if(|entry| is_empty(entry.picture))
@@ -93,7 +93,7 @@ Gear :: [].{
 		# A slot seen for the first time is taken to hold the item remembered for it.
 		pictures = filled.fold(
 			kept,
-			|known, entry| if (!known.any(|other| other.slot == entry.slot) and has_spare_item(entry.slot, worn, known)) known.append(entry) else known,
+			|known, entry| if (!known.any(|other| other.slot == entry.slot) and has_spare_item(entry.slot, { worn, pictures: known })) known.append(entry) else known,
 		)
 		is_settled = |entry| pictures.any(|known| known.slot == entry.slot and looks_same(known.picture, entry.picture))
 		{
@@ -143,8 +143,8 @@ overlaps : Overlay.ScreenArea, Overlay.ScreenArea -> Bool
 overlaps = |one, other| one.left < other.right and other.left < one.right and one.top < other.bottom and other.top < one.bottom
 
 ## Puts on the item that was read, and works out which slot it's in.
-remember : Gear.Remembered, Item, List(Gear.SlotPicture), Verdict.Profile -> Gear.Remembered
-remember = |before, item, seen, profile| {
+remember : Gear.Remembered, { item : Item, seen : List(Gear.SlotPicture), profile : Verdict.Profile } -> Gear.Remembered
+remember = |before, { item, seen, profile }| {
 	worn = if (Worn.holds(before.worn, { item, profile })) Worn.read_again(before.worn, { item, profile }) else Worn.wear(before.worn, { item, profile })
 	possible = Kind.slots_for(item.class)
 	is_settled = |entry| before.pictures.any(|known| known.slot == entry.slot and looks_same(known.picture, entry.picture))
@@ -158,8 +158,8 @@ remember = |before, item, seen, profile| {
 	{ worn, pictures }
 }
 
-has_spare_item : Kind.Slot, List(Item), List(Gear.SlotPicture) -> Bool
-has_spare_item = |name, worn, pictures| {
+has_spare_item : Kind.Slot, { worn : List(Item), pictures : List(Gear.SlotPicture) } -> Bool
+has_spare_item = |name, { worn, pictures }| {
 	fitting = worn.map(|item| Kind.slots_for(item.class)).keep_if(|possible| possible.contains(name))
 	fitting.len() > pictures.count_if(|known| fitting.any(|possible| possible.contains(known.slot)))
 }
@@ -207,7 +207,7 @@ in_boots : Gear.Remembered
 in_boots = { worn: [boots], pictures: [shown(Boots, 90)] }
 
 look : Gear.Remembered, List(Gear.SlotPicture) -> { remembered : Gear.Remembered, unsure_of : List(Kind.Slot) }
-look = |before, seen| Gear.sync(before, { read: Err(NothingRead), seen }, test_profile)
+look = |before, seen| Gear.sync(before, { read: Err(NothingRead), seen, profile: test_profile })
 
 expect look(in_boots, [shown(Boots, 90)]) == { remembered: in_boots, unsure_of: [] }
 expect look(in_boots, [shown(Boots, 120)]) == { remembered: in_boots, unsure_of: [Boots] }
@@ -216,7 +216,7 @@ expect look(in_boots, [shown(Boots, 120)]) == { remembered: in_boots, unsure_of:
 expect {
 	glowing = |{ slot, picture }| { slot, picture: picture.map_with_index(|color, index| if (index % 6 == 0 or index % 6 == 5 or index >= 30) color + 0x303030 else color) }
 	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [] }
-	pointed_at = Gear.sync(one_amulet, { read: Ok(test_item("Amulets", "5")), seen: [glowing(shown(Amulet, 90))] }, test_profile)
+	pointed_at = Gear.sync(one_amulet, { read: Ok(test_item("Amulets", "5")), seen: [glowing(shown(Amulet, 90))], profile: test_profile })
 	look(pointed_at.remembered, [shown(Amulet, 90)]).unsure_of == []
 }
 expect {
@@ -228,8 +228,8 @@ expect look(in_boots, [shown(Boots, 20)]) == { remembered: { worn: [], pictures:
 expect look(in_boots, []) == { remembered: in_boots, unsure_of: [] }
 expect look({ worn: [boots], pictures: [] }, [shown(Boots, 90)]) == { remembered: in_boots, unsure_of: [] }
 expect look({ worn: [], pictures: [] }, [shown(Boots, 90)]).unsure_of == [Boots]
-expect Gear.sync(in_boots, { read: Ok(new_boots), seen: [shown(Boots, 120)] }, test_profile) == { remembered: { worn: [new_boots], pictures: [shown(Boots, 120)] }, unsure_of: [] }
-expect Gear.sync(in_boots, { read: Ok(new_boots), seen: [] }, test_profile).remembered == { worn: [new_boots], pictures: [] }
+expect Gear.sync(in_boots, { read: Ok(new_boots), seen: [shown(Boots, 120)], profile: test_profile }) == { remembered: { worn: [new_boots], pictures: [shown(Boots, 120)] }, unsure_of: [] }
+expect Gear.sync(in_boots, { read: Ok(new_boots), seen: [], profile: test_profile }).remembered == { worn: [new_boots], pictures: [] }
 
 one_ring : Gear.Remembered
 one_ring = { worn: [test_item("Rings", "5")], pictures: [] }

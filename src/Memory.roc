@@ -167,9 +167,9 @@ numbers_on_stacks = |before, stash|
 ## The gear, with a checked item that was put on since the last look.
 gear_after : Memory, Sight.Seen, { gone : List(Bag.Checked), profile : Verdict.Profile } -> { remembered : Gear.Remembered, unsure_of : List(Kind.Slot) }
 gear_after = |{ worn, pictures, .. }, seen, { gone, profile }| {
-	looked = Gear.sync({ worn, pictures }, { read: seen.worn.map_err(|_| NothingRead), seen: seen.gear }, profile)
+	looked = Gear.sync({ worn, pictures }, { read: seen.worn.map_err(|_| NothingRead), seen: seen.gear, profile })
 	match swapped_in(worn, { gone, pointed_at: seen.owned, place: seen.place_in_bag, unsure_of: looked.unsure_of }, profile) {
-		Ok({ item, worn: others }) if seen.worn.is_err() => Gear.sync({ worn: others, pictures }, { read: Ok(item), seen: seen.gear }, profile)
+		Ok({ item, worn: others }) if seen.worn.is_err() => Gear.sync({ worn: others, pictures }, { read: Ok(item), seen: seen.gear, profile })
 		_ => looked
 	}
 }

@@ -491,7 +491,7 @@ picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { 
 	match picked_on {
 		Err(_) => Cards.unreadable_to_pick
 		Ok(item) => {
-			unsure_of = Gear.sync({ worn, pictures }, { read: Err(NothingRead), seen: Gear.without_empty(slots) }, profile).unsure_of
+			unsure_of = Gear.sync({ worn, pictures }, { read: Err(NothingRead), seen: Gear.without_empty(slots), profile }).unsure_of
 			frames = gear_frames
 				.keep_if(|{ slot, .. }| unsure_of.contains(slot) and Kind.slots_for(item.class).contains(slot))
 				.map(|{ frame, .. }| frame)
