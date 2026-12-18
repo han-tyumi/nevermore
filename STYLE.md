@@ -7,8 +7,12 @@ review. Code that doesn't meet a rule yet is no reason to copy it.
 
 ## Sources
 
-The rules come from, in this order: the language's own documents for the versions `mise.toml`
-pins, code its authors wrote, and the owner's choices, marked **Ours**.
+A rule follows what the language's own documents recommend, for the versions `mise.toml` pins.
+Where they don't, it follows what most of the language's authors' code does. Only where both are
+silent or split is a rule the owner's choice, marked **Ours** with the reason. A document that only
+allows something, such as one-letter names, is no reason to drop a rule that makes code easier to
+read. Counts of the authors' code are over `Builtin` and the compiler's other Roc programs, and over
+`std`.
 
 - **Roc 0.1.0.** Paths are in the compiler's source, `mise where roc-source`, which is
   [roc-lang/roc at 0.1.0](https://github.com/roc-lang/roc/tree/0.1.0). `langref` is `docs/langref/`,
@@ -24,14 +28,19 @@ pins, code its authors wrote, and the owner's choices, marked **Ours**.
 ### Names explain the code
 
 Name a value for what it is, so it needs no comment. No one-letter names, not even for an index or
-a lambda's argument.
+a lambda's argument. Zig's `b: *std.Build` and `comptime T: type` are the exceptions, because
+that's how `std` writes them.
 
 ```roc
 total_gold = stashes.map(|stash| stash.gold).sum()   # This
 total = stashes.map(|s| s.gold).sum()   # Not this
 ```
 
-Source: **Ours**.
+Source: Roc's langref `naming.md` › Type Variables: descriptive names "often make annotations
+easier to read than single letters do". Most names in the authors' code are words: 85% of lambda
+arguments in `Builtin` and 80% of parameters in `std`. Both languages allow one letter, so never
+using one is **Ours**. `std` names 83 of 102 `*std.Build` parameters `b`, and 456 of 758 comptime
+types `T`.
 
 ### Two arguments, then an options record
 
@@ -43,13 +52,17 @@ decide = |item, { profile, worn, level }|   # This
 decide = |item, profile, worn, level|   # Not this
 ```
 
-Source: **Ours**.
+Source: options last is how both standard libraries take them: `List.sublist(list, { start,
+len })` and `Dec.round_to` in `Builtin`, and 200 of the 212 public functions in `std` that take
+`options`. Neither language limits the count: 10% of `Builtin`'s functions and 23% of `std`'s
+public ones take more than two. The limit is **Ours**, because a record names each value where the
+function is called.
 
 ### Comments say what the code can't
 
 A comment explains why, or what the names can't say, about the code as it is now. It never tells
-the history of the code or names a process. It starts with a capital, ends with a full stop, and has
-a blank line above it.
+the history of the code or names a process. It starts with a capital and ends with a full stop. A
+blank line goes above it, unless it's the first line of a block.
 
 ```roc
 # Chat lines have the same words after a player's name, so the header has to be the log's own.
@@ -57,7 +70,13 @@ a blank line above it.
 
 Not `# Was 0.17 apart before, which was too close.`
 
-Source: **Ours**.
+Source: Zig's langref › Style Guide › Doc Comment Guidance: "Omit any information that is redundant
+based on the name". Roc's guide to its own reference, `docs/langref-style-guide.md`: "Describe the
+language as it is. Don't describe how it used to work." Most comments in both standard libraries
+start with a capital (69% to 87%), and most line comments have a blank line or the start of a block
+above them (about 72%). `roc fmt` takes out a blank line at the start of a block. A full stop on
+each is **Ours**: `Builtin`'s comments and `std`'s doc comments mostly end with one (71% and 72%),
+but `std`'s `//` comments mostly don't (38%).
 
 ### Lines of at most 100 characters
 
@@ -72,7 +91,9 @@ const font = win32.CreateFontW(
 );
 ```
 
-Source: **Ours**, and Zig's langref, Style Guide › Whitespace: "aim for 100".
+Source: Zig's langref › Style Guide › Whitespace: "aim for 100", with four spaces to an indent.
+Roc sets no limit, but 96% of `Builtin`'s lines of code fit in 100 with a tab as four, and the Roc
+langref's examples indent by four spaces.
 
 ## Roc
 
@@ -112,7 +133,22 @@ Verdict.decide(item, profile)   # This: `decide` belongs to Verdict, and `item` 
 ```
 
 Source: langref `static-dispatch.md` › Calling Methods, which allows both forms and says "the
-builtin types work the same way". Using the method form for both is **Ours**.
+builtin types work the same way". The authors' code is split: `Builtin` mostly calls by the module's
+name, and the langref's examples mostly on the value. Using the method form for both is **Ours**:
+the langref treats them alike, and one form reads more easily than a mix.
+
+### A module of functions is `Name :: [].{`
+
+A module that only holds functions is a void module: opaque, with `[]` behind it, so it has no
+values. A platform's hosted module keeps `:=`, as the langref writes it.
+
+```roc
+Gear :: [].{   # This
+Gear := [].{   # Not this
+```
+
+Source: langref `modules.md` › "Void" modules and Hosted type modules, and `records.md` › The Empty
+Record: for "just a namespace", use `[]` and not `{}`. `Builtin` is `Builtin :: [].{`.
 
 ### Pass an error on with `?`
 
@@ -211,6 +247,31 @@ new = |{}| { value: 0 }
 
 Source: langref `static-dispatch.md` › Methods, and `expressions.md` › Types of Expressions.
 
+### `!` without parentheses
+
+`!` applies to the whole call or method chain after it. Parentheses are only for an expression with
+an operator in it.
+
+```roc
+!items.is_empty()   # This
+!(items.is_empty())   # Not this
+!(level > 0 and is_known)   # These are needed
+```
+
+Source: langref `operators.md` › Precedence. `Builtin` writes `!` without parentheses 253 times and
+with them 3 times, each around an `and`. The compiler's tests write 142 without and 23 with.
+
+### A short `if` on one line, a longer one in blocks
+
+`if (…) … else …` is for an `if` that fits in its line. Otherwise give each branch a block.
+
+```roc
+noun = if (count == 1) "item" else "items"
+```
+
+Source: langref `if-else.md` › Branches Without Curly Braces, which allows both. `Builtin` writes 88
+on one line and 98 as blocks that would fit on one, so the choice is **Ours**, to keep lines short.
+
 ### Annotate what a module exposes, and document it
 
 Every top-level definition has a type annotation. One the module exposes also has a `##` doc
@@ -226,7 +287,8 @@ level_up_in : Str -> Try({ name : Str, level : U64 }, [NotLevelUp])
 show it.
 
 Source: langref `comments-and-docs.md` › Doc Comments, Autolinks; `types.md` › Type Annotations,
-Type Aliases. That every top-level definition has an annotation is **Ours**.
+Type Aliases. `types.md` says "it's common to write them on top-level functions, as
+documentation", and `Builtin` annotates 99% of its top-level and associated definitions.
 
 ### `crash` only for the impossible
 
@@ -237,9 +299,9 @@ Source: langref `errors.md` › When to Crash.
 
 ### Tests sit beside the code and fail loudly
 
-A module's tests are top-level `expect`s at its end. Use `?` inside an `expect`, which fails it on
-an `Err`. One check per `expect`, because a failure shows only the whole expression. Put what
-several modules' tests share in `Fixture`.
+A module's tests are top-level `expect`s at its end, after its type's block, with what only they
+use. Use `?` inside an `expect`, which fails it on an `Err`. One check per `expect`, because a
+failure shows only the whole expression. Put what several modules' tests share in `Fixture`.
 
 ```roc
 expect {
@@ -251,7 +313,10 @@ expect {
 Not `[copied].keep_oks(Item.parse).all(|item| item.level == 8)`, which passes when the parse fails,
 and not `a == 1 and b == 2` in one `expect`.
 
-Source: langref `statements.md` › Top-level `expect`. `Fixture` is **Ours**.
+Source: langref `statements.md` › Top-level `expect`. Where tests go is **Ours**: the langref puts
+its one example under the function, and the compiler's larger test programs are split, 64 with
+their `expect`s at the end and 42 between definitions. At the end, the code reads without them, and
+tests share their setup. `Fixture` is **Ours** too, as Roc has no modules only for tests.
 
 ## Zig
 
