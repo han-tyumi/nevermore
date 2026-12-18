@@ -174,13 +174,12 @@ Memory := {
 	to_saved = |memory| {
 		{ level, orbs, in_stash, worn, pictures, bag, likenesses, .. } = memory
 		{ can_salvage, suggested, resistances, skill_levels, seller_seen_at, .. } = memory
-		{ runes, is_counted, has_seen_runes, .. } = in_stash
 		saved : Saved
 		saved = {
 			version: saved_version,
 			level,
 			orbs,
-			in_stash: { orbs: in_stash.orbs, runes, is_counted, has_seen_runes },
+			in_stash,
 			worn: worn.map(|item| item.text),
 			pictures,
 			bag: {
@@ -207,46 +206,58 @@ Memory := {
 
 	## What a first start remembers: nothing.
 	fresh : Memory
-	fresh = remembered(Saved.{})
+	fresh = {
+		level: Err(UnknownLevel),
+		area: Err(Unsure),
+		orbs: Owned.nothing.orbs,
+		in_stash: Owned.nothing.in_stash,
+		worn: [],
+		pictures: [],
+		bag: Bag.nothing,
+		likenesses: [],
+		can_salvage: False,
+		options: Options.unknown,
+		suggested: [],
+		resistances: [],
+		skill_levels: [],
+		seller_seen_at: Err(NeverSeen),
+	}
 
 	## Reads what was saved, or starts afresh.
 	from_saved : Str -> Memory
 	from_saved = |text| Memory.read_saved(text) ?? Memory.fresh
 
 	## Reads what was saved, or says why it can't.
-	read_saved : Str -> Try(Memory, [NotUnderstood(Str), Newer(U64)])
+	read_saved : Str -> Try(Memory, [NotUnderstood(Str), OtherVersion(U64)])
 	read_saved = |text| {
+		versioned : Try({ version : U64 }, [InvalidJson(Str)])
+		versioned = Json.parse(text)
+		{ version } = versioned ? |InvalidJson(problem)| NotUnderstood(problem)
+		if version != saved_version {
+			return Err(OtherVersion(version))
+		}
 		parsed : Try(Saved, [InvalidJson(Str)])
 		parsed = Json.parse(text)
-		match parsed {
-			Ok(saved) if saved.version > saved_version => Err(Newer(saved.version))
-			Ok(saved) => Ok(remembered(saved))
-			Err(InvalidJson(problem)) => Err(NotUnderstood(problem))
-		}
+		parsed.map_ok(remembered).map_err(|InvalidJson(problem)| NotUnderstood(problem))
 	}
 }
 
-## A newer version can save things differently, so its files aren't read.
+## The shape of what's saved, in state.json and in recordings. It goes up with every change to that
+## shape, and a file of another version isn't read.
 saved_version : U64
-saved_version = 1
+saved_version = 2
 
-## What's saved. Older files lack what was added later, and the first didn't say which version saved
-## them.
-Saved := {
-	version : U64 ?? 1,
-	level : Level.Known ?? Err(UnknownLevel),
-	orbs : Verdict.Orbs ?? Verdict.no_orbs,
-	in_stash ?: {
-		orbs : Verdict.Orbs,
-		runes : List(Str),
-		is_counted : Bool,
-		has_seen_runes ?: Bool,
-	},
-	worn : List(Str) ?? [],
-	pictures : List(Gear.SlotPicture) ?? [],
-	bag ?: {
+## What is saved, as JSON. Items are the text they were read from.
+Saved : {
+	version : U64,
+	level : Level.Known,
+	orbs : Verdict.Orbs,
+	in_stash : Owned.InStash,
+	worn : List(Str),
+	pictures : List(Gear.SlotPicture),
+	bag : {
 		gold : Try(U64, [Unclear]),
-		trip ?: Trip.Known,
+		trip : Trip.Known,
 		checked :
 			List(
 				{
@@ -258,60 +269,18 @@ Saved := {
 			),
 
 	},
-	likenesses : List(Likeness.Known) ?? [],
-	can_salvage : Bool ?? False,
-	suggested : List(Str) ?? [],
-	resistances : Resistances.Known ?? [],
-	skill_levels : Gems.Known ?? [],
-	seller_seen_at : Try(U64, [NeverSeen]) ?? Err(NeverSeen),
-}.{
-	parser_for : _
-	encoder_for : _
+	likenesses : List(Likeness.Known),
+	can_salvage : Bool,
+	suggested : List(Str),
+	resistances : Resistances.Known,
+	skill_levels : Gems.Known,
+	seller_seen_at : Try(U64, [NeverSeen]),
 }
 
 remembered : Saved -> Memory
 remembered = |saved| {
-	{ level, orbs, worn, pictures, likenesses, can_salvage, .. } = saved
-	{ suggested, resistances, skill_levels, seller_seen_at, .. } = saved
-
-	# A bag from before the trip was remembered is forgotten.
-	bag = match saved.?bag {
-		Ok({ gold, checked, .. } as known) =>
-			match known.?trip {
-				Ok(trip) => {
-					gold,
-					trip,
-					checked: checked.keep_oks(
-						|entry| Item.parse(entry.text).map_ok(
-							|item| {
-								item,
-								place: entry.place,
-								picture: entry.picture,
-								lookalikes: entry.lookalikes,
-							},
-						),
-					),
-				}
-				Err(_) => Bag.nothing
-			}
-		Err(_) => Bag.nothing
-	}
-
-	# A count from before the two were told apart can be of the stack in the bag.
-	without_stack = |counts, { item, .. }| {
-		emptied = |orb| Verdict.with_count(counts, { orb, count: 0 })
-		Verdict.orb_named(item.name).map_ok(emptied) ?? counts
-	}
-	others = bag.checked.fold(orbs, without_stack)
-	in_stash = match saved.?in_stash {
-		Ok({ orbs: stashed, runes, is_counted, .. } as known) => {
-			orbs: stashed,
-			runes,
-			is_counted,
-			has_seen_runes: known.?has_seen_runes ?? !runes.is_empty(),
-		}
-		Err(_) => { ..Owned.nothing.in_stash, orbs: others }
-	}
+	{ level, orbs, in_stash, worn, pictures, bag, likenesses, .. } = saved
+	{ can_salvage, suggested, resistances, skill_levels, seller_seen_at, .. } = saved
 	{
 		level,
 		area: Err(Unsure),
@@ -319,7 +288,14 @@ remembered = |saved| {
 		in_stash,
 		worn: worn.keep_oks(Item.parse),
 		pictures,
-		bag,
+		bag: {
+			gold: bag.gold,
+			trip: bag.trip,
+			checked: bag.checked.keep_oks(
+				|{ text, place, picture, lookalikes }|
+					Item.parse(text).map_ok(|item| { item, place, picture, lookalikes }),
+			),
+		},
 		likenesses,
 		can_salvage,
 		options: Options.unknown,
@@ -946,95 +922,47 @@ expect {
 expect Memory.from_saved(after_belt.to_saved()) == after_belt
 expect Memory.from_saved(after_bench.to_saved()) == after_bench
 
-# Files from before the bag was remembered, from before the visit to a town was, and from before the
-# trip was.
+expect Memory.from_saved(Memory.fresh.to_saved()) == Memory.fresh
+
+# A file says which version saved it, and one from any other isn't read.
 expect {
 	text = after_belt.to_saved()
-	without_bag =
-		match text {
-			"${_},\"level\":${after_bag}" => "{\"level\":${after_bag}"
-			_ => text
-		}
-	without_visit = text.replace_first(",\"trip\":{\"Err\":\"Untold\"}", "")
-	without_trip = text.replace_first(
-		"\"trip\":{\"Err\":\"Untold\"}",
-		"\"town_visit\":\"2026/12/15 21:06:10 30892781 2caa05ff\"",
-	)
-	[without_bag, without_visit, without_trip].all(
-		|older| older != text and Memory.from_saved(older) == { ..after_belt, bag: Bag.nothing },
-	)
+	of_version = |version| text.replace_first("\"version\":2", "\"version\":${version}")
+	["1", "2", "3"].map(|version| Memory.read_saved(of_version(version))) == [
+		Err(OtherVersion(1)),
+		Ok(after_belt),
+		Err(OtherVersion(3)),
+	]
 }
 
-# A file says which version saved it, and one from a newer version isn't read. Files from before
-# they did are from the first.
-expect {
-	text = after_belt.to_saved()
-	newer = text.replace_first("\"version\":1", "\"version\":2")
-	newer != text
-}
-expect {
-	text = after_belt.to_saved()
-	older = text.replace_first(",\"version\":1", "")
-	older != text
-}
-expect {
-	text = after_belt.to_saved()
-	newer = text.replace_first("\"version\":1", "\"version\":2")
-	older = text.replace_first(",\"version\":1", "")
-	[text, older, newer].map(Memory.from_saved) == [after_belt, after_belt, new_memory]
-}
-expect {
-	text = after_belt.to_saved()
-	newer = text.replace_first("\"version\":1", "\"version\":2")
-	Memory.read_saved(newer) == Err(Newer(2))
-}
+# An older file can have fields of another kind, and its version still says why it isn't read.
+expect Memory.read_saved("{\"version\":1,\"level\":8}") == Err(OtherVersion(1))
 
-# A file that isn't what's saved says why, and so does one with a field that can't be read.
+# A file that isn't what's saved says why, and so does one that lacks a field.
 expect {
-	is_not_understood = |text| match Memory.read_saved(text) {
+	text = after_belt.to_saved()
+	is_not_understood = |saved| match Memory.read_saved(saved) {
 		Err(NotUnderstood(_)) => True
 		_ => False
 	}
 	[
-		is_not_understood("{\"level\":8,"),
-		is_not_understood("{\"level\":\"eight\"}"),
-		is_not_understood("{\"level\":{\"Ok\":8}}"),
-	] == [True, True, False]
+		is_not_understood(text),
+		is_not_understood(text.drop_suffix("}")),
+		is_not_understood(text.replace_first("\"can_salvage\":false", "\"can_salvage\":0")),
+		is_not_understood(text.replace_first(",\"version\":2", "")),
+		is_not_understood(text.replace_first("\"can_salvage\":false,", "")),
+	] == [False, True, True, True, True]
 }
+expect Memory.from_saved("{") == Memory.fresh
 
-# A file from before salvaging was remembered.
-expect {
-	text = after_belt.to_saved()
-	older = text.replace_first("\"can_salvage\":false,", "")
-	older != text
-}
-expect {
-	text = after_belt.to_saved()
-	older = text.replace_first("\"can_salvage\":false,", "")
-	Memory.from_saved(older) == after_belt
-}
-
-# The options that were suggested are kept, and older files have none. The options themselves are
-# read again on each press.
+# The options that were suggested are kept. The options themselves are read again on each press.
 expect {
 	suggested = {
 		..after_belt,
 		suggested: [Options.sockets_name],
 		options: Options.from_lines(["always_show_sockets=false"]),
 	}
-	text = suggested.to_saved()
-	older = text.replace_first(",\"suggested\":[\"always_show_sockets\"]", "")
-	older != text
-}
-expect {
-	suggested = {
-		..after_belt,
-		suggested: [Options.sockets_name],
-		options: Options.from_lines(["always_show_sockets=false"]),
-	}
-	text = suggested.to_saved()
-	older = text.replace_first(",\"suggested\":[\"always_show_sockets\"]", "")
-	[text, older].map(Memory.from_saved) == [{ ..suggested, options: Options.unknown }, after_belt]
+	Memory.from_saved(suggested.to_saved()) == { ..suggested, options: Options.unknown }
 }
 
 ## The belt's memory, after a look at the bag on the next trip.
@@ -1047,19 +975,10 @@ next_trip = {
 	looked.memory
 }
 
-# What the belt looks like outlasts the trip, unlike the belt, and isn't in older files.
+# What the belt looks like outlasts the trip, unlike the belt.
 expect after_belt.likenesses.map(|{ class, .. }| class) == ["Belts"]
 expect next_trip.bag.checked == []
 expect next_trip.likenesses == after_belt.likenesses
-expect {
-	text = after_belt.to_saved()
-	older =
-		match text {
-			"${before},\"likenesses\":[${_}}],${after}" => "${before},${after}"
-			_ => text
-		}
-	Memory.from_saved(older) == { ..after_belt, likenesses: [] }
-}
 
 # Something else in the bag still has to be checked, beside a belt that the build has no use for.
 expect {
@@ -1085,72 +1004,13 @@ expect {
 	has_unchecked
 }
 
-## How a file saves a stash that nothing is known about yet.
-unknown_stash : Str
-unknown_stash = {
-	orbs = "{\"augmentation\":0,\"exalted\":0,\"regal\":0,\"transmutation\":0}"
-	"\"in_stash\":{\"has_seen_runes\":false,\"is_counted\":false,\"orbs\":${orbs},\"runes\":[]},"
-}
-
-# A file from before the orbs in the stash were told apart from the ones in the bag, which add up to
-# the same.
-expect {
-	text = after_orb.to_saved()
-	older = text.replace_first(unknown_stash, "")
-	older != text
-}
-expect {
-	text = after_orb.to_saved()
-	older = text.replace_first(unknown_stash, "")
-	Memory.from_saved(older) == after_orb
-}
-
-# What's known about the stash is kept, even from before it was remembered that its runes were seen.
+# What's known about the stash is kept.
 expect {
 	memory = look_in_stash(
 		look_in_stash(after_wand, Fixture.stash_tabs.currency),
 		Fixture.stash_tabs.runes,
 	)
-	text = memory.to_saved()
-	older = text.replace_first("\"has_seen_runes\":true,", "")
-	older != text
-}
-expect {
-	memory = look_in_stash(
-		look_in_stash(after_wand, Fixture.stash_tabs.currency),
-		Fixture.stash_tabs.runes,
-	)
-	text = memory.to_saved()
-	older = text.replace_first("\"has_seen_runes\":true,", "")
-	[text, older].map(Memory.from_saved) == [memory, memory]
-}
-
-# A file from before gear pictures were kept.
-expect {
-	belt = Fixture.copied_belt.replace_each("\n", "\\n")
-	orbs = "{\"augmentation\":1,\"exalted\":0,\"regal\":0,\"transmutation\":2}"
-	saved = "{\"level\":{\"Ok\":8},\"orbs\":${orbs},\"worn\":[\"${belt}\"]}"
-	Memory.from_saved(saved) == {
-		level: Ok(8),
-		area: Err(Unsure),
-		orbs: { transmutation: 2, augmentation: 1, regal: 0, exalted: 0 },
-		in_stash: {
-			orbs: { transmutation: 2, augmentation: 1, regal: 0, exalted: 0 },
-			runes: [],
-			is_counted: False,
-			has_seen_runes: False,
-		},
-		worn: copy(new_memory, Fixture.copied_belt, { puts_on: True }).worn,
-		pictures: [],
-		bag: Bag.nothing,
-		likenesses: [],
-		can_salvage: False,
-		options: Options.unknown,
-		suggested: [],
-		resistances: [],
-		skill_levels: [],
-		seller_seen_at: Err(NeverSeen),
-	}
+	memory.in_stash.has_seen_runes and Memory.from_saved(memory.to_saved()) == memory
 }
 
 # A seller greys out what can't be sold, such as a quest item, so that doesn't need checking there.
@@ -1241,7 +1101,7 @@ expect {
 	memories.map(percents_of) == [[6, 18, 0, 0], [], [6, 18, 0, 0], []]
 }
 
-# Below 0 too, and from a file from before resistances were remembered.
+# They're saved, below 0 too.
 expect {
 	known = {
 		..after_belt,
@@ -1249,19 +1109,8 @@ expect {
 	}
 	Memory.from_saved(known.to_saved()) == known
 }
-expect {
-	text = after_belt.to_saved()
-	older = text.replace_first("\"resistances\":[],", "")
-	older != text
-}
-expect {
-	text = after_belt.to_saved()
-	older = text.replace_first("\"resistances\":[],", "")
-	Memory.from_saved(older) == after_belt
-}
 
-# A look with the skills window open remembers each skill's level, which a file from before that
-# was remembered doesn't have.
+# A look with the skills window open remembers each skill's level.
 expect {
 	skills_window = {
 		text: "SUPPORT GEM CAPACITY:",
@@ -1304,29 +1153,11 @@ expect {
 	known = look_at(after_belt, { ..screen, lines: screen.lines.concat([skills_window, row]) })
 	Memory.from_saved(known.to_saved()) == known
 }
-expect {
-	text = after_belt.to_saved()
-	older = text.replace_first(",\"skill_levels\":[]", "")
-	older != text
-}
-expect {
-	text = after_belt.to_saved()
-	older = text.replace_first(",\"skill_levels\":[]", "")
-	Memory.from_saved(older) == after_belt
-}
 
-# The level a seller's gear was seen at is kept, and older files have none.
+# The level a seller's gear was seen at is kept.
 expect {
 	seen = { ..after_belt, seller_seen_at: Ok(12) }
-	text = seen.to_saved()
-	older = text.replace_first(",\"seller_seen_at\":{\"Ok\":12}", "")
-	older != text
-}
-expect {
-	seen = { ..after_belt, seller_seen_at: Ok(12) }
-	text = seen.to_saved()
-	older = text.replace_first(",\"seller_seen_at\":{\"Ok\":12}", "")
-	[text, older].map(Memory.from_saved) == [seen, after_belt]
+	Memory.from_saved(seen.to_saved()) == seen
 }
 
 ## The belt's memory, saved with two resistances.

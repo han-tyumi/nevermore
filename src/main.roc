@@ -474,7 +474,8 @@ start_memory! = || {
 					return { memory, is_saving: True }
 				}
 				Err(NotUnderstood(problem)) => "it isn't what I save (${problem})"
-				Err(Newer(version)) => "a newer Nevermore saved it, as version ${version.to_str()}"
+				Err(OtherVersion(version)) =>
+					"another Nevermore saved it, as version ${version.to_str()}"
 			}
 	}
 	kept = set_aside_state!()

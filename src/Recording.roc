@@ -4,19 +4,14 @@ import Build
 import Cards
 import Digits
 import Fixture
-import Gear
-import Item
 import Judge
 import Level
 import Look
 import Memory
 import Options
-import Panel
 import Ready
 import Settings
 import Sight
-import Squares
-import Tooltip
 import Trip
 
 ## Keeps what a press read, knew and showed, to find out later whether its card was right, and why.
@@ -42,21 +37,17 @@ Recording :: [].{
 
 	## The text of a recording's .json file.
 	to_text : Press -> Str
-	to_text = |press| {
-		reading = match press.reading {
-			NothingCopied({ puts_on: puts_on }) => Copied({ text: "", puts_on })
-			Showed(screen) => Showed(screen)
-			Copied(copied) => Copied(copied)
-		}
-		Json.to_str({ ..press, reading })
-	}
+	to_text = |press| Json.to_str(press)
 
-	## Reads a recording's .json file.
+	## Reads a recording's .json file. What was remembered says which version saved it, and that
+	## goes for all of it, so one of another version isn't judged by an empty memory.
 	from_text : Str -> Try(Press, [NotARecording])
 	from_text = |text| {
-		parsed : Try(Saved, [InvalidJson(Str)])
+		parsed : Try(Press, [InvalidJson(Str)])
 		parsed = Json.parse(text)
-		parsed.map_ok(press_from).map_err(|_| NotARecording)
+		press = parsed ? |_| NotARecording
+		_ = Memory.read_saved(press.state) ? |_| NotARecording
+		Ok(press)
 	}
 
 	## The card the press gives now, going by what was known then. What it read can be read again
@@ -121,94 +112,6 @@ Recording :: [].{
 		$deleted
 	}
 }
-
-## A press as it's saved. Older recordings don't have the stacks in the bag, the squares of a
-## seller's window or a stash tab, the game's options, the card's row, the area's level or the
-## deaths there. The oldest don't say what the card is about either, because it was always what's in
-## focus.
-Saved := {
-	subject : Judge.Subject ?? InFocus,
-	reading : [Showed(SavedScreen), Copied({ text : Str, puts_on : Bool })],
-	state : Str,
-	level : Level.Known,
-	area : Try(SavedArea, [Unsure]) ?? Err(Unsure),
-	trip : Trip.Known,
-	options : List(Str) ?? [],
-	builds : List(Build.File),
-	settings : Str,
-	card : SavedCard,
-	milliseconds : { reading : U64, judging : U64 },
-}.{
-	parser_for : _
-}
-
-SavedScreen := {
-	width : Panel.Width,
-	lines : List(Tooltip.Line),
-	slots : List(Gear.SlotPicture),
-	bag : SavedBag,
-	stash : List(Squares.Picture),
-	window_squares : Squares.Picture ?? [],
-}.{
-	parser_for : _
-}
-
-SavedBag := {
-	squares : Squares.Picture,
-	edges : Squares.Picture,
-	stacks : List(Squares.Place) ?? [],
-}.{
-	parser_for : _
-}
-
-SavedArea := { level : U64, is_there : Bool, deaths : U64 ?? 0 }.{
-	parser_for : _
-}
-
-SavedCard := {
-	lines : List(Overlay.Line),
-	row : List(Overlay.Line) ?? [],
-	outlines : List(Overlay.Outline),
-	background : U32,
-	border : U32,
-	seconds : U32,
-}.{
-	parser_for : _
-}
-
-press_from : Saved -> Recording.Press
-press_from = |saved| {
-	{ subject, reading, state, level, area, trip, .. } = saved
-	{ options, builds, settings, card, milliseconds, .. } = saved
-	{ lines, row, outlines, background, border, seconds } = card
-	read = match reading {
-		Showed({ width, lines: texts, slots, bag, stash, window_squares }) => {
-			{ squares, edges, stacks } = bag
-			bag_seen = { squares, edges, stacks }
-			Showed({ width, lines: texts, slots, bag: bag_seen, stash, window_squares })
-		}
-		Copied({ text: "", puts_on }) => NothingCopied({ puts_on: puts_on })
-		Copied(copied) => Copied(copied)
-	}
-	{
-		subject,
-		reading: read,
-		state,
-		level,
-		area: area.map_ok(
-			|{ level: area_level, is_there, deaths }| { level: area_level, is_there, deaths },
-		),
-		trip,
-		options,
-		builds,
-		settings,
-		card: { lines, row, outlines, background, border, seconds },
-		milliseconds,
-	}
-}
-
-no_area_known : Try(Ready.Area, [Unsure])
-no_area_known = Err(Unsure)
 
 ## Puts marked recordings together in the folder.
 mark : Str
@@ -398,10 +301,6 @@ recorded = recorded_with({
 	settings: "{ \"filter\": { \"try_color\": \"#FF8800\" } }",
 })
 
-without_field : Str, Str -> Str
-without_field = |text, field|
-	text.replace_first(field, "").replace_first(",,", ",").replace_first("{,", "{")
-
 read_back : Recording.Press -> Try(Recording.Press, [NotARecording])
 read_back = |press| Recording.from_text(Recording.to_text(press))
 
@@ -428,6 +327,10 @@ expect {
 	}
 	read_back(copied) == Ok(copied)
 }
+expect {
+	nothing_copied = { ..recorded, reading: NothingCopied({ puts_on: True }) }
+	read_back(nothing_copied) == Ok(nothing_copied)
+}
 
 # What the character lacked is in what was read, so the card is the same without the picture.
 expect {
@@ -448,8 +351,7 @@ expect {
 	judged.map_ok(|card| card.lines.map(|line| line.text).get(2)) == Ok(Ok(advice))
 }
 
-# It keeps which of the two was asked for, and one from before there were two is about what's in
-# focus.
+# It keeps which of the two was asked for.
 expect {
 	about_status = { ..recorded, subject: Status }
 	read_back(about_status) == Ok(about_status)
@@ -458,25 +360,8 @@ expect {
 	about_status = { ..recorded, subject: Status }
 	Recording.judge_again(about_status, about_status.reading) != recorded.card
 }
-expect {
-	text = Recording.to_text(recorded)
-	older = without_field(text, "\"subject\":\"InFocus\"")
-	older != text
-}
-expect {
-	text = Recording.to_text(recorded)
-	older = without_field(text, "\"subject\":\"InFocus\"")
-	oldest = without_field(older, "\"area\":${Json.to_str(no_area_known)}")
-	oldest != older
-}
-expect {
-	text = Recording.to_text(recorded)
-	older = without_field(text, "\"subject\":\"InFocus\"")
-	oldest = without_field(older, "\"area\":${Json.to_str(no_area_known)}")
-	Recording.from_text(oldest) == Ok(recorded)
-}
 
-# The area's level is kept, and a recording from before it was still says what it was about.
+# The area's level is kept.
 expect {
 	behind = {
 		..recorded,
@@ -499,22 +384,8 @@ expect {
 		)
 	says_so(behind)
 }
-expect {
-	behind = {
-		..recorded,
-		subject: Status,
-		reading: Showed(Sight.unreadable),
-		area: Ok({ level: 14, is_there: True, deaths: 0 }),
-	}
-	older = without_field(
-		Recording.to_text({ ..behind, area: Err(Unsure) }),
-		"\"area\":${Json.to_str(no_area_known)}",
-	)
-	Recording.from_text(older) == Ok({ ..behind, area: Err(Unsure) })
-}
 
-# The deaths read from the log are kept, so the card is the same, and a recording from before they
-# were had none.
+# The deaths read from the log are kept, so the card is the same.
 expect {
 	died = {
 		..recorded,
@@ -537,55 +408,11 @@ expect {
 		)
 	says_so(died)
 }
-expect {
-	died = {
-		..recorded,
-		subject: Status,
-		reading: Showed(Sight.unreadable),
-		area: Ok({ level: 8, is_there: True, deaths: 2 }),
-	}
-	text = Recording.to_text({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
-	older = text.replace_first("\"deaths\":0,", "")
-	older != text
-}
-expect {
-	died = {
-		..recorded,
-		subject: Status,
-		reading: Showed(Sight.unreadable),
-		area: Ok({ level: 8, is_there: True, deaths: 2 }),
-	}
-	text = Recording.to_text({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
-	older = text.replace_first("\"deaths\":0,", "")
-	Recording.from_text(older) == Ok({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
-}
 
-# A recording from before stacks were looked for has none.
-expect {
-	text = Recording.to_text(recorded)
-	older = text.replace_first(",\"stacks\":[]", "")
-	older != text
-}
-expect {
-	text = Recording.to_text(recorded)
-	older = text.replace_first(",\"stacks\":[]", "")
-	Recording.from_text(older) == Ok(recorded)
-}
-
-# The game's options are kept, and a recording from before they were has none.
+# The game's options are kept.
 expect {
 	with_options = { ..recorded, options: ["always_show_sockets=false"] }
 	read_back(with_options) == Ok(with_options)
-}
-expect {
-	text = Recording.to_text(recorded)
-	older = without_field(text, "\"options\":[]")
-	older != text
-}
-expect {
-	text = Recording.to_text(recorded)
-	older = without_field(text, "\"options\":[]")
-	Recording.from_text(older) == Ok(recorded)
 }
 
 # A card is judged again with the game's options it had.
@@ -646,24 +473,16 @@ expect {
 	)
 }
 
-# A card from before cards had a row has none.
-expect {
-	without_row = { ..recorded, card: { ..recorded.card, row: [] } }
-	text = Recording.to_text(without_row)
-	older = text.replace_first("\"row\":[],", "")
-	older != text
-}
-expect {
-	without_row = { ..recorded, card: { ..recorded.card, row: [] } }
-	text = Recording.to_text(without_row)
-	older = text.replace_first("\"row\":[],", "")
-	Recording.from_text(older) == Ok(without_row)
-}
-
 # The file ends early, or is another one.
 expect Recording.from_text(Recording.to_text(recorded).drop_suffix("}")) == Err(NotARecording)
 expect Recording.from_text(Fixture.linen_belt) == Err(NotARecording)
 expect Recording.from_text("") == Err(NotARecording)
+
+# What was remembered then was saved by another version, so judging by it would go by nothing.
+expect {
+	state = recorded.state.replace_first("\"version\":2", "\"version\":1")
+	state != recorded.state and read_back({ ..recorded, state }) == Err(NotARecording)
+}
 
 expect Recording.compare(recorded, Cards.nothing).first() == Ok(
 	"The card that was shown was different:",
@@ -672,19 +491,3 @@ expect Recording.compare(recorded, Cards.nothing).get(1) == Ok("  Wear")
 expect Recording.compare(recorded, { ..recorded.card, outlines: [] }) == [
 	"The card that was shown had the same text, but other outlines or colours.",
 ]
-
-## A press that had nothing to copy, as a recording saves it.
-nothing_copied_text : Str
-nothing_copied_text = {
-	copied = Recording.to_text({
-		..recorded,
-		reading: Copied({ text: "x", puts_on: True }),
-		builds: [],
-	})
-	copied.replace_first("\"text\":\"x\"", "\"text\":\"\"")
-}
-
-expect Recording.from_text(nothing_copied_text).map_ok(|press| press.reading) == Ok(
-	NothingCopied({ puts_on: True }),
-)
-expect Recording.from_text(nothing_copied_text).map_ok(Recording.to_text) == Ok(nothing_copied_text)
