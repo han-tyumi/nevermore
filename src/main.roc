@@ -736,7 +736,7 @@ clear_up! : List(Tooltip.Line) => List(Tooltip.Line)
 clear_up! = |lines| {
 	var $lines = lines
 	for area in Tooltip.unclear_areas(lines).concat(Resistances.unclear_rows(lines)) {
-		$lines = Tooltip.replace_area($lines, area, Overlay.read_area!(area).map(Tooltip.mark_unmet))
+		$lines = Tooltip.replace_area($lines, { area, found: Overlay.read_area!(area).map(Tooltip.mark_unmet) })
 	}
 	$lines
 }
@@ -745,7 +745,7 @@ clear_up! = |lines| {
 find_gold! : List(Tooltip.Line), Try(U32, [UnknownShape]) => List(Tooltip.Line)
 find_gold! = |lines, panel|
 	match Gear.missed_gold(lines, panel) {
-		Ok(area) => Tooltip.replace_area(lines, area, Overlay.read_area!(area).map(Tooltip.mark_unmet))
+		Ok(area) => Tooltip.replace_area(lines, { area, found: Overlay.read_area!(area).map(Tooltip.mark_unmet) })
 		Err(NotMissed) => lines
 	}
 

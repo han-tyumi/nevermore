@@ -95,7 +95,7 @@ Tooltip :: [].{
 				sides = { left: center.minus_saturated(reach), right: center + reach }
 				unclear = tooltip.details.drop_if(|row| is_whole(row, tooltip))
 				if lines.any(is_picking_title) {
-					unclear.map(before_row).concat(areas_between([tooltip.class_row].concat(tooltip.details), sides, { more_than: 106 }))
+					unclear.map(before_row).concat(areas_between([tooltip.class_row].concat(tooltip.details), { sides, more_than: 106 }))
 				} else {
 					unclear_names = tooltip.titles.drop_if(|row| is_name(row.text))
 					unclear_names.concat(unclear).map(|row| { left: sides.left, top: row.top.minus_saturated(16), right: sides.right, bottom: row.bottom + 16 }).concat(missing_rows(tooltip))
@@ -116,8 +116,8 @@ Tooltip :: [].{
 	}
 
 	## Swaps the lines in an area for the ones found by reading it again.
-	replace_area : List(Line), Overlay.ScreenArea, List(Line) -> List(Line)
-	replace_area = |lines, area, found| {
+	replace_area : List(Line), { area : Overlay.ScreenArea, found : List(Line) } -> List(Line)
+	replace_area = |lines, { area, found }| {
 		is_replaced = |line| line.top >= area.top and line.bottom <= area.bottom and line.left >= area.left and line.right <= area.right
 		if (found.is_empty()) lines else lines.drop_if(is_replaced).concat(found)
 	}
@@ -253,8 +253,8 @@ before_row : Tooltip.Line -> Overlay.ScreenArea
 before_row = |row| { left: row.left.minus_saturated(428), top: row.top.minus_saturated(14), right: row.left.minus_saturated(128), bottom: row.bottom + 18 }
 
 ## Where there's room for rows that weren't found, such as a skill the item grants that's dimmed.
-areas_between : List(Tooltip.Line), { left : U32, right : U32 }, { more_than : U32 } -> List(Overlay.ScreenArea)
-areas_between = |rows, { left, right }, { more_than }|
+areas_between : List(Tooltip.Line), { sides : { left : U32, right : U32 }, more_than : U32 } -> List(Overlay.ScreenArea)
+areas_between = |rows, { sides: { left, right }, more_than }|
 	List.map2(rows, rows.drop_first(1), |above, below| { above, below })
 		.keep_if(|{ above, below }| below.top > above.bottom + more_than)
 		.map(|{ above, below }| { left, top: above.bottom + 8, right, bottom: below.top.minus_saturated(8) })
@@ -272,7 +272,7 @@ missing_rows : Found -> List(Overlay.ScreenArea)
 missing_rows = |{ class, center, class_row, titles, details, next_row, .. }| {
 	reach = reach_of(titles.concat(details), center) + 60
 	rows = [class_row].concat(details).concat(next_row)
-	if (is_gear(class)) areas_between(rows, { left: center.minus_saturated(reach), right: center + reach }, { more_than: 75 }) else []
+	if (is_gear(class)) areas_between(rows, { sides: { left: center.minus_saturated(reach), right: center + reach }, more_than: 75 }) else []
 }
 
 ## Gems, currency and quest items say what they are by their name alone.
@@ -676,8 +676,7 @@ armour_area = { left: 2492, top: 682, right: 3646, bottom: 754 }
 reread_crown : List(Tooltip.Line)
 reread_crown = Tooltip.replace_area(
 	Fixture.lines(crown),
-	armour_area,
-	Fixture.lines("2918|698|3210|738|163|163|163|ARMOUR: 41"),
+	{ area: armour_area, found: Fixture.lines("2918|698|3210|738|163|163|163|ARMOUR: 41") },
 )
 
 bow : Str

@@ -213,7 +213,7 @@ expect {
 expect {
 	lines = [label_line].concat(icons).concat(stats_list)
 	area = Resistances.unclear_rows(lines)
-	reread = area.first().map_ok(|row| Tooltip.replace_area(lines, row, [cold_row])) ?? []
+	reread = area.first().map_ok(|row| Tooltip.replace_area(lines, { area: row, found: [cold_row] })) ?? []
 	percents(Resistances.read(reread)) == [6, 18, 0, 0]
 }
 
