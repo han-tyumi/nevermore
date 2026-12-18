@@ -1,10 +1,10 @@
-import Bag
 import Crafting
 import Gems
 import Gear
 import Item
 import Panel
 import Resistances
+import Squares
 import Tooltip
 import Window
 
@@ -15,11 +15,11 @@ Sight := [].{
 	## weren't showing. The stash is each of its slots in turn, as `Stash` compares them. If the
 	## currency tab is open, the numbers on `Memory.orb_places` come after them. In the crafting menu, the
 	## slots and the bag's edges are only where `Crafting` looks for the frame, and the rest is empty.
-	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Bag.Seen, stash : List(Bag.Picture) }
+	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Squares.Seen, stash : List(Squares.Picture) }
 
 	## What's read from a screen that has no text, or can't be read.
 	unreadable : Screen
-	unreadable = { width: 0, lines: [], slots: [], bag: Bag.hidden, stash: [] }
+	unreadable = { width: 0, lines: [], slots: [], bag: Squares.hidden, stash: [] }
 
 	## What that shows.
 	Seen : {
@@ -66,11 +66,11 @@ Sight := [].{
 		gear : List(Gear.SlotPicture),
 
 		## The bag, without what's under text.
-		bag : Bag.Seen,
+		bag : Squares.Seen,
 		free_squares : U64,
-		place_in_bag : Try(Bag.Place, [NotInBag]),
+		place_in_bag : Try(Squares.Place, [NotInBag]),
 		panel_side : U32,
-		stash : List(Bag.Picture),
+		stash : List(Squares.Picture),
 
 		## The resistances, if the character screen is open.
 		resistances : Try(Resistances.Known, [NotShown]),
@@ -112,9 +112,9 @@ Sight := [].{
 
 			# Disenchanting greys the gear out, which hides what's worn.
 			gear: if (purpose == "Disenchant" or crafting_on.is_ok()) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots),
-			bag: Bag.without_text(bag, lines, panel_side),
-			free_squares: Bag.count_free(bag),
-			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Bag.pointed_at(bag),
+			bag: Squares.without_text(bag, lines, panel_side),
+			free_squares: Squares.count_free(bag),
+			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Squares.pointed_at(bag),
 			panel_side,
 			stash,
 			resistances: Resistances.read(lines),

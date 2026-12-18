@@ -18,6 +18,7 @@ import Play
 import Resistances
 import Sight
 import Skill
+import Squares
 import Stash
 import Tooltip
 import Upgrade
@@ -349,7 +350,7 @@ in_sight : Known -> List(InSight)
 in_sight = |{ seen, looked, bag, .. }|
 	bag
 		.keep_if(|{ place, .. }| looked.in_sight.contains(place))
-		.map(|{ item, place, verdict, is_settled }| { item, area: Bag.frame(place, seen.panel_side), verdict, is_settled })
+		.map(|{ item, place, verdict, is_settled }| { item, area: Squares.frame(place, seen.panel_side), verdict, is_settled })
 
 ## Where an orb or rune can be seen, in the bag or the stash.
 find : Str, Known -> Try(Overlay.ScreenArea, [NotInSight])
@@ -370,7 +371,7 @@ mark_bag : Overlay.Card, List(InSight), Known -> Overlay.Card
 mark_bag = |card, items, { look, .. }| Cards.mark_checked(card, items.map(|{ area, verdict, .. }| { area, action: verdict.action }), { look: look })
 
 mark_not_for_build : Overlay.Card, Known -> Overlay.Card
-mark_not_for_build = |card, { seen, looked, .. }| Cards.mark_not_for_build(card, looked.not_for_build.map(|place| Bag.frame(place, seen.panel_side)))
+mark_not_for_build = |card, { seen, looked, .. }| Cards.mark_not_for_build(card, looked.not_for_build.map(|place| Squares.frame(place, seen.panel_side)))
 
 ## Adds the resistances, if the character screen shows them.
 with_resistances : Overlay.Card, Known -> Overlay.Card
@@ -397,7 +398,7 @@ suggest_sockets = |card, steps, { options, suggested, .. }| {
 	if (steps.any(is_left_to_you) and Options.sockets(options) == Hidden and !(suggested.contains(Options.sockets_name))) { ..card, lines: card.lines.append(Cards.show_sockets) } else card
 }
 
-found_in_tab : List(Bag.Picture), Memory -> Cards.Found
+found_in_tab : List(Squares.Picture), Memory -> Cards.Found
 found_in_tab = |stash, { orbs, in_stash, .. }|
 	if !(Stash.count_orbs(stash).is_empty()) {
 		Orbs(orbs)
@@ -621,13 +622,13 @@ expect {
 	card_with = |name| with_gem_to_use(Cards.nothing, { before: new_memory, seen, looked: { ..looked, in_sight: [place] }, bag: in_bag(name), profile, look: Look.defaults })
 	levelling = card_with("Uncut Skill Gem (level 2)")
 	levelling.lines.last().map_ok(|line| line.text) == Ok("Uncut Skill Gem (level 2): Level Bone Cage to 2.")
-		and levelling.outlines.map(|outline| outline.area) == [Bag.frame(place, seen.panel_side), { left: 558, top: 1841, right: 981, bottom: 1880 }]
+		and levelling.outlines.map(|outline| outline.area) == [Squares.frame(place, seen.panel_side), { left: 558, top: 1841, right: 981, bottom: 1880 }]
 		and card_with("Uncut Skill Gem (level 1)") == Cards.nothing
 }
 
 ## The outlines in the bag, which are all below the gear.
 bag_outlines : Judge.Judged -> List(Overlay.Outline)
-bag_outlines = |judged| judged.card.outlines.keep_if(|outline| outline.area.top >= Bag.area(5120).top)
+bag_outlines = |judged| judged.card.outlines.keep_if(|outline| outline.area.top >= Squares.area(5120).top)
 
 after_belt : Memory
 after_belt = look(after_wand, linen_belt_text).memory
@@ -706,7 +707,7 @@ after_stack = |text| {
 	{ ..after_belt, bag: checked.remembered }
 }
 
-look_at_belt : Memory, { bag : Bag.Seen, stash : List(Bag.Picture) } -> Judge.Judged
+look_at_belt : Memory, { bag : Squares.Seen, stash : List(Squares.Picture) } -> Judge.Judged
 look_at_belt = |memory, { bag, stash }| Judge.screen(memory, { ..screen_from(linen_belt_text), bag, stash }, { subject: InFocus, profile: test_profile, trip: "", look: Look.defaults })
 
 tooltip_over_orb = screen_from(linen_belt_text).bag
@@ -789,15 +790,15 @@ expect {
 expect bag_outlines(look_at_belt(after_belt, { bag: tooltip_over_orb, stash: orbs_in_stash })) == [{ area: belt_area, color: 0xcd5aff }]
 
 ## The currency tab has 11 Transmutation, 12 Augmentation and nothing else, and the other tab has runes.
-tabs : { currency : List(Bag.Picture), runes : List(Bag.Picture) }
+tabs : { currency : List(Squares.Picture), runes : List(Squares.Picture) }
 tabs = {
-	parsed : Try({ currency : List(Bag.Picture), runes : List(Bag.Picture) }, [InvalidJson(Str)])
+	parsed : Try({ currency : List(Squares.Picture), runes : List(Squares.Picture) }, [InvalidJson(Str)])
 	parsed = Json.parse(stash_tabs_text)
 	parsed.ok_or({ currency: [], runes: [] })
 }
 
 ## Looks at a tab of the stash with the full bag beside it, and a belt on that an orb can be used on.
-look_in_stash : Memory, List(Bag.Picture) -> Judge.Judged
+look_in_stash : Memory, List(Squares.Picture) -> Judge.Judged
 look_in_stash = |memory, stash| {
 	screen = screen_from(full_bag_text)
 	lines = screen.lines.append({ text: "Enter keywords here...", left: 1388, top: 2862, right: 1947, bottom: 2921, color: 0x827663 })
@@ -905,17 +906,17 @@ with_text : Sight.Screen, List(Str) -> Sight.Screen
 with_text = |screen, added| { ..screen, lines: screen.lines.concat(added.map(|text| { text, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })) }
 
 ## The full bag on the trip after the belt in it was read, for a build that has no use for belts.
-look_at_unused_belt : Bag.Picture, { lines : List(Str), subject : Judge.Subject } -> Judge.Judged
+look_at_unused_belt : Squares.Picture, { lines : List(Str), subject : Judge.Subject } -> Judge.Judged
 look_at_unused_belt = |squares, { lines, subject }| {
 	screen = screen_from(full_bag_text)
 	before = Memory.from_saved(Memory.to_saved({ ..after_belt, worn: [], pictures: screen.slots }))
 	Judge.screen(before, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject, profile: unused_belt_profile, trip: "next", look: Look.defaults })
 }
 
-full_squares : Bag.Picture
+full_squares : Squares.Picture
 full_squares = screen_from(full_bag_text).bag.squares
 
-only_belt : Bag.Picture
+only_belt : Squares.Picture
 only_belt = full_squares.map_with_index(|color, index| if (index % 96 < 16 and index // 96 >= 24 and index // 96 < 32) color else 0x050505)
 
 # It doesn't have to be checked again to know that it isn't for the build, but what's beside it does.
@@ -942,7 +943,7 @@ expect {
 	color_at = |across, down| screen.bag.squares.get(down * 96 + across).ok_or(0)
 	squares = screen.bag.squares.map_with_index(|color, index| if (index % 96 >= 80 and index // 96 >= 32) color_at(index % 96 - 80, index // 96 - 8) else color)
 	outlines_with = |lines| bag_outlines(Judge.screen(after_wand, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject: InFocus, profile: unused_belt_profile, trip: "", look: Look.defaults }))
-	other_area = Bag.frame({ column: 10, row: 4, columns: 2, rows: 1 }, 5120)
+	other_area = Squares.frame({ column: 10, row: 4, columns: 2, rows: 1 }, 5120)
 	outlines_with([]) == [belt_area, other_area].map(|area| { area, color: 0xffffff }) and outlines_with(["YOUR OFFER"]) == []
 }
 

@@ -1,7 +1,7 @@
-import Bag
 import Digits
 import Item
 import Panel
+import Squares
 import "screens/stash_tabs.json" as stash_tabs_text : Str
 
 ## Tells what's in the stash's currency and rune tabs, where each kind has its own place. The game
@@ -12,7 +12,7 @@ Stash := [].{
 	## A kind's square on a picture 3200 pixels tall, and the two parts of it that are compared. One is
 	## below the number, which changes with each use. The other is the top of the border, which looks
 	## different when something is over the number.
-	Slot : { name : Str, frame : Area, compared : Area, border : Area, owned : Bag.Picture, dimmed : Bag.Picture }
+	Slot : { name : Str, frame : Area, compared : Area, border : Area, owned : Squares.Picture, dimmed : Squares.Picture }
 
 	## The Exalted Orb was only ever seen dimmed, and the others only owned, apart from the Regal Orb.
 	## The game dims by drawing the same picture at a fifth of its strength, so the rest follows.
@@ -96,12 +96,12 @@ Stash := [].{
 	border_grid = { columns: 8, rows: 1 }
 
 	## Whether there's a number to read in a slot that looks like this.
-	has_number : Slot, Bag.Picture -> Bool
+	has_number : Slot, Squares.Picture -> Bool
 	has_number = |known, picture| !(is_rune(known.name)) and look_of(known, picture) == Owned
 
 	## How many there are of each orb that can be told. What's seen is each slot in turn: the part
 	## that's compared, the border, and the number if it has one.
-	count_orbs : List(Bag.Picture) -> List({ orb : Str, count : U64 })
+	count_orbs : List(Squares.Picture) -> List({ orb : Str, count : U64 })
 	count_orbs = |seen|
 		List.map2(
 			slots,
@@ -116,16 +116,16 @@ Stash := [].{
 		).keep_oks(|counted| counted)
 
 	## Which runes are there, of the ones that can be told.
-	find_runes : List(Bag.Picture) -> List({ rune : Str, is_owned : Bool })
+	find_runes : List(Squares.Picture) -> List({ rune : Str, is_owned : Bool })
 	find_runes = |seen|
 		List.map2(slots, seen, |known, picture| { rune: known.name, look: look_of(known, picture) })
 			.keep_if(|{ rune, look }| is_rune(rune) and look != Unsure)
 			.map(|{ rune, look }| { rune, is_owned: look == Owned })
 
 	## Where an orb or rune is, if it's surely there.
-	find : List(Bag.Picture), Str -> Try(Area, [NotInSight])
+	find : List(Squares.Picture), Str -> Try(Area, [NotInSight])
 	find = |seen, name| {
-		in_sight = List.map2(slots, seen, |known, picture| { known, picture }).keep_if(|{ known, picture }| known.name == name and Bag.is_alike(known.owned, picture.take_first(compared_cells)))
+		in_sight = List.map2(slots, seen, |known, picture| { known, picture }).keep_if(|{ known, picture }| known.name == name and Squares.is_alike(known.owned, picture.take_first(compared_cells)))
 		in_sight.first().map_ok(|{ known, .. }| known.frame).map_err(|_| NotInSight)
 	}
 }
@@ -140,7 +140,7 @@ slot = |{ name, left, top, owned, dimmed }| {
 }
 
 ## The top of every slot's border looks the same.
-border : Bag.Picture
+border : Squares.Picture
 border = [0x342f29, 0x2c2724, 0x2e2926, 0x2e2926, 0x2e2926, 0x2c2724, 0x272221, 0x312b26]
 
 compared_cells : U64
@@ -150,21 +150,21 @@ is_rune : Str -> Bool
 is_rune = |name| name.ends_with(" Rune")
 
 ## A dimmed picture is so dark that it has to match more closely.
-look_of : Stash.Slot, Bag.Picture -> [Owned, Dimmed, Unsure]
+look_of : Stash.Slot, Squares.Picture -> [Owned, Dimmed, Unsure]
 look_of = |{ owned, dimmed, .. }, picture| {
 	compared = picture.take_first(compared_cells)
-	if !(Bag.matches(picture.sublist({ start: compared_cells, len: border.len() }), border, 10)) {
+	if !(Squares.matches(picture.sublist({ start: compared_cells, len: border.len() }), border, 10)) {
 		Unsure
-	} else if Bag.is_alike(compared, owned) {
+	} else if Squares.is_alike(compared, owned) {
 		Owned
-	} else if Bag.matches(compared, dimmed, 10) {
+	} else if Squares.matches(compared, dimmed, 10) {
 		Dimmed
 	} else {
 		Unsure
 	}
 }
 
-Tabs : { currency : List(Bag.Picture), runes : List(Bag.Picture) }
+Tabs : { currency : List(Squares.Picture), runes : List(Squares.Picture) }
 
 tabs : Tabs
 tabs = {
@@ -174,7 +174,7 @@ tabs = {
 }
 
 ## What's left to see when something dark is over the right half of every slot.
-half_covered : List(Bag.Picture) -> List(Bag.Picture)
+half_covered : List(Squares.Picture) -> List(Squares.Picture)
 half_covered = |seen| seen.map(|picture| picture.map_with_index(|color, index| if (index >= compared_cells + 4 and index < compared_cells + border.len()) 0x0a0a0a else color))
 
 expect Stash.find(tabs.currency, "Orb of Augmentation").map_ok(|area| area.top) == Ok(778)

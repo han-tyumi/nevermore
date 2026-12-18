@@ -2,7 +2,6 @@
 app [main!] { pf: platform "../overlay/platform/main.roc" }
 
 import pf.Overlay
-import Bag
 import Build
 import Cards
 import Crafting
@@ -20,6 +19,7 @@ import Recording
 import Resistances
 import Settings
 import Sight
+import Squares
 import Stash
 import Tooltip
 import Trip
@@ -647,8 +647,8 @@ look_closer! = |read, memory| {
 			$slots = $slots.append({ slot, picture: Overlay.colors_in!(area, Gear.grid) })
 		}
 		var $edges = []
-		for edge in Bag.edge_areas(panel_side) {
-			$edges = $edges.concat(Overlay.colors_in!(edge, Bag.edge_grid))
+		for edge in Squares.edge_areas(panel_side) {
+			$edges = $edges.concat(Overlay.colors_in!(edge, Squares.edge_grid))
 		}
 		var $stash = []
 		for slot in Stash.slots_on(width) {
@@ -658,16 +658,16 @@ look_closer! = |read, memory| {
 		}
 		if !(Stash.count_orbs($stash).is_empty()) {
 			for place in Memory.orb_places(memory) {
-				$stash = $stash.append(Overlay.colors_in!(Digits.area(Bag.frame(place, panel_side)), Digits.grid))
+				$stash = $stash.append(Overlay.colors_in!(Digits.area(Squares.frame(place, panel_side)), Digits.grid))
 			}
 		}
 		var $stacks = []
-		for square in Bag.all_squares {
-			if Digits.read(Overlay.colors_in!(Digits.area(Bag.frame(square, panel_side)), Digits.grid)).is_ok() {
+		for square in Squares.all_squares {
+			if Digits.read(Overlay.colors_in!(Digits.area(Squares.frame(square, panel_side)), Digits.grid)).is_ok() {
 				$stacks = $stacks.append(square)
 			}
 		}
-		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Bag.area(panel_side), Bag.grid), edges: $edges, stacks: $stacks }, stash: $stash }
+		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Squares.area(panel_side), Squares.grid), edges: $edges, stacks: $stacks }, stash: $stash }
 	} else if Crafting.is_open(lines) and panel_side > 0 {
 		var $slots = []
 		for visible in Gear.visible_slots(panel_side, []) {
@@ -683,7 +683,7 @@ look_closer! = |read, memory| {
 		}
 		{ width, lines, slots: $slots, bag: { squares: [], edges: $edges, stacks: [] }, stash: [] }
 	} else {
-		{ width, lines, slots: [], bag: Bag.hidden, stash: [] }
+		{ width, lines, slots: [], bag: Squares.hidden, stash: [] }
 	}
 }
 

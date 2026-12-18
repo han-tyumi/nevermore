@@ -1,4 +1,3 @@
-import Bag
 import Forgemark
 import Gems
 import Item
@@ -6,6 +5,7 @@ import Memory
 import Next
 import Reach
 import Skill
+import Squares
 import Upgrade
 import Verdict
 import Worn
@@ -15,7 +15,7 @@ Advice := [].{
 
 	## What to do with a checked item in the bag. It isn't settled if it can change once it's known
 	## what's worn in the item's place.
-	InBag : { item : Item, place : Bag.Place, verdict : Verdict, is_settled : Bool }
+	InBag : { item : Item, place : Squares.Place, verdict : Verdict, is_settled : Bool }
 
 	## What to do with everything checked in the bag, apart from what's worn.
 	on_bag : Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> List(InBag)
@@ -79,7 +79,7 @@ with_place_for = |verdict, item, memory, { unsure_of, profile }|
 			}
 	}
 
-judge_bag : Memory, Verdict.Profile -> List({ item : Item, place : Bag.Place, verdict : Verdict })
+judge_bag : Memory, Verdict.Profile -> List({ item : Item, place : Squares.Place, verdict : Verdict })
 judge_bag = |memory, profile| {
 	found = memory.bag.checked.drop_if(|{ item, .. }| Worn.holds(memory.worn, item, profile))
 	List.map2(found, Upgrade.judge(Advice.known_to(memory, profile), profile), |{ item, place, .. }, verdict| { item, place, verdict })

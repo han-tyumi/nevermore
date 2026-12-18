@@ -1,11 +1,11 @@
-import Bag
 import Color
 import Gear
+import Squares
 
 ## Finds the item that the crafting menu is working on. The game draws a bright blue frame around its
 ## gear slot, or around its squares in the bag, and the frame's glow reaches past both sides of its line.
 Crafting := [].{
-	Target : [Worn, InBag(Bag.Place), Unseen]
+	Target : [Worn, InBag(Squares.Place), Unseen]
 
 	## Whether the menu is open, going by what it adds to the item's tooltip.
 	is_open : List({ text : Str, .. }) -> Bool
@@ -24,7 +24,7 @@ Crafting := [].{
 	## The lines between the columns of the bag and at its ends, with room for the glow.
 	lines_in_bag : U32 -> List(Gear.Area)
 	lines_in_bag = |panel_side| {
-		{ left, top, right, bottom } = Bag.area(panel_side)
+		{ left, top, right, bottom } = Squares.area(panel_side)
 		width = (right - left) // bag_columns
 		var $areas = []
 		for column in 0..<(bag_columns + 1) {
@@ -58,7 +58,7 @@ bag_rows : U64
 bag_rows = Crafting.line_grid.rows.to_u64()
 
 ## The squares between the only two framed lines, if they're framed along the same rows.
-framed_place : List(U32) -> Try(Bag.Place, [NotFramed])
+framed_place : List(U32) -> Try(Squares.Place, [NotFramed])
 framed_place = |colors| {
 	is_framed = |line, row| colors.get(line * bag_rows + row).map_ok(is_frame).ok_or(False)
 	framed = (0..<(bag_columns.to_u64() + 1)).iter()
@@ -92,7 +92,7 @@ plain_side = [0x181b2a, 0x030302, 0x020202, 0x161520, 0x1a1e2e, 0x242321, 0x2423
 plain_lines = List.repeat(0x0a0811, 13 * 5)
 
 ## The bag's lines with a frame around some squares, and its glow on the ones above and below.
-lines_around : Bag.Place -> List(U32)
+lines_around : Squares.Place -> List(U32)
 lines_around = |{ column, row, columns, rows }|
 	plain_lines.map_with_index(
 		|color, index| {

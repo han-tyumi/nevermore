@@ -1,5 +1,4 @@
 import pf.Overlay
-import Bag
 import Build
 import Cards
 import Gear
@@ -11,6 +10,7 @@ import Options
 import Ready
 import Settings
 import Sight
+import Squares
 import Tooltip
 import "screens/character.json" as character_text : Str
 import "screens/linen_belt.json" as linen_belt_text : Str
@@ -108,7 +108,7 @@ Recording := [].{
 ## either, because it was always what's in focus.
 Saved := {
 	subject : Judge.Subject ?? InFocus,
-	reading : [Showed({ width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : SavedBag, stash : List(Bag.Picture) }), Copied({ text : Str, puts_on : Bool })],
+	reading : [Showed({ width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : SavedBag, stash : List(Squares.Picture) }), Copied({ text : Str, puts_on : Bool })],
 	state : Str,
 	level : U64,
 	area : Try(SavedArea, [Unsure]) ?? Err(Unsure),
@@ -122,7 +122,7 @@ Saved := {
 	parser_for : _
 }
 
-SavedBag := { squares : Bag.Picture, edges : Bag.Picture, stacks : List(Bag.Place) ?? [] }.{
+SavedBag := { squares : Squares.Picture, edges : Squares.Picture, stacks : List(Squares.Place) ?? [] }.{
 	parser_for : _
 }
 

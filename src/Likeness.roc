@@ -2,6 +2,7 @@ import Bag
 import Item
 import Kind
 import Reach
+import Squares
 import Verdict
 import "screens/boots_in_bag.json" as boots_in_bag_text : Str
 
@@ -10,13 +11,13 @@ import "screens/boots_in_bag.json" as boots_in_bag_text : Str
 Likeness := [].{
 
 	## The picture is without the background.
-	Known : { class : Str, is_unique : Bool, columns : U64, rows : U64, picture : Bag.Picture }
+	Known : { class : Str, is_unique : Bool, columns : U64, rows : U64, picture : Squares.Picture }
 
 	## Adds an item that was just read. One that looks the same takes the place of the one before it, so
 	## there's only one of each. Stacks are told by the number on them.
 	remember : List(Known), Bag.Checked -> List(Known)
 	remember = |known, { item, place: { columns, rows, .. }, picture: in_color, .. }| {
-		picture = Bag.without_background(in_color)
+		picture = Squares.without_background(in_color)
 		is_unique = item.rarity == "Unique"
 		is_same = |other| other.class == item.class and other.is_unique == is_unique and looks_like(other, picture)
 		if item.rarity == "Currency" {
@@ -28,14 +29,14 @@ Likeness := [].{
 
 	## Where the unchecked items are that look like a kind of gear this build never uses, and like nothing
 	## else that was read. One that's partly covered isn't among them.
-	not_for_build : List(Known), { squares : Bag.Picture, unchecked : List(Bag.Place) }, Verdict.Profile -> List(Bag.Place)
+	not_for_build : List(Known), { squares : Squares.Picture, unchecked : List(Squares.Place) }, Verdict.Profile -> List(Squares.Place)
 	not_for_build = |known, { squares, unchecked }, profile| {
 		is_unused = |{ class, is_unique, .. }| !(is_unique) and Kind.is_gear(class) and !(profile.slots.any(|slot| slot.class == class))
-		is_unchecked = |place| unchecked.count_if(|square| Bag.overlap(square, place)) == place.columns * place.rows
+		is_unchecked = |place| unchecked.count_if(|square| Squares.overlap(square, place)) == place.columns * place.rows
 		sizes = known.keep_if(is_unused).fold([], |found, { columns, rows, .. }| if (found.contains({ columns, rows })) found else found.append({ columns, rows }))
-		sizes.join_map(Bag.places_like).keep_if(is_unchecked).keep_if(
+		sizes.join_map(Squares.places_like).keep_if(is_unchecked).keep_if(
 			|place| {
-				picture = Bag.without_background(Bag.picture_of(squares, place))
+				picture = Squares.without_background(Squares.picture_of(squares, place))
 				alike = known.keep_if(|other| looks_like(other, picture))
 				!(alike.is_empty()) and alike.all(is_unused)
 			},
@@ -45,17 +46,17 @@ Likeness := [].{
 
 ## Two items of the same base are at most 2 apart, wherever they are in the bag, and any two others are
 ## over 6 apart in at least a fifth of the picture. A socket doesn't make it another base.
-looks_like : Likeness.Known, Bag.Picture -> Bool
-looks_like = |{ columns, rows, picture, .. }, other| Bag.matches(Bag.without_socket(picture, { columns, rows }), other, 6)
+looks_like : Likeness.Known, Squares.Picture -> Bool
+looks_like = |{ columns, rows, picture, .. }, other| Squares.matches(Squares.without_socket(picture, { columns, rows }), other, 6)
 
 ## Each takes up about half a kilobyte.
 most_known : U64
 most_known = 200
 
 ## The same boots on a red background and a blue one, as the colours of two by two squares.
-boots : { unusable : Bag.Picture, usable : Bag.Picture }
+boots : { unusable : Squares.Picture, usable : Squares.Picture }
 boots = {
-	parsed : Try({ unusable : Bag.Picture, usable : Bag.Picture }, [InvalidJson(Str)])
+	parsed : Try({ unusable : Squares.Picture, usable : Squares.Picture }, [InvalidJson(Str)])
 	parsed = Json.parse(boots_in_bag_text)
 	parsed.ok_or({ unusable: [], usable: [] })
 }
@@ -65,7 +66,7 @@ first_place = { column: 3, row: 0, columns: 2, rows: 2 }
 other_place = { column: 8, row: 2, columns: 2, rows: 2 }
 
 ## The squares of a bag with only these colours in it.
-bag_with : Bag.Picture, Bag.Place -> Bag.Picture
+bag_with : Squares.Picture, Squares.Place -> Squares.Picture
 bag_with = |colors, { column, row, .. }|
 	List.repeat(0x050505, 96 * 40).map_with_index(
 		|empty, index| {
@@ -80,7 +81,7 @@ bag_with = |colors, { column, row, .. }|
 after_reading : List(Likeness.Known), Str -> List(Likeness.Known)
 after_reading = |known, text|
 	match Item.parse(text) {
-		Ok(item) => Likeness.remember(known, { item, place: first_place, picture: Bag.picture_of(bag_with(boots.unusable, first_place), first_place), lookalikes: 1 })
+		Ok(item) => Likeness.remember(known, { item, place: first_place, picture: Squares.picture_of(bag_with(boots.unusable, first_place), first_place), lookalikes: 1 })
 		Err(NotAnItem) => known
 	}
 
@@ -99,8 +100,8 @@ wands_and_boots = {
 }
 
 ## Which of them aren't for the build, when each of their squares is unchecked.
-found_in : Bag.Picture, List(Likeness.Known) -> List(Bag.Place)
-found_in = |squares, known| Likeness.not_for_build(known, { squares, unchecked: Bag.all_squares }, wands_and_boots)
+found_in : Squares.Picture, List(Likeness.Known) -> List(Squares.Place)
+found_in = |squares, known| Likeness.not_for_build(known, { squares, unchecked: Squares.all_squares }, wands_and_boots)
 
 # One that's read on a red background is known on a blue one, and elsewhere in the bag.
 expect found_in(bag_with(boots.usable, other_place), after_reading([], plain_buckler)) == [other_place]
@@ -127,7 +128,7 @@ expect {
 
 # A checked square, or one that a tooltip could be over, isn't part of an unchecked item.
 expect {
-	unchecked = Bag.all_squares.drop_if(|square| square == { column: 8, row: 2, columns: 1, rows: 1 })
+	unchecked = Squares.all_squares.drop_if(|square| square == { column: 8, row: 2, columns: 1, rows: 1 })
 	Likeness.not_for_build(after_reading([], plain_buckler), { squares: bag_with(boots.usable, other_place), unchecked }, wands_and_boots) == []
 }
 

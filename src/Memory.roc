@@ -12,6 +12,7 @@ import Reach
 import Ready
 import Resistances
 import Sight
+import Squares
 import Stash
 import Tooltip
 import Verdict
@@ -33,7 +34,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 	## What a look at the screen leaves behind: what's remembered from then on, the gear slots that have
 	## to be pointed at, and where the checked items are that should still be there and that can be seen.
 	## The unchecked ones that are known not to be for the build don't count as unchecked.
-	Looked : { memory : Memory, unsure_of : List(Str), still_there : List(Bag.Place), in_sight : List(Bag.Place), not_for_build : List(Bag.Place), has_unchecked : Bool }
+	Looked : { memory : Memory, unsure_of : List(Str), still_there : List(Squares.Place), in_sight : List(Squares.Place), not_for_build : List(Squares.Place), has_unchecked : Bool }
 
 	## Brings everything up to date with the screen.
 	after_look : Memory, Sight.Seen, { profile : Verdict.Profile, trip : Str } -> Looked
@@ -44,13 +45,13 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 			(Ok(InBag(place)), Ok(item)) => { ..before.bag, checked: before.bag.checked.map(|entry| if (entry.place == place) { ..entry, item } else entry) }
 			_ => before.bag
 		}
-		in_bag = if (["Disenchant", "Sell"].contains(seen.purpose)) Bag.without_greyed_out(seen.bag, bag_before) else seen.bag
+		in_bag = if (["Disenchant", "Sell"].contains(seen.purpose)) Squares.without_greyed_out(seen.bag, bag_before.checked) else seen.bag
 		read = if (seen.owned == seen.worn) Err(NothingRead) else seen.owned.map_err(|_| NothingRead)
 		checked = Bag.sync(bag_before, { seen: in_bag, covered: { areas: seen.covered, panel_side: seen.panel_side }, moment: { gold: seen.gold, trip }, read })
 		in_sight = checked.in_sight.map(|entry| entry.place)
 		bag = Bag.recount(checked.remembered, numbers_on_stacks(before, seen.stash).keep_if(|{ place, .. }| in_sight.contains(place)))
 		gear = gear_after(before, seen, { gone: checked.gone, profile })
-		just_read = if (read.is_ok()) bag.checked.keep_if(|entry| Ok(entry.place) == Bag.pointed_at(in_bag)) else []
+		just_read = if (read.is_ok()) bag.checked.keep_if(|entry| Ok(entry.place) == Squares.pointed_at(in_bag)) else []
 		likenesses = just_read.fold(before.likenesses, Likeness.remember)
 		not_for_build = Likeness.not_for_build(likenesses, { squares: in_bag.squares, unchecked: checked.unchecked }, profile)
 		{ orbs, in_stash } = owned_after(before, seen, { bag, crafted, profile })
@@ -61,7 +62,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 			still_there: checked.still_there.map(|entry| entry.place),
 			in_sight,
 			not_for_build,
-			has_unchecked: checked.unchecked.any(|square| !(not_for_build.any(|place| Bag.overlap(place, square)))),
+			has_unchecked: checked.unchecked.any(|square| !(not_for_build.any(|place| Squares.overlap(place, square)))),
 		}
 	}
 
@@ -78,7 +79,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 	}
 
 	## Where the bag had stacks of orbs, which count along with the ones in the currency tab.
-	orb_places : Memory -> List(Bag.Place)
+	orb_places : Memory -> List(Squares.Place)
 	orb_places = |{ bag, .. }| Bag.stacks_of(bag, Verdict.orb_names)
 
 	## Items are saved as the text they were read from, so they're read afresh each time.
@@ -119,7 +120,7 @@ Saved := {
 	in_stash ?: { orbs : Verdict.Orbs, runes : List(Str), is_counted : Bool, has_seen_runes ?: Bool },
 	worn : List(Str) ?? [],
 	pictures : List(Gear.SlotPicture) ?? [],
-	bag ?: { gold : Str, trip ?: Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) },
+	bag ?: { gold : Str, trip ?: Str, checked : List({ text : Str, place : Squares.Place, picture : Squares.Picture, lookalikes : U64 }) },
 	likenesses : List(Likeness.Known) ?? [],
 	can_salvage : Bool ?? False,
 	suggested : List(Str) ?? [],
@@ -154,7 +155,7 @@ remembered = |saved| {
 }
 
 ## The numbers that could be read on the stacks of orbs in the bag while the currency tab was open.
-numbers_on_stacks : Memory, List(Bag.Picture) -> List({ place : Bag.Place, count : U64 })
+numbers_on_stacks : Memory, List(Squares.Picture) -> List({ place : Squares.Place, count : U64 })
 numbers_on_stacks = |before, stash|
 	List.map2(Memory.orb_places(before), stash.drop_first(Stash.slots.len()), |place, colors| Digits.read(colors).map_ok(|count| { place, count })).keep_oks(|number| number)
 
@@ -170,7 +171,7 @@ gear_after = |{ worn, pictures, .. }, seen, { gone, profile }| {
 
 ## Which remembered item the crafting menu shows, if that's clear. The frame around it tells where it is.
 ## Without that, it has to keep the stats it had, because others can have the same base.
-crafted_item : Memory, Sight.Seen, Verdict.Profile -> Try([Worn, InBag(Bag.Place)], [Unclear])
+crafted_item : Memory, Sight.Seen, Verdict.Profile -> Try([Worn, InBag(Squares.Place)], [Unclear])
 crafted_item = |{ worn, bag, .. }, { crafting_on, owned, .. }, profile| {
 	item = owned ? |_| Unclear
 	match crafting_on {
@@ -190,7 +191,7 @@ crafted_item = |{ worn, bag, .. }, { crafting_on, owned, .. }, profile| {
 
 ## The orbs and runes, going by the stash, the bag as it is now, and what the item that was read had
 ## used on it.
-owned_after : Memory, Sight.Seen, { bag : Bag.Remembered, crafted : Try([Worn, InBag(Bag.Place)], [Unclear]), profile : Verdict.Profile } -> Owned.Known
+owned_after : Memory, Sight.Seen, { bag : Bag.Remembered, crafted : Try([Worn, InBag(Squares.Place)], [Unclear]), profile : Verdict.Profile } -> Owned.Known
 owned_after = |before, seen, { bag, crafted, profile }| {
 	can_be_read = |entry| seen.crafting_on.is_err() or crafted == Ok(InBag(entry.place))
 	spent = match (seen.worn, seen.owned) {
@@ -204,14 +205,14 @@ owned_after = |before, seen, { bag, crafted, profile }| {
 
 ## The checked item that was put on since the last look, if that's clear, and what else is worn. The
 ## one it replaces goes where it was in the bag.
-swapped_in : List(Item), { gone : List(Bag.Checked), pointed_at : Try(Item, Tooltip.Problem), place : Try(Bag.Place, [NotInBag]), unsure_of : List(Str) }, Verdict.Profile -> Try({ item : Item, worn : List(Item) }, [NoneSwapped])
+swapped_in : List(Item), { gone : List(Bag.Checked), pointed_at : Try(Item, Tooltip.Problem), place : Try(Squares.Place, [NotInBag]), unsure_of : List(Str) }, Verdict.Profile -> Try({ item : Item, worn : List(Item) }, [NoneSwapped])
 swapped_in = |worn, { gone, pointed_at, place, unsure_of }, profile| {
 	taken_off = match (pointed_at, place) {
 		(Ok(item), Ok(_)) if Worn.holds(worn, item, profile) => Ok(item)
 		_ => Err(NoneSwapped)
 	}
 	swapped = match (taken_off, place) {
-		(Ok(old), Ok(now_at)) => gone.find_first(|entry| Bag.overlap(entry.place, now_at) and Kind.compete(entry.item.class, old.class) and !(Worn.holds([old], entry.item, profile)))
+		(Ok(old), Ok(now_at)) => gone.find_first(|entry| Squares.overlap(entry.place, now_at) and Kind.compete(entry.item.class, old.class) and !(Worn.holds([old], entry.item, profile)))
 		_ => Err(NotFound)
 	}
 	match (swapped, taken_off) {
@@ -311,15 +312,15 @@ expect {
 }
 
 ## The currency tab has 11 Transmutation, 12 Augmentation and nothing else, and the other tab has runes.
-tabs : { currency : List(Bag.Picture), runes : List(Bag.Picture) }
+tabs : { currency : List(Squares.Picture), runes : List(Squares.Picture) }
 tabs = {
-	parsed : Try({ currency : List(Bag.Picture), runes : List(Bag.Picture) }, [InvalidJson(Str)])
+	parsed : Try({ currency : List(Squares.Picture), runes : List(Squares.Picture) }, [InvalidJson(Str)])
 	parsed = Json.parse(stash_tabs_text)
 	parsed.ok_or({ currency: [], runes: [] })
 }
 
 ## Looks at a tab of the stash with the full bag beside it.
-look_in_stash : Memory, List(Bag.Picture) -> Memory
+look_in_stash : Memory, List(Squares.Picture) -> Memory
 look_in_stash = |memory, stash| look_at(memory, { ..screen_from(full_bag_text), stash })
 
 # The number on a checked stack in the bag, which is 12 now, adds to the one in the tab.
@@ -360,7 +361,7 @@ crafting_screen = |{ framed }| {
 	}
 }
 
-framed_squares : Bag.Place
+framed_squares : Squares.Place
 framed_squares = { column: 3, row: 0, columns: 1, rows: 3 }
 
 white_wand = "Normal\nBone Wand\n--------\nGrants Skill: Level 2 Bone Blast"
@@ -371,7 +372,7 @@ other_wand = "Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Life"
 
 ## The names of the worn and checked wands, and how many of the orbs are left out of three, after looking
 ## at the crafting menu twice.
-after_crafting : { worn : Str, in_bag : List({ text : Str, place : Bag.Place }) }, { framed : [Weapon, SquaresInBag, Nothing] } -> { worn : List(Str), in_bag : List(Str), orbs : (U64, U64) }
+after_crafting : { worn : Str, in_bag : List({ text : Str, place : Squares.Place }) }, { framed : [Weapon, SquaresInBag, Nothing] } -> { worn : List(Str), in_bag : List(Str), orbs : (U64, U64) }
 after_crafting = |{ worn, in_bag }, framed| {
 	wand = |text| Item.parse("Item Class: Wands\nRarity: ${text}")
 	checked = in_bag.map(|{ text, place }| wand(text).map_ok(|item| { item, place, picture: [], lookalikes: 1 })).keep_oks(|entry| entry)

@@ -1,5 +1,5 @@
-import Bag
 import Item
+import Squares
 import Stash
 import Verdict
 import "screens/stash_tabs.json" as stash_tabs_text : Str
@@ -20,7 +20,7 @@ Owned := [].{
 	## Everything that says how many orbs there are: the open tab, the stacks in the bag that were
 	## checked, a stack that was just read, and the orb that was just used, which is empty if there's
 	## none.
-	Signs : { tab : List(Bag.Picture), bag : List(Item), stack : Try({ item : Item, is_in_bag : Bool }, [NoStack]), spent : Str }
+	Signs : { tab : List(Squares.Picture), bag : List(Item), stack : Try({ item : Item, is_in_bag : Bool }, [NoStack]), spent : Str }
 
 	## Adds what was last seen in the stash to the stacks in the bag, for every orb there's news of.
 	update : Known, Signs -> Known
@@ -60,9 +60,9 @@ Owned := [].{
 }
 
 ## The currency tab has 11 Transmutation, 12 Augmentation and nothing else, and the other tab has runes.
-tabs : { currency : List(Bag.Picture), runes : List(Bag.Picture) }
+tabs : { currency : List(Squares.Picture), runes : List(Squares.Picture) }
 tabs = {
-	parsed : Try({ currency : List(Bag.Picture), runes : List(Bag.Picture) }, [InvalidJson(Str)])
+	parsed : Try({ currency : List(Squares.Picture), runes : List(Squares.Picture) }, [InvalidJson(Str)])
 	parsed = Json.parse(stash_tabs_text)
 	parsed.ok_or({ currency: [], runes: [] })
 }

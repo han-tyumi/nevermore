@@ -47,6 +47,7 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   - `Forgemark` decides which item and modifier to reforge.
   - `Next` decides what to do next, and in which order to say it.
   - `Worn` and `Gear` remember what you're wearing.
+  - `Squares` says where the squares of the bag are on screen, and what can be seen in them.
   - `Bag` remembers which items in your bag you've checked.
   - `Likeness` remembers what each kind of item looks like in the bag.
   - `Window` tells which of the game's windows is open.
