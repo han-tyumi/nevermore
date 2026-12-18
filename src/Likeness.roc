@@ -48,7 +48,7 @@ Likeness :: [].{
 ## Two items of the same base are at most 2 apart, wherever they are in the bag, and any two others are
 ## over 6 apart in at least a fifth of the picture. A socket doesn't make it another base.
 looks_like : Likeness.Known, Squares.Picture -> Bool
-looks_like = |{ columns, rows, picture, .. }, other| Squares.matches(Squares.without_socket(picture, { columns, rows }), other, 6)
+looks_like = |{ columns, rows, picture, .. }, other| Squares.matches(Squares.without_socket(picture, { columns, rows }), other, { tolerance: 6 })
 
 ## Each takes up about half a kilobyte.
 most_known : U64

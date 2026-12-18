@@ -180,11 +180,11 @@ name_of = |holds|
 look_of : Stash.Slot, Squares.Picture -> [Owned, Dimmed, Unsure]
 look_of = |{ owned, dimmed, .. }, picture| {
 	compared = picture.take_first(compared_cells)
-	if !Squares.matches(picture.sublist({ start: compared_cells, len: border.len() }), border, 10) {
+	if !Squares.matches(picture.sublist({ start: compared_cells, len: border.len() }), border, { tolerance: 10 }) {
 		Unsure
 	} else if Squares.is_alike(compared, owned) {
 		Owned
-	} else if Squares.matches(compared, dimmed, 10) {
+	} else if Squares.matches(compared, dimmed, { tolerance: 10 }) {
 		Dimmed
 	} else {
 		Unsure

@@ -129,7 +129,7 @@ Sight :: [].{
 
 			# Disenchanting greys the gear out, which hides what's worn.
 			gear: if (purpose == Ok(Disenchant) or crafting_on.is_ok()) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots),
-			bag: panel_side.map_ok(|side| Squares.without_text(bag, lines, side)) ?? bag,
+			bag: panel_side.map_ok(|side| Squares.without_text(bag, { lines, panel_side: side })) ?? bag,
 			free_squares: Squares.count_free(bag),
 			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Squares.pointed_at(bag),
 			panel_side,

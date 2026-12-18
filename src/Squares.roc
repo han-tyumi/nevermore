@@ -107,8 +107,8 @@ Squares :: [].{
 
 	## Leaves out the squares under a tooltip's text, which can be bright enough to look like an item.
 	## The number on a stack is too short to be from a tooltip.
-	without_text : Seen, List({ text : Str, left : U32, top : U32, right : U32, bottom : U32, .. }), U32 -> Seen
-	without_text = |seen, lines, panel_side| {
+	without_text : Seen, { lines : List({ text : Str, left : U32, top : U32, right : U32, bottom : U32, .. }), panel_side : U32 } -> Seen
+	without_text = |seen, { lines, panel_side }| {
 		under_cursor = Squares.pointed_at(seen).map_ok(|place| [place]) ?? []
 		texts = lines.keep_if(|line| line.text.count_utf8_bytes() > 3)
 
@@ -199,8 +199,8 @@ Squares :: [].{
 
 	## Leaves out what's under the hint that hangs below a tooltip, such as "Compare". It can cover the
 	## top of the item the tooltip is about, and always reaches past its right side.
-	without_hint : Picture, Picture, Place -> Picture
-	without_hint = |picture, squares, { column, row, columns, .. }| {
+	without_hint : Picture, { squares : Picture, place : Place } -> Picture
+	without_hint = |picture, { squares, place: { column, row, columns, .. } }| {
 		across = columns * cells
 		top = squares.sublist({ start: (row * cells * bag_columns + column) * cells, len: across })
 		covered = top.fold(0, |count, color| if (is_dark(color)) count + 1 else 0)
@@ -253,27 +253,27 @@ Squares :: [].{
 
 	## Whether something else, or nothing, can be seen where an item was. Something else only counts where
 	## no tooltip could be.
-	has_left : { squares : Picture, uncovered : Picture }, { place : Place, picture : Picture, .. } -> Bool
-	has_left = |{ squares, uncovered }, { place, picture, .. }| {
+	has_left : Place, { picture : Picture, squares : Picture, uncovered : Picture } -> Bool
+	has_left = |place, { picture, squares, uncovered }| {
 		under = Squares.all_squares.keep_if(|square| Squares.overlap(square, place))
-		under.any(|square| is_empty(squares, square)) or (under.all(|square| Squares.is_filled(uncovered, square)) and !agree(Squares.without_blue(Squares.picture_of(uncovered, place)), Squares.without_blue(picture), 6))
+		under.any(|square| is_empty(squares, square)) or (under.all(|square| Squares.is_filled(uncovered, square)) and !agree(Squares.without_blue(Squares.picture_of(uncovered, place)), Squares.without_blue(picture), { tolerance: 6 }))
 	}
 
 	## Generous, because mistaking two items for one is worse than the other way around.
 	is_alike : Picture, Picture -> Bool
-	is_alike = |one, other| Squares.matches(one, other, 24)
+	is_alike = |one, other| Squares.matches(one, other, { tolerance: 24 })
 
 	## Whether two pictures agree wherever both were seen, as long as that's most of them.
-	matches : Picture, Picture, U32 -> Bool
-	matches = |one, other, tolerance| {
+	matches : Picture, Picture, { tolerance : U32 } -> Bool
+	matches = |one, other, { tolerance }| {
 		seen = List.map2(one, other, |first, second| first != unseen and second != unseen).count_if(|is_seen| is_seen)
-		one.len() == other.len() and seen * 2 > one.len() and agree(one, other, tolerance)
+		one.len() == other.len() and seen * 2 > one.len() and agree(one, other, { tolerance: tolerance })
 	}
 }
 
 ## Whether two pictures agree wherever both were seen.
-agree : Squares.Picture, Squares.Picture, U32 -> Bool
-agree = |one, other, tolerance| List.map2(one, other, |first, second| first == unseen or second == unseen or color_apart(first, second) <= tolerance).all(|agrees| agrees)
+agree : Squares.Picture, Squares.Picture, { tolerance : U32 } -> Bool
+agree = |one, other, { tolerance }| List.map2(one, other, |first, second| first == unseen or second == unseen or color_apart(first, second) <= tolerance).all(|agrees| agrees)
 
 ## How far the left of the bag is from the panel's right side.
 from_side : U32
@@ -303,13 +303,13 @@ cover = |squares, places| squares.map_with_index(|color, index| if (places.any(|
 ## Whether an empty square can be seen. They all look the same. A tooltip over one makes it darker, and
 ## over an item some of its red or blue background shines through.
 is_empty : Squares.Picture, Squares.Place -> Bool
-is_empty = |squares, place| Squares.matches(Squares.picture_of(squares, place), empty_picture, 4)
+is_empty = |squares, place| Squares.matches(Squares.picture_of(squares, place), empty_picture, { tolerance: 4 })
 
 empty_picture : Squares.Picture
 empty_picture = [5, 4, 4, 5, 8, 5, 4, 8, 5, 7, 7, 5, 5, 7, 8, 5, 7, 5, 5, 8].map(|grey| grey * 0x10101)
 
 is_in_place : Squares.Picture, { place : Squares.Place, picture : Squares.Picture, .. } -> Bool
-is_in_place = |squares, { place, picture, .. }| Squares.matches(Squares.picture_of(squares, place), picture, 6)
+is_in_place = |squares, { place, picture, .. }| Squares.matches(Squares.picture_of(squares, place), picture, { tolerance: 6 })
 
 ## The difference in whichever of red, green and blue differs most.
 color_apart : U32, U32 -> U32
@@ -346,12 +346,12 @@ expect Squares.count_free(full_bag) == 27
 expect {
 	grey = 0x808080
 	whole = [grey, grey, grey, grey]
-	Squares.matches([grey, grey, grey, unseen], whole, 0)
+	Squares.matches([grey, grey, grey, unseen], whole, { tolerance: 0 })
 }
 expect {
 	grey = 0x808080
 	whole = [grey, grey, grey, grey]
-	!Squares.matches([grey, grey, unseen, unseen], whole, 0)
+	!Squares.matches([grey, grey, unseen, unseen], whole, { tolerance: 0 })
 }
 
 ## A bag with one item in it, and what's drawn over the cells around its middle.

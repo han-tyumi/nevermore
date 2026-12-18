@@ -48,17 +48,17 @@ Bag :: [].{
 		# item, which can stay in the bag for many trips, so that's remembered until something else is read
 		# in its place.
 		known = if (is_same_trip(before, moment)) before.checked else before.checked.keep_if(|entry| entry.item.is_for_quest())
-		in_view = { squares, uncovered: Squares.without_covered(squares, covered) }
+		uncovered = Squares.without_covered(squares, covered)
 
 		now_read = match (read, Squares.pointed_at(seen)) {
 			(Ok(item), Ok(place)) => {
-				picture = Squares.without_hint(Squares.picture_of(squares, place), squares, place)
+				picture = Squares.without_hint(Squares.picture_of(squares, place), { squares, place })
 				[{ item, place, picture: if (item.class == "Stackable Currency") Squares.without_number(picture) else picture, lookalikes: 0 }]
 			}
 			_ => []
 		}
 		is_replaced = |old| now_read.any(|new| Squares.overlap(old.place, new.place) and (old.place != new.place or old.item != new.item))
-		gone = known.keep_if(|old| is_replaced(old) or (!old.item.is_for_quest() and Squares.has_left(in_view, old)))
+		gone = known.keep_if(|old| is_replaced(old) or (!old.item.is_for_quest() and Squares.has_left(old.place, { picture: old.picture, squares, uncovered })))
 
 		# When one of two items that look the same is gone, there's no telling which is left.
 		checked = known
@@ -66,8 +66,8 @@ Bag :: [].{
 			.concat(now_read)
 			.map(|entry| { ..entry, lookalikes: entry.lookalikes.max(count_alike(squares, entry)) })
 
-		still_there = checked.keep_if(|entry| is_sure(checked, entry) and !Squares.has_left(in_view, entry))
-		in_sight = still_there.keep_if(|{ place, picture, .. }| Squares.matches(Squares.without_blue(Squares.picture_of(squares, place)), Squares.without_blue(picture), 6))
+		still_there = checked.keep_if(|entry| is_sure(checked, entry) and !Squares.has_left(entry.place, { picture: entry.picture, squares, uncovered }))
+		in_sight = still_there.keep_if(|{ place, picture, .. }| Squares.matches(Squares.without_blue(Squares.picture_of(squares, place)), Squares.without_blue(picture), { tolerance: 6 }))
 		{
 			remembered: { gold: moment.gold, trip: moment.trip, checked },
 			still_there,
@@ -301,7 +301,7 @@ expect {
 	look = |place| {
 		bright = { ..full_bag, squares: full_bag.squares.map_with_index(|color, index| if (index % 96 // Squares.cells == place.column and index // 96 // Squares.cells == place.row) 0xc8c8c8 else if (index % 96 // Squares.cells == 0 and index // 96 // Squares.cells == 0) color else 0x050505) }
 		read = |seen| Bag.sync({ ..after_gems, checked: after_gems.checked.keep_if(|entry| entry.place == first_gem).map(|entry| { ..entry, lookalikes: 1 }) }, { seen, covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
-		[bright, Squares.without_text(bright, [text_over(place)], 5120)].map(read).map(|{ remembered, unchecked, .. }| (remembered.checked.len(), !unchecked.is_empty()))
+		[bright, Squares.without_text(bright, { lines: [text_over(place)], panel_side: 5120 })].map(read).map(|{ remembered, unchecked, .. }| (remembered.checked.len(), !unchecked.is_empty()))
 	}
 	[look(empty_square), look(first_gem)] == [[(1, True), (1, False)], [(0, True), (1, False)]]
 }
