@@ -272,8 +272,7 @@ crafted_item = |{ worn, bag, .. }, { seen: { crafting_on, owned, .. }, profile }
 ## The numbers that could be read on the stacks of orbs in the bag while the currency tab was open.
 numbers_on_stacks : Memory, List(Squares.Picture) -> List({ place : Squares.Place, count : U64 })
 numbers_on_stacks = |before, stash| {
-	numbers = List.map2(
-		before.orb_places(),
+	numbers = before.orb_places().map2(
 		stash.drop_first(Stash.slots.len()),
 		|place, colors| Digits.read(colors).map_ok(|count| { place, count }),
 	)

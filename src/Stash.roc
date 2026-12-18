@@ -63,7 +63,7 @@ Stash :: [].{
 						Unsure => Err(Unsure)
 					}
 			}
-		List.map2(slots, seen, count_in).keep_oks(|counted| counted)
+		slots.map2(seen, count_in).keep_oks(|counted| counted)
 	}
 
 	## Which runes are there, of the ones that can be told.
@@ -75,13 +75,13 @@ Stash :: [].{
 				(Rune(rune), Dimmed) => Ok({ rune, is_owned: False })
 				(Rune(_), Unsure) | (Orb(_), _) => Err(NotARune)
 			}
-		List.map2(slots, seen, rune_in).keep_oks(|found| found)
+		slots.map2(seen, rune_in).keep_oks(|found| found)
 	}
 
 	## Where an orb or rune is, if it's surely there.
 	find : List(Squares.Picture), Str -> Try(Overlay.ScreenArea, [NotInSight])
 	find = |seen, name| {
-		slots_holding_it = List.map2(slots, seen, |known, picture| { known, picture }).keep_if(
+		slots_holding_it = slots.map2(seen, |known, picture| { known, picture }).keep_if(
 			|{ known, picture }| name_of(known.holds) == name and Squares.is_alike(
 				known.owned,
 				picture.take_first(compared_cells),

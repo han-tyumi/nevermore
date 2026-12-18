@@ -37,7 +37,7 @@ Tooltip :: [].{
 	mark_unmet : Overlay.ScreenLine -> Line
 	mark_unmet = |{ text, left, top, right, bottom, color, word_colors }| {
 		texts = text.split_on(" ")
-		words = List.map2(texts, word_colors, |word, word_color| { word, color: word_color })
+		words = texts.map2(word_colors, |word, word_color| { word, color: word_color })
 		marked = words.map_with_index(
 			|{ word, color: word_color }, index| {
 				is_red_number = is_number(word) and is_unmet_red(word_color)
@@ -699,8 +699,7 @@ count_shared_in_order = |one, other| {
 	for letter in one {
 		before = $counts
 		var $row = [0]
-		for (index, (candidate, diagonal)) in List.map2(
-			other,
+		for (index, (candidate, diagonal)) in other.map2(
 			before,
 			|candidate, diagonal| (candidate, diagonal),
 		)
@@ -751,8 +750,7 @@ is_attribute = |word|
 is_garbled : Str -> Bool
 is_garbled = |text| {
 	bytes = text.to_utf8()
-	has_stray_capital = List.map2(
-		bytes,
+	has_stray_capital = bytes.map2(
 		bytes.drop_first(1),
 		|letter, next| is_letter(letter) and letter >= 'a' and is_letter(next) and next <= 'Z',
 	)
@@ -801,7 +799,7 @@ areas_between :
 		more_than : U32,
 	} -> List(Overlay.ScreenArea)
 areas_between = |rows, { sides: { left, right }, more_than }|
-	List.map2(rows, rows.drop_first(1), |above, below| { above, below })
+	rows.map2(rows.drop_first(1), |above, below| { above, below })
 		.keep_if(|{ above, below }| below.top > above.bottom + more_than)
 		.map(
 			|{ above, below }| {
@@ -817,8 +815,7 @@ areas_between = |rows, { sides: { left, right }, more_than }|
 tag_of : Tooltip.Line, Found -> Str
 tag_of = |row, { rarity, details, .. }| {
 	modifiers = details.keep_if(is_modifier)
-	has_divider_below = List.map2(
-		modifiers,
+	has_divider_below = modifiers.map2(
 		modifiers.drop_first(1),
 		|above, below| above.top >= row.top and below.top > above.bottom + 36,
 	)

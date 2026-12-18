@@ -119,8 +119,7 @@ time_in = |file| {
 	name = file.drop_suffix(".json").drop_suffix(card_picture_end).drop_suffix(".png")
 	bytes = name.drop_prefix(mark).to_utf8()
 	pattern = "0000-00-00_00-00-00-000".to_utf8()
-	fits = List.map2(
-		bytes,
+	fits = bytes.map2(
 		pattern,
 		|byte, expected| if (expected == '0') Digits.is_digit(byte) else byte == expected,
 	)

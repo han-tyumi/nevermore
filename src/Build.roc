@@ -146,7 +146,7 @@ profile_in = |text| {
 		slot_fields,
 		{ list: "slots", each_is: "an object", read_entry: read_from_level },
 	)?
-	by_level = List.map2(slots, from_levels, |slot, from_level| { slot, from_level })
+	by_level = slots.map2(from_levels, |slot, from_level| { slot, from_level })
 	is_from_start = |{ from_level, .. }| from_level <= 1
 	granted_skills = Lenient.read_list(
 		nevermore.granted_skills,

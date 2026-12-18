@@ -2300,7 +2300,7 @@ tritanopia = [
 
 distance : List(F64), List(F64) -> F64
 distance = |one, other|
-	List.map2(one, other, |first, second| (first - second) * (first - second)).sum().sqrt()
+	one.map2(other, |first, second| (first - second) * (first - second)).sum().sqrt()
 
 ## Where a colour is in the Oklab colour space, as someone with a kind of colour blindness sees it.
 oklab : U32, List(F64) -> List(F64)
@@ -2320,7 +2320,7 @@ oklab = |color, vision| {
 times : List(F64), List(F64) -> List(F64)
 times = |matrix, column|
 	[0, 3, 6].map(
-		|start| List.map2(matrix.sublist({ start, len: 3 }), column, |weight, value| weight * value)
+		|start| matrix.sublist({ start, len: 3 }).map2(column, |weight, value| weight * value)
 			.sum(),
 	)
 

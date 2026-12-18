@@ -11,8 +11,7 @@ Level :: [].{
 	last_of = |lines, character|
 		lines
 			.keep_oks(Level.level_up_in)
-			.keep_if(|{ name, .. }| name == character)
-			.last()
+			.find_last(|{ name, .. }| name == character)
 			.map_ok(|{ level, .. }| level)
 			.map_err(|_| UnknownLevel)
 

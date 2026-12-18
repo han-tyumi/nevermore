@@ -694,8 +694,7 @@ says_the_same = |{ worn, found, orbs }| {
 			is_put_on_first: False,
 		},
 	)
-	found_cards = List.map2(
-		found,
+	found_cards = found.map2(
 		verdicts,
 		|item, { action, orb_tip, .. }| {
 			item,
@@ -717,7 +716,7 @@ says_the_same = |{ worn, found, orbs }| {
 		)
 	}
 	menu_agrees = cards.all(agrees_on)
-	judged = List.map2(found, verdicts, |item, verdict| { item, verdict, is_in_sight: False })
+	judged = found.map2(verdicts, |item, verdict| { item, verdict, is_in_sight: False })
 	steps = next_steps({ ..all_done, worn, orbs, checked: judged })
 	used = steps.keep_oks(
 		|step|

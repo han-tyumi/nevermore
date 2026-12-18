@@ -164,7 +164,7 @@ Squares :: [].{
 				squares.sublist({ start: down * bag_columns * cells + left, len: 4 }),
 			)
 		}
-		apart = List.map2($middle, Squares.empty_socket, color_apart)
+		apart = $middle.map2(Squares.empty_socket, color_apart)
 		$middle.len() == Squares.empty_socket.len() and apart.all(|distance| distance <= 6)
 	}
 
@@ -356,7 +356,7 @@ Squares :: [].{
 	## Whether two pictures agree wherever both were seen, as long as that's most of them.
 	matches : Picture, Picture, { tolerance : U32 } -> Bool
 	matches = |one, other, { tolerance }| {
-		seen = List.map2(one, other, |first, second| first != unseen and second != unseen)
+		seen = one.map2(other, |first, second| first != unseen and second != unseen)
 			.count_if(|is_seen| is_seen)
 		one.len() == other.len() and seen * 2 > one.len() and agree(
 			one,
@@ -423,7 +423,7 @@ agree : Squares.Picture, Squares.Picture, { tolerance : U32 } -> Bool
 agree = |one, other, { tolerance }| {
 	is_close = |first, second|
 		first == unseen or second == unseen or color_apart(first, second) <= tolerance
-	List.map2(one, other, is_close).all(|agrees| agrees)
+	one.map2(other, is_close).all(|agrees| agrees)
 }
 
 ## Takes the place of a colour that was covered.

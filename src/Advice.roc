@@ -126,8 +126,7 @@ judge_bag :
 	Memory, Verdict.Profile -> List({ item : Item, place : Squares.Place, verdict : Verdict })
 judge_bag = |memory, profile| {
 	found = memory.bag.checked.drop_if(|{ item, .. }| Worn.holds(memory.worn, { item, profile }))
-	List.map2(
-		found,
+	found.map2(
 		Upgrade.judge(Advice.known_to(memory, profile)),
 		|{ item, place, .. }, verdict| { item, place, verdict },
 	)

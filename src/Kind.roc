@@ -59,11 +59,21 @@ Kind :: [].{
 				.find_first(|class| name(class) == text)
 				?? Other(text)
 
-		encoder_for = |encoding| |class, state| Json.encode_str(encoding, name(class), state)
+		encoder_for : encoding -> (Kind.Class, state -> Try(state, err))
+			where [encoding.encode_str : Str, state -> Try(state, err)]
+		encoder_for = |_encoding| {
+			Encoding : encoding
+			|class, state| Encoding.encode_str(name(class), state)
+		}
 
-		parser_for = |encoding| |state| {
-			parsed = Json.parse_str(encoding, state)?
-			Ok({ value: named(parsed.value), rest: parsed.rest })
+		parser_for : encoding -> (state -> Parsed(Kind.Class, state))
+			where [encoding.parse_str : encoding, state -> Parsed(Str, state)]
+		parser_for = |encoding| {
+			Encoding : encoding
+			|state| {
+				{ value, rest } = Encoding.parse_str(encoding, state)?
+				Ok({ value: named(value), rest })
+			}
 		}
 	}
 
@@ -217,12 +227,22 @@ Kind :: [].{
 		named : Str -> Try(Kind.Slot, [UnknownSlot])
 		named = |text| Kind.all_slots.find_first(|slot| name(slot) == text).map_err(|_| UnknownSlot)
 
-		encoder_for = |encoding| |slot, state| Json.encode_str(encoding, name(slot), state)
+		encoder_for : encoding -> (Kind.Slot, state -> Try(state, err))
+			where [encoding.encode_str : Str, state -> Try(state, err)]
+		encoder_for = |_encoding| {
+			Encoding : encoding
+			|slot, state| Encoding.encode_str(name(slot), state)
+		}
 
-		parser_for = |encoding| |state| {
-			parsed = Json.parse_str(encoding, state)?
-			slot = named(parsed.value) ? |_| InvalidJson("\"${parsed.value}\" isn't a gear slot")
-			Ok({ value: slot, rest: parsed.rest })
+		parser_for : encoding -> (state -> Parsed(Kind.Slot, state))
+			where [encoding.parse_str : encoding, state -> Parsed(Str, state)]
+		parser_for = |encoding| {
+			Encoding : encoding
+			|state| {
+				{ value, rest } = Encoding.parse_str(encoding, state)?
+				slot = named(value) ? |_| InvalidJson("\"${value}\" isn't a gear slot")
+				Ok({ value: slot, rest })
+			}
 		}
 	}
 
@@ -292,6 +312,9 @@ Kind :: [].{
 			NotGear => []
 		}
 }
+
+## A value read from where JSON is, with what's left.
+Parsed(value, state) : Try({ value : value, rest : state }, [InvalidJson(Str)])
 
 needs_both_hands : Kind.Class -> Bool
 needs_both_hands = |class|

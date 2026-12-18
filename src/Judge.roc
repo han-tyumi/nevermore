@@ -1662,8 +1662,7 @@ expect texts(other_tab).take_first(2) == [
 
 ## The currency tab once every orb in it is used up.
 no_orbs_left : List(Squares.Picture)
-no_orbs_left = List.map2(
-	Stash.slots,
+no_orbs_left = Stash.slots.map2(
 	Fixture.stash_tabs.currency,
 	|{ dimmed, .. }, picture| dimmed.concat(picture.sublist({ start: 12, len: 8 })),
 )

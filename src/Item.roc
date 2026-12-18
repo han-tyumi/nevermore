@@ -425,7 +425,7 @@ is_misread = |one, other| {
 count_shared_at_start : List(U8), List(U8) -> U64
 count_shared_at_start = |one, other| {
 	var $count = 0
-	for same in List.map2(one, other, |first, second| first == second) {
+	for same in one.map2(other, |first, second| first == second) {
 		if !same {
 			break
 		}
@@ -760,8 +760,7 @@ became : List(Str) -> Try(List({ can_become : Bool, is_before : Bool }), [NotAnI
 became = |texts| {
 	items = texts.map_try(|text| Item.parse("Item Class: ${text}"))?
 	Ok(
-		List.map2(
-			items,
+		items.map2(
 			items.drop_first(1),
 			|before, now| { can_become: before.can_become(now), is_before: before.is_before(now) },
 		),
