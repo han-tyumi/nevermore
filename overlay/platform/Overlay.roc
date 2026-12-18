@@ -165,13 +165,16 @@ Overlay :: [].{
 	## colour is written as 0xRRGGBB. Each of its words has a colour of its own too.
 	ScreenLine : { text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32, word_colors : List(U32) }
 
+	## The text read from a window or a picture, and the width of what was read.
+	ScreenText : { width : U32, lines : List(ScreenLine) }
+
 	## Reads the text showing in the window with this title, without touching it. Once it has the
 	## picture, a small sign shows that the press was noticed, where the card will be.
-	read_screen! : Str => Try({ width : U32, lines : List(ScreenLine) }, [NotInFront, Unreadable])
+	read_screen! : Str => Try(ScreenText, [NotInFront, Unreadable])
 	read_screen! = |window_title| Host.read_screen!(window_title)
 
 	## Reads a screenshot from a file, as if [Overlay.read_screen!] had just seen it.
-	read_picture! : Str => Try({ width : U32, lines : List(ScreenLine) }, [Unreadable])
+	read_picture! : Str => Try(ScreenText, [Unreadable])
 	read_picture! = |path| Host.read_picture!(path)
 
 	## Saves the picture that was just read to a PNG file, the size it was on screen. It's done in

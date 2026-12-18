@@ -674,7 +674,7 @@ use_copy! = |running, { puts_on }| {
 
 ## Looks again at what the first read can miss, and at the gear, bag, stash and seller if they're showing. In the
 ## crafting menu, it only looks for the frame around the item.
-look_closer! : { width : U32, lines : List(Overlay.ScreenLine) }, Memory => Sight.Screen
+look_closer! : Overlay.ScreenText, Memory => Sight.Screen
 look_closer! = |read, memory| {
 	width = read.width
 	panel = Panel.side(width)
