@@ -19,27 +19,39 @@ Window :: [].{
 	gear_grid : List({ text : Str, .. }), U32 -> Try(Grid, [NoGrid])
 	gear_grid = |lines, screen_width|
 		match Window.purpose(lines) {
-			_ if Panel.shape(screen_width) != SixteenByTen or Window.sells_random(lines) => Err(NoGrid)
+			_ if Panel.shape(screen_width) != SixteenByTen or Window.sells_random(lines) =>
+				Err(NoGrid)
 			Ok(Sell) => Ok({ left: 130, top: 770, rows: 11 })
 			Ok(Disenchant) => Err(NoGrid)
-			Err(NoWindow) => if (Window.is_stash(lines)) Ok({ left: 700, top: 498, rows: 12 }) else Err(NoGrid)
+			Err(NoWindow) =>
+				if (Window.is_stash(lines)) Ok({ left: 700, top: 498, rows: 12 }) else Err(NoGrid)
 		}
 
 	## All of a grid, to read as the bag is read.
 	area : Grid -> Overlay.ScreenArea
-	area = |grid| Window.frame(grid, { column: 0, row: 0, columns: Squares.bag_columns, rows: grid.rows })
+	area = |grid|
+		Window.frame(grid, { column: 0, row: 0, columns: Squares.bag_columns, rows: grid.rows })
 
 	## How many cells of a picture of all of a grid go across and down, as many to a square as in
 	## the bag.
 	cells : Grid -> { columns : U32, rows : U32 }
-	cells = |{ rows, .. }| { columns: (Squares.bag_columns * Squares.cells).to_u32_wrap(), rows: (rows * Squares.cells).to_u32_wrap() }
+	cells = |{ rows, .. }|
+		{
+			columns: (Squares.bag_columns * Squares.cells).to_u32_wrap(),
+			rows: (rows * Squares.cells).to_u32_wrap(),
+		}
 
 	## The edges of some squares of a grid on screen.
 	frame : Grid, Squares.Place -> Overlay.ScreenArea
 	frame = |{ left, top, .. }, { column, row, columns, rows }| {
 		square_left = left + column.to_u32_wrap() * square_size
 		square_top = top + row.to_u32_wrap() * square_size
-		{ left: square_left, top: square_top, right: square_left + columns.to_u32_wrap() * square_size, bottom: square_top + rows.to_u32_wrap() * square_size }
+		{
+			left: square_left,
+			top: square_top,
+			right: square_left + columns.to_u32_wrap() * square_size,
+			bottom: square_top + rows.to_u32_wrap() * square_size,
+		}
 	}
 
 	## The squares of a grid that none of these areas are over.
@@ -53,7 +65,11 @@ Window :: [].{
 		for row in 0..<grid.rows {
 			for column in 0..<Squares.bag_columns {
 				square = { column, row, columns: 1, rows: 1 }
-				$squares = if (covering.any(|cover| is_under(square, cover))) $squares else $squares.append(square)
+				$squares = if covering.any(|cover| is_under(square, cover)) {
+					$squares
+				} else {
+					$squares.append(square)
+				}
 			}
 		}
 		$squares
@@ -67,7 +83,12 @@ Window :: [].{
 		shows = |known| lines.any(|line| known.any(|text| line.text.caseless_ascii_equals(text)))
 		if shows(["Your Offer", "Disenchants for:"]) {
 			Ok(Disenchant)
-		} else if shows(["Buy or Sell", "Buyback"]) or lines.any(|line| Window.is_button(line.text, "Buy Item") or Window.is_button(line.text, "Sell Item")) {
+		} else if shows(["Buy or Sell", "Buyback"]) or lines.any(
+			|line| Window.is_button(
+				line.text,
+				"Buy Item",
+			) or Window.is_button(line.text, "Sell Item"),
+		) {
 			Ok(Sell)
 		} else {
 			Err(NoWindow)
@@ -88,7 +109,8 @@ Window :: [].{
 
 	## Whether a stash is open, going by the box under it that searches it.
 	is_stash : List({ text : Str, .. }) -> Bool
-	is_stash = |lines| lines.any(|line| line.text.with_ascii_lowercased().starts_with("enter keywords here"))
+	is_stash = |lines|
+		lines.any(|line| line.text.with_ascii_lowercased().starts_with("enter keywords here"))
 
 	## Whether this is the button with that name. The one to press can be read along with it, as in
 	## "Y Buy Item".
@@ -104,29 +126,76 @@ purpose_of : List(Str) -> Try(Window.Purpose, [NoWindow])
 purpose_of = |texts| Window.purpose(texts.map(|text| { text, left: 0 }))
 
 expect purpose_of(["BUY OR SELL", "LI", "Buyback", "Enter keywords here..."]) == Ok(Sell)
-expect ["Y Buy Item", "Sell Item"].map(|button| purpose_of(["Enter keywords here...", button])) == [Ok(Sell), Ok(Sell)]
-expect ["YOUR OFFER", "DISENCHANTS FOR:"].map(|text| purpose_of([text, "ACCEPT"])) == [Ok(Disenchant), Ok(Disenchant)]
+expect ["Y Buy Item", "Sell Item"].map(|button| purpose_of(["Enter keywords here...", button])) == [
+	Ok(Sell),
+	Ok(Sell),
+]
+expect ["YOUR OFFER", "DISENCHANTS FOR:"].map(|text| purpose_of([text, "ACCEPT"])) == [
+	Ok(Disenchant),
+	Ok(Disenchant),
+]
 
 # The way there has the name in it too.
-expect ["OBSCURITIES", "Buy Obscurities"].map(|text| Window.sells_random([{ text, left: 0 }])) == [True, False]
+expect ["OBSCURITIES", "Buy Obscurities"].map(|text| Window.sells_random([{ text, left: 0 }])) == [
+	True,
+	False,
+]
 
 # Notes a player has over the game, and the rest of what's on screen, aren't windows.
-expect purpose_of(["INVENTORY", "4. Blue or yellow name? Disenchant it.", "5. Plain white: sell it.", "SALVAGE BENCH", "ACCEPT"]) == Err(NoWindow)
+expect purpose_of([
+	"INVENTORY",
+	"4. Blue or yellow name? Disenchant it.",
+	"5. Plain white: sell it.",
+	"SALVAGE BENCH",
+	"ACCEPT",
+]) == Err(NoWindow)
 
-expect [["SKILLS", "LVL:5 BONE CAGE", "SUPPORT GEM CAPACITY:"], ["for SKILLS, BUFF and DEBUFF information."]].map(|texts| Window.is_skills(texts.map(|text| { text, left: 0 }))) == [True, False]
+expect {
+	is_skills = |texts| Window.is_skills(texts.map(|text| { text, left: 0 }))
+	screens = [
+		["SKILLS", "LVL:5 BONE CAGE", "SUPPORT GEM CAPACITY:"],
+		["for SKILLS, BUFF and DEBUFF information."],
+	]
+	screens.map(is_skills) == [True, False]
+}
 
 # The inventory has a button for the notes of the build.
-expect [["BUILD PLAN", "UNEARTH"], ["INVENTORY", "R) Show Build Planner Notes"]].map(|texts| Window.is_build_plan(texts.map(|text| { text, left: 0 }))) == [True, False]
+expect [["BUILD PLAN", "UNEARTH"], ["INVENTORY", "R) Show Build Planner Notes"]]
+	.map(|texts| Window.is_build_plan(texts.map(|text| { text, left: 0 }))) == [
+	True,
+	False,
+]
 
-expect [["INVENTORY", "Enter keywords here..."], ["INVENTORY"]].map(|texts| Window.is_stash(texts.map(|text| { text, left: 0 }))) == [True, False]
+expect [["INVENTORY", "Enter keywords here..."], ["INVENTORY"]]
+	.map(|texts| Window.is_stash(texts.map(|text| { text, left: 0 }))) == [
+	True,
+	False,
+]
 
 # A seller's window and the stash have their gear in squares, and a seller of random items doesn't
 # show it. Where they are is only known at 16:10.
 expect {
-	grid_of = |texts, screen_width| Window.gear_grid(texts.map(|text| { text, left: 0 }), screen_width).map_ok(|{ top, rows, .. }| { top, rows })
+	grid_of = |texts, screen_width|
+		Window.gear_grid(texts.map(|text| { text, left: 0 }), screen_width).map_ok(
+			|{ top, rows, .. }| { top, rows },
+		)
 	seller = ["BUY OR SELL", "Enter keywords here..."]
-	shown = [(seller, 5120), (seller, 5688), (seller.append("OBSCURITIES"), 5120), (["INVENTORY", "Enter keywords here..."], 5120), (["YOUR OFFER", "Enter keywords here..."], 5120), (["INVENTORY"], 5120)]
-	shown.map(|(texts, screen_width)| grid_of(texts, screen_width)) == [Ok({ top: 770, rows: 11 }), Err(NoGrid), Err(NoGrid), Ok({ top: 498, rows: 12 }), Err(NoGrid), Err(NoGrid)]
+	shown = [
+		(seller, 5120),
+		(seller, 5688),
+		(seller.append("OBSCURITIES"), 5120),
+		(["INVENTORY", "Enter keywords here..."], 5120),
+		(["YOUR OFFER", "Enter keywords here..."], 5120),
+		(["INVENTORY"], 5120),
+	]
+	shown.map(|(texts, screen_width)| grid_of(texts, screen_width)) == [
+		Ok({ top: 770, rows: 11 }),
+		Err(NoGrid),
+		Err(NoGrid),
+		Ok({ top: 498, rows: 12 }),
+		Err(NoGrid),
+		Err(NoGrid),
+	]
 }
 
 # A square that a tooltip is partly over is left out.

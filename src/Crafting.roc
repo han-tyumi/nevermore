@@ -22,7 +22,8 @@ Crafting :: [].{
 	is_open = |lines| lines.any(|line| line.text.starts_with("CRAFTING TARGET"))
 
 	## Where the left and right sides of the frame around a gear slot are.
-	sides_of : { area : Overlay.ScreenArea, frame : Overlay.ScreenArea, .. } -> List(Overlay.ScreenArea)
+	sides_of :
+		{ area : Overlay.ScreenArea, frame : Overlay.ScreenArea, .. } -> List(Overlay.ScreenArea)
 	sides_of = |{ area, frame, .. }| [
 		{ ..area, left: frame.left.minus_saturated(12), right: frame.left + 18 },
 		{ ..area, left: frame.right.minus_saturated(18), right: frame.right + 12 },
@@ -40,7 +41,12 @@ Crafting :: [].{
 		var $areas = []
 		for column in 0..<(Squares.bag_columns + 1) {
 			middle = left + column.to_u32_wrap() * width
-			$areas = $areas.append({ left: middle.minus_saturated(10), top, right: middle + 10, bottom })
+			$areas = $areas.append({
+				left: middle.minus_saturated(10),
+				top,
+				right: middle + 10,
+				bottom,
+			})
 		}
 		$areas
 	}
@@ -69,24 +75,47 @@ Crafting :: [].{
 	picked_orb : List(Tooltip.Line) -> Try(PickedOrb, [NotCrafting])
 	picked_orb = |lines| {
 		rows = Tooltip.join_rows(lines)
-		target_row = rows.find_first(|row| row.text.starts_with("CRAFTING TARGET")) ? |_| NotCrafting
-		name_row = rows.find_first(|row| row.top > target_row.bottom and row.top < target_row.bottom + 150 and is_currency_name(row.color)) ? |_| NotCrafting
-		below = rows.keep_if(|row| row.top > name_row.bottom and row.top < name_row.bottom + 350 and row.left < name_row.right and row.right > name_row.left)
-		refusal = below.find_first(|row| Tooltip.rarity_of(row.color) == Unique).map_ok(|row| row.text).map_err(|_| NotRefused)
+		target_row =
+			rows.find_first(|row| row.text.starts_with("CRAFTING TARGET")) ? |_| NotCrafting
+		is_name_row = |row| {
+			is_just_below = row.top > target_row.bottom and row.top < target_row.bottom + 150
+			is_just_below and is_currency_name(row.color)
+		}
+		name_row = rows.find_first(is_name_row) ? |_| NotCrafting
+		is_below = |row| {
+			is_close_below = row.top > name_row.bottom and row.top < name_row.bottom + 350
+			is_close_below and row.left < name_row.right and row.right > name_row.left
+		}
+		below = rows.keep_if(is_below)
+		refusal = below.find_first(|row| Tooltip.rarity_of(row.color) == Unique)
+			.map_ok(|row| row.text)
+			.map_err(|_| NotRefused)
 		Ok({ name: Tooltip.tidy(name_row.text), refusal })
 	}
 
 	## The item on the screen for picking one of its modifiers, what happens to the one that's
 	## picked, and the ones the game lets you pick. It dims the rest.
-	picking : List(Tooltip.Line) -> Try({ effect : Forgemark.PickEffect, item : Try(Str, Tooltip.Problem), choices : List(Str) }, [NotPicking])
+	picking : List(Tooltip.Line) -> Try(
+		{ effect : Forgemark.PickEffect, item : Try(Str, Tooltip.Problem), choices : List(Str) },
+		[NotPicking],
+	)
 	picking = |lines| {
 		title = lines.find_first(Tooltip.is_picking_title) ? |_| NotPicking
 		after = title.text.with_ascii_lowercased()
 		{ text, modifiers } = Tooltip.first_item(lines)
+		effect =
+			if after.contains("upgrade") {
+				Upgrades
+			} else if after.contains("replace") {
+				Swaps
+			} else {
+				Unknown
+			}
 		Ok({
-			effect: if (after.contains("upgrade")) Upgrades else if (after.contains("replace")) Swaps else Unknown,
+			effect,
 			item: text,
-			choices: modifiers.keep_if(|row| Color.channels(row.color).blue > 160).map(|row| Tooltip.tidy(row.text)),
+			choices: modifiers.keep_if(|row| Color.channels(row.color).blue > 160)
+				.map(|row| Tooltip.tidy(row.text)),
 		})
 	}
 }
@@ -102,15 +131,26 @@ is_currency_name = |color| {
 framed_place : List(U32) -> Try(Squares.Place, [NotFramed])
 framed_place = |colors| {
 	is_framed = |line, row| colors.get(line * Squares.bag_rows + row).map_ok(is_frame) ?? False
+	framed_rows = |line| (0..<Squares.bag_rows).iter().keep_if(|row| is_framed(line, row))
 	framed = (0..<(Squares.bag_columns + 1)).iter()
-		.map(|line| { line, rows: (0..<Squares.bag_rows).iter().keep_if(|row| is_framed(line, row)) |> List.from_iter })
+		.map(|line| { line, rows: framed_rows(line) |> List.from_iter })
 		.keep_if(|{ rows, .. }| !rows.is_empty())
 		|> List.from_iter
 	match framed {
 		[left, right] => {
 			first = left.rows.first() ? |_| NotFramed
 			last = left.rows.last() ? |_| NotFramed
-			if (left.rows == right.rows and left.rows.len() == last + 1 - first) Ok({ column: left.line, row: first, columns: right.line - left.line, rows: left.rows.len() }) else Err(NotFramed)
+			is_same_rows = left.rows == right.rows and left.rows.len() == last + 1 - first
+			if is_same_rows {
+				Ok({
+					column: left.line,
+					row: first,
+					columns: right.line - left.line,
+					rows: left.rows.len(),
+				})
+			} else {
+				Err(NotFramed)
+			}
 		}
 		_ => Err(NotFramed)
 	}
@@ -153,22 +193,53 @@ lines_around = |{ column, row, columns, rows }|
 	)
 
 target_of : { gloves : List(U32), weapon : List(U32), lines_in_bag : List(U32) } -> Crafting.Target
-target_of = |{ gloves, weapon, lines_in_bag }| Crafting.target({ sides: [{ slot: Gloves, picture: gloves }, { slot: Weapon, picture: weapon }], lines_in_bag })
+target_of = |{ gloves, weapon, lines_in_bag }|
+	Crafting.target({
+		sides: [{ slot: Gloves, picture: gloves }, { slot: Weapon, picture: weapon }],
+		lines_in_bag,
+	})
 
 expect target_of({ gloves: framed_side, weapon: plain_side, lines_in_bag: plain_lines }) == Worn
-expect [{ column: 0, row: 0, columns: 2, rows: 1 }, { column: 11, row: 2, columns: 1, rows: 3 }].all(|place| target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag: lines_around(place) }) == InBag(place))
+expect {
+	is_found = |place| {
+		lines_in_bag = lines_around(place)
+		target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag }) == InBag(place)
+	}
+	[{ column: 0, row: 0, columns: 2, rows: 1 }, { column: 11, row: 2, columns: 1, rows: 3 }]
+		.all(is_found)
+}
 
 # Nothing is framed, half of it is covered, it's in two places, or there's something green beside
 # it.
 expect target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag: plain_lines }) == Unseen
-expect target_of({ gloves: framed_side.take_first(4).concat(plain_side.drop_first(4)), weapon: plain_side, lines_in_bag: plain_lines }) == Unseen
+expect target_of({
+	gloves: framed_side.take_first(4).concat(plain_side.drop_first(4)),
+	weapon: plain_side,
+	lines_in_bag: plain_lines,
+}) == Unseen
 expect target_of({ gloves: framed_side, weapon: framed_side, lines_in_bag: plain_lines }) == Unseen
-expect target_of({ gloves: framed_side, weapon: plain_side, lines_in_bag: lines_around({ column: 0, row: 0, columns: 2, rows: 1 }) }) == Unseen
+expect target_of({
+	gloves: framed_side,
+	weapon: plain_side,
+	lines_in_bag: lines_around({ column: 0, row: 0, columns: 2, rows: 1 }),
+}) == Unseen
 expect {
-	covered = |cell| lines_around({ column: 3, row: 0, columns: 1, rows: 2 }).map_with_index(|color, index| if (index // 5 == 4 and index % 5 >= cell) 0x0a0811 else color)
-	[0, 1, 2].map(|cell| target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag: covered(cell) })) == [Unseen, Unseen, InBag({ column: 3, row: 0, columns: 1, rows: 2 })]
+	covered = |cell|
+		lines_around({ column: 3, row: 0, columns: 1, rows: 2 }).map_with_index(
+			|color, index| if (index // 5 == 4 and index % 5 >= cell) 0x0a0811 else color,
+		)
+	target_with = |cell|
+		target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag: covered(cell) })
+	[0, 1, 2].map(target_with) == [
+		Unseen,
+		Unseen,
+		InBag({ column: 3, row: 0, columns: 1, rows: 2 }),
+	]
 }
-expect target_of({ gloves: List.repeat(0x2c4a33, 8), weapon: plain_side, lines_in_bag: plain_lines }) == Unseen
+expect {
+	green = List.repeat(0x2c4a33, 8)
+	target_of({ gloves: green, weapon: plain_side, lines_in_bag: plain_lines }) == Unseen
+}
 
 # The lines around a framed belt, with the menu over some of the others.
 expect {
@@ -187,7 +258,9 @@ expect {
 		[0x010000, 0x010000, 0x060502, 0x2b272c, 0x383331],
 		[0x010100, 0x010000, 0x050402, 0x0a0811, 0x0a0811],
 	]
-	target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag: covered_lines.join() }) == InBag({ column: 8, row: 3, columns: 2, rows: 1 })
+	target_of(
+		{ gloves: plain_side, weapon: plain_side, lines_in_bag: covered_lines.join() },
+	) == InBag({ column: 8, row: 3, columns: 2, rows: 1 })
 }
 
 # A recording from before the frame was looked for has no colours.
@@ -195,7 +268,10 @@ expect Crafting.target({ sides: [], lines_in_bag: [] }) == Unseen
 
 expect Crafting.lines_in_bag(5120).len() * 5 == plain_lines.len()
 
-expect Crafting.picked_orb(Fixture.lines(Fixture.augmenting_lines)) == Ok({ name: "Orb of Augmentation", refusal: Ok("Item has no space for more Mods.") })
+expect Crafting.picked_orb(Fixture.lines(Fixture.augmenting_lines)) == Ok({
+	name: "Orb of Augmentation",
+	refusal: Ok("Item has no space for more Mods."),
+})
 expect Crafting.picked_orb(Fixture.lines(Fixture.regal_lines)) == Err(NotCrafting)
 
 # With the stash open, only the menu's buttons are right under the item. One of them is red too.
@@ -211,14 +287,39 @@ expect {
 		\\2313|2588|2542|2622|163|163|243|MODIFIER
 		\\4062|2640|4262|2681|231|80|30|B Cancel
 		\\2064|2666|2786|2726|212|92|92|Target is not Normal Rarity.
-	Crafting.picked_orb(Fixture.lines(beside_stash)) == Ok({ name: "Orb of Transmutation", refusal: Ok("Target is not Normal Rarity.") })
+	Crafting.picked_orb(Fixture.lines(beside_stash)) == Ok({
+		name: "Orb of Transmutation",
+		refusal: Ok("Target is not Normal Rarity."),
+	})
 }
 
 # What's missing is the number before a row, and the skill that's dimmed because it can't be picked.
-expect Crafting.picking(Fixture.lines(Fixture.picking_lines)).map_ok(|{ item, .. }| item) == Ok(Err(ShowsRanges))
-expect Crafting.picking(Fixture.lines("${Fixture.picking_lines}\n2588|1948|2735|1996|163|163|242|17(10-\n2770|1778|3612|1824|62|62|104|GRANTS SKILL: LEVEL 3 BONE BLAST")) == Ok({
+expect Crafting.picking(Fixture.lines(Fixture.picking_lines))
+	.map_ok(|{ item, .. }| item) == Ok(Err(ShowsRanges))
+expect Crafting.picking(
+	Fixture.lines(
+		\\${Fixture.picking_lines}
+		\\2588|1948|2735|1996|163|163|242|17(10-
+		\\2770|1778|3612|1824|62|62|104|GRANTS SKILL: LEVEL 3 BONE BLAST
+	),
+) == Ok({
 	effect: Upgrades,
-	item: Ok("Item Class: Wands\nRarity: Rare\nPain Cry\nBone Wand\n--------\nRequires: Level 6\nGrants Skill: Level 3 Bone Blast\n+1 to Level of All Physical Spell Skills\n17% Increased Mana Regeneration Rate\n8(8-12)% Increased Mana Regeneration Rate"),
-	choices: ["+1 to Level of All Physical Spell Skills", "17% Increased Mana Regeneration Rate", "8(8-12)% Increased Mana Regeneration Rate"],
+	item: Ok(
+		\\Item Class: Wands
+		\\Rarity: Rare
+		\\Pain Cry
+		\\Bone Wand
+		\\--------
+		\\Requires: Level 6
+		\\Grants Skill: Level 3 Bone Blast
+		\\+1 to Level of All Physical Spell Skills
+		\\17% Increased Mana Regeneration Rate
+		\\8(8-12)% Increased Mana Regeneration Rate
+	),
+	choices: [
+		"+1 to Level of All Physical Spell Skills",
+		"17% Increased Mana Regeneration Rate",
+		"8(8-12)% Increased Mana Regeneration Rate",
+	],
 })
 expect Crafting.picking(Fixture.lines(Fixture.augmenting_lines)) == Err(NotPicking)
