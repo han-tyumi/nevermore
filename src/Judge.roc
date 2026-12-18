@@ -172,7 +172,7 @@ to_use_with_item = |known| {
 				Ok({ target: Ok(target), .. }) => frames_of(target, known)
 				_ if Gems.uncut_in(item.name).is_ok() => skill_row_for(item, known)
 				_ => {
-					tip = if (Worn.holds(memory.worn, { item, profile })) Advice.on_worn(item, memory, profile) else verdict_on(item, known).orb_tip
+					tip = if (Worn.holds(memory.worn, { item, profile })) Advice.on_worn(item, { memory, profile }) else verdict_on(item, known).orb_tip
 					match tip {
 						Ok({ orb, .. }) => find(Verdict.orb_name(orb), known).map_ok(|area| [area]) ?? []
 						Err(NoOrb) => []
@@ -459,7 +459,7 @@ found_in_tab = |stash, { orbs, in_stash, .. }|
 	}
 
 worn_card : Memory, Item, { profile : Verdict.Profile, is_newly_worn : Bool } -> Overlay.Card
-worn_card = |memory, item, { profile, is_newly_worn }| Cards.worn({ name: item.name, is_new: is_newly_worn, orb_tip: Advice.on_worn(item, memory, profile) })
+worn_card = |memory, item, { profile, is_newly_worn }| Cards.worn({ name: item.name, is_new: is_newly_worn, orb_tip: Advice.on_worn(item, { memory, profile }) })
 
 verdict_card : Item, Verdict, { look : Look.Choices, window : Try(Verdict.Action, [NoWindow]), can_see_worn : Bool } -> Overlay.Card
 verdict_card = |item, verdict, { look, window, can_see_worn }| Cards.verdict(item, verdict, { look, is_for_window: window == Ok(verdict.action), can_see_worn })
@@ -478,7 +478,7 @@ sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 		Gold(amount) => Ok(amount)
 		NotForSale | Unclear => Err(Unclear)
 	}
-	advice = Advice.on_sale(item, { price: cost, gold: U64.from_str(gold).map_err(|_| Unclear) }, memory, profile)
+	advice = Advice.on_sale(item, memory, { price: cost, gold: U64.from_str(gold).map_err(|_| Unclear), profile })
 	Cards.verdict(item, advice, { look, is_for_window: False, can_see_worn })
 }
 
@@ -504,7 +504,7 @@ crafting_card : Memory, Item, { name : Str, refusal : Try(Str, [NotRefused]) }, 
 crafting_card = |memory, item, orb, profile| {
 	advice = match orb.refusal {
 		Ok(refusal) => { action: CantUseIt, reason: Refused(refusal) }
-		Err(NotRefused) => Advice.on_orb(Upgrade.menu_orb(orb.name), item, memory, profile)
+		Err(NotRefused) => Advice.on_orb(item, { orb: Upgrade.menu_orb(orb.name), memory, profile })
 	}
 	Cards.crafting({ orb: orb.name, item: item.name, advice })
 }
