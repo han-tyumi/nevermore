@@ -21,11 +21,25 @@ Sight :: [].{
 	## menu, the slots and the bag's edges are only where `Crafting` looks for the frame, and the
 	## rest is empty. The squares of a seller's window or a stash tab are read like the bag's, where
 	## [Window.gear_grid] says they are.
-	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Squares.Seen, stash : List(Squares.Picture), window_squares : Squares.Picture }
+	Screen : {
+		width : U32,
+		lines : List(Tooltip.Line),
+		slots : List(Gear.SlotPicture),
+		bag : Squares.Seen,
+		stash : List(Squares.Picture),
+		window_squares : Squares.Picture,
+	}
 
 	## What's read from a screen that has no text, or can't be read.
 	unreadable : Screen
-	unreadable = { width: 0, lines: [], slots: [], bag: Squares.hidden, stash: [], window_squares: [] }
+	unreadable = {
+		width: 0,
+		lines: [],
+		slots: [],
+		bag: Squares.hidden,
+		stash: [],
+		window_squares: [],
+	}
 
 	## What that shows.
 	Seen : {
@@ -79,7 +93,11 @@ Sight :: [].{
 		stash : List(Squares.Picture),
 
 		## The squares of a seller's window or a stash tab, and the ones nothing could be over.
-		in_window : Try({ grid : Window.Grid, squares : Squares.Picture, uncovered : List(Squares.Place) }, [NoGrid]),
+		in_window :
+			Try(
+				{ grid : Window.Grid, squares : Squares.Picture, uncovered : List(Squares.Place) },
+				[NoGrid],
+			),
 
 		## The resistances, if the character screen is open.
 		resistances : Try(Resistances.Known, [NotShown]),
@@ -87,7 +105,11 @@ Sight :: [].{
 
 	## The item on the screen for picking one of its modifiers, what happens to the one that's
 	## picked, and the modifiers to pick from.
-	Picking : { effect : Forgemark.PickEffect, item : Try(Item, Tooltip.Problem), choices : List(Str) }
+	Picking : {
+		effect : Forgemark.PickEffect,
+		item : Try(Item, Tooltip.Problem),
+		choices : List(Str),
+	}
 
 	## Makes sense of one look at the screen.
 	of : Screen -> Seen
@@ -99,12 +121,31 @@ Sight :: [].{
 		purpose = Window.purpose(lines)
 		is_gear_shown = panel_side.map_ok(|side| Gear.is_shown(lines, side)) ?? False
 		covered = Tooltip.covered_areas(lines)
-		crafting_on = if (Crafting.is_open(lines)) Ok(Crafting.target({ sides: slots, lines_in_bag: bag.edges })) else Err(NotCrafting)
+		crafting_on =
+			if Crafting.is_open(lines) {
+				Ok(Crafting.target({ sides: slots, lines_in_bag: bag.edges }))
+			} else {
+				Err(NotCrafting)
+			}
+
+		# Disenchanting greys the gear out, which hides what's worn.
+		is_gear_greyed = purpose == Ok(Disenchant) or crafting_on.is_ok()
+		gear =
+			if is_gear_greyed {
+				[]
+			} else if pointed_at == Err(NoTooltip) {
+				slots
+			} else {
+				Gear.without_empty(slots)
+			}
+		without_text = |side| Squares.without_text(bag, { lines, panel_side: side })
 
 		# Comparing an item for sale can leave just the worn one to read.
 		price = if (pointed_at.is_ok() and pointed_at == worn) NotForSale else Tooltip.price(lines)
 		{
-			picking: Crafting.picking(lines).map_ok(|{ effect, item, choices }| { effect, item: item_in(item), choices }),
+			picking: Crafting.picking(lines).map_ok(
+				|{ effect, item, choices }| { effect, item: item_in(item), choices },
+			),
 			pointed_at,
 			worn,
 			owned: if (price == NotForSale) pointed_at else Err(NoTooltip),
@@ -123,18 +164,24 @@ Sight :: [].{
 			is_gear_shown,
 			covered,
 			gear_frames: match panel_side {
-				Ok(side) if is_gear_shown => Gear.visible_slots(side, covered).map(|{ slot, frame, .. }| { slot, frame })
+				Ok(side) if is_gear_shown => Gear.visible_slots(side, covered).map(
+					|{ slot, frame, .. }| { slot, frame },
+				)
 				_ => []
 			},
-
-			# Disenchanting greys the gear out, which hides what's worn.
-			gear: if (purpose == Ok(Disenchant) or crafting_on.is_ok()) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots),
-			bag: panel_side.map_ok(|side| Squares.without_text(bag, { lines, panel_side: side })) ?? bag,
+			gear,
+			bag: panel_side.map_ok(without_text) ?? bag,
 			free_squares: Squares.count_free(bag),
 			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Squares.pointed_at(bag),
 			panel_side,
 			stash,
-			in_window: Window.gear_grid(lines, width).map_ok(|grid| { grid, squares: window_squares, uncovered: Window.uncovered(grid, covered) }),
+			in_window: Window.gear_grid(lines, width).map_ok(
+				|grid| {
+					grid,
+					squares: window_squares,
+					uncovered: Window.uncovered(grid, covered),
+				},
+			),
 			resistances: Resistances.read(lines),
 		}
 	}

@@ -2,7 +2,20 @@
 Kind :: [].{
 
 	## A place on the character where gear is worn. Saved files name it the way `name` does.
-	Slot := [Weapon, OffHand, Helmet, Amulet, LeftRing, RightRing, BodyArmour, Gloves, Belt, Boots, LifeFlask, ManaFlask].{
+	Slot := [
+		Weapon,
+		OffHand,
+		Helmet,
+		Amulet,
+		LeftRing,
+		RightRing,
+		BodyArmour,
+		Gloves,
+		Belt,
+		Boots,
+		LifeFlask,
+		ManaFlask,
+	].{
 		is_eq : _
 
 		## What it's called, such as "left ring".
@@ -49,7 +62,8 @@ Kind :: [].{
 	find_meant : Str -> Try(Str, [NotFound])
 	find_meant = |name| {
 		plain = |text| text.with_ascii_lowercased().drop_suffix("s")
-		kinds.find_first(|kind| plain(kind.class) == plain(name) or plain(kind.shown) == plain(name)).map_ok(|kind| kind.class)
+		is_meant = |kind| plain(kind.class) == plain(name) or plain(kind.shown) == plain(name)
+		kinds.find_first(is_meant).map_ok(|kind| kind.class)
 	}
 
 	## The slots it can go in. A weapon that needs both hands is only shown in the first.
@@ -65,7 +79,9 @@ Kind :: [].{
 
 	## What a worn one is called in a sentence, such as "your body armour".
 	called : Str -> Str
-	called = |class| (kinds.find_first(|kind| kind.class == class).map_ok(|kind| kind.shown) ?? class).with_ascii_lowercased()
+	called = |class|
+		(kinds.find_first(|kind| kind.class == class).map_ok(|kind| kind.shown) ?? class)
+			.with_ascii_lowercased()
 
 	## Whether it goes in a gear slot. Charms and jewels don't.
 	is_gear : Str -> Bool
@@ -132,7 +148,8 @@ Kind :: [].{
 					"martial weapon" => is_martial(class)
 					"caster weapon" => is_caster(class)
 					"armour" => is_armour(class)
-					"shields" => ["Bucklers", "Crest Shields", "Targes", "Tower Shields"].contains(class)
+					"shields" => ["Bucklers", "Crest Shields", "Targes", "Tower Shields"]
+						.contains(class)
 					"parrying shields" => ["Bucklers", "Targes"].contains(class)
 					"sword" => ["One Hand Swords", "Two Hand Swords"].contains(class)
 					_ => find_meant(part) == Ok(class)
@@ -148,8 +165,10 @@ Kind :: [].{
 	compete : Str, Str -> Bool
 	compete = |one, other| {
 		shares_slot = slots_for(one).any(|slot| slots_for(other).contains(slot))
-		fills_hands = (needs_both_hands(one) and is_held(other)) or (needs_both_hands(other) and is_held(one))
-		is_bow_and_quiver = (one == "Bows" and other == "Quivers") or (one == "Quivers" and other == "Bows")
+		fills_hands =
+			(needs_both_hands(one) and is_held(other)) or (needs_both_hands(other) and is_held(one))
+		is_bow_and_quiver =
+			(one == "Bows" and other == "Quivers") or (one == "Quivers" and other == "Bows")
 		shares_slot or (fills_hands and !is_bow_and_quiver)
 	}
 
@@ -164,7 +183,15 @@ Kind :: [].{
 
 Hands : [OneHand, BothHands]
 
-Use : [Martial(Hands), Caster(Hands), OffHand, Armour(Kind.Slot), Jewellery(List(Kind.Slot)), Flask(Kind.Slot), NotGear]
+Use : [
+	Martial(Hands),
+	Caster(Hands),
+	OffHand,
+	Armour(Kind.Slot),
+	Jewellery(List(Kind.Slot)),
+	Flask(Kind.Slot),
+	NotGear,
+]
 
 kinds : List({ class : Str, shown : Str, use : Use })
 kinds = [
@@ -222,7 +249,12 @@ needs_both_hands = |class|
 	}
 
 expect Kind.all_slots.all(|slot| Kind.Slot.named(slot.name()) == Ok(slot))
-expect [LeftRing, OffHand, BodyArmour, ManaFlask].map(Kind.Slot.name) == ["left ring", "off hand", "body armour", "mana flask"]
+expect [LeftRing, OffHand, BodyArmour, ManaFlask].map(Kind.Slot.name) == [
+	"left ring",
+	"off hand",
+	"body armour",
+	"mana flask",
+]
 expect Kind.Slot.named("hat") == Err(UnknownSlot)
 
 ## The classes that a rune's effect is for, going by the words of version 1.0 of the game.
@@ -234,8 +266,14 @@ expect classes_named("Caster Weapon") == ["Staves", "Wands"]
 expect classes_named("Armour") == ["Body Armours", "Boots", "Gloves", "Helmets"]
 expect classes_named("Shields") == ["Bucklers", "Crest Shields", "Targes", "Tower Shields"]
 expect classes_named("Crossbow, Bow or Spear") == ["Bows", "Crossbows", "Spears"]
-expect classes_named("One Hand Mace, Two Hand Mace or Talisman") == ["One Hand Maces", "Talismans", "Two Hand Maces"]
-expect ["Sceptres", "Body Armours", "Foci", "Staves", "Quarterstaves"].all(|gear| classes_named(gear) == [gear])
+expect classes_named("One Hand Mace, Two Hand Mace or Talisman") == [
+	"One Hand Maces",
+	"Talismans",
+	"Two Hand Maces",
+]
+expect ["Sceptres", "Body Armours", "Foci", "Staves", "Quarterstaves"].all(
+	|gear| classes_named(gear) == [gear],
+)
 expect Kind.is_named("Weapon", "Bows")
 expect Kind.is_named("Weapon", "Wands")
 expect !Kind.is_named("Weapon", "Sceptres")
@@ -243,7 +281,9 @@ expect ["Stack Size", "Requires", "Limited to", "Bonded"].all(|name| !Kind.is_ge
 
 expect ["Wands", "Sceptres", "Rings"].map(Kind.is_held) == [True, True, False]
 expect Kind.compete("Staves", "Bucklers")
-expect ["Tower Shields", "Crest Shields", "Targes"].all(|class| Kind.compete(class, "Two Hand Maces") and Kind.compete(class, "Bucklers"))
+expect ["Tower Shields", "Crest Shields", "Targes"].all(
+	|class| Kind.compete(class, "Two Hand Maces") and Kind.compete(class, "Bucklers"),
+)
 expect Kind.compete("Foci", "Sceptres")
 expect !Kind.compete("Wands", "Sceptres")
 expect !Kind.compete("Bows", "Quivers")
@@ -255,5 +295,14 @@ expect !Kind.is_class("Body Armour")
 
 # The game has no class for every shield, so a filter can't use one.
 expect !Kind.is_class("Shields")
-expect ["Helmet", "wands", "BODY ARMOUR", "Quarterstaff", "One Hand Sword"].map(Kind.find_meant) == [Ok("Helmets"), Ok("Wands"), Ok("Body Armours"), Ok("Quarterstaves"), Ok("One Hand Swords")]
+expect {
+	names = ["Helmet", "wands", "BODY ARMOUR", "Quarterstaff", "One Hand Sword"]
+	names.map(Kind.find_meant) == [
+		Ok("Helmets"),
+		Ok("Wands"),
+		Ok("Body Armours"),
+		Ok("Quarterstaves"),
+		Ok("One Hand Swords"),
+	]
+}
 expect Kind.find_meant("Hat") == Err(NotFound)

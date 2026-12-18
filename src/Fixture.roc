@@ -45,11 +45,21 @@ Fixture :: [].{
 
 	## A magic belt, as the game copies it.
 	copied_belt : Str
-	copied_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased Mana Recovery from Flasks"
+	copied_belt =
+		\\Item Class: Belts
+		\\Rarity: Magic
+		\\Thing
+		\\--------
+		\\40% increased Mana Recovery from Flasks
 
 	## A plain belt, as the game copies it.
 	worn_linen_belt : Str
-	worn_linen_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n31% increased Mana Recovery from Flasks"
+	worn_linen_belt =
+		\\Item Class: Belts
+		\\Rarity: Normal
+		\\Linen Belt
+		\\--------
+		\\31% increased Mana Recovery from Flasks
 
 	## Reads what a test needs from a saved screen. One that doesn't parse stops the tests.
 	read : Str -> parsed where [parsed.Json.Parseable([InvalidJson(Str)])]
@@ -87,7 +97,16 @@ Fixture :: [].{
 	## Lines of text on screen, one to a row: the left, top, right and bottom edges, the red, green
 	## and blue of the colour, and the text, split by `|`. An empty row is left out, so a test can
 	## take a line away. A row that doesn't parse stops the tests.
-	lines : Str -> List({ text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32 })
+	lines : Str -> List(
+		{
+			text : Str,
+			left : U32,
+			top : U32,
+			right : U32,
+			bottom : U32,
+			color : U32,
+		},
+	)
 	lines = |text|
 		text.split_on("\n").drop_if(Str.is_empty).map(
 			|row|
@@ -99,7 +118,14 @@ Fixture :: [].{
 								Err(_) => crash "A test line has \"${digits}\" for a number: ${row}"
 							}
 						color = number(red) * 0x10000 + number(green) * 0x100 + number(blue)
-						{ text: words, left: number(left), top: number(top), right: number(right), bottom: number(bottom), color }
+						{
+							text: words,
+							left: number(left),
+							top: number(top),
+							right: number(right),
+							bottom: number(bottom),
+							color,
+						}
 					}
 					_ => crash "A test line doesn't have eight parts: ${row}"
 				},
@@ -167,7 +193,14 @@ Fixture :: [].{
 	wand_and_belt_profile : Verdict.Profile
 	wand_and_belt_profile = {
 		..profile,
-		slots: [{ class: "Wands", needs_energy_shield: False }, { class: "Belts", needs_energy_shield: False }],
-		weights: [{ stat: "#% more Spell Damage", weight: 1 }, { stat: "#% increased Mana Regeneration Rate", weight: 0.5 }, { stat: "#% increased Mana Recovery from Flasks", weight: 0.1 }],
+		slots: [
+			{ class: "Wands", needs_energy_shield: False },
+			{ class: "Belts", needs_energy_shield: False },
+		],
+		weights: [
+			{ stat: "#% more Spell Damage", weight: 1 },
+			{ stat: "#% increased Mana Regeneration Rate", weight: 0.5 },
+			{ stat: "#% increased Mana Recovery from Flasks", weight: 0.1 },
+		],
 	}
 }
