@@ -12,7 +12,7 @@ mise run setup
 
 | Command           | What it does                                                             |
 | ----------------- | ------------------------------------------------------------------------ |
-| `mise run check`  | Runs every check CI does: formatting, spelling, types and tests          |
+| `mise run check`  | Runs every check CI does: formatting, spelling, lints, types and tests   |
 | `mise run format` | Formats everything                                                       |
 | `mise run build`  | Builds `nevermore.exe`. Quit the running one first                       |
 | `mise run replay` | Prints the card each screenshot or recording you name gives              |
@@ -92,7 +92,7 @@ and breaking them could cost someone their account.
 - Use a good library or tool before writing your own. Check its license, upkeep, size and whether it
   works with our pinned versions, then pin it.
 - A test should catch a mistake someone could really make. Prefer text the game really showed.
-- Names should explain the code. A comment says what the code can't, about the code as it is now.
+- Write Roc and Zig as [STYLE.md](STYLE.md) says, even where the code around it doesn't yet.
 - Keep screenshots, recordings, character names and anything else personal out of the repository.
 
 ## Commits and versions

@@ -1,0 +1,372 @@
+# Writing Roc and Zig here
+
+How the code in this repository is written, so that it reads the way each language's own authors
+write it. Each rule gives what to write, what not to, and where the rule comes from, so you can
+check it. Rules marked **Checked** are held by `mise run check`. The rest are for writing and
+review. Code that doesn't meet a rule yet is no reason to copy it.
+
+## Sources
+
+The rules come from, in this order: the language's own documents for the versions `mise.toml`
+pins, code its authors wrote, and the owner's choices, marked **Ours**.
+
+- **Roc 0.1.0.** Paths are in the compiler's source, `mise where roc-source`, which is
+  [roc-lang/roc at 0.1.0](https://github.com/roc-lang/roc/tree/0.1.0). `langref` is `docs/langref/`,
+  and `Builtin` is `src/build/roc/Builtin.roc`, the standard library in Roc. Roc changed a lot
+  before 0.1.0, so older examples and guides are often wrong.
+- **Zig 0.17.1.** `langref` is `doc/langref.html` in `mise where zig`, which is
+  [the language reference](https://ziglang.org/documentation/0.17.1/). Its Style Guide section is
+  the one the Zig project points to. `std` is `lib/std/`, also
+  [online](https://codeberg.org/ziglang/zig/src/tag/0.17.1/lib/std).
+
+## Both languages
+
+### Names explain the code
+
+Name a value for what it is, so it needs no comment. No one-letter names, not even for an index or
+a lambda's argument.
+
+```roc
+total_gold = stashes.map(|stash| stash.gold).sum()   # This
+total = stashes.map(|s| s.gold).sum()   # Not this
+```
+
+Source: **Ours**.
+
+### Two arguments, then an options record
+
+A function takes at most two arguments, then a record of options, last. A record that isn't
+options, such as a `Point`, counts as an argument.
+
+```roc
+decide = |item, { profile, worn, level }|   # This
+decide = |item, profile, worn, level|   # Not this
+```
+
+Source: **Ours**.
+
+### Comments say what the code can't
+
+A comment explains why, or what the names can't say, about the code as it is now. It never tells
+the history of the code or names a process. It starts with a capital, ends with a full stop, and has
+a blank line above it.
+
+```roc
+# Chat lines have the same words after a player's name, so the header has to be the log's own.
+```
+
+Not `# Was 0.17 apart before, which was too close.`
+
+Source: **Ours**.
+
+### Lines of at most 100 characters
+
+A tab counts as four. Neither formatter wraps a long line, but both keep the breaks you write: break
+a call after `(` and end its last argument with a comma.
+
+```zig
+const font = win32.CreateFontW(
+    height,
+    0,
+    ...
+);
+```
+
+Source: **Ours**, and Zig's langref, Style Guide › Whitespace: "aim for 100".
+
+## Roc
+
+### Formatted, and no warnings
+
+Run `mise run format`. `roc check` fails on any warning, including an unused name, a shadowed name,
+or a `var` without `$`.
+
+Source: langref `naming.md` › Unused Names, Shadowing, `$` prefix. **Checked**.
+
+### Names follow the language
+
+`snake_case` for values and functions, `PascalCase` for types and tags, `!` at the end of an effect,
+`$` at the start of a `var`, and `_` at the start only of what isn't used.
+
+```roc
+read_log! = |path| …   # This
+readLog = |path| …   # Not this
+```
+
+Source: langref `naming.md` › Rules.
+
+### Call the project's types by name, builtins as methods
+
+Both are allowed. Here a call to one of the project's own types names the type, so a reader knows
+which module to open. Builtins are called on the value.
+
+```roc
+Item.has_room(item)   # This
+item.has_room()   # Not this
+
+items.len()   # This
+List.len(items)   # Not this
+```
+
+Source: langref `static-dispatch.md` › Calling Methods. The choice is **Ours**.
+
+### Pass an error on with `?`
+
+`?` returns the error to the caller. To say which input was wrong, give it a handler after a space.
+
+```roc
+level = U64.from_str(text) ? |_| NotLevelUp   # This
+level = U64.from_str(text).map_err(|_| NotLevelUp)?   # Not this
+```
+
+Source: langref `errors.md` › Returning Errors Early, and `operators.md` › `?` with a Handler.
+
+### A default with `??`
+
+`??` gives the `Ok` value or the default, and only works out the default on `Err`. `ok_or` always
+works it out, and hides that an error happened. Mind the precedence: write `(count ?? 0) + 1`.
+
+```roc
+first = items.first() ?? 0   # This
+first = items.first().ok_or(0)   # Not this
+```
+
+Source: langref `operators.md` › `??`. `Builtin` line 5870, on `ok_or`: "This function should be
+used sparingly, because it hides that an error happened".
+
+### Something missing is a `Try` or a tag
+
+When there may be no value, say so in the type. A `""`, a `0` or a made-up number that means
+"none" is checked by no one.
+
+```roc
+granted_skill : Try(Str, [NoSkill])   # This
+granted_skill : Str   # Not this, with "" for none
+```
+
+Source: langref `errors.md` › `Try`: "A function's type always tells you how it can fail".
+`Builtin` returns a `Try` wherever a value can be missing, such as `List.first`.
+
+### A closed set is a tag union, matched in full
+
+Gear slots, rarities and other fixed sets are tags, not strings, so a typo doesn't compile. A
+`match` on them names every tag. `_ =>` would give a new tag a quiet default.
+
+```roc
+Slot : [Helmet, Gloves, LeftRing, RightRing]
+
+is_ring = |slot|
+	match slot {
+		LeftRing | RightRing => True
+		Helmet | Gloves => False
+	}
+```
+
+Not `slot == "left ring"`, and not `_ => False`.
+
+Source: langref `tag-unions.md`, and `pattern-matching.md` › Exhaustiveness.
+
+### Take text apart with string patterns
+
+A string pattern with captures says what the text looks like. A capture stops at the first match of
+the text after it.
+
+```roc
+match message {
+	"${name} (${_}) is now level ${level}" => …
+	_ => Err(NotLevelUp)
+}
+```
+
+Not `message.split_first(" (")?` followed by `.after.split_first(" is now level ")?`.
+
+Source: langref `pattern-matching.md` › String Patterns with Captures.
+
+### Use the builtin that already does it
+
+```roc
+lines.keep_oks(Item.parse)   # Not lines.map(Item.parse).keep_oks(|parsed| parsed)
+groups.join()   # Not groups.join_map(|group| group)
+levels.max() ?? 0   # Not levels.fold(0, U64.max)
+items.find_last(is_ring)   # Not items.keep_if(is_ring).last()
+items.sort_by_reversed(score)   # Not items.sort_by(|item| 20 - score(item))
+```
+
+Source: `Builtin` lines 5722 (`max`), 5500 (`find_last`), 4850 (`keep_oks`), 4215
+(`sort_by_reversed`), 4019 (`join`), and 6038 (`on_err`), which tries something else after an error.
+
+### No arguments is `||` and `()`
+
+```roc
+new : () -> Counter   # This
+new = || { value: 0 }
+
+new : {} -> Counter   # Not this
+new = |{}| { value: 0 }
+```
+
+Source: langref `static-dispatch.md` › Methods, and `expressions.md` › Types of Expressions.
+
+### Annotate what a module exposes, and document it
+
+Every top-level definition has a type annotation. One the module exposes also has a `##` doc
+comment, in Markdown, directly above the annotation. Name other definitions in brackets, like
+`[Item.parse]`, so `roc docs` links them. A shape used in more than one place gets one alias.
+
+```roc
+## Who reached which level in a log line, when it's the game saying so.
+level_up_in : Str -> Try({ name : Str, level : U64 }, [NotLevelUp])
+```
+
+`##` above anything else, such as a record field, is an ordinary comment, and `roc docs` doesn't
+show it.
+
+Source: langref `comments-and-docs.md` › Doc Comments, Autolinks; `types.md` › Type Annotations,
+Type Aliases. That every top-level definition has an annotation is **Ours**.
+
+### `crash` only for the impossible
+
+What can go wrong when the program works is a `Try`. `crash` is for a bug, or for a test fixture
+that can't be read.
+
+Source: langref `errors.md` › When to Crash.
+
+### Tests sit beside the code and fail loudly
+
+A module's tests are top-level `expect`s at its end. Use `?` inside an `expect`, which fails it on
+an `Err`. One check per `expect`, because a failure shows only the whole expression. Put what
+several modules' tests share in `Fixture`.
+
+```roc
+expect {
+	item = Item.parse(copied)?
+	item.level == 8
+}
+```
+
+Not `[copied].keep_oks(Item.parse).all(|item| item.level == 8)`, which passes when the parse fails,
+and not `a == 1 and b == 2` in one `expect`.
+
+Source: langref `statements.md` › Top-level `expect`. `Fixture` is **Ours**.
+
+## Zig
+
+[ziglint](https://github.com/baskingspot/ziglint) runs in `mise run check` with the rules
+`overlay/.ziglint.zon` turns on: the ones below, and its other defaults, which the code meets.
+`ziglint --explain Z013` says what a rule wants.
+
+### Formatted, and laid out as `zig fmt` does
+
+Run `mise run format`. A trailing comma makes `zig fmt` put each item on its own line, which is how
+to break a long call or a list longer than two.
+
+Source: langref › Style Guide › Whitespace. **Checked** by `zig fmt --check --ast-check`.
+
+### Names follow the language
+
+`camelCase` for functions, `TitleCase` for types and for functions that return a type, `snake_case`
+for everything else, including a file with no top-level fields. Acronyms are words: `XmlParser`.
+Names from Win32 stay as Win32 spells them, like `HRESULT`.
+
+```zig
+fn readShades(picture: Picture) []Line   // This
+fn read_shades(picture: Picture) []Line   // Not this
+```
+
+Source: langref › Style Guide › Names, which keeps established names "such as ENOENT".
+**Checked** by ziglint.
+
+### No redundant names, no underscore prefixes
+
+Leave out words that fit every type, like `Data`, `Manager`, `State` or `utils`, and the name of
+the namespace a declaration is already in. Don't start a name with `_` to mean private.
+
+```zig
+programs.folder   // This
+programs.programFolder   // Not this
+```
+
+Source: langref › Style Guide › Avoid Redundancy in Names, Avoid Redundant Names in
+Fully-Qualified Namespaces, Refrain from Underscore Prefixes.
+**Checked** by ziglint, apart from namespaces.
+
+### Handle errors where they can be told apart
+
+Pass errors on with `try`. To handle some, `switch` on them, so a name that isn't in the error set
+fails to compile. Free partial work with `errdefer`. A `catch {}` that drops an error needs a reason
+in a comment.
+
+```zig
+const file = dir.openFile(io, path, .{}) catch |err| switch (err) {   // This
+    error.FileNotFound => return null,
+    else => |other| return other,
+};
+
+if (err == error.FileNotFound) return null;   // Not this
+```
+
+Source: langref › `errdefer`, `catch`, `switch`; `std` `Io/Dir.zig` line 701.
+
+### `orelse` where null can happen
+
+`.?` says null is a bug. Where a call can return null, handle it with `orelse` or `if (value)
+|unwrapped|`.
+
+```zig
+const memory = bits orelse return error.NoBitmap;   // This
+const memory = bits.?;   // Not this
+```
+
+Source: langref › Optionals, `orelse`.
+
+### Use the standard library as it is now
+
+A `std` declaration marked "Deprecated" in its doc comment will go. Use what the comment names
+instead.
+
+```zig
+std.mem.findScalar(u8, text, ':')   // This
+std.mem.indexOfScalar(u8, text, ':')   // Not this
+```
+
+Source: `std` `mem.zig` line 1283, `heap.zig` line 23, `fs.zig` line 5.
+
+### Named constants, not numbers
+
+Use zigwin32's names for Win32 constants and flags, and an `extern struct` with named fields for a
+file header.
+
+```zig
+win32.TIMER_ALL_ACCESS   // This
+0x1F0003   // Not this
+```
+
+Source: zigwin32, which the host calls Win32 through; `std` `Io/Writer.zig` line 963
+(`writeStruct`).
+
+### Allocators and `Io` are passed in
+
+A function that allocates takes an `Allocator`, and one that does I/O takes an `Io`. Start lists
+with `.empty`. Tests use `std.testing.allocator`, which fails a test that leaks.
+
+Source: langref › Choosing an Allocator; `std` `array_list.zig` line 656 (`empty`).
+
+### One test root that reaches every file
+
+The test step builds one root whose `test` block references every file, so a new file's tests run
+once and none are missed. A test leaves global state as it found it.
+
+```zig
+test {
+    std.testing.refAllDecls(@This());
+}
+```
+
+Source: `std` `std.zig` line 243.
+
+### Doc comments
+
+`///` documents a declaration and `//!` a file. Leave out what the name already says. Write
+"assume" for what isn't checked, and "assert" for what is.
+
+Source: langref › Doc Comments, and Style Guide › Doc Comment Guidance.

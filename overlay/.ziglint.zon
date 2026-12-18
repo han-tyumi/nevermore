@@ -1,0 +1,35 @@
+// What `mise run check` lints, and which of ziglint's rules it holds. STYLE.md has the rules.
+.{
+    // Every Zig file but roc_platform_abi.zig, which `mise run glue` writes and ziglint can't skip.
+    .paths = .{
+        "build.zig",
+        "src/files.zig",
+        "src/holds.zig",
+        "src/host.zig",
+        "src/icon.zig",
+        "src/keys_windows.zig",
+        "src/menu_windows.zig",
+        "src/programs_windows.zig",
+        "src/saves_windows.zig",
+        "src/screen_windows.zig",
+        "src/window_windows.zig",
+    },
+    .rules = .{
+        // Rules in STYLE.md that the code doesn't meet yet.
+        .Z011 = .{ .enabled = false },
+        .Z024 = .{ .enabled = false, .max_length = 100 },
+        .Z026 = .{ .enabled = false },
+
+        // Win32's own names, such as HRESULT, keep Win32's spelling.
+        .Z032 = .{ .enabled = false },
+
+        // ziglint's own orders of parameters and imports, and its rule on private types in public
+        // signatures, which STYLE.md doesn't ask for.
+        .Z012 = .{ .enabled = false },
+        .Z023 = .{ .enabled = false },
+        .Z039 = .{ .enabled = false },
+
+        // Off unless asked for: words like Data or Manager in a type's name.
+        .Z033 = .{ .enabled = true },
+    },
+}

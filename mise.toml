@@ -1,6 +1,7 @@
 [tool_alias]
 roc = "github:roc-lang/roc"
 roc-source = "github:roc-lang/roc"
+ziglint = "github:baskingspot/ziglint"
 
 [tools]
 roc = "0.1.0"
@@ -10,6 +11,7 @@ committed = "1.1.12"
 dprint = "0.67.1"
 lefthook = "2.3.3"
 typos = "1.53.0"
+ziglint = "0.11.1"
 
 [tasks.setup]
 description = "Install the Git hooks"
@@ -54,7 +56,7 @@ depends = ["check:*"]
 [tasks."check:format"]
 run = [
   "roc fmt --check src overlay/platform",
-  "zig fmt --check overlay --exclude overlay/zig-pkg --exclude overlay/.zig-cache",
+  "zig fmt --check --ast-check overlay --exclude overlay/zig-pkg --exclude overlay/.zig-cache",
   "dprint check",
 ]
 
@@ -63,6 +65,10 @@ run = ["typos", "actionlint"]
 
 [tasks."check:roc"]
 run = ["roc check src/main.roc", "roc test src/main.roc"]
+
+[tasks."check:ziglint"]
+dir = "overlay"
+run = "ziglint"
 
 [tasks."check:zig"]
 depends = ["host"]
