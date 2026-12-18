@@ -1228,6 +1228,33 @@ test "the card is as tall when it's drawn as when it was measured" {
     try std.testing.expectEqual(testLayOut(.measure), testLayOut(.draw));
 }
 
+test "a card that would cover an outline moves left of them all, but not off the screen" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    const work_area: Rect = .{ .left = 10, .top = 0, .right = 4000, .bottom = 1000 };
+    const card: Rect = .{ .left = 3000, .top = 20, .right = 3000 + scaled(width), .bottom = 300 };
+    const missed: Rect = .{ .left = 2000, .top = 400, .right = 2100, .bottom = 500 };
+    try addOutline(.{ .area = missed, .color = test_border });
+    try std.testing.expectEqual(card, besideOutlines(card, work_area));
+
+    const covered: Rect = .{ .left = 2900, .top = 100, .right = 3100, .bottom = 200 };
+    try addOutline(.{ .area = covered, .color = test_border });
+    const left = missed.left - scaled(width + margin);
+    const moved: Rect = .{ .left = left, .top = 20, .right = left + scaled(width), .bottom = 300 };
+    try std.testing.expectEqual(moved, besideOutlines(card, work_area));
+
+    const at_edge: Rect = .{ .left = 15, .top = 400, .right = 100, .bottom = 500 };
+    try addOutline(.{ .area = at_edge, .color = test_border });
+    try std.testing.expectEqual(work_area.left, besideOutlines(card, work_area).left);
+}
+
+test "an outline is drawn at its place in the window the outlines share" {
+    const bounds: Rect = .{ .left = 100, .top = 50, .right = 900, .bottom = 700 };
+    const outline: Rect = .{ .left = 300, .top = 150, .right = 400, .bottom = 260 };
+    const expected: Rect = .{ .left = 200, .top = 100, .right = 300, .bottom = 210 };
+    try std.testing.expectEqual(expected, within(bounds, outline));
+}
+
 test "opening leaves nothing behind when the outlines' window can't be made" {
     windows_left = 1;
     const hook = win32.SetWindowsHookExW(
