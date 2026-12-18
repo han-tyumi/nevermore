@@ -29,7 +29,7 @@ Kind :: [].{
 
 	## What a worn one is called in a sentence, such as "your body armour".
 	called : Str -> Str
-	called = |class| kinds.find_first(|kind| kind.class == class).map_ok(|kind| kind.shown).ok_or(class).with_ascii_lowercased()
+	called = |class| (kinds.find_first(|kind| kind.class == class).map_ok(|kind| kind.shown) ?? class).with_ascii_lowercased()
 
 	is_gear : Str -> Bool
 	is_gear = |class| use_of(class) != NotGear
@@ -161,7 +161,7 @@ kinds = [
 ]
 
 use_of : Str -> Use
-use_of = |class| kinds.find_first(|kind| kind.class == class).map_ok(|kind| kind.use).ok_or(NotGear)
+use_of = |class| kinds.find_first(|kind| kind.class == class).map_ok(|kind| kind.use) ?? NotGear
 
 needs_both_hands : Str -> Bool
 needs_both_hands = |class|

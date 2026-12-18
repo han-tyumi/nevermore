@@ -152,7 +152,7 @@ safest_to_lose = |modifiers, item, profile| {
 		.map_with_index(|modifier, index| { modifier, may_take_another: [before, after].any(|others| is_wanted(others.get(index).ok_or(""))) })
 		.drop_if(|{ modifier, .. }| is_wanted(modifier))
 	first = useless.first() ? |_| NoneFits
-	Ok(useless.find_first(|{ may_take_another, .. }| !may_take_another).ok_or(first))
+	Ok(useless.find_first(|{ may_take_another, .. }| !may_take_another) ?? first)
 }
 
 test_profile : Verdict.Profile

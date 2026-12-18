@@ -179,7 +179,7 @@ cold_row : Tooltip.Line
 cold_row = line("18% (Uncapped 18% Max 7", (1312, 2424, 1896, 2475))
 
 percents : Try(Known, [NotShown]) -> List(I64)
-percents = |read| read.ok_or([]).map(|{ percent, .. }| percent)
+percents = |read| (read ?? []).map(|{ percent, .. }| percent)
 
 expect Resistances.read(icons.concat(stats_list)) == Err(NotShown)
 expect percents(Resistances.read([label_line].concat(icons))) == [6, 0, 0]
@@ -189,7 +189,7 @@ expect Resistances.read([label_line].concat(icons)).map_ok(|known| known.map(|{ 
 expect {
 	lines = [label_line].concat(icons).concat(stats_list)
 	area = Resistances.unclear_rows(lines)
-	reread = area.first().map_ok(|row| Tooltip.replace_area(lines, row, [cold_row])).ok_or([])
+	reread = area.first().map_ok(|row| Tooltip.replace_area(lines, row, [cold_row])) ?? []
 	area == [{ left: 536, top: 2409, right: 1897, bottom: 2483 }] and percents(Resistances.read(reread)) == [6, 18, 0, 0]
 }
 

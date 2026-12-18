@@ -68,7 +68,7 @@ Squares :: [].{
 	## The squares the cursor is around, if it's in the bag.
 	pointed_at : Seen -> Try(Place, [NotInBag])
 	pointed_at = |{ edges, .. }| {
-		gold_rows = |edge| (0..<bag_rows).iter().keep_if(|row| edges.get((edge * bag_rows + row) * 4 + 3).map_ok(is_cursor).ok_or(False)) |> List.from_iter
+		gold_rows = |edge| (0..<bag_rows).iter().keep_if(|row| edges.get((edge * bag_rows + row) * 4 + 3).map_ok(is_cursor) ?? False) |> List.from_iter
 		gold_columns = |side| (0..<bag_columns).iter().keep_if(|column| !gold_rows(column * 2 + side).is_empty()) |> List.from_iter
 		match (gold_columns(0), gold_columns(1)) {
 			([first], [last]) if first <= last => {
@@ -88,7 +88,7 @@ Squares :: [].{
 	without_greyed_out = |seen, checked| {
 		{ squares, edges, .. } = seen
 		is_grey = |place| Squares.picture_of(squares, place).all(is_colorless)
-		under_cursor = Squares.pointed_at(seen).map_ok(|place| [place]).ok_or([])
+		under_cursor = Squares.pointed_at(seen).map_ok(|place| [place]) ?? []
 		in_color = checked.keep_if(|entry| is_in_place(squares, entry)).map(|entry| entry.place).concat(under_cursor.drop_if(is_grey))
 		greyed_out = Squares.all_squares.keep_if(|square| Squares.is_filled(squares, square) and is_grey(square) and !in_color.any(|place| Squares.overlap(place, square)))
 		{
@@ -102,7 +102,7 @@ Squares :: [].{
 	## The number on a stack is too short to be from a tooltip.
 	without_text : Seen, List({ text : Str, left : U32, top : U32, right : U32, bottom : U32, .. }), U32 -> Seen
 	without_text = |seen, lines, panel_side| {
-		under_cursor = Squares.pointed_at(seen).map_ok(|place| [place]).ok_or([])
+		under_cursor = Squares.pointed_at(seen).map_ok(|place| [place]) ?? []
 		texts = lines.keep_if(|line| line.text.count_utf8_bytes() > 3)
 
 		# Text beside an item can touch its edge.
@@ -347,7 +347,7 @@ bag_with_middle = |{ column, row, columns, rows }, middle| {
 		|empty, index| {
 			{ cell_column, cell_row } = { cell_column: index % across, cell_row: index // across }
 			if cell_column >= left and cell_column < left + 4 and cell_row >= top and cell_row < top + 4 {
-				middle.get((cell_row - top) * 4 + cell_column - left).ok_or(empty)
+				middle.get((cell_row - top) * 4 + cell_column - left) ?? empty
 			} else if Squares.overlap({ column: cell_column // Squares.cells, row: cell_row // Squares.cells, columns: 1, rows: 1 }, { column, row, columns, rows }) {
 				0x3a322b
 			} else {

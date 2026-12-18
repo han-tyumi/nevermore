@@ -168,7 +168,7 @@ use_settings! = |before| {
 }
 
 read_settings! : () => Try(Settings.Chosen, Settings.Problem)
-read_settings! = || Settings.read(Overlay.read_settings!({ app_name: app_name }).ok_or(Settings.without_file))
+read_settings! = || Settings.read(Overlay.read_settings!({ app_name: app_name }) ?? Settings.without_file)
 
 ## Says why Nevermore can't start on the screen, and in the terminal it was started from.
 fail_to_start! : Overlay.Card => Try({}, [Exit(I32)])
@@ -354,9 +354,9 @@ print_judged! = |card| {
 ## The name of a file without its folder or ending.
 file_name : Str -> Str
 file_name = |path| {
-	after_last = |text, separator| text.split_last(separator).map_ok(|parts| parts.after).ok_or(text)
+	after_last = |text, separator| text.split_last(separator).map_ok(|parts| parts.after) ?? text
 	name = path |> after_last("/") |> after_last("\\")
-	name.split_last(".").map_ok(|parts| parts.before).ok_or(name)
+	name.split_last(".").map_ok(|parts| parts.before) ?? name
 }
 
 expect file_name("C:\\Pictures\\one.two.png") == "one.two"
@@ -385,7 +385,7 @@ start_memory! = || {
 			}
 	}
 	kept = set_aside_state!()
-	Overlay.log!("What I remembered couldn't be read, because ${why}. ${kept.map_ok(|name| "It's kept as ${name}.").ok_or("It couldn't be set aside, so nothing is saved until the next start.")}")
+	Overlay.log!("What I remembered couldn't be read, because ${why}. ${kept.map_ok(|name| "It's kept as ${name}.") ?? "It couldn't be set aside, so nothing is saved until the next start."}")
 	{ is_saving, card } = after_unreadable(kept)
 	Overlay.show!({ ..card, seconds: 15 })
 	{ memory: Memory.from_saved(""), is_saving }
@@ -484,7 +484,7 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 
 	# Without a level-up in the log for the character of the build, the saved level stays.
 	{ level, area } = match build {
-		Ok({ character: Ok(name), .. }) => { level: Level.last_of(log, name).ok_or(memory.level), area: Ready.last_area(log, name) }
+		Ok({ character: Ok(name), .. }) => { level: Level.last_of(log, name) ?? memory.level, area: Ready.last_area(log, name) }
 		_ => { level: memory.level, area: Err(Unsure) }
 	}
 	trip = match reading {

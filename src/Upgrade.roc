@@ -46,7 +46,7 @@ Upgrade :: [].{
 
 	## What to do with one more item, next to the others that were found.
 	decide : Item, Known, Verdict.Profile -> Verdict
-	decide = |item, known, profile| Upgrade.judge({ ..known, found: known.found.append(item) }, profile).last().ok_or(judge_alone(item, known, profile))
+	decide = |item, known, profile| Upgrade.judge({ ..known, found: known.found.append(item) }, profile).last() ?? judge_alone(item, known, profile)
 
 	## The orb to use next on an item that's worn.
 	improve : Item, Known, Verdict.Profile -> Verdict.OrbTip
@@ -170,7 +170,7 @@ add_socket = |item, known, profile| {
 		{ action: SaveIt, reason: if (known.worn.any(is_same)) BetterInBag else AsItIs(judge_alone(item, known, profile).reason) }
 	} else {
 		match waiting.first() {
-			Ok(first) if waiting.find_first_index(is_same).ok_or(waiting.len()) >= count => { action: SaveIt, reason: NeedsItMore({ name: first.name, class: first.class, is_worn: known.worn.contains(first) }) }
+			Ok(first) if (waiting.find_first_index(is_same) ?? waiting.len()) >= count => { action: SaveIt, reason: NeedsItMore({ name: first.name, class: first.class, is_worn: known.worn.contains(first) }) }
 			_ => { action: UseIt, reason: AddsSocket }
 		}
 	}
@@ -293,7 +293,7 @@ share_out = |known, judged, profile| {
 						spare = Verdict.use_one(before.spare, orb)
 						{
 							chosen: before.chosen.append({ orb, item, place: Found(place), missing_stats }),
-							spare: then.map_ok(|next| Verdict.use_one(spare, next)).ok_or(spare),
+							spare: then.map_ok(|next| Verdict.use_one(spare, next)) ?? spare,
 							served: before.served.append(item),
 						}
 					}
@@ -330,7 +330,7 @@ usual_stat_on : List(Item), Verdict.Profile -> { worth : Dec, is_common : Bool }
 usual_stat_on = |worn, profile| {
 	worths = worn.drop_if(|item| Kind.is_flask(item.class) or item.rarity == Unique).join_map(|item| item.modifiers.map(|modifier| Verdict.worth_of(modifier, item, profile)))
 	good = worths.keep_if(|worth| worth > 0).sort_by(|worth| worth)
-	{ worth: good.get(good.len() // 2).ok_or(0), is_common: good.len() * 3 >= worths.len() }
+	{ worth: good.get(good.len() // 2) ?? 0, is_common: good.len() * 3 >= worths.len() }
 }
 
 test_profile : Verdict.Profile

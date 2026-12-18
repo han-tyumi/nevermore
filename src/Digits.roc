@@ -25,7 +25,7 @@ Digits :: [].{
 		while True {
 			match next_digit(colors, $left) {
 				Ok({ value, misfits, after }) if misfits <= most_misfits => {
-					$number = Ok($number.ok_or(0) * 10 + value)
+					$number = Ok(($number ?? 0) * 10 + value)
 					$left = after
 				}
 
@@ -90,7 +90,7 @@ digits = {
 			.map_with_index(|line, row| line.map_with_index(|mark, column| { mark, column, row }))
 			.join_map(|line| line.drop_if(|{ mark, .. }| mark == '.'))
 			.map(|{ mark, column, row }| { column, row, is_white: mark == '#' })
-		$digits = $digits.append({ value, width: pictured.first().ok_or([]).len(), marks })
+		$digits = $digits.append({ value, width: (pictured.first() ?? []).len(), marks })
 	}
 	$digits
 }
@@ -104,7 +104,7 @@ next_digit = |colors, left| {
 		for { value, width, marks } in digits {
 			if start + width <= columns {
 				misfits = marks.count_if(|mark| !fits(colors, mark, start))
-				least = $best.map_ok(|best| best.misfits).ok_or(marks.len() // 4)
+				least = $best.map_ok(|best| best.misfits) ?? marks.len() // 4
 				if misfits < least {
 					$best = Ok({ value, misfits, after: start + width - 1 })
 				}
@@ -116,7 +116,7 @@ next_digit = |colors, left| {
 
 fits : List(U32), Mark, U64 -> Bool
 fits = |colors, { column, row, is_white }, left| {
-	color = colors.get(row * columns + left + column).ok_or(0)
+	color = colors.get(row * columns + left + column) ?? 0
 	if (is_white) is_bright(color) else is_dark(color)
 }
 
@@ -135,9 +135,9 @@ drawing = |number| {
 	var $colors = List.repeat(0x808080, columns * rows)
 	var $left = 1
 	for digit in number.to_utf8() {
-		{ width, marks, .. } = digits.get((digit - '0').to_u64()).ok_or({ value: 0, width: 0, marks: [] })
+		{ width, marks, .. } = digits.get((digit - '0').to_u64()) ?? { value: 0, width: 0, marks: [] }
 		for { column, row, is_white } in marks {
-			$colors = $colors.set(row * columns + $left + column, if (is_white) 0xffffff else 0x000000).ok_or($colors)
+			$colors = $colors.set(row * columns + $left + column, if (is_white) 0xffffff else 0x000000) ?? $colors
 		}
 		$left = $left + width - 1
 	}

@@ -49,7 +49,7 @@ Recording :: [].{
 	## from the picture.
 	judge_again : Press, Judge.Reading -> Overlay.Card
 	judge_again = |{ subject, state, level, area, trip, options, builds, settings, .. }, reading| {
-		look = Settings.read(settings).map_ok(|chosen| chosen.look).ok_or(Look.defaults)
+		look = Settings.read(settings).map_ok(|chosen| chosen.look) ?? Look.defaults
 		build = Build.profile_of(builds).map_ok(|picked| picked.profile)
 		Judge.press({ ..Memory.from_saved(state), level, area, options: Options.from_lines(options) }, reading, { subject, build, trip, look }).card
 	}

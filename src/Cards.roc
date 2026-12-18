@@ -175,7 +175,7 @@ Cards :: [].{
 							heading("Nothing to do right now"),
 							body("${known_level}, ${free_squares.to_str()} of 60 bag squares free", muted),
 							body(if (owned.is_empty()) "" else "Orbs last counted: ${owned}", muted),
-						].concat(play.map_ok(skills_in_short).ok_or([])),
+						].concat(play.map_ok(skills_in_short) ?? []),
 					)
 				}
 				Part => message("Nothing to do that I can see", "The tooltip is over some of your gear and bag.")
@@ -269,7 +269,7 @@ Cards :: [].{
 
 	## Where to use a forgemark material, or what to keep it for.
 	forgemark : { material : Str, target : Try(Str, [NoneFits]), action : Verdict.Action, reason : Forgemark.Reason } -> Overlay.Card
-	forgemark = |{ material, target, action, reason }| Cards.advise(target.map_ok(|item| "${material} on ${item}").ok_or(material), { action, reason: forgemark_words(reason) })
+	forgemark = |{ material, target, action, reason }| Cards.advise(target.map_ok(|item| "${material} on ${item}") ?? material, { action, reason: forgemark_words(reason) })
 
 	## Which modifier to mark on an item, if any.
 	pick : Str, { action : Verdict.Action, reason : Forgemark.PickReason } -> Overlay.Card
@@ -376,7 +376,7 @@ place_in_key = |line|
 		.map_with_index(|word, place| { word, place })
 		.find_first(|{ word, .. }| line.text.ends_with(" ${after_count(word)}"))
 		.map_ok(|{ place, .. }| place)
-		.ok_or(key_words.len())
+		?? key_words.len()
 
 key_word : Verdict.Action -> Str
 key_word = |action| if (action == QuestItem) "Keep" else action_word(action)

@@ -29,10 +29,10 @@ Gems :: [].{
 				level = U64.from_str(number.replace_each("I", "1").replace_each("l", "1").replace_each("O", "0")) ? |_| NotARow
 				beside = if (name.is_empty()) name_beside(line, lines) else Err(NotFound)
 				Ok({
-					name: beside.map_ok(|other| other.text).ok_or(name),
+					name: beside.map_ok(|other| other.text) ?? name,
 					level,
 					is_raised: is_blue(line.color),
-					area: { left: line.left, top: line.top, right: beside.map_ok(|other| other.right).ok_or(line.right), bottom: line.bottom },
+					area: { left: line.left, top: line.top, right: beside.map_ok(|other| other.right) ?? line.right, bottom: line.bottom },
 				})
 			},
 		).drop_if(|row| row.name.is_empty())
@@ -75,13 +75,13 @@ Gems :: [].{
 			return Err(NotSeen)
 		}
 		row_of = |skill| known.find_first(|row| Skill.is_named_in(skill.name, row.name))
-		fitting = skills.keep_if(|skill| skill.is_cut and Skill.cut_from(skill.name).map_ok(|cut| cut.gem == gem).ok_or(False))
-		can_cut = |skill| Skill.cut_from(skill.name).map_ok(|cut| cut.level <= gem_level).ok_or(False)
+		fitting = skills.keep_if(|skill| skill.is_cut and Skill.cut_from(skill.name).map_ok(|cut| cut.gem == gem) ?? False)
+		can_cut = |skill| Skill.cut_from(skill.name).map_ok(|cut| cut.level <= gem_level) ?? False
 		is_due = |skill| level != Verdict.unknown_level and skill.from_level > 1 and skill.from_level <= level and can_cut(skill)
 		match fitting.find_first(|skill| is_due(skill) and row_of(skill).is_err()) {
 			Ok(skill) => Ok(Cut(skill.name))
 			Err(NotFound) => {
-				below = fitting.find_first(|skill| row_of(skill).map_ok(|row| own_level(row) < gem_level).ok_or(False)) ? |_| NoneBelow
+				below = fitting.find_first(|skill| row_of(skill).map_ok(|row| own_level(row) < gem_level) ?? False) ? |_| NoneBelow
 				Ok(Level({ skill: below.name, to: gem_level }))
 			}
 		}
@@ -157,8 +157,8 @@ expect use_at("Uncut Skill Gem (level 3)", { level: 8, rows: ["LVL:5 UNEARTH", "
 use_at : Str, { level : U64, rows : List(Str) } -> Try(Gems.Use, [NotSeen, NoneBelow])
 use_at = |gem_name, { level, rows }| {
 	known = Gems.remember([], Gems.rows_in(rows.map(|text| { text, left: 558, top: 625, right: 986, bottom: 670, color: if (text.contains("BONE CAGE")) 0xa5a4ea else 0xd8d1b7 })))
-	Gems.uncut_in(gem_name).map_err(|_| NotSeen)?
-		|> Gems.use_on({ known, level, skills: test_skills })
+	uncut = Gems.uncut_in(gem_name) ? |_| NotSeen
+	Gems.use_on(uncut, { known, level, skills: test_skills })
 }
 
 # Until the window is seen, the skills' levels aren't known.

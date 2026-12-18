@@ -56,7 +56,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		shows_sellers_gear = seen.purpose == Ok(Sell) and !seen.sells_random and seen.random_item.is_err()
 		seller_seen_at = if (shows_sellers_gear and before.level != Verdict.unknown_level) Ok(before.level) else before.seller_seen_at
 		{
-			memory: { ..before, orbs, in_stash, worn: gear.remembered.worn, pictures: gear.remembered.pictures, bag, likenesses, can_salvage: before.can_salvage or seen.is_salvage_bench_near, resistances: Resistances.update(still_true, seen.resistances.ok_or([])), skill_levels: Gems.remember(before.skill_levels, seen.skill_rows), seller_seen_at },
+			memory: { ..before, orbs, in_stash, worn: gear.remembered.worn, pictures: gear.remembered.pictures, bag, likenesses, can_salvage: before.can_salvage or seen.is_salvage_bench_near, resistances: Resistances.update(still_true, seen.resistances ?? []), skill_levels: Gems.remember(before.skill_levels, seen.skill_rows), seller_seen_at },
 			unsure_of: gear.unsure_of,
 			still_there: checked.still_there.map(|entry| entry.place),
 			in_sight,
@@ -93,7 +93,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 
 	## Reads what was saved, or starts afresh.
 	from_saved : Str -> Memory
-	from_saved = |text| Memory.read_saved(text).ok_or(remembered(Saved.{}))
+	from_saved = |text| Memory.read_saved(text) ?? remembered(Saved.{})
 
 	## Reads what was saved, or says why it can't.
 	read_saved : Str -> Try(Memory, [NotUnderstood(Str), Newer(U64)])
@@ -147,7 +147,7 @@ remembered = |saved| {
 	}
 
 	# A count from before the two were told apart can be of the stack in the bag.
-	others = bag.checked.fold(orbs, |counts, { item, .. }| Verdict.orb_named(item.name).map_ok(|orb| Verdict.with_count(counts, orb, 0)).ok_or(counts))
+	others = bag.checked.fold(orbs, |counts, { item, .. }| Verdict.orb_named(item.name).map_ok(|orb| Verdict.with_count(counts, orb, 0)) ?? counts)
 	in_stash = match saved.?in_stash {
 		Ok({ orbs: stashed, runes, is_counted, .. } as known) => { orbs: stashed, runes, is_counted, has_seen_runes: known.?has_seen_runes ?? !runes.is_empty() }
 		Err(_) => { ..Owned.nothing.in_stash, orbs: others }
@@ -220,7 +220,7 @@ swapped_in = |worn, { gone, pointed_at, place, unsure_of }, profile| {
 		(Ok({ item, .. }), Ok(old)) => Ok({ item, worn: worn.drop_if(|other| Worn.holds([old], other, profile)) })
 		_ => {
 			# Reading an item again can give different text.
-			is_read_again = |entry| pointed_at.map_ok(|item| item.name.caseless_ascii_equals(entry.item.name)).ok_or(False)
+			is_read_again = |entry| pointed_at.map_ok(|item| item.name.caseless_ascii_equals(entry.item.name)) ?? False
 			fits = |entry| Kind.slots_for(entry.item.class).any(|slot| unsure_of.contains(slot))
 			match gone.keep_if(|entry| fits(entry) and !is_read_again(entry)) {
 				[{ item, .. }] => Ok({ item, worn })
@@ -250,7 +250,7 @@ look_with = |memory, text, { line }| {
 }
 
 copy : Memory, Str, { puts_on : Bool } -> Memory
-copy = |memory, text, { puts_on }| Item.parse(text).map_ok(|item| memory.after_copy(item, { profile: Fixture.wand_and_belt_profile, puts_on })).ok_or(memory)
+copy = |memory, text, { puts_on }| Item.parse(text).map_ok(|item| memory.after_copy(item, { profile: Fixture.wand_and_belt_profile, puts_on })) ?? memory
 
 copied_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased Mana Recovery from Flasks"
 
@@ -302,7 +302,7 @@ look_in_stash = |memory, stash| look_at(memory, { ..screen_from(Fixture.full_bag
 
 # The number on a checked stack in the bag, which is 12 now, adds to the one in the tab.
 expect {
-	number = Fixture.stash_tabs.currency.get(1).ok_or([]).drop_first(20)
+	number = (Fixture.stash_tabs.currency.get(1) ?? []).drop_first(20)
 	memory = look_in_stash(after_orb, Fixture.stash_tabs.currency.append(number))
 	stacks = memory.bag.checked.keep_if(|{ item, .. }| item.name == "Orb of Transmutation").map(|{ item, .. }| item.stack_size)
 	after_orb.orb_places().len() == 1 and memory.orbs.transmutation == 23 and stacks == [12]

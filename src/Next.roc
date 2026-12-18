@@ -163,7 +163,7 @@ orb_uses = |known, profile|
 			|{ orb, item, place, .. }| {
 				item_place = match place {
 					Worn => Worn
-					Found(index) => if (known.checked.get(index).map_ok(|{ is_in_sight, .. }| is_in_sight).ok_or(False)) InSight else InBag
+					Found(index) => if (known.checked.get(index).map_ok(|{ is_in_sight, .. }| is_in_sight) ?? False) InSight else InBag
 				}
 				{ orb, item, item_place, last_count: Verdict.count_of(known.orbs, orb) }
 			},

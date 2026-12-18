@@ -121,7 +121,7 @@ random_item = |class| Item.parse("Item Class: ${class}\nRarity: Normal\nRandom $
 ## better.
 rank : Gamble.Weak -> U64
 rank = |{ class, good_stats, .. }| {
-	stats_to_beat = good_stats.map_ok(|count| count + 1).ok_or(0)
+	stats_to_beat = good_stats.map_ok(|count| count + 1) ?? 0
 	if (Kind.is_jewellery(class)) 100 + stats_to_beat else stats_to_beat
 }
 

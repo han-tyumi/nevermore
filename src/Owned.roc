@@ -26,10 +26,10 @@ Owned :: [].{
 	update = |before, { tab, bag, stack, spent }| {
 		in_tab = Stash.count_orbs(tab).keep_oks(|{ orb, count }| Verdict.orb_named(orb).map_ok(|known| { orb: known, count }))
 		read = match stack {
-			Ok({ item, .. }) => Verdict.orb_named(item.name).map_ok(|orb| [{ orb, count: item.stack_size }]).ok_or([])
+			Ok({ item, .. }) => Verdict.orb_named(item.name).map_ok(|orb| [{ orb, count: item.stack_size }]) ?? []
 			Err(NoStack) => []
 		}
-		is_in_bag = stack.map_ok(|found| found.is_in_bag).ok_or(False)
+		is_in_bag = stack.map_ok(|found| found.is_in_bag) ?? False
 		seen_in_stash = if (is_in_bag) in_tab else read.concat(in_tab)
 		in_bag = |orb| bag.keep_if(|item| item.name == Verdict.orb_name(orb)).map(|item| item.stack_size).sum()
 		stashed = seen_in_stash.fold(before.in_stash.orbs, |orbs, { orb, count }| Verdict.with_count(orbs, orb, count))
@@ -51,7 +51,7 @@ Owned :: [].{
 			},
 		)
 		{
-			orbs: missed.map_ok(|orb| Verdict.use_one(orbs, orb)).ok_or(orbs),
+			orbs: missed.map_ok(|orb| Verdict.use_one(orbs, orb)) ?? orbs,
 			in_stash: {
 				orbs: match missed {
 					Ok(orb) if in_bag(orb) == 0 => Verdict.use_one(stashed, orb)
@@ -93,7 +93,7 @@ expect Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.currency, s
 # Runes are remembered while another tab is open, until their own tab shows they're gone.
 expect {
 	after_runes = Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.runes })
-	without_desert = Fixture.stash_tabs.runes.map_with_index(|picture, index| if (index == 4) Stash.slots.get(index).map_ok(|slot| slot.dimmed).ok_or([]).concat(picture.drop_first(12)) else picture)
+	without_desert = Fixture.stash_tabs.runes.map_with_index(|picture, index| if (index == 4) (Stash.slots.get(index).map_ok(|slot| slot.dimmed) ?? []).concat(picture.drop_first(12)) else picture)
 	names = Stash.runes.map(|rune| rune.name)
 	after_runes.orbs == after_tab.orbs
 		and [after_tab, after_runes].map(|{ in_stash, .. }| in_stash.has_seen_runes) == [False, True]

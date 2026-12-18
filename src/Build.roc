@@ -38,7 +38,7 @@ Build :: [].{
 		unnamed = Json.parse(setting)
 		match named {
 			Ok(builds) => builds.map(|{ path, character }| { path: path.drop_prefix("file:"), character: Ok(character) })
-			Err(_) => unnamed.ok_or([]).map(|{ path }| { path: path.drop_prefix("file:"), character: Err(Unnamed) })
+			Err(_) => (unnamed ?? []).map(|{ path }| { path: path.drop_prefix("file:"), character: Err(Unnamed) })
 		}
 	}
 
@@ -171,7 +171,7 @@ how_far_failed = |failure|
 	}
 
 file_name : Str -> Str
-file_name = |path| path.split_last("/").map_ok(|parts| parts.after).ok_or(path)
+file_name = |path| path.split_last("/").map_ok(|parts| parts.after) ?? path
 
 read_class : Lenient(Str), Str -> Try(Str, Build.Problem)
 read_class = |raw, place| known_class(Lenient.usable(raw, { place: "${place}: class", should_be: "text" })?, place)
@@ -249,10 +249,10 @@ skills_in : Str -> List({ name : Str, note : Str, from_level : U64, is_cut : Boo
 skills_in = |text| {
 	noted : Try({ skills : List(Lenient({ id : Str, additional_text : Str })) }, [InvalidJson(Str)])
 	noted = Json.parse(text)
-	notes = noted.map_ok(|build| build.skills.keep_oks(|skill| Lenient.usable(skill, { place: "skills", should_be: "an object" }))).ok_or([])
+	notes = noted.map_ok(|build| build.skills.keep_oks(|skill| Lenient.usable(skill, { place: "skills", should_be: "an object" }))) ?? []
 	timed : Try({ skills : List(Lenient({ id : Str, level_interval : List(U64) })) }, [InvalidJson(Str)])
 	timed = Json.parse(text)
-	times = timed.map_ok(|build| build.skills.keep_oks(|skill| Lenient.usable(skill, { place: "skills", should_be: "an object" }))).ok_or([])
+	times = timed.map_ok(|build| build.skills.keep_oks(|skill| Lenient.usable(skill, { place: "skills", should_be: "an object" }))) ?? []
 	text
 		.split_on("\"")
 		.keep_if(|part| part.starts_with("Metadata/Items/"))
@@ -261,7 +261,7 @@ skills_in = |text| {
 			|{ id, short_id }| {
 				name: Skill.name_of(short_id),
 				note: notes.find_first(|skill| skill.id == id).map_ok(|skill| skill.additional_text).ok_or(""),
-				from_level: times.find_first(|skill| skill.id == id).map_ok(|skill| skill.level_interval.first().ok_or(0) + 1).ok_or(1),
+				from_level: times.find_first(|skill| skill.id == id).map_ok(|skill| (skill.level_interval.first() ?? 0) + 1) ?? 1,
 
 				# One id is spelled "Ascendany".
 				is_cut: !short_id.starts_with("Ascendan"),
@@ -297,7 +297,7 @@ plan_in = |text| {
 	{
 		ascendancy: named.map_ok(|build| build.ascendancy).ok_or(""),
 		attribute_passives: text.split_on("\"").keep_if(Reach.is_attribute_passive),
-		length: planned.map_ok(|build| build.passives.len()).ok_or(0),
+		length: planned.map_ok(|build| build.passives.len()) ?? 0,
 	}
 }
 

@@ -92,7 +92,7 @@ is_currency_name = |color| {
 ## The squares between the only two framed lines, if they're framed along the same rows.
 framed_place : List(U32) -> Try(Squares.Place, [NotFramed])
 framed_place = |colors| {
-	is_framed = |line, row| colors.get(line * Squares.bag_rows + row).map_ok(is_frame).ok_or(False)
+	is_framed = |line, row| colors.get(line * Squares.bag_rows + row).map_ok(is_frame) ?? False
 	framed = (0..<(Squares.bag_columns + 1)).iter()
 		.map(|line| { line, rows: (0..<Squares.bag_rows).iter().keep_if(|row| is_framed(line, row)) |> List.from_iter })
 		.keep_if(|{ rows, .. }| !rows.is_empty())

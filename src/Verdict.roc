@@ -296,7 +296,7 @@ increases_energy_shield = |pattern|
 ## The stat as the build spells it, because a word read off the screen can be wrong.
 shown_stat : { pattern : Str, value : Dec }, Verdict.Profile -> Str
 shown_stat = |{ pattern, value }, profile| {
-	spelled = profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.stat).ok_or(pattern)
+	spelled = profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.stat) ?? pattern
 	spelled.replace_first("#", value.to_str().drop_suffix(".0"))
 }
 
@@ -304,7 +304,7 @@ shown_stat = |{ pattern, value }, profile| {
 weight_of : Str, Verdict.Profile -> Dec
 weight_of = |pattern, profile| {
 	own_weight = |stat| profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, stat)).map_ok(|entry| entry.weight)
-	own_weight(pattern).ok_or(halves_of(pattern).map(|half| own_weight(half).ok_or(0)).sum())
+	own_weight(pattern) ?? halves_of(pattern).map(|half| own_weight(half) ?? 0).sum()
 }
 
 ## Splits "#% increased Attack and Cast Speed" into "#% increased Attack Speed" and "#% increased Cast
@@ -341,7 +341,7 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 		# Nothing else is ever recommended for recycling, so a jewel is safe.
 		{ action: Keep, reason: UnknownKind }
 	} else if !Verdict.suits(item, profile) {
-		recycle(item, player, missing_skill(item, profile).map_ok(|skill| WantsSkill(skill)).ok_or(NotForBuild))
+		recycle(item, player, missing_skill(item, profile).map_ok(|skill| WantsSkill(skill)) ?? NotForBuild)
 	} else if !never_reached(reach).is_empty() {
 		recycle(item, player, Unreachable(never_reached(reach)))
 	} else if !item.is_identified and is_outgrown(item, profile, player.level) {
@@ -439,7 +439,7 @@ currency_advice = |item, profile| {
 is_outgrown : Item, Verdict.Profile, U64 -> Bool
 is_outgrown = |item, profile, level| {
 	is_pure = item.energy_shield > 0 and !item.has_armour_or_evasion
-	Kind.is_armour(item.class) and !is_pure and profile.pure_energy_shield_after_level.map_ok(|last_level| level > last_level and level != Verdict.unknown_level).ok_or(False)
+	Kind.is_armour(item.class) and !is_pure and profile.pure_energy_shield_after_level.map_ok(|last_level| level > last_level and level != Verdict.unknown_level) ?? False
 }
 
 ## Whether an unidentified blue item grants a skill that's worth nothing to this build, and two great
@@ -458,7 +458,7 @@ skill_score = |item, profile| {
 	{ pattern, value } = Item.stat_of(item.granted_skill)
 	granted = item.granted_skill.with_ascii_lowercased()
 	is_wanted = profile.granted_skills.any(|wanted| wanted.class == item.class and granted.contains(wanted.skill.with_ascii_lowercased()))
-	value * profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.weight).ok_or(if (is_wanted) 1 else 0)
+	value * (profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.weight) ?? (if (is_wanted) 1 else 0))
 }
 
 ## The skill this build wants from this kind of item, when the item grants a different one.

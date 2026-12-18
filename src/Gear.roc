@@ -167,7 +167,7 @@ is_empty = |picture| shades(picture).all(|shade| shade < 48)
 looks_same : Gear.Picture, Gear.Picture -> Bool
 looks_same = |one, other| {
 	other_shades = shades(other)
-	differences = shades(one).map_with_index(|shade, index| U32.abs_diff(shade, other_shades.get(index).ok_or(0)))
+	differences = shades(one).map_with_index(|shade, index| U32.abs_diff(shade, other_shades.get(index) ?? 0))
 	one.len() == other.len() and differences.sum() < 72
 }
 

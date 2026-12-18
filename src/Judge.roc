@@ -100,7 +100,7 @@ topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom(Tooltip.Random)
 topic = |subject, { pointed_at, random_item, sells_random, purpose, is_gear_shown, is_stash_open, is_skills_open, .. }|
 	match (random_item, purpose) {
 		(Ok(random), _) if subject == InFocus => PointedAtRandom(random)
-		_ if subject == InFocus and pointed_at != Err(NoTooltip) and !pointed_at.map_ok(Item.is_for_quest).ok_or(False) => PointedAt
+		_ if subject == InFocus and pointed_at != Err(NoTooltip) and !(pointed_at.map_ok(Item.is_for_quest) ?? False) => PointedAt
 		_ if subject == InFocus and is_skills_open => Skills
 		_ if subject == Status or !is_gear_shown => WhatToDo
 		_ if sells_random => RandomItems
@@ -173,7 +173,7 @@ to_use_with_item = |known| {
 				_ => {
 					tip = if (Worn.holds(memory.worn, item, profile)) Advice.on_worn(item, memory, profile) else verdict_on(item, known).orb_tip
 					match tip {
-						Ok({ orb, .. }) => find(Verdict.orb_name(orb), known).map_ok(|area| [area]).ok_or([])
+						Ok({ orb, .. }) => find(Verdict.orb_name(orb), known).map_ok(|area| [area]) ?? []
 						Err(NoOrb) => []
 					}
 				}
@@ -216,7 +216,7 @@ random_item_card = |{ name, class, defences }, known| {
 		Gold(amount) => Ok(amount)
 		_ => Err(Unclear)
 	}
-	advice = class.map_ok(|kind| Gamble.advise({ class: kind, defences }, price, { known: known_for_gamble(known), profile: known.profile })).ok_or({ action: YourCall, reason: UnknownKind })
+	advice = class.map_ok(|kind| Gamble.advise({ class: kind, defences }, price, { known: known_for_gamble(known), profile: known.profile })) ?? { action: YourCall, reason: UnknownKind }
 	Cards.random_item(name, advice, known.look) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 }
 
@@ -225,7 +225,7 @@ random_items_card : Known -> Overlay.Card
 random_items_card = |known| {
 	{ looked: { unsure_of, has_unchecked, .. }, profile, .. } = known
 	about = known_for_gamble(known)
-	found = Gamble.best(about, profile).map_ok(|weak| { weak, most_gold: Upgrade.gold_to_risk(about.gold.ok_or(0)) })
+	found = Gamble.best(about, profile).map_ok(|weak| { weak, most_gold: Upgrade.gold_to_risk(about.gold ?? 0) })
 	Cards.random_items(found, { is_sure: unsure_of.is_empty(), has_unchecked }) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 }
 
@@ -263,7 +263,7 @@ planned_now = |{ looked: { memory, .. }, profile, .. }|
 skill_row_for : Item, Known -> List(Overlay.ScreenArea)
 skill_row_for = |item, { seen, looked: { memory, .. }, profile, .. }|
 	match Gems.uncut_in(item.name).map_ok(|uncut| Gems.use_on(uncut, { known: memory.skill_levels, level: memory.level, skills: profile.skills })) {
-		Ok(Ok(Level({ skill, .. }))) => Gems.row_for(skill, seen.skill_rows).map_ok(|area| [area]).ok_or([])
+		Ok(Ok(Level({ skill, .. }))) => Gems.row_for(skill, seen.skill_rows).map_ok(|area| [area]) ?? []
 		_ => []
 	}
 
@@ -627,7 +627,7 @@ expect {
 	seen = Sight.of({ ..Sight.unreadable, width: 5120, lines: [skills_window, row] })
 	looked = { ..new_memory, level: 8 }.after_look(seen, { profile, trip: "" })
 	place = { column: 0, row: 0, columns: 1, rows: 1 }
-	in_bag = |name| Item.parse("Item Class: Uncut Gems\nRarity: Currency\n${name}").map_ok(|item| [{ item, place, verdict: Advice.on_item(item, looked.memory, { unsure_of: [], profile }), is_settled: True }]).ok_or([])
+	in_bag = |name| Item.parse("Item Class: Uncut Gems\nRarity: Currency\n${name}").map_ok(|item| [{ item, place, verdict: Advice.on_item(item, looked.memory, { unsure_of: [], profile }), is_settled: True }]) ?? []
 	card_with = |name| with_gem_to_use(Cards.nothing, { before: new_memory, seen, looked: { ..looked, in_sight: [place] }, bag: in_bag(name), profile, look: Look.defaults })
 	levelling = card_with("Uncut Skill Gem (level 2)")
 	levelling.lines.last().map_ok(|line| line.text) == Ok("Uncut Skill Gem (level 2): Level Bone Cage to 2.")
@@ -658,7 +658,7 @@ squares_with = |colors, { place: { column, row, .. }, rows }|
 			across = index % 96
 			down = index // 96
 			is_inside = across >= column * 8 and across < column * 8 + 16 and down >= row * 8 and down < row * 8 + 16
-			if (is_inside) colors.get((down - row * 8) * 16 + across - column * 8).ok_or(empty) else empty
+			if (is_inside) (colors.get((down - row * 8) * 16 + across - column * 8) ?? empty) else empty
 		},
 	)
 
@@ -667,7 +667,7 @@ squares_with = |colors, { place: { column, row, .. }, rows }|
 expect {
 	in_bag = { column: 3, row: 0, columns: 2, rows: 2 }
 	read = Item.parse("Item Class: Bucklers\nRarity: Normal\nLeather Buckler").map_ok(|item| { item, place: in_bag, picture: Squares.picture_of(squares_with(Fixture.boots.unusable, { place: in_bag, rows: 5 }), in_bag), lookalikes: 1 })
-	memory = { ..after_wand, likenesses: read.map_ok(|checked| Likeness.remember([], checked)).ok_or([]) }
+	memory = { ..after_wand, likenesses: read.map_ok(|checked| Likeness.remember([], checked)) ?? [] }
 	in_window = { column: 3, row: 8, columns: 2, rows: 2 }
 	judged = |title, { rows, shown }| {
 		screen = screen_from(shown)
@@ -972,7 +972,7 @@ expect ["BUY OR SELL", "YOUR OFFER"].map(|title| look_at_unused_belt(only_belt, 
 # It's the same while one of two belts that look the same is pointed at.
 expect {
 	screen = screen_from(Fixture.linen_belt)
-	color_at = |across, down| screen.bag.squares.get(down * 96 + across).ok_or(0)
+	color_at = |across, down| screen.bag.squares.get(down * 96 + across) ?? 0
 	squares = screen.bag.squares.map_with_index(|color, index| if (index % 96 >= 80 and index // 96 >= 32) color_at(index % 96 - 80, index // 96 - 8) else color)
 	outlines_with = |lines| bag_outlines(Judge.screen(after_wand, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject: InFocus, profile: unused_belt_profile, trip: "", look: Look.defaults }))
 	other_area = Squares.frame({ column: 10, row: 4, columns: 2, rows: 1 }, 5120)
@@ -1248,7 +1248,7 @@ look_at_armour = |middle, { memory, shown, lines, unknown }| {
 	is_in = |index, { left, top, across, down }| index % 96 >= left and index % 96 < left + across and index // 96 >= top and index // 96 < top + down
 	is_unknown = |index| unknown.any(|square| is_in(index, { left: square.column * 8, top: square.row * 8, across: 8, down: 8 }))
 	plain = List.repeat(0x050505, 96 * 40).map_with_index(|empty, index| if (is_in(index, { left: 48, top: 0, across: 16, down: 24 })) 0x3a322b else if (is_unknown(index)) 0x806040 else empty)
-	squares = plain.map_with_index(|color, index| if (is_in(index, { left: 54, top: 10, across: 4, down: 4 })) middle.get((index // 96 - 10) * 4 + index % 96 - 54).ok_or(color) else color)
+	squares = plain.map_with_index(|color, index| if (is_in(index, { left: 54, top: 10, across: 4, down: 4 })) (middle.get((index // 96 - 10) * 4 + index % 96 - 54) ?? color) else color)
 	known = { class: "Body Armours", is_unique: False, columns: 2, rows: 3, picture: Squares.without_background(Squares.picture_of(plain, place)) }
 	screen = screen_from(Fixture.full_bag)
 	before = { ..memory, worn: [], pictures: screen.slots, likenesses: [known], options: Options.from_lines(["always_show_sockets=${shown}"]) }

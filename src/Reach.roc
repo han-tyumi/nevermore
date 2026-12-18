@@ -76,7 +76,7 @@ least_owned = |name, { kept, replaced }, { ascendancy, .. }| {
 ## ascendancy is named after its class, such as "Witch2".
 start_with : Str, Str -> U64
 start_with = |name, ascendancy| {
-	own = class_attributes.find_first(|{ class, .. }| ascendancy.starts_with(class)).map_ok(|{ attributes, .. }| attributes).ok_or([])
+	own = class_attributes.find_first(|{ class, .. }| ascendancy.starts_with(class)).map_ok(|{ attributes, .. }| attributes) ?? []
 	if (!own.contains(name)) 7 else if (own.len() == 1) 15 else 11
 }
 

@@ -54,7 +54,7 @@ Tooltip :: [].{
 			Ok(button) => {
 				above = rows.find_last(|row| row.bottom <= button.top and row.left < button.right and row.right > button.left)
 				match above {
-					Ok(row) if is_number(row.text) => U64.from_str(row.text.replace_each(",", "")).map_ok(|gold| Gold(gold)).ok_or(Unclear)
+					Ok(row) if is_number(row.text) => U64.from_str(row.text.replace_each(",", "")).map_ok(|gold| Gold(gold)) ?? Unclear
 					_ => Unclear
 				}
 			}
@@ -79,7 +79,7 @@ Tooltip :: [].{
 			_ => Kind.find_shown(|shown| without_spaces(shown) == kind).map_err(|_| UnknownKind)
 		}
 		is_random = Tooltip.price(lines) != NotForSale and (class.is_ok() or Window.sells_random(lines))
-		if (is_random) Ok({ name: class.map_ok(|known| "Random ${if (kind == "SHIELD") "Shield" else tidy(Kind.called(known))}").ok_or(tidy(title.text)), class, defences }) else Err(NotRandom)
+		if (is_random) Ok({ name: class.map_ok(|known| "Random ${if (kind == "SHIELD") "Shield" else tidy(Kind.called(known))}") ?? tidy(title.text), class, defences }) else Err(NotRandom)
 	}
 
 	## Where text is missing from the tooltips, and worth reading again.
@@ -137,7 +137,7 @@ Tooltip :: [].{
 		tooltips = find_tooltips(rows_in(lines))
 		{
 			text: first_item_text(tooltips, []),
-			modifiers: tooltips.first().map_ok(|tooltip| tooltip.details.keep_if(is_modifier)).ok_or([]),
+			modifiers: tooltips.first().map_ok(|tooltip| tooltip.details.keep_if(is_modifier)) ?? [],
 		}
 	}
 
@@ -333,7 +333,7 @@ find_other_boxes = |rows|
 
 covered_by = |tooltip, rows| {
 	reach = U32.max(reach_of(tooltip.titles.concat(tooltip.details), tooltip.center) + 150, widest_plain_reach)
-	top = tooltip.titles.map(|row| row.top).min().ok_or(0)
+	top = tooltip.titles.map(|row| row.top).min() ?? 0
 	bottom = rows
 		.keep_if(|row| row.top >= top and row.left < tooltip.center + reach and row.right + reach > tooltip.center)
 		.fold(top, |lowest, row| if (row.top < lowest + 240) U32.max(lowest, row.bottom) else lowest)
@@ -430,11 +430,11 @@ tooltip_at = |class_row, rows| {
 ## Whether a row starts what the item can be turned into: a price, or what's left of it. A price is
 ## the number right above the button that pays it.
 is_worth : Tooltip.Line, List(Tooltip.Line) -> Bool
-is_worth = |row, inside| row.text.ends_with("S FOR:") or (is_number(row.text) and next_below(row, inside).map_ok(|lower| is_button_hint(lower.text)).ok_or(False))
+is_worth = |row, inside| row.text.ends_with("S FOR:") or (is_number(row.text) and next_below(row, inside).map_ok(|lower| is_button_hint(lower.text)) ?? False)
 
 ## Beside a seller, what's worn shows what they'd pay for it.
 is_price_of_worn : Tooltip.Line, List(Tooltip.Line) -> Bool
-is_price_of_worn = |row, inside| is_number(row.text) and next_below(row, inside).map_ok(|lower| lower.text.starts_with("EQUIPPED")).ok_or(False)
+is_price_of_worn = |row, inside| is_number(row.text) and next_below(row, inside).map_ok(|lower| lower.text.starts_with("EQUIPPED")) ?? False
 
 next_below : Tooltip.Line, List(Tooltip.Line) -> Try(Tooltip.Line, [NotFound])
 next_below = |row, others| others.find_first(|lower| lower.top > row.bottom)
@@ -536,7 +536,7 @@ is_button_hint = |text| {
 ## are sometimes read as lowercase letters.
 class_named : Tooltip.Line, Str -> Try(Str, [NotFound])
 class_named = |row, name| {
-	class = row.text.split_first(":").map_ok(|parts| parts.before).ok_or(row.text).with_ascii_uppercased()
+	class = (row.text.split_first(":").map_ok(|parts| parts.before) ?? row.text).with_ascii_uppercased()
 	if class == "STACK SIZE" {
 		Ok("Stackable Currency")
 	} else if class == "QUEST ITEM" {
@@ -554,14 +554,14 @@ class_named = |row, name| {
 ## Writes the name of a property the way it should be. Inspecting an item draws a box around one term,
 ## which can hide its first and last letters.
 mend_property : Tooltip.Line -> Tooltip.Line
-mend_property = |row| { ..row, text: property_in(row).map_ok(|{ name, value }| "${name}: ${value}").ok_or(row.text) }
+mend_property = |row| { ..row, text: property_in(row).map_ok(|{ name, value }| "${name}: ${value}") ?? row.text }
 
 ## The property a row gives the value of, if most letters of its name were read. The colon can be
 ## missing. A modifier can end with a row that's only such a name.
 property_in : Tooltip.Line -> Try({ name : Str, value : Str }, [NotAProperty])
 property_in = |row| {
 	bytes = row.text.with_ascii_uppercased().to_utf8()
-	name_length = bytes.find_first_index(|byte| is_digit(byte) or byte == ':' or byte == '+').ok_or(bytes.len())
+	name_length = bytes.find_first_index(|byte| is_digit(byte) or byte == ':' or byte == '+') ?? bytes.len()
 	letters = bytes.take_first(name_length).keep_if(is_letter)
 	is_meant = |known| {
 		known_letters = known.to_utf8().keep_if(is_letter)
@@ -580,13 +580,13 @@ count_shared = |one, other| {
 		before = $counts
 		var $row = [0]
 		for (index, (candidate, diagonal)) in List.map2(other, before, |candidate, diagonal| (candidate, diagonal)).map_with_index(|pair, index| (index, pair)) {
-			beside = $row.last().ok_or(0)
-			above = before.get(index + 1).ok_or(0)
+			beside = $row.last() ?? 0
+			above = before.get(index + 1) ?? 0
 			$row = $row.append(if (candidate == letter) diagonal + 1 else U64.max(beside, above))
 		}
 		$counts = $row
 	}
-	$counts.last().ok_or(0)
+	$counts.last() ?? 0
 }
 
 properties : List(Str)
@@ -598,7 +598,7 @@ small_words = ["a", "and", "as", "by", "for", "from", "in", "of", "on", "or", "o
 capitalized : Str -> Str
 capitalized = |word|
 	match word.to_utf8() {
-		[first, .. as rest] if first >= 'a' and first <= 'z' => Str.from_utf8([first - 32].concat(rest)).ok_or(word)
+		[first, .. as rest] if first >= 'a' and first <= 'z' => Str.from_utf8([first - 32].concat(rest)) ?? word
 		_ => word
 	}
 

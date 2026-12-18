@@ -66,7 +66,7 @@ bag_with = |colors, { column, row, .. }|
 			across = index % 96
 			down = index // 96
 			is_inside = across >= column * 8 and across < column * 8 + 16 and down >= row * 8 and down < row * 8 + 16
-			if (is_inside) colors.get((down - row * 8) * 16 + across - column * 8).ok_or(empty) else empty
+			if (is_inside) (colors.get((down - row * 8) * 16 + across - column * 8) ?? empty) else empty
 		},
 	)
 
@@ -136,7 +136,7 @@ expect {
 # Belts and rings have no room for a socket, so all of them counts.
 expect [{ columns: 2, rows: 1 }, { columns: 1, rows: 1 }].all(
 	|{ columns, rows }| {
-		read_again = |known| Item.parse("Item Class: Belts\nRarity: Normal\nRawhide Belt").map_ok(|item| Likeness.remember(known, { item, place: { column: 0, row: 0, columns, rows }, picture: List.repeat(0x101010, (columns * 8 - 4) * (rows * 8 - 3)), lookalikes: 1 })).ok_or(known)
+		read_again = |known| Item.parse("Item Class: Belts\nRarity: Normal\nRawhide Belt").map_ok(|item| Likeness.remember(known, { item, place: { column: 0, row: 0, columns, rows }, picture: List.repeat(0x101010, (columns * 8 - 4) * (rows * 8 - 3)), lookalikes: 1 })) ?? known
 		read_again(read_again([])).len() == 1
 	},
 )

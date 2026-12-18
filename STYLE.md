@@ -206,6 +206,7 @@ level = U64.from_str(text).map_err(|_| NotLevelUp)?   # Not this
 ```
 
 Source: langref `operators.md` › `?` with a Handler.
+**Checked** for `.map_err(…)?` on one line.
 
 ### A default with `??`
 

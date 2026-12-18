@@ -31,7 +31,7 @@ Level :: [].{
 	game_message : Str -> Try(Str, [NotFromGame])
 	game_message = |line| {
 		header_and_rest = line.split_first("] : ") ? |_| NotFromGame
-		is_header = header_and_rest.before.split_first("[INFO Client ").map_ok(|parts| is_digits(parts.after)).ok_or(False)
+		is_header = header_and_rest.before.split_first("[INFO Client ").map_ok(|parts| is_digits(parts.after)) ?? False
 		if (is_header) Ok(header_and_rest.after) else Err(NotFromGame)
 	}
 }

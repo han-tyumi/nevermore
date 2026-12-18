@@ -88,7 +88,7 @@ read_shortcuts : Str -> Try(List({ keys : Overlay.Keys, message : Settings.Actio
 read_shortcuts = |text| {
 	sections : Try(Dict(Str, Lenient(Dict(Str, Lenient(List(Lenient(Str)))))), [InvalidJson(Str)])
 	sections = Json.parse(text)
-	given = match sections.ok_or(Dict.empty()).get("shortcuts") {
+	given = match (sections ?? Dict.empty()).get("shortcuts") {
 		Ok(section) => Lenient.usable(section, { place: "shortcuts", should_be: "an object" })?
 		Err(_) => Dict.empty()
 	}
@@ -96,7 +96,7 @@ read_shortcuts = |text| {
 
 	var $named = []
 	for { name, message, default_keys } in actions {
-		raw = given.get(name).ok_or(Fine(default_keys.map(|keys| Fine(keys))))
+		raw = given.get(name) ?? Fine(default_keys.map(|keys| Fine(keys)))
 		for keys in Lenient.read_list(raw, { list: "shortcuts: ${name}", each_is: "text", read_entry: read_keys })? {
 			match $named.find_first(|other| Overlay.same_keys(other.keys, keys)) {
 				Ok(first) => {
@@ -152,7 +152,7 @@ read_record_presses : Str -> Try(Bool, Settings.Problem)
 read_record_presses = |text| {
 	flags : Try(Dict(Str, Lenient(Bool)), [InvalidJson(Str)])
 	flags = Json.parse(text)
-	match flags.ok_or(Dict.empty()).get("record_presses") {
+	match (flags ?? Dict.empty()).get("record_presses") {
 		Ok(flag) => Ok(Lenient.usable(flag, { place: "record_presses", should_be: "true or false" })?)
 		Err(_) => Ok(False)
 	}
@@ -174,7 +174,7 @@ read_recording_space = |text| {
 	numbers : Try(Dict(Str, Lenient(U64)), [InvalidJson(Str)])
 	numbers = Json.parse(text)
 	place = "recording_space_gb"
-	gigabytes = match numbers.ok_or(Dict.empty()).get(place) {
+	gigabytes = match (numbers ?? Dict.empty()).get(place) {
 		Ok(raw) => read_between(recording_space_limit)(Lenient.usable(raw, { place, should_be: "a whole number" })?, place)?
 		Err(_) => default_recording_space_gb
 	}
@@ -248,7 +248,7 @@ filter_section = |sections| section_fields(sections, "filter")
 ## The fields of a section, which are none when it's left out.
 section_fields : Try(Dict(Str, Lenient(Dict(Str, Lenient(a)))), [InvalidJson(Str)]), Str -> Try(Dict(Str, Lenient(a)), Settings.Problem)
 section_fields = |sections, name|
-	match sections.ok_or(Dict.empty()).get(name) {
+	match (sections ?? Dict.empty()).get(name) {
 		Ok(section) => Ok(Lenient.usable(section, { place: name, should_be: "an object" })?)
 		Err(_) => Ok(Dict.empty())
 	}

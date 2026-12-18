@@ -78,7 +78,7 @@ Bag :: [].{
 	## Brings the sizes of checked stacks up to date with the numbers on them.
 	recount : Remembered, List({ place : Squares.Place, count : U64 }) -> Remembered
 	recount = |remembered, counts| {
-		recounted = |entry| counts.find_first(|{ place, .. }| place == entry.place).map_ok(|{ count, .. }| { ..entry, item: entry.item.with_stack_size(count) }).ok_or(entry)
+		recounted = |entry| counts.find_first(|{ place, .. }| place == entry.place).map_ok(|{ count, .. }| { ..entry, item: entry.item.with_stack_size(count) }) ?? entry
 		{ ..remembered, checked: remembered.checked.map(recounted) }
 	}
 }
@@ -142,7 +142,7 @@ copied = |{ from, to }| {
 		is_inside = across // Squares.cells == to.column and down // Squares.cells == to.row
 		if (is_inside) cell_of(from, down % Squares.cells * Squares.bag_columns * Squares.cells + across % Squares.cells) else index
 	}
-	{ ..full_bag, squares: full_bag.squares.map_with_index(|color, index| full_bag.squares.get(source(index)).ok_or(color)) }
+	{ ..full_bag, squares: full_bag.squares.map_with_index(|color, index| full_bag.squares.get(source(index)) ?? color) }
 }
 
 ## Reads items one after another, with the cursor drawn around each.
@@ -249,7 +249,7 @@ expect {
 	nothing_left = drawn_over({ color: 0x050505, is_under: |_| True })
 	something_new = { ..only_belt, squares: only_belt.squares.map(|color| if (color == 0x050505) color else 0xc8c8c8) }
 	remember_as = |class| {
-		checked = after_belt.remembered.checked.map(|entry| { ..entry, item: Item.parse("Item Class: ${class}\nRarity: Normal\nOld Key").ok_or(entry.item) })
+		checked = after_belt.remembered.checked.map(|entry| { ..entry, item: Item.parse("Item Class: ${class}\nRarity: Normal\nOld Key") ?? entry.item })
 		later = |remembered, seen| Bag.sync(remembered, { seen, covered: no_tooltips, moment: { gold: "900", trip: "later" }, read: Err(NothingRead) })
 		without = later({ ..after_belt.remembered, checked }, nothing_left).remembered
 		[only_belt, something_new].map(|seen| !later(without, seen).unchecked.is_empty())
@@ -332,7 +332,7 @@ expect {
 		is_inside = |index| index // 96 < 16 and index % 96 >= 24 and index % 96 < 40
 		is_beside = |index| (index // 20 == 6 or index // 20 == 9) and index % 20 < 8
 		{
-			squares: full_bag.squares.map_with_index(|_, index| if (is_inside(index)) picture.get(index // 96 * 16 + index % 96 - 24).ok_or(0) else 0x050505),
+			squares: full_bag.squares.map_with_index(|_, index| if (is_inside(index)) (picture.get(index // 96 * 16 + index % 96 - 24) ?? 0) else 0x050505),
 			edges: full_bag.edges.map_with_index(|_, index| if (is_beside(index)) 0xebd37f else 0x050505),
 			stacks: [],
 		}

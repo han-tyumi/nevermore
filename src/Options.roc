@@ -24,7 +24,7 @@ Options := { lines : List(Str) }.{
 
 	## Whether the gear and bag can be where a controller's panels are.
 	can_use_controller : Options -> Bool
-	can_use_controller = |options| value(options, "user_input_mode").ok_or("gamepad") == "gamepad" or value(options, "auto_input_method_switching") != Ok("false")
+	can_use_controller = |options| (value(options, "user_input_mode") ?? "gamepad") == "gamepad" or value(options, "auto_input_method_switching") != Ok("false")
 
 	## Whether a socket shows on its item, so that someone can see if it's empty.
 	sockets : Options -> [Shown, Hidden, Unknown]

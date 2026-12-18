@@ -161,7 +161,7 @@ shown_with = |look, profile, { class, traits, area_level }| {
 		if line.starts_with("Class == ") {
 			line.contains("\"${class}\"")
 		} else if line.starts_with("AreaLevel <= ") {
-			area_level <= U64.from_str(line.drop_prefix("AreaLevel <= ")).ok_or(0)
+			area_level <= (U64.from_str(line.drop_prefix("AreaLevel <= ")) ?? 0)
 		} else {
 			["Show", "Set", "Play", "Minimap"].any(|start| line.starts_with(start)) or traits.contains(line)
 		}

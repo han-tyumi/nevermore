@@ -148,7 +148,7 @@ Item := {
 		titles = header.drop_if(|line| is_property(line))
 		name = titles.first() ? |_| NotAnItem
 		lines = sections.drop_first(1).join()
-		level_needed = property(lines, "Requires").map_ok(required_level).ok_or(0)
+		level_needed = property(lines, "Requires").map_ok(required_level) ?? 0
 		effects = lines.drop_if(|line| is_property(line) or is_note(line))
 
 		# A white item has nothing else than what comes from its base, which the screen doesn't mark.
@@ -159,15 +159,15 @@ Item := {
 			class,
 			rarity,
 			name,
-			base: titles.last().ok_or(name),
+			base: titles.last() ?? name,
 			level_needed,
-			attributes_needed: property(lines, "Requires").map_ok(required_attributes).ok_or([]),
-			lowest_item_level: property(lines, "Item Level").map_ok(|shown| first_number(shown).to_u64_wrap()).ok_or(level_needed),
-			stack_size: property(lines, "Stack Size").map_ok(stack_count).ok_or(1),
-			energy_shield: property(lines, "Energy Shield").map_ok(first_number).ok_or(0),
+			attributes_needed: property(lines, "Requires").map_ok(required_attributes) ?? [],
+			lowest_item_level: property(lines, "Item Level").map_ok(|shown| first_number(shown).to_u64_wrap()) ?? level_needed,
+			stack_size: property(lines, "Stack Size").map_ok(stack_count) ?? 1,
+			energy_shield: property(lines, "Energy Shield").map_ok(first_number) ?? 0,
 			has_armour_or_evasion: ["Armour", "Evasion Rating"].any(|defence| property(lines, defence).is_ok()),
-			flask_strength: lines.find_first(|line| line.starts_with("Recovers ")).map_ok(recovery_strength).ok_or(0),
-			quality: property(lines, "Quality").map_ok(first_number).ok_or(0),
+			flask_strength: lines.find_first(|line| line.starts_with("Recovers ")).map_ok(recovery_strength) ?? 0,
+			quality: property(lines, "Quality").map_ok(first_number) ?? 0,
 			socket: socket_in(lines),
 			is_corrupted: lines.contains("Corrupted"),
 			is_identified: !lines.contains("Unidentified"),
@@ -271,7 +271,7 @@ recovery_strength = |line|
 
 ## Finds 3 in "3/40".
 stack_count : Str -> U64
-stack_count = |stack| stack.split_first("/").map_ok(|parts| U64.from_str(parts.before).ok_or(1)).ok_or(1)
+stack_count = |stack| stack.split_first("/").map_ok(|parts| U64.from_str(parts.before) ?? 1) ?? 1
 
 ## Finds 5 in "Level 5, 11 Int". Items without a level requirement leave that part out.
 required_level : Str -> U64
@@ -279,9 +279,8 @@ required_level = |requirements|
 	requirements
 		.split_on(", ")
 		.find_first(|requirement| requirement.starts_with("Level "))
-		.map_ok(first_number)
-		.ok_or(0)
-		.to_u64_wrap()
+		.map_ok(|requirement| first_number(requirement).to_u64_wrap())
+		?? 0
 
 ## Finds both in "Level 5, 9 (unmet) Str, 8 Int". The first one can be written in full on screen.
 required_attributes : Str -> List(Item.AttributeNeeded)
@@ -333,7 +332,7 @@ to_stat = |line| {
 	var $digits = []
 	var $numbers = []
 	var $in_range = False
-	without_tag = line.split_first(" (").map_ok(|parts| parts.before).ok_or(line)
+	without_tag = line.split_first(" (").map_ok(|parts| parts.before) ?? line
 
 	for byte in without_tag.to_utf8().append(0) {
 		if $in_range {
@@ -342,8 +341,8 @@ to_stat = |line| {
 			$digits = $digits.append(byte)
 		} else {
 			if !$digits.is_empty() {
-				number = Str.from_utf8($digits).ok_or("0")
-				$numbers = $numbers.append(Dec.from_str(number).ok_or(0))
+				number = Str.from_utf8($digits) ?? "0"
+				$numbers = $numbers.append(Dec.from_str(number) ?? 0)
 				$pattern = $pattern.append('#')
 				$digits = []
 			}
@@ -357,7 +356,7 @@ to_stat = |line| {
 
 	count = $numbers.len().to_dec()
 	{
-		pattern: Str.from_utf8($pattern).ok_or(line),
+		pattern: Str.from_utf8($pattern) ?? line,
 		value: if count == 0 {
 			0
 		} else {
