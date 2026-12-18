@@ -45,7 +45,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 			(Ok(InBag(place)), Ok(item)) => { ..before.bag, checked: before.bag.checked.map(|entry| if (entry.place == place) { ..entry, item } else entry) }
 			_ => before.bag
 		}
-		in_bag = if (["Disenchant", "Sell"].contains(seen.purpose)) Squares.without_greyed_out(seen.bag, bag_before.checked) else seen.bag
+		in_bag = if (seen.purpose.is_ok()) Squares.without_greyed_out(seen.bag, bag_before.checked) else seen.bag
 		read = if (seen.owned == seen.worn) Err(NothingRead) else seen.owned.map_err(|_| NothingRead)
 		checked = Bag.sync(bag_before, { seen: in_bag, covered: { areas: seen.covered, panel_side: seen.panel_side }, moment: { gold: seen.gold, trip }, read })
 		in_sight = checked.in_sight.map(|entry| entry.place)

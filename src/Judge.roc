@@ -23,6 +23,7 @@ import Stash
 import Tooltip
 import Upgrade
 import Verdict
+import Window
 import Worn
 import "screens/character.json" as character_text : Str
 import "screens/forgemark_material.json" as forgemark_material_text : Str
@@ -104,13 +105,13 @@ Judge := [].{
 ## about it, because the cursor is often there when the bag opens.
 topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom(Tooltip.Random), RandomItems, OpenWindow(Verdict.Action), StashTab, Skills, WhatToDo]
 topic = |subject, { pointed_at, random_item, sells_random, purpose, is_gear_shown, is_stash_open, is_skills_open, .. }|
-	match (random_item, window_action(purpose)) {
+	match (random_item, purpose) {
 		(Ok(random), _) if subject == InFocus => PointedAtRandom(random)
 		_ if subject == InFocus and pointed_at != Err(NoTooltip) and !(pointed_at.map_ok(Item.is_for_quest).ok_or(False)) => PointedAt
 		_ if subject == InFocus and is_skills_open => Skills
 		_ if subject == Status or !(is_gear_shown) => WhatToDo
 		_ if sells_random => RandomItems
-		(_, Ok(action)) => OpenWindow(action)
+		(_, Ok(open)) => OpenWindow(window_action(open))
 		_ if is_stash_open => StashTab
 		_ => WhatToDo
 	}
@@ -126,7 +127,7 @@ item_card = |known| {
 	used = to_use_with_item(known)
 	if !(used.is_empty()) {
 		Cards.mark_use(card, used)
-	} else if window_action(known.seen.purpose).is_err() {
+	} else if known.seen.purpose.is_err() {
 		card |> mark_bag(in_sight(known), known) |> mark_not_for_build(known)
 	} else {
 		# Whether these go in the window isn't known.
@@ -156,13 +157,13 @@ about_item = |known| {
 		(Ok(item), Err(NotCrafting)) if seen.place_in_bag.is_ok() and Worn.holds(memory.worn, item, profile) => {
 			fitting = Kind.slots_for(item.class)
 			is_still_worn = seen.gear.any(|entry| fitting.contains(entry.slot)) and !(unsure_of.any(|slot| fitting.contains(slot)))
-			if (is_still_worn) verdict_card(item, verdict_on(item, known), { look, window: window_action(seen.purpose), can_see_worn }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
+			if (is_still_worn) verdict_card(item, verdict_on(item, known), { look, window: seen.purpose.map_ok(window_action), can_see_worn }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
 		}
 		(Ok(item), Err(NotCrafting)) =>
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
 				Ok(advice) => forgemark_card(item, advice)
 				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: memory.worn != before.worn and (seen.worn == seen.pointed_at or seen.crafting_on.is_ok()) })
-				Err(NotAMaterial) => verdict_card(item, verdict_on(item, known), { look, window: window_action(seen.purpose), can_see_worn })
+				Err(NotAMaterial) => verdict_card(item, verdict_on(item, known), { look, window: seen.purpose.map_ok(window_action), can_see_worn })
 			}
 	}
 }
@@ -415,12 +416,11 @@ verdict_card : Item, Verdict, { look : Look.Choices, window : Try(Verdict.Action
 verdict_card = |item, verdict, { look, window, can_see_worn }| Cards.verdict(item, verdict, { look, is_for_window: window == Ok(verdict.action), can_see_worn })
 
 ## What to do with an item that belongs in the open window.
-window_action : Str -> Try(Verdict.Action, [NoWindow])
+window_action : Window.Purpose -> Verdict.Action
 window_action = |purpose|
 	match purpose {
-		"Disenchant" => Ok(Disenchant)
-		"Sell" => Ok(Sell)
-		_ => Err(NoWindow)
+		Disenchant => Disenchant
+		Sell => Sell
 	}
 
 sale_card : Memory, Item, { price : [NotForSale, Unclear, Gold(U64)], gold : Str, profile : Verdict.Profile, look : Look.Choices, can_see_worn : Bool } -> Overlay.Card

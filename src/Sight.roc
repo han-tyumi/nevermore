@@ -46,7 +46,7 @@ Sight := [].{
 		crafting_on : Try(Crafting.Target, [NotCrafting]),
 
 		## What the open window is for, as `Window` says it.
-		purpose : Str,
+		purpose : Try(Window.Purpose, [NoWindow]),
 		sells_random : Bool,
 		is_stash_open : Bool,
 		is_skills_open : Bool,
@@ -111,7 +111,7 @@ Sight := [].{
 			gear_frames: if (!(is_gear_shown)) [] else Gear.visible_slots(panel_side, covered).map(|{ slot, frame, .. }| { slot, frame }),
 
 			# Disenchanting greys the gear out, which hides what's worn.
-			gear: if (purpose == "Disenchant" or crafting_on.is_ok()) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots),
+			gear: if (purpose == Ok(Disenchant) or crafting_on.is_ok()) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots),
 			bag: Squares.without_text(bag, lines, panel_side),
 			free_squares: Squares.count_free(bag),
 			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Squares.pointed_at(bag),

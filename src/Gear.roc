@@ -44,7 +44,7 @@ Gear := [].{
 	## window for selling, disenchanting or stashing.
 	missed_gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Try(Area, [NotMissed])
 	missed_gold = |lines, panel_side| {
-		is_open = Window.purpose(lines) != "" or Window.is_stash(lines) or lines.any(|line| line.text == "INVENTORY")
+		is_open = Window.purpose(lines).is_ok() or Window.is_stash(lines) or lines.any(|line| line.text == "INVENTORY")
 		if (panel_side > 0 and is_open and Gear.gold(lines, panel_side).is_empty()) Ok({ left: panel_side - 1250, top: 2800, right: panel_side - 900, bottom: 2900 }) else Err(NotMissed)
 	}
 
