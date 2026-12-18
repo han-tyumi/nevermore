@@ -31,8 +31,8 @@ import Worn
 ## Decides what a press is about, and which card and outlines to show for it.
 Judge :: [].{
 
-	## What one press read: the screen, or an item the game copied, which is empty without one.
-	Reading : [Showed(Sight.Screen), Copied({ text : Str, puts_on : Bool })]
+	## What one press read: the screen, an item the game copied, or that it had none to copy.
+	Reading : [Showed(Sight.Screen), Copied({ text : Str, puts_on : Bool }), NothingCopied({ puts_on : Bool })]
 
 	## What the card is about: the item pointed at, or the window or stash tab that's open, unless
 	## there's none of those, or what needs doing whatever is on screen.
@@ -45,7 +45,7 @@ Judge :: [].{
 	press : Memory, Reading, { subject : Subject, build : Try(Verdict.Profile, Build.Failure), trip : Str, look : Look.Choices } -> Judged
 	press = |before, reading, { subject, build, trip, look }|
 		match (reading, build) {
-			(Copied({ text: "", .. }), _) => { memory: before, card: Cards.nothing }
+			(NothingCopied(_), _) => { memory: before, card: Cards.nothing }
 			(_, Err(failure)) => { memory: before, card: Cards.build_failure(failure) }
 			(Showed(shown), Ok(profile)) => judge_shown(before, shown, { subject, profile, trip, look })
 			(Copied({ text, puts_on }), Ok(profile)) => judge_copied(before, text, { profile, puts_on, look })
@@ -1504,3 +1504,10 @@ expect shown_lines(Fixture.wand_with_ranges) == ["I can't read roll ranges", "Hi
 
 # An item that can't be read while a modifier is being picked has to be looked at again.
 expect shown_lines(Fixture.picking_lines) == ["I can't read all of it", "Go back, then try again."]
+
+# A press that had nothing to copy shows nothing, and changes nothing.
+expect {
+	worn = { ..new_memory, level: 8 }
+	pressed = Judge.press(worn, NothingCopied({ puts_on: True }), { subject: InFocus, build: Ok(Fixture.profile), trip: "", look: Look.defaults })
+	pressed == { memory: worn, card: Cards.nothing }
+}

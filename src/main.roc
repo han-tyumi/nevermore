@@ -301,11 +301,11 @@ replay_recording! = |path, { save_to }|
 		}
 		Ok(recording) => {
 			reading = match recording.reading {
-				Copied(_) => recording.reading
+				Copied(_) | NothingCopied(_) => recording.reading
 				Showed(recorded_screen) => Showed(read_again!(path, recorded_screen, { memory: Memory.from_saved(recording.state) }))
 			}
 			is_saved = match reading {
-				Copied(_) => True
+				Copied(_) | NothingCopied(_) => True
 				Showed(screen) => save_screen!(screen, path, { save_to: save_to })
 			}
 			card = Recording.judge_again(recording, reading)
@@ -496,7 +496,7 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 	}
 	trip = match reading {
 		Showed(_) => Trip.current(log).ok_or("")
-		Copied(_) => ""
+		Copied(_) | NothingCopied(_) => ""
 	}
 	judged = Judge.press({ ..memory, level, area, options }, reading, { subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
 	if is_saving and judged.memory != memory {
@@ -542,7 +542,7 @@ record! = |recording, { limit }| {
 		Ok({}) => {
 			match recording.reading {
 				Showed(_) => Overlay.save_picture!("${folder}/${name}.png")
-				Copied(_) => {}
+				Copied(_) | NothingCopied(_) => {}
 			}
 			Ok(name)
 		}
@@ -662,7 +662,7 @@ use_copy! = |running, { puts_on }| {
 	times = { subject: InFocus, started, read_at: Overlay.milliseconds!(), options: read_options!() }
 	match copied {
 		Err(NotInFront) => { model: running, card: Err(NoCard) }
-		Err(NothingCopied) => judge_press!(running, Copied({ text: "", puts_on }), times)
+		Err(NothingCopied) | Ok("") => judge_press!(running, NothingCopied({ puts_on: puts_on }), times)
 		Ok(text) => judge_press!(running, Copied({ text, puts_on }), times)
 	}
 }

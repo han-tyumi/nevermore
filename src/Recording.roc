@@ -39,7 +39,14 @@ Recording :: [].{
 
 	## The text of a recording's .json file.
 	to_text : Press -> Str
-	to_text = |press| Json.to_str(press)
+	to_text = |press| {
+		reading = match press.reading {
+			NothingCopied({ puts_on: puts_on }) => Copied({ text: "", puts_on })
+			Showed(screen) => Showed(screen)
+			Copied(copied) => Copied(copied)
+		}
+		Json.to_str({ ..press, reading })
+	}
 
 	## Reads a recording's .json file.
 	from_text : Str -> Try(Press, [NotARecording])
@@ -143,6 +150,7 @@ press_from = |{ subject, reading, state, level, area, trip, options, builds, set
 	{ lines, row, outlines, background, border, seconds } = card
 	read = match reading {
 		Showed({ width, lines: texts, slots, bag: { squares, edges, stacks }, stash, window_squares }) => Showed({ width, lines: texts, slots, bag: { squares, edges, stacks }, stash, window_squares })
+		Copied({ text: "", puts_on }) => NothingCopied({ puts_on: puts_on })
 		Copied(copied) => Copied(copied)
 	}
 	{ subject, reading: read, state, level, area: area.map_ok(|{ level: area_level, is_there, deaths }| { level: area_level, is_there, deaths }), trip, options, builds, settings, card: { lines, row, outlines, background, border, seconds }, milliseconds }
@@ -292,7 +300,7 @@ expect {
 	lines = |screen| screen.lines.map(|line| if (line.text == "HAS 1 CHARM SLOT") { ..line, text: "REQUIRES: 9 (UNMET) STRENGTH" } else line)
 	reading = match belt_screen {
 		Showed(screen) => Showed({ ..screen, lines: lines(screen) })
-		Copied(_) => belt_screen
+		Copied(_) | NothingCopied(_) => belt_screen
 	}
 	press = { ..recorded, reading }
 	read_back(press).map_ok(|known| Recording.judge_again(known, known.reading).lines.map(|line| line.text).get(2)) == Ok(Ok("It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough."))
@@ -434,3 +442,10 @@ expect Recording.from_text("") == Err(NotARecording)
 expect Recording.compare(recorded, Cards.nothing).first() == Ok("The card that was shown was different:")
 expect Recording.compare(recorded, Cards.nothing).get(1) == Ok("  Wear")
 expect Recording.compare(recorded, { ..recorded.card, outlines: [] }) == ["The card that was shown had the same text, but other outlines or colours."]
+
+## A press that had nothing to copy, as a recording saves it.
+nothing_copied_text : Str
+nothing_copied_text = Recording.to_text({ ..recorded, reading: Copied({ text: "x", puts_on: True }), builds: [] }).replace_first("\"text\":\"x\"", "\"text\":\"\"")
+
+expect Recording.from_text(nothing_copied_text).map_ok(|press| press.reading) == Ok(NothingCopied({ puts_on: True }))
+expect Recording.from_text(nothing_copied_text).map_ok(Recording.to_text) == Ok(nothing_copied_text)
