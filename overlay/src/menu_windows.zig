@@ -77,13 +77,13 @@ pub fn close() void {
 }
 
 /// Handles what's sent to the icon's window, and says whether it was for the icon.
-pub fn handleMessage(message: u32, w: win32.WPARAM, l: win32.LPARAM) bool {
+pub fn handleMessage(message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) bool {
     const shown = icon orelse return false;
     if (message == taskbar_created) {
         putUp();
     } else if (message == icon_used) {
-        switch (win32.zig.loword(l)) {
-            win32.NIN_SELECT, win32.NIN_SELECT | win32.NINF_KEY, win32.WM_CONTEXTMENU => open(shown.hWnd, win32.zig.pointFromLparam(@bitCast(w))),
+        switch (win32.zig.loword(lparam)) {
+            win32.NIN_SELECT, win32.NIN_SELECT | win32.NINF_KEY, win32.WM_CONTEXTMENU => open(shown.hWnd, win32.zig.pointFromLparam(@bitCast(wparam))),
             else => {},
         }
     } else return false;

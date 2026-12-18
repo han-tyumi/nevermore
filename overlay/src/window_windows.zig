@@ -584,7 +584,7 @@ fn place(window: ?win32.HWND, area: Rect) void {
     _ = win32.UpdateWindow(window);
 }
 
-fn handleMessage(window: win32.HWND, message: u32, w: win32.WPARAM, l: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+fn handleMessage(window: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     switch (message) {
         win32.WM_PAINT => {
             var info: win32.PAINTSTRUCT = undefined;
@@ -597,7 +597,7 @@ fn handleMessage(window: win32.HWND, message: u32, w: win32.WPARAM, l: win32.LPA
         },
         win32.WM_ERASEBKGND => return 1,
         win32.WM_TIMER => {
-            if (w == hold_timer) checkHolds() else hide();
+            if (wparam == hold_timer) checkHolds() else hide();
             return 0;
         },
         hide_asked => {
@@ -611,8 +611,8 @@ fn handleMessage(window: win32.HWND, message: u32, w: win32.WPARAM, l: win32.LPA
             return 0;
         },
         else => {
-            if (window == handle and menu.handleMessage(message, w, l)) return 0;
-            return win32.DefWindowProcW(window, message, w, l);
+            if (window == handle and menu.handleMessage(message, wparam, lparam)) return 0;
+            return win32.DefWindowProcW(window, message, wparam, lparam);
         },
     }
 }
