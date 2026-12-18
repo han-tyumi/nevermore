@@ -6,7 +6,7 @@ import Squares
 
 ## Tells what's in the stash's currency and rune tabs, where each kind has its own place. The game
 ## dims the picture of a kind that isn't there.
-Stash := [].{
+Stash :: [].{
 	Area : { left : U32, top : U32, right : U32, bottom : U32 }
 
 	## A kind's square on a picture 3200 pixels tall, and the two parts of it that are compared. One is

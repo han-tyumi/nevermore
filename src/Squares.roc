@@ -2,7 +2,7 @@ import Color
 import Fixture
 
 ## Where the squares of the bag are on screen, and what can be seen in them.
-Squares := [].{
+Squares :: [].{
 
 	## Average colours from a grid, going along each row in turn.
 	Picture : List(U32)

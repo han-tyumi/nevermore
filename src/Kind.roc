@@ -1,5 +1,5 @@
 ## The kinds of item. Classes are named the way the game copies them, such as "Wands".
-Kind := [].{
+Kind :: [].{
 
 	## Finds the class that a tooltip names its own way, such as "WAND".
 	find_shown : (Str -> Bool) -> Try(Str, [NotFound])

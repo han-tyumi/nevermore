@@ -1,5 +1,5 @@
 ## What the game's log says about a character's level.
-Level := [].{
+Level :: [].{
 
 	## What a log line has to contain to be worth reading.
 	line_part : Str

@@ -5,7 +5,7 @@ import Verdict
 
 ## Advice on forgemarks, which change a modifier when the item is reforged. That can be done once for
 ## each item, and the new modifier can't be changed.
-Forgemark := [].{
+Forgemark :: [].{
 
 	## What happens to the modifier that's picked. It goes up a tier, or a random one takes its place.
 	Effect : [Upgrades, Swaps]

@@ -4,7 +4,7 @@ import Kind
 import Window
 
 ## The item a tooltip on screen describes, written the way the game would copy it.
-Tooltip := [].{
+Tooltip :: [].{
 
 	## A line of text and where it was. Measured on a picture 3200 pixels tall.
 	Line : { text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32 }

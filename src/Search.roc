@@ -8,7 +8,7 @@ import Verdict
 ## The box takes words in quotes, a `|` between ones that may match instead, and patterns. It
 ## ignores case. An item matches when each quoted part matches a line of its copied text, such
 ## as "Item Class: Wands".
-Search := [].{
+Search :: [].{
 
 	## The stats are the words looked for, most valuable first.
 	Copied : { text : Str, stats : List(Str) }

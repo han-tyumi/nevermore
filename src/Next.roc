@@ -9,7 +9,7 @@ import Upgrade
 import Verdict
 
 ## What to do next, going by everything that's known.
-Next := [].{
+Next :: [].{
 	Step : [
 		PointAtGear,
 		Wear(List({ name : Str, level_to_check : Try(U64, [LevelIsFine]) })),

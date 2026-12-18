@@ -9,7 +9,7 @@ import Tooltip
 import Window
 
 ## Makes sense of what was read from the screen, without knowing anything from before.
-Sight := [].{
+Sight :: [].{
 
 	## Everything read from the screen for one press. The gear, bag and stash are empty if they
 	## weren't showing. The stash is each of its slots in turn, as `Stash` compares them. If the

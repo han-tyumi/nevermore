@@ -2,7 +2,7 @@ import Color
 
 ## Reads the number the game draws in the top left of a stack. It's too small and too close to the
 ## picture for Windows to read, but each digit is always drawn exactly the same.
-Digits := [].{
+Digits :: [].{
 	Area : { left : U32, top : U32, right : U32, bottom : U32 }
 
 	## Where the number is in a stack's square, with room for four digits.

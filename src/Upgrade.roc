@@ -6,7 +6,7 @@ import Worn
 
 ## Decides which gear to use orbs on. An item that's no better than what's worn can still be worth
 ## one, if a good stat or two would change that. Which stat an orb adds is up to chance.
-Upgrade := [].{
+Upgrade :: [].{
 
 	## What's worn, the items that were found, and what there is to improve them with.
 	Known : { worn : List(Item), found : List(Item), level : U64, can_salvage : Bool, orbs : Verdict.Orbs }

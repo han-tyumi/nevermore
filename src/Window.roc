@@ -2,7 +2,7 @@ import Panel
 import Squares
 
 ## Tells which of the game's windows is open, from the text on screen.
-Window := [].{
+Window :: [].{
 
 	## What a window can be for, as the verdict on an item that belongs there.
 	Purpose : [Disenchant, Sell]

@@ -16,7 +16,7 @@ import Verdict
 import Worn
 
 ## The wording and colours of the cards.
-Cards := [].{
+Cards :: [].{
 
 	## Says why no build can be used, in a way that shows how to fix it.
 	build_failure : Build.Failure -> Overlay.Card

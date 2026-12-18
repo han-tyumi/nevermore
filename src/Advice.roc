@@ -10,7 +10,7 @@ import Verdict
 import Worn
 
 ## Decides what to do with each item, going by everything that's remembered.
-Advice := [].{
+Advice :: [].{
 
 	## What to do with a checked item in the bag. It isn't settled if it can change once it's known
 	## what's worn in the item's place.

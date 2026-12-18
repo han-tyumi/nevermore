@@ -1,6 +1,6 @@
 ## Where the game puts the gear and the bag when it's played with a controller. Like text, it's
 ## measured on a picture 3200 pixels tall.
-Panel := [].{
+Panel :: [].{
 	Shape : [SixteenByTen, SixteenByNine, Unknown]
 
 	## Stands for a screen that isn't laid out in a way that's known, however wide it is.

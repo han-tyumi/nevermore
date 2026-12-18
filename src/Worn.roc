@@ -5,7 +5,7 @@ import Reach
 import Verdict
 
 ## The worn items.
-Worn := [].{
+Worn :: [].{
 
 	## Whether an item is one of the worn ones, however each was read.
 	holds : List(Item), Item, Verdict.Profile -> Bool

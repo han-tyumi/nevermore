@@ -3,7 +3,7 @@ import Kind
 import Skill
 
 ## How a build is played as it levels: the skills to use on a pack and on a boss, in order.
-Play := [].{
+Play :: [].{
 
 	## Where a skill comes from. One that isn't said is cut from a gem.
 	Source : [Cut, Passive, Gear(Str)]

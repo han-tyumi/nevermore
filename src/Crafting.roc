@@ -9,7 +9,7 @@ import Tooltip
 ##
 ## The game draws a bright blue frame around the item's gear slot, or around its squares in the bag,
 ## and the frame's glow reaches past both sides of its line.
-Crafting := [].{
+Crafting :: [].{
 	Target : [Worn, InBag(Squares.Place), Unseen]
 
 	## Whether the menu is open, going by what it adds to the item's tooltip.

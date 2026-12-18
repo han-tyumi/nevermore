@@ -7,7 +7,7 @@ import Window
 import Worn
 
 ## Keeps the remembered gear in step with the gear slots on screen.
-Gear := [].{
+Gear :: [].{
 
 	## Average colours from a grid over a slot. The same item always gives the same ones.
 	Picture : List(U32)

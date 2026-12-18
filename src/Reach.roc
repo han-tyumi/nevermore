@@ -2,7 +2,7 @@ import Item
 
 ## Whether a character can get to the attributes an item needs, going by the build's planned passives
 ## and what's worn. How much the character has isn't on screen, so this knows only the least it can be.
-Reach := [].{
+Reach :: [].{
 
 	## What the build file says about attributes. Its passives are the ones that add to them, and its
 	## length is how many it plans in all.

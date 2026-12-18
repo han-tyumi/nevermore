@@ -3,7 +3,7 @@ import Trip
 
 ## Tells whether a character is too far below an area's level to get full experience there, and how
 ## often they died there.
-Ready := [].{
+Ready :: [].{
 
 	## What a log line has to contain to be about a death.
 	line_part : Str

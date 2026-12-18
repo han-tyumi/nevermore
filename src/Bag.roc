@@ -9,7 +9,7 @@ import Trip
 ## An item is known by its squares and what they look like. The game draws an item exactly the same
 ## each time, so anything else there looks different, except another item with the same picture.
 ## Whenever it could be that one, the item counts as unchecked.
-Bag := [].{
+Bag :: [].{
 
 	## An item that was read, and the most items that were seen to look like it, counting itself.
 	Checked : { item : Item, place : Squares.Place, picture : Squares.Picture, lookalikes : U64 }

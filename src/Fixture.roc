@@ -12,7 +12,7 @@ import "screens/worn_wand.json" as worn_wand_text : Str
 
 ## What the tests of several modules share: what was read from screens the game showed, as
 ## `mise run replay --save` keeps it, and builds to judge by. Only tests use it.
-Fixture := [].{
+Fixture :: [].{
 
 	character : Str
 	character = character_text

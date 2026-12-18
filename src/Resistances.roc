@@ -1,7 +1,7 @@
 import Tooltip
 
 ## Reads the resistances on the character screen, and says what to aim for.
-Resistances := [].{
+Resistances :: [].{
 
 	## The resistances that could be read, as percentages that can be below 0.
 	Known : List({ damage : Str, percent : I64 })

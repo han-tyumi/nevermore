@@ -5,7 +5,7 @@ import Look
 
 ## What someone chose in settings.json, which is theirs to write. Nevermore only writes it when they
 ## ask to open it and there's none yet, and then with every default in it.
-Settings := [].{
+Settings :: [].{
 
 	Action : [
 		LookAtScreen,

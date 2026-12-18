@@ -4,7 +4,7 @@ import Tooltip
 import Verdict
 
 ## The skills in the game's skills window, and which one an uncut gem goes to.
-Gems := [].{
+Gems :: [].{
 
 	## A row of the skills window, such as "LVL:5 BONE CAGE". A level that gear raises is blue.
 	Row : { name : Str, level : U64, is_raised : Bool, area : Tooltip.Area }

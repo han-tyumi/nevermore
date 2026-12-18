@@ -5,7 +5,7 @@ import Host
 ## The card never takes the keyboard or mouse, and hides itself after a few seconds. Holding the
 ## shortcut keeps it up until it's let go instead, even with a controller that sends a held button as
 ## many quick presses. Pressing a shortcut twice can do something else than pressing it once.
-Overlay := [].{
+Overlay :: [].{
 
 	## Colours are written as 0xRRGGBB, and sizes in pixels at 100% display scaling.
 	Line : { text : Str, color : U32, size : U32, bold : Bool }

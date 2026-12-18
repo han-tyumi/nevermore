@@ -2,7 +2,7 @@
 ##
 ## Items leave the bag for good in a town or hideout, and new ones take their squares after it. So a
 ## trip runs from leaving one, through going back, until leaving again.
-Trip := [].{
+Trip :: [].{
 
 	## What the log lines have to contain to be worth reading.
 	line_parts : List(Str)

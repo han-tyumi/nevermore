@@ -7,7 +7,7 @@ import Skill
 import Verdict
 
 ## The game's own build files, which can have a "nevermore" section with what items are worth.
-Build := [].{
+Build :: [].{
 
 	## What's wrong with the nevermore section, or why there's none to read. Places are worded
 	## the way the player wrote them, such as "slots entry 2: needs_energy_shield".

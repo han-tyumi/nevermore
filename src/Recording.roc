@@ -15,7 +15,7 @@ import Squares
 import Tooltip
 
 ## Keeps what a press read, knew and showed, to find out later whether its card was right, and why.
-Recording := [].{
+Recording :: [].{
 
 	## What was remembered before the press is written like what's saved between runs, and the
 	## settings, builds and the game's options are as they were in their files. Anything that follows from all this is

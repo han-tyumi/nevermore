@@ -4,7 +4,7 @@ import Look
 import Verdict
 
 ## Rules for the game's item filter, so what it shows matches the build.
-Filter := [].{
+Filter :: [].{
 
 	## Rewrites the rules between the two marker lines, and keeps everything else.
 	update : Str, Verdict.Profile, { look : Look.Choices } -> Try(Str, [NoMarkers])

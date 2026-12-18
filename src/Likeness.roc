@@ -8,7 +8,7 @@ import Verdict
 
 ## Remembers what each kind of item looks like in the bag, so that one can be told from another without
 ## pointing at it.
-Likeness := [].{
+Likeness :: [].{
 
 	## The picture is without the background.
 	Known : { class : Str, is_unique : Bool, columns : U64, rows : U64, picture : Squares.Picture }

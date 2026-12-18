@@ -194,6 +194,7 @@ Gear := [].{   # Not this
 ```
 
 Source: langref `modules.md` › "Void" modules.
+**Checked**.
 
 ### Pass an error on with `?`
 

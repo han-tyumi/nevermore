@@ -1,5 +1,5 @@
 ## A colour on screen, written as 0xRRGGBB.
-Color := [].{
+Color :: [].{
 	Channels : { red : U32, green : U32, blue : U32 }
 
 	channels : U32 -> Channels

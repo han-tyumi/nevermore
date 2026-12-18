@@ -8,7 +8,7 @@ import Worn
 
 ## Decides whether to buy a random item, which doesn't show its stats before it's bought. How likely a
 ## good one is isn't known, so this only goes by how little there is to lose.
-Gamble := [].{
+Gamble :: [].{
 
 	## The gear is what's worn and what's in the bag. An empty slot only counts as one when it can be
 	## seen.

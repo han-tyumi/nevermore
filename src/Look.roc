@@ -1,7 +1,7 @@
 import Color
 
 ## How the item filter and the cards look, as far as someone can change it in settings.json.
-Look := [].{
+Look :: [].{
 
 	## Colours are written as 0xRRGGBB. The game only knows its own names for the colour of an
 	## effect and of a map icon, and the label's background is its own choice, so those stay

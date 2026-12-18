@@ -5,7 +5,7 @@ import Stash
 import Verdict
 
 ## Keeps count of the orbs and remembers the runes, going by what the stash and bag show.
-Owned := [].{
+Owned :: [].{
 
 	## What was last seen in the stash, whether every orb in it was counted in one look, and whether
 	## the runes were ever seen.

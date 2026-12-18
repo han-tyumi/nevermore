@@ -1,5 +1,5 @@
 ## The skills, which a build file calls by their ids and the screen by their names.
-Skill := [].{
+Skill :: [].{
 
 	## The name of the skill with an id such as "BoneCage". Most ids are the name without its spaces
 	## and punctuation, which `is_same` leaves out.

@@ -28,7 +28,7 @@ import Window
 import Worn
 
 ## Decides what a press is about, and which card and outlines to show for it.
-Judge := [].{
+Judge :: [].{
 
 	## What one press read: the screen, or an item the game copied, which is empty without one.
 	Reading : [Showed(Sight.Screen), Copied({ text : Str, puts_on : Bool })]
