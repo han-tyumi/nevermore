@@ -63,13 +63,13 @@ Crafting :: [].{
 
 	## The orb picked in the crafting menu, and the game's reason if it can't be used. Its tooltip is under
 	## the item's, or to the left of it when another window is open.
-	picked_orb : List(Tooltip.Line) -> Try({ name : Str, refusal : Str }, [NotCrafting])
+	picked_orb : List(Tooltip.Line) -> Try({ name : Str, refusal : Try(Str, [NotRefused]) }, [NotCrafting])
 	picked_orb = |lines| {
 		rows = Tooltip.join_rows(lines)
 		target_row = rows.find_first(|row| row.text.starts_with("CRAFTING TARGET")) ? |_| NotCrafting
 		name_row = rows.find_first(|row| row.top > target_row.bottom and row.top < target_row.bottom + 150 and is_currency_name(row.color)) ? |_| NotCrafting
 		below = rows.keep_if(|row| row.top > name_row.bottom and row.top < name_row.bottom + 350 and row.left < name_row.right and row.right > name_row.left)
-		refusal = below.find_first(|row| Tooltip.rarity_of(row.color) == "Unique").map_ok(|row| row.text).ok_or("")
+		refusal = below.find_first(|row| Tooltip.rarity_of(row.color) == "Unique").map_ok(|row| row.text).map_err(|_| NotRefused)
 		Ok({ name: Tooltip.tidy(name_row.text), refusal })
 	}
 
@@ -191,7 +191,7 @@ expect Crafting.target({ sides: [], lines_in_bag: [] }) == Unseen
 
 expect Crafting.lines_in_bag(5120).len() * 5 == plain_lines.len()
 
-expect Crafting.picked_orb(Fixture.lines(Fixture.augmenting_lines)) == Ok({ name: "Orb of Augmentation", refusal: "Item has no space for more Mods." })
+expect Crafting.picked_orb(Fixture.lines(Fixture.augmenting_lines)) == Ok({ name: "Orb of Augmentation", refusal: Ok("Item has no space for more Mods.") })
 expect Crafting.picked_orb(Fixture.lines(Fixture.regal_lines)) == Err(NotCrafting)
 
 # With the stash open, only the menu's buttons are right under the item. One of them is red too.
@@ -207,7 +207,7 @@ expect {
 		\\2313|2588|2542|2622|163|163|243|MODIFIER
 		\\4062|2640|4262|2681|231|80|30|B Cancel
 		\\2064|2666|2786|2726|212|92|92|Target is not Normal Rarity.
-	Crafting.picked_orb(Fixture.lines(beside_stash)) == Ok({ name: "Orb of Transmutation", refusal: "Target is not Normal Rarity." })
+	Crafting.picked_orb(Fixture.lines(beside_stash)) == Ok({ name: "Orb of Transmutation", refusal: Ok("Target is not Normal Rarity.") })
 }
 
 # What's missing is the number before a row, and the skill that's dimmed because it can't be picked.

@@ -487,9 +487,12 @@ picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { 
 	}
 
 ## The game already says when an orb can't be used at all.
-crafting_card : Memory, Item, { name : Str, refusal : Str }, Verdict.Profile -> Overlay.Card
+crafting_card : Memory, Item, { name : Str, refusal : Try(Str, [NotRefused]) }, Verdict.Profile -> Overlay.Card
 crafting_card = |memory, item, orb, profile| {
-	advice = if (orb.refusal.is_empty()) Advice.on_orb(Upgrade.menu_orb(orb.name), item, memory, profile) else { action: CantUseIt, reason: Refused(orb.refusal) }
+	advice = match orb.refusal {
+		Ok(refusal) => { action: CantUseIt, reason: Refused(refusal) }
+		Err(NotRefused) => Advice.on_orb(Upgrade.menu_orb(orb.name), item, memory, profile)
+	}
 	Cards.crafting({ orb: orb.name, item: item.name, advice })
 }
 
@@ -1510,4 +1513,10 @@ expect {
 	worn = { ..new_memory, level: 8 }
 	pressed = Judge.press(worn, NothingCopied({ puts_on: True }), { subject: InFocus, build: Ok(Fixture.profile), trip: "", look: Look.defaults })
 	pressed == { memory: worn, card: Cards.nothing }
+}
+
+# The game's own reason an orb can't be used is the card's.
+expect {
+	screen = { ..Sight.unreadable, width: 5120, lines: Fixture.lines(Fixture.augmenting_lines) }
+	texts(judge_shown(after_wand, screen, usual_press)) == ["Can't use it", "Orb of Augmentation on Apprentice's Bone Wand of Excitement", "Item has no space for more Mods."]
 }
