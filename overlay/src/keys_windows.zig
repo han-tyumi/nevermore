@@ -6,6 +6,9 @@ const win32 = @import("win32").everything;
 
 const check_milliseconds = 2;
 
+/// A tick that Windows misses doesn't stop a wait for long.
+const longest_tick_milliseconds = 10 * check_milliseconds;
+
 pub fn isDown(key: u32) bool {
     return win32.GetAsyncKeyState(@intCast(key)) < 0;
 }
@@ -35,7 +38,7 @@ pub const Ticker = struct {
     }
 
     pub fn wait(ticker: Ticker) void {
-        _ = win32.WaitForSingleObject(ticker.timer, 10 * check_milliseconds);
+        _ = win32.WaitForSingleObject(ticker.timer, longest_tick_milliseconds);
     }
 
     pub fn stop(ticker: Ticker) void {

@@ -9,6 +9,10 @@ const win32 = @import("win32").everything;
 const window = @import("window_windows.zig");
 
 const copy_wait_milliseconds = 500;
+const copy_check_milliseconds = 10;
+
+/// Long enough for the program in front to notice Ctrl+C.
+const copy_press_milliseconds = 50;
 
 /// Presses Ctrl+C in the window with this title, but only if it's in front.
 pub fn copyFrom(allocator: Allocator, title: []const u8) ![]u8 {
@@ -16,9 +20,10 @@ pub fn copyFrom(allocator: Allocator, title: []const u8) ![]u8 {
     const sequence_before = win32.GetClipboardSequenceNumber();
     pressCopy();
     var waited: u32 = 0;
-    while (win32.GetClipboardSequenceNumber() == sequence_before) : (waited += 10) {
+    while (win32.GetClipboardSequenceNumber() == sequence_before) {
         if (waited >= copy_wait_milliseconds) return error.NothingCopied;
-        win32.Sleep(10);
+        win32.Sleep(copy_check_milliseconds);
+        waited += copy_check_milliseconds;
     }
     return window.clipboardText(allocator);
 }
@@ -35,7 +40,7 @@ pub fn frontWindow(allocator: Allocator, title: []const u8) !win32.HWND {
 fn pressCopy() void {
     const in_the_way = [_]win32.VIRTUAL_KEY{ win32.VK_MENU, win32.VK_SHIFT };
     const are_held = [_]bool{ isHeld(win32.VK_MENU), isHeld(win32.VK_SHIFT) };
-    var buffer: [6]win32.INPUT = undefined;
+    var buffer: [2 * in_the_way.len + 2]win32.INPUT = undefined;
     var inputs: std.ArrayList(win32.INPUT) = .initBuffer(&buffer);
     for (in_the_way, are_held) |key, is_held| {
         if (is_held) inputs.appendAssumeCapacity(keyInput(key, .up));
@@ -55,7 +60,7 @@ fn pressCopy() void {
             keyInput(win32.VK_C, .down),
         });
         send(inputs.items);
-        win32.Sleep(50);
+        win32.Sleep(copy_press_milliseconds);
         send(&.{ keyInput(win32.VK_C, .up), keyInput(win32.VK_CONTROL, .up) });
     }
 }

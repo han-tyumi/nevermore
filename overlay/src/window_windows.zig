@@ -41,6 +41,15 @@ const sign_padding = 10;
 const sign_background = 0x101010;
 const sign_color = 0xa0a0a0;
 
+/// How Windows writes fully solid in a see-through window, from 0 for nothing to see.
+const solid = 255;
+
+const font_face = wide("Segoe UI");
+
+/// Another program may be holding the clipboard for a moment.
+const clipboard_attempts = 10;
+const clipboard_retry_milliseconds = 10;
+
 const LineStyle = struct { color: u32, size: u32, bold: bool, in_row: bool = false };
 
 /// The area is where the line was put the last time the card was laid out.
@@ -54,6 +63,9 @@ const Choice = union(enum) {
     file_saved,
     no_second_press,
 };
+
+/// A shortcut's id has its modifiers in the byte above its key.
+const key_bits = 8;
 
 /// Posted when it's too late for the second press of a double one.
 const double_press_over = win32.WM_APP + 2;
@@ -73,7 +85,7 @@ var card_milliseconds: u32 = 0;
 var card_shown_at: u64 = 0;
 
 /// How solid the background of the card and the sign is, from 0 to 255.
-var background_opacity: u8 = 255;
+var background_opacity: u8 = solid;
 
 /// Whether the card is drawn the way Windows draws other windows, solid, because it couldn't be
 /// drawn see-through. A window drawn that way can't go back.
@@ -148,7 +160,7 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
     }
 
     // The card brings its own see-through picture each time it's shown.
-    _ = win32.SetLayeredWindowAttributes(outline_handle, .black, 255, win32.LWA_ALPHA);
+    _ = win32.SetLayeredWindowAttributes(outline_handle, .black, solid, win32.LWA_ALPHA);
 }
 
 pub fn close() void {
@@ -205,9 +217,13 @@ pub fn unregisterShortcut(shortcut: Shortcut) void {
     _ = win32.UnregisterHotKey(handle, shortcutId(shortcut));
 }
 
-/// The modifiers and the key each fit in a byte.
+/// Windows gives a shortcut's id back when it's pressed.
 fn shortcutId(shortcut: Shortcut) i32 {
-    return @intCast(shortcut.modifiers << 8 | shortcut.key);
+    return @intCast(shortcut.modifiers << key_bits | shortcut.key);
+}
+
+fn shortcutOf(id: usize) Shortcut {
+    return .{ .modifiers = @intCast(id >> key_bits), .key = @intCast(id % (1 << key_bits)) };
 }
 
 /// Makes `nextChoice` tell when this file is saved with something new in it, instead of any other.
@@ -235,7 +251,7 @@ pub fn hide() void {
 
 /// From 0 for a background that can't be seen to 100 for a solid one.
 pub fn setBackgroundOpacity(percent: u8) void {
-    background_opacity = @intCast(@as(u32, @min(percent, 100)) * 255 / 100);
+    background_opacity = @intCast(@as(u32, @min(percent, 100)) * solid / 100);
 }
 
 pub fn isCardUp() bool {
@@ -260,10 +276,7 @@ pub fn nextChoice(can_double: []const Shortcut) ?Choice {
             .message => {},
         }
         if (message.message == win32.WM_HOTKEY) {
-            const shortcut: Shortcut = .{
-                .modifiers = @intCast(message.wParam >> 8),
-                .key = @intCast(message.wParam & 0xFF),
-            };
+            const shortcut = shortcutOf(message.wParam);
             const pressed_at = timeOf(message);
             const before = if (double_watcher != null) &double else null;
             switch (held_shortcuts.kindOf(&holds, before, shortcut, pressed_at)) {
@@ -387,11 +400,10 @@ pub fn setClipboardText(text: []const u8) !void {
 }
 
 fn openClipboard() !void {
-    // Another program may be holding the clipboard for a moment.
     var attempts: u32 = 0;
     while (win32.OpenClipboard(handle) == 0) : (attempts += 1) {
-        if (attempts == 10) return error.ClipboardBusy;
-        win32.Sleep(10);
+        if (attempts == clipboard_attempts) return error.ClipboardBusy;
+        win32.Sleep(clipboard_retry_milliseconds);
     }
 }
 
@@ -468,7 +480,7 @@ pub fn show(style: CardStyle) void {
     };
     present(besideOutlines(corner, work_area));
     showOutlines();
-    card_milliseconds = style.seconds * 1000;
+    card_milliseconds = style.seconds * std.time.ms_per_s;
     card_shown_at = win32.GetTickCount64();
     card_holder = last_shortcut;
     if (card_holder == null) {
@@ -635,7 +647,7 @@ fn presentSeeThrough(area: Rect) bool {
     var blend: win32.BLENDFUNCTION = .{
         .BlendOp = win32.AC_SRC_OVER,
         .BlendFlags = 0,
-        .SourceConstantAlpha = 255,
+        .SourceConstantAlpha = solid,
         .AlphaFormat = win32.AC_SRC_ALPHA,
     };
     if (win32.UpdateLayeredWindow(
@@ -664,7 +676,7 @@ fn presentSeeThrough(area: Rect) bool {
 /// Windows rounds the corners and draws the border of a window that's solid.
 fn drawSolidFromNowOn() void {
     draws_solid = true;
-    _ = win32.SetLayeredWindowAttributes(handle, .black, 255, win32.LWA_ALPHA);
+    _ = win32.SetLayeredWindowAttributes(handle, .black, solid, win32.LWA_ALPHA);
     const corners = win32.DWMWCP_ROUND;
     _ = win32.DwmSetWindowAttribute(
         handle,
@@ -780,7 +792,7 @@ fn makeSeeThrough(colors: [][4]u8, shape: Shape) void {
         const within_border = coverage(outsideRoundedBox(across, down, inside_border));
         const is_drawn = !std.mem.eql(u8, color[0..3], &background);
         const on_border = within_card - within_border;
-        const solidity = if (is_drawn) within_card else on_border + within_border * opacity / 255;
+        const solidity = if (is_drawn) within_card else on_border + within_border * opacity / solid;
         for (color[0..3], border) |*channel, border_channel| {
             const drawn: f32 = channel.*;
             const border_value: f32 = border_channel;
@@ -790,7 +802,7 @@ fn makeSeeThrough(colors: [][4]u8, shape: Shape) void {
                 border_value * on_border + drawn * (solidity - on_border);
             channel.* = @intFromFloat(@round(@min(mixed, 255)));
         }
-        color[3] = @intFromFloat(@round(solidity * 255));
+        color[3] = @intFromFloat(@round(solidity * solid));
     }
 }
 
@@ -898,22 +910,13 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
     var row_so_far: ?Rect = null;
     for (lines.items) |*line| {
         const weight: win32.FONT_WEIGHT = if (line.style.bold) .BOLD else .NORMAL;
-        const font = win32.CreateFontW(
-            -scaled(@intCast(line.style.size)),
-            0,
-            0,
-            0,
-            @intCast(@backingInt(weight)),
-            0,
-            0,
-            0,
-            @backingInt(win32.DEFAULT_CHARSET),
-            0,
-            0,
-            @backingInt(win32.CLEARTYPE_QUALITY),
-            0,
-            wide("Segoe UI"),
-        );
+        var font_spec = std.mem.zeroes(win32.LOGFONTW);
+        font_spec.lfHeight = -scaled(@intCast(line.style.size));
+        font_spec.lfWeight = @intCast(@backingInt(weight));
+        font_spec.lfCharSet = win32.DEFAULT_CHARSET;
+        font_spec.lfQuality = win32.CLEARTYPE_QUALITY;
+        @memcpy(font_spec.lfFaceName[0..font_face.len], font_face);
+        const font = win32.CreateFontIndirectW(&font_spec);
         defer _ = win32.DeleteObject(font);
         const previous_font = win32.SelectObject(canvas, font);
         defer _ = win32.SelectObject(canvas, previous_font);
@@ -993,7 +996,7 @@ fn closeAfterTest() void {
     clear();
     close();
     card_background = 0;
-    background_opacity = 255;
+    background_opacity = solid;
     draws_solid = false;
     shows_sign = false;
     card_holder = null;
@@ -1029,13 +1032,13 @@ test "the game shows through the background, but not through the text or the bor
 }
 
 test "the corners are rounded" {
-    const colors = testCard(255);
+    const colors = testCard(solid);
     try std.testing.expectEqual([4]u8{ 0, 0, 0, 0 }, colors[0]);
     try std.testing.expectEqual([4]u8{ 0, 0, 0, 0 }, colors[colors.len - 1]);
 }
 
 test "a solid background looks the way it was drawn" {
-    const colors = testCard(255);
+    const colors = testCard(solid);
     try std.testing.expectEqual(
         blueGreenRed(test_background) ++ .{255},
         colors[15 * test_width + 21],
@@ -1092,7 +1095,7 @@ test "a card that can't be see-through is drawn solid instead" {
     try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
 
     // Windows refuses a see-through picture for a window that's been given one opacity.
-    _ = win32.SetLayeredWindowAttributes(handle, .black, 255, win32.LWA_ALPHA);
+    _ = win32.SetLayeredWindowAttributes(handle, .black, solid, win32.LWA_ALPHA);
     try std.testing.expect(!presentSeeThrough(out_of_sight));
     drawSolidFromNowOn();
     presentSolid(out_of_sight);
@@ -1101,7 +1104,7 @@ test "a card that can't be see-through is drawn solid instead" {
 }
 
 test "a percentage becomes how solid the background is, and no more than solid" {
-    defer background_opacity = 255;
+    defer background_opacity = solid;
     for ([_]u8{ 0, 75, 100, 200 }, [_]u8{ 0, 191, 255, 255 }) |percent, expected| {
         setBackgroundOpacity(percent);
         try std.testing.expectEqual(expected, background_opacity);
@@ -1223,6 +1226,11 @@ test "showing the card, the sign and the outlines again and again holds no more 
         for (0..20) |_| presses.showEach();
         try std.testing.expectEqual(held_before, drawingObjects());
     }
+}
+
+test "a pressed shortcut is told from the id Windows gives back" {
+    const shortcut: Shortcut = .{ .modifiers = 6, .key = 0x44 };
+    try std.testing.expectEqual(shortcut, shortcutOf(@intCast(shortcutId(shortcut))));
 }
 
 test "text handed to the clipboard reads back the same, accents and all" {

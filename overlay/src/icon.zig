@@ -18,7 +18,8 @@ const samples = 8;
 
 pub fn main(init: std.process.Init) !void {
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
-    var file = try std.Io.Dir.cwd().createFile(init.io, arguments[1], .{});
+    const path = arguments[1];
+    var file = try std.Io.Dir.cwd().createFile(init.io, path, .{});
     defer file.close(init.io);
     var buffer: [4096]u8 = undefined;
     var writer = file.writer(init.io, &buffer);

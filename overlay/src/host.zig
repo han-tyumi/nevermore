@@ -15,6 +15,7 @@ const window = @import("window_windows.zig");
 pub const std_options: std.Options = .{ .allow_stack_tracing = false };
 
 const checks_for_leaks = builtin.mode == .debug;
+const leaked_exit_code = 2;
 
 var safe_allocator: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
 const allocator = if (checks_for_leaks) safe_allocator.allocator() else std.heap.smp_allocator;
@@ -573,6 +574,6 @@ fn main(argument_count: c_int, arguments: [*][*:0]u8) callconv(.c) c_int {
     finishSaving();
     forgetPicture();
     screen.stopReading();
-    if (checks_for_leaks and safe_allocator.deinit() > 0) return 2;
+    if (checks_for_leaks and safe_allocator.deinit() > 0) return leaked_exit_code;
     return exit_code;
 }

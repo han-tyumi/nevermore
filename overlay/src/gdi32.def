@@ -4,7 +4,7 @@ EXPORTS
     CombineRgn
     CreateCompatibleDC
     CreateDIBSection
-    CreateFontW
+    CreateFontIndirectW
     CreateRectRgn
     CreateSolidBrush
     DeleteDC

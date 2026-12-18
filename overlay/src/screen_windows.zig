@@ -37,6 +37,13 @@ const dimmest_text = 90;
 const brightest_background = 200;
 
 const longest_wait_milliseconds = 5000;
+const recognition_check_milliseconds = 5;
+
+/// A pixel at least this bright, in percent of the brightest one, is inside a letter.
+const letter_brightness_percent = 80;
+
+/// As dim as a pixel can be, so an average takes in every one.
+const every_pixel = 0;
 
 /// A copy of what a window showed.
 pub const Picture = struct {
@@ -289,7 +296,7 @@ pub const Picture = struct {
                 .top = @intCast(area.top + tall * row / rows),
                 .right = @intCast(area.left + width * (column + 1) / columns),
                 .bottom = @intCast(area.top + tall * (row + 1) / rows),
-            }, 0);
+            }, every_pixel);
         }
         return colors;
     }
@@ -305,9 +312,10 @@ pub const Picture = struct {
             const pixels = picture.rowOf(row, area.left, area.right);
             for (pixels) |pixel| brightest = @max(brightest, brightness(pixel));
         }
-        return picture.averageColor(area, brightest * 4 / 5);
+        return picture.averageColor(area, brightest * letter_brightness_percent / 100);
     }
 
+    /// Counts only pixels at least as bright as the dimmest.
     fn averageColor(picture: Picture, area: Area, dimmest: u32) u32 {
         var totals: [3]u64 = @splat(0);
         var count: u64 = 0;
@@ -525,12 +533,12 @@ fn waitFor(operation: Object) !void {
     const started = 0;
     const completed = 1;
     var waited: u32 = 0;
-    while (waited < longest_wait_milliseconds) : (waited += 5) {
+    while (waited < longest_wait_milliseconds) : (waited += recognition_check_milliseconds) {
         var status: u32 = started;
         try check(method(progress, slot.operation_status, OneNumber)(progress, &status));
         if (status == completed) return;
         if (status != started) return error.RecognitionFailed;
-        win32.Sleep(5);
+        win32.Sleep(recognition_check_milliseconds);
     }
     return error.RecognitionFailed;
 }
