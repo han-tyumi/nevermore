@@ -27,7 +27,9 @@ Resistances :: [].{
 
 	## The kind of damage the game names so.
 	damage_named : Str -> Try(Damage, [UnknownDamage])
-	damage_named = |name| Resistances.damage_types.find_first(|damage| Resistances.damage_name(damage) == name).map_err(|_| UnknownDamage)
+	damage_named = |name|
+		Resistances.damage_types.find_first(|damage| Resistances.damage_name(damage) == name)
+			.map_err(|_| UnknownDamage)
 
 	## The resistances on the character screen, if it's open. The stats list names each one, so it
 	## comes first. It can be scrolled away, and the numbers under the icons can be missed, so
@@ -36,18 +38,15 @@ Resistances :: [].{
 	read = |lines| {
 		label = lines.find_first(is_label) ? |_| NotShown
 		under_icons = lines.keep_if(|line| is_under(line, label))
-		Ok(
-			damage_types.map_with_index(
-				|damage, column| {
-					from_list = match list_row(lines, { damage, label }) {
-						Ok(row) => percent_in_row(row.value)
-						Err(NotFound) => Err(NotRead)
-					}
-					percent = from_list.on_err(|_| percent_under_icon(under_icons, { column, label }))
-					percent.map_ok(|known| { damage, percent: known })
-				},
-			).keep_oks(|known| known),
-		)
+		resistance_of = |damage, column| {
+			from_list = match list_row(lines, { damage, label }) {
+				Ok(row) => percent_in_row(row.value)
+				Err(NotFound) => Err(NotRead)
+			}
+			percent = from_list.on_err(|_| percent_under_icon(under_icons, { column, label }))
+			percent.map_ok(|known| { damage, percent: known })
+		}
+		Ok(damage_types.map_with_index(resistance_of).keep_oks(|known| known))
 	}
 
 	## The rows of the stats list whose number is missing. Read by itself, such a row gives numbers
@@ -61,13 +60,24 @@ Resistances :: [].{
 				damage_types
 					.keep_oks(|damage| list_row(lines, { damage, label }))
 					.keep_if(|row| percent_in_row(row.value).is_err())
-					.map(|{ name, .. }| { left: name.right + 20, top: name.top.minus_saturated(15), right: center_of(label) + list_reach, bottom: name.bottom + 20 })
+					.map(
+						|{ name, .. }| {
+							left: name.right + 20,
+							top: name.top.minus_saturated(15),
+							right: center_of(label) + list_reach,
+							bottom: name.bottom + 20,
+						},
+					)
 		}
 
 	## What was just read, with what was known before for the ones that couldn't be.
 	update : Known, Known -> Known
 	update = |before, just_read|
-		damage_types.keep_oks(|damage| just_read.find_first(|known| known.damage == damage).on_err(|_| before.find_first(|known| known.damage == damage)))
+		damage_types.keep_oks(
+			|damage| just_read.find_first(|known| known.damage == damage).on_err(
+				|_| before.find_first(|known| known.damage == damage),
+			),
+		)
 
 	## The fire, cold or lightning resistances that are lowest. Chaos resistance is left out,
 	## because guides call it nice to have, but not expected.
@@ -75,7 +85,11 @@ Resistances :: [].{
 	lowest = |known| {
 		elemental = known.drop_if(|{ damage, .. }| damage == Chaos)
 		least = elemental.map(|{ percent, .. }| percent).min() ? |_| NoneKnown
-		Ok({ damages: elemental.keep_if(|{ percent, .. }| percent == least).map(|{ damage, .. }| damage), percent: least })
+		Ok({
+			damages: elemental.keep_if(|{ percent, .. }| percent == least)
+				.map(|{ damage, .. }| damage),
+			percent: least,
+		})
 	}
 
 	## The least fire, cold and lightning resistance to have in an area of this level, and where
@@ -83,7 +97,11 @@ Resistances :: [].{
 	## maps are balanced around the 75% cap: https://maxroll.gg/poe2/getting-started/defence-guide.
 	## Maps start at area level 65, with the first tier of waystones.
 	target : U64 -> { percent : I64, place : Str }
-	target = |area_level| if (area_level >= 65) { percent: 75, place: "in maps" } else { percent: 30, place: "in the campaign" }
+	target = |area_level|
+		if (area_level >= 65) { percent: 75, place: "in maps" } else {
+			percent: 30,
+			place: "in the campaign",
+		}
 }
 
 ## The word over the numbers under the icons. The game writes it in capitals, unlike the heading of
@@ -101,11 +119,19 @@ list_reach = 1320
 
 ## The name of a resistance in the stats list, and the text beside it, from the left. The list is
 ## below the icons, and its name can be over the screen in an explanation too.
-list_row : List(Tooltip.Line), { damage : Resistances.Damage, label : Tooltip.Line } -> Try({ name : Tooltip.Line, value : Str }, [NotFound])
+list_row :
+	List(Tooltip.Line),
+	{ damage : Resistances.Damage, label : Tooltip.Line } -> Try(
+		{ name : Tooltip.Line, value : Str },
+		[NotFound],
+	)
 list_row = |lines, { damage, label }| {
-	name = lines.find_first(|line| line.top > label.bottom + 150 and line.text.caseless_ascii_equals("${Resistances.damage_name(damage)} Resistance")) ? |_| NotFound
+	named = "${Resistances.damage_name(damage)} Resistance"
+	is_name = |line| line.top > label.bottom + 150 and line.text.caseless_ascii_equals(named)
+	name = lines.find_first(is_name) ? |_| NotFound
 	middle = (name.top + name.bottom) // 2
-	beside = lines.keep_if(|line| line.left > name.right and line.top <= middle and line.bottom >= middle).sort_by(|line| line.left)
+	is_beside = |line| line.left > name.right and line.top <= middle and line.bottom >= middle
+	beside = lines.keep_if(is_beside).sort_by(|line| line.left)
 	Ok({ name, value: Str.join_with(beside.map(|line| line.text), " ") })
 }
 
@@ -129,10 +155,12 @@ lower_of_others = |text| {
 }
 
 ## The number under an icon, which is the first one if there are more.
-percent_under_icon : List(Tooltip.Line), { column : U64, label : Tooltip.Line } -> Try(I64, [NotRead])
+percent_under_icon :
+	List(Tooltip.Line), { column : U64, label : Tooltip.Line } -> Try(I64, [NotRead])
 percent_under_icon = |under_icons, { column, label }| {
 	middle = center_of(label).to_i64() + (column.to_i64_wrap() * 2 - 3) * icon_spacing // 2
-	near = under_icons.find_first(|line| center_of(line).to_i64().abs_diff(middle) < 90) ? |_| NotRead
+	near =
+		under_icons.find_first(|line| center_of(line).to_i64().abs_diff(middle) < 90) ? |_| NotRead
 	first_percent(near.text)
 }
 
@@ -177,7 +205,11 @@ label_line : Tooltip.Line
 label_line = line("RESISTANCES", (448, 1270, 706, 1305))
 
 icons : List(Tooltip.Line)
-icons = [line("6%", (208, 1338, 280, 1379)), line("0%", (654, 1338, 728, 1380)), line("0%", (878, 1338, 952, 1380))]
+icons = [
+	line("6%", (208, 1338, 280, 1379)),
+	line("0%", (654, 1338, 728, 1380)),
+	line("0%", (878, 1338, 952, 1380)),
+]
 
 stats_list : List(Tooltip.Line)
 stats_list = [
@@ -202,7 +234,9 @@ percents = |read| (read ?? []).map(|{ percent, .. }| percent)
 
 expect Resistances.read(icons.concat(stats_list)) == Err(NotShown)
 expect percents(Resistances.read([label_line].concat(icons))) == [6, 0, 0]
-expect Resistances.read([label_line].concat(icons)).map_ok(|known| known.map(|{ damage, .. }| damage)) == Ok([Fire, Lightning, Chaos])
+expect Resistances.read([label_line].concat(icons)).map_ok(
+	|known| known.map(|{ damage, .. }| damage),
+) == Ok([Fire, Lightning, Chaos])
 
 # Reading the cold row by itself finds its number.
 expect {
@@ -213,32 +247,112 @@ expect {
 expect {
 	lines = [label_line].concat(icons).concat(stats_list)
 	area = Resistances.unclear_rows(lines)
-	reread = area.first().map_ok(|row| Tooltip.replace_area(lines, { area: row, found: [cold_row] })) ?? []
+	reread = area.first().map_ok(
+		|row| Tooltip.replace_area(lines, { area: row, found: [cold_row] }),
+	) ?? []
 	percents(Resistances.read(reread)) == [6, 18, 0, 0]
 }
 
 # The list goes first, and a missing number under an icon is in it.
-expect percents(Resistances.read([label_line, line("5%", (208, 1338, 280, 1379)), line("Fire Resistance", (170, 2361, 498, 2397)), line("6% (Uncapped 6% Max 75%)", (1343, 2358, 1974, 2409))])) == [6]
-expect percents(Resistances.read([label_line, line("Cold Resistance", (168, 2424, 516, 2463)), line("18% (Uncapped 18% Max 75%)", (1312, 2424, 1974, 2475))])) == [18]
+expect percents(
+	Resistances.read([
+		label_line,
+		line("5%", (208, 1338, 280, 1379)),
+		line("Fire Resistance", (170, 2361, 498, 2397)),
+		line("6% (Uncapped 6% Max 75%)", (1343, 2358, 1974, 2409)),
+	]),
+) == [6]
+expect percents(
+	Resistances.read([
+		label_line,
+		line("Cold Resistance", (168, 2424, 516, 2463)),
+		line("18% (Uncapped 18% Max 75%)", (1312, 2424, 1974, 2475)),
+	]),
+) == [18]
 
 # A first number that doesn't fit the others has lost a digit, so the row is read again by itself.
-expect ["8% (Uncapped 18% Max 75%)", "5% (Uncapped 102% Max 75%)", "18% (Uncapped 18% Max 7"].map(percent_in_row) == [Err(NotRead), Err(NotRead), Ok(18)]
-expect Resistances.unclear_rows([label_line, line("Cold Resistance", (168, 2424, 516, 2463)), line("8% (Uncapped 18% Max 75%)", (1312, 2424, 1974, 2475))]).len() == 1
+expect ["8% (Uncapped 18% Max 75%)", "5% (Uncapped 102% Max 75%)", "18% (Uncapped 18% Max 7"]
+	.map(percent_in_row) == [
+	Err(NotRead),
+	Err(NotRead),
+	Ok(18),
+]
+expect {
+	unclear = Resistances.unclear_rows([
+		label_line,
+		line("Cold Resistance", (168, 2424, 516, 2463)),
+		line("8% (Uncapped 18% Max 75%)", (1312, 2424, 1974, 2475)),
+	])
+	unclear.len() == 1
+}
 
 # Over the cap and below 0, and with the first number missed.
-expect ["75% (Uncapped 102% Max 75%)", "-12% (Uncapped -12% Max 75%)", "−30%", "(Uncapped 102% Max 75%)", "(Uncapped 18% Max 75%)", "(Uncapped Max 75%)", "Max 75%"].map(percent_in_row) == [Ok(75), Ok(-12), Ok(-30), Ok(75), Ok(18), Err(NotRead), Err(NotRead)]
-expect ["6%", "-12%", "75%)", "18", "%", "1É"].map(percent_in) == [Ok(6), Ok(-12), Ok(75), Err(NotRead), Err(NotRead), Err(NotRead)]
+expect {
+	rows = [
+		"75% (Uncapped 102% Max 75%)",
+		"-12% (Uncapped -12% Max 75%)",
+		"−30%",
+		"(Uncapped 102% Max 75%)",
+		"(Uncapped 18% Max 75%)",
+		"(Uncapped Max 75%)",
+		"Max 75%",
+	]
+	rows.map(percent_in_row) == [
+		Ok(75),
+		Ok(-12),
+		Ok(-30),
+		Ok(75),
+		Ok(18),
+		Err(NotRead),
+		Err(NotRead),
+	]
+}
+expect ["6%", "-12%", "75%)", "18", "%", "1É"].map(percent_in) == [
+	Ok(6),
+	Ok(-12),
+	Ok(75),
+	Err(NotRead),
+	Err(NotRead),
+	Err(NotRead),
+]
 
 # An explanation of fire resistance over the top of the screen isn't the list.
 expect Resistances.unclear_rows([label_line, line("Fire Resistance", (50, 726, 424, 767))]) == []
 
-expect Resistances.update([{ damage: Cold, percent: 18 }, { damage: Fire, percent: 2 }], [{ damage: Fire, percent: 6 }]) == [{ damage: Fire, percent: 6 }, { damage: Cold, percent: 18 }]
+expect Resistances.update(
+	[{ damage: Cold, percent: 18 }, { damage: Fire, percent: 2 }],
+	[{ damage: Fire, percent: 6 }],
+) == [
+	{ damage: Fire, percent: 6 },
+	{ damage: Cold, percent: 18 },
+]
 
 # Chaos is never named as lowest, even when it's below the rest or the only one known.
-expect Resistances.lowest([{ damage: Fire, percent: 6 }, { damage: Cold, percent: 18 }, { damage: Lightning, percent: 0 }, { damage: Chaos, percent: -20 }]) == Ok({ damages: [Lightning], percent: 0 })
+expect Resistances.lowest([
+	{ damage: Fire, percent: 6 },
+	{ damage: Cold, percent: 18 },
+	{ damage: Lightning, percent: 0 },
+	{ damage: Chaos, percent: -20 },
+]) == Ok({
+	damages: [Lightning],
+	percent: 0,
+})
 expect Resistances.lowest([{ damage: Chaos, percent: 0 }]) == Err(NoneKnown)
-expect Resistances.lowest([{ damage: Fire, percent: 0 }, { damage: Lightning, percent: 0 }, { damage: Chaos, percent: 0 }]) == Ok({ damages: [Fire, Lightning], percent: 0 })
+expect Resistances.lowest([
+	{ damage: Fire, percent: 0 },
+	{ damage: Lightning, percent: 0 },
+	{ damage: Chaos, percent: 0 },
+]) == Ok({
+	damages: [Fire, Lightning],
+	percent: 0,
+})
 
 expect [64, 65].map(|level| Resistances.target(level).percent) == [30, 75]
 
-expect ["Fire", "Cold", "Lightning", "Chaos", "Physical"].map(Resistances.damage_named) == [Ok(Fire), Ok(Cold), Ok(Lightning), Ok(Chaos), Err(UnknownDamage)]
+expect ["Fire", "Cold", "Lightning", "Chaos", "Physical"].map(Resistances.damage_named) == [
+	Ok(Fire),
+	Ok(Cold),
+	Ok(Lightning),
+	Ok(Chaos),
+	Err(UnknownDamage),
+]
