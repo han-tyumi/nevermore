@@ -393,6 +393,7 @@ describe = |problem|
 		UnknownClass({ place, class, meant: Ok(meant) }) => "${place}: \"${class}\" isn't an item class. Did you mean \"${meant}\"?"
 		UnknownClass({ place, class, .. }) => "${place}: \"${class}\" isn't an item class. The README lists them."
 		UnknownField(field) => "I don't know the field \"${field}\". The README lists them."
+		UnweightedStat({ place, stat }) => "${place}: \"${stat}\" isn't a stat in weights. Copy it from there."
 		_ => ""
 	}
 
@@ -1074,6 +1075,7 @@ expect shown_by_build_failure(Unusable({ file: "One.build", problem: WrongType({
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Helmet\" isn't an item class. Did you mean \"Helmets\"?"]
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Hat", meant: Err(NoGuess) }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Hat\" isn't an item class. The README lists them."]
 expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownField("pure_energy_shield_after") })) == ["Fix the nevermore section of One.build", "I don't know the field \"pure_energy_shield_after\". The README lists them."]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnweightedStat({ place: "search entry 1", stat: "+# to maximum Lif" }) })) == ["Fix the nevermore section of One.build", "search entry 1: \"+# to maximum Lif\" isn't a stat in weights. Copy it from there."]
 
 expect {
 	shown = |uncut_gem, note| Cards.planned_gem({ name: "Ravenous Swarm", uncut_gem, level: 4, note }).lines.map(|line| line.text)

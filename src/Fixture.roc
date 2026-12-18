@@ -126,6 +126,7 @@ Fixture := [].{
 		energy_shield_weight: 0,
 		pure_energy_shield_after_level: Err(NotSet),
 		weights: [],
+		search: Err(NotSet),
 		skills: [],
 		plan: Reach.no_plan,
 		play: { sources: [], stages: [] },

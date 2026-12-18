@@ -24,6 +24,9 @@ Verdict := {
 		pure_energy_shield_after_level : Try(U64, [NotSet]),
 		weights : List({ stat : Str, weight : Dec }),
 
+		## The stats a search for gear looks for, named as in the weights, in the order they matter.
+		search : Try(List(Str), [NotSet]),
+
 		## By name, which can be without spaces and punctuation, such as "BoneCage", with the build's
 		## note on each, in the order to level them, and the character's level it's used from. A skill
 		## that comes from gear, a passive or an ascendancy isn't cut from a gem.
@@ -509,6 +512,7 @@ test_profile = {
 	energy_shield_weight: 0.5,
 	pure_energy_shield_after_level: Ok(16),
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
+	search: Err(NotSet),
 	skills: ["Contagion", "BoneCage", "AlchemistsBoon"].map(|name| { name, note: "", from_level: 1, is_cut: True }),
 	plan: Reach.no_plan,
 	play: { sources: [], stages: [] },

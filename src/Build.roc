@@ -19,6 +19,7 @@ Build := [].{
 		WrongType({ place : Str, should_be : Str }),
 		UnknownClass({ place : Str, class : Str, meant : Try(Str, [NoGuess]) }),
 		UnknownField(Str),
+		UnweightedStat({ place : Str, stat : Str }),
 	]
 
 	## Why no build could be used.
@@ -101,15 +102,22 @@ Build := [].{
 			Ok(raw) => read_play(Lenient.usable(raw, { place: "play", should_be: "an object" })?)?
 			Err(_) => { sources: [], stages: [] }
 		}
-		orders : Try({ nevermore : Dict(Str, Lenient(List(Lenient(Str)))) }, [InvalidJson(Str)])
-		orders = Json.parse(text)
-		{ nevermore: as_orders } = orders ? |_| not_an_object
-		level_order = match as_orders.get("level_order") {
+		text_lists : Try({ nevermore : Dict(Str, Lenient(List(Lenient(Str)))) }, [InvalidJson(Str)])
+		text_lists = Json.parse(text)
+		{ nevermore: as_text_lists } = text_lists ? |_| not_an_object
+		level_order = match as_text_lists.get("level_order") {
 			Ok(raw) => Lenient.read_list(raw, { list: "level_order", each_is: "text", read_entry: |name, _| Ok(name) })?
 			Err(_) => []
 		}
+		search = match as_text_lists.get("search") {
+			Ok(raw) => {
+				read_entry = |stat, place| weighted_stat(stat, { place, weights })
+				Ok(Lenient.read_list(raw, { list: "search", each_is: "text", read_entry })?)
+			}
+			Err(_) => Err(NotSet)
+		}
 		skills = skills_in(text).map(|skill| { ..skill, is_cut: skill.is_cut and is_cut_by_section(skill.name, { granted_skills, play }) })
-		Ok({ slots, granted_skills, energy_shield_weight, pure_energy_shield_after_level, weights, skills: in_level_order(skills, level_order), plan: plan_in(text), play })
+		Ok({ slots, granted_skills, energy_shield_weight, pure_energy_shield_after_level, weights, search, skills: in_level_order(skills, level_order), plan: plan_in(text), play })
 	}
 }
 
@@ -125,7 +133,7 @@ needed_fields : List(Str)
 needed_fields = ["slots", "granted_skills", "energy_shield_weight", "weights"]
 
 optional_fields : List(Str)
-optional_fields = ["pure_energy_shield_after_level", "play", "level_order"]
+optional_fields = ["pure_energy_shield_after_level", "play", "level_order", "search"]
 
 ## How the build is played, which only builds that say so have.
 RawPlay : {
@@ -225,6 +233,15 @@ read_weight = |weighted, place|
 		weight: Lenient.usable(weighted.weight, { place: "${place}: weight", should_be: "a number" })?,
 	})
 
+## A stat to search for has to be one the weights name, so a typo in it isn't searched for unseen.
+weighted_stat : Str, { place : Str, weights : List({ stat : Str, weight : Dec }) } -> Try(Str, Build.Problem)
+weighted_stat = |stat, { place, weights }|
+	if weights.any(|weighted| weighted.stat == stat) {
+		Ok(stat)
+	} else {
+		Err(UnweightedStat({ place, stat }))
+	}
+
 ## A skill can be an object or only an id, such as "Metadata/Items/Gem/SkillGemBoneCage", so this
 ## looks for the ids themselves. Only an object can have a note, or the levels it's used at. Those
 ## count from 0, as in [5, 100] for a skill used from level 6, so 0 is from the start.
@@ -308,6 +325,7 @@ expect Build.profile_in(test_build) == Ok({
 	energy_shield_weight: 0.3,
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 0.3 }],
+	search: Err(NotSet),
 	skills: [{ name: "Contagion", note: "", from_level: 1, is_cut: True }, { name: "Shockburst Shards", note: "", from_level: 1, is_cut: True }, { name: "BoneCage", note: "Hits around you.", from_level: 1, is_cut: True }],
 	plan: { ascendancy: "Witch2", attribute_passives: ["strength89", "attributes33"], length: 3 },
 	play: { sources: [], stages: [] },
@@ -416,3 +434,8 @@ expect {
 }
 
 expect Build.profile_in(with_optional("\"level_order\": \"Contagion\"")) == Err(WrongType({ place: "level_order", should_be: "a list" }))
+
+# What to search for is read when it's there, and only names stats from the weights.
+expect Build.profile_in(with_optional("\"search\": [\"+# to maximum Life\"]")).map_ok(|profile| profile.search) == Ok(Ok(["+# to maximum Life"]))
+expect Build.profile_in(with_optional("\"search\": [\"+# to maximum Lif\"]")) == Err(UnweightedStat({ place: "search entry 1", stat: "+# to maximum Lif" }))
+expect Build.profile_in(with_optional("\"search\": \"+# to maximum Life\"")) == Err(WrongType({ place: "search", should_be: "a list" }))

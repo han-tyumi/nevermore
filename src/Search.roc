@@ -18,7 +18,8 @@ Search := [].{
 	longest = 250
 
 	## The skills that some kinds of gear have to come with go first, because those kinds are no
-	## use without them. Then come the stats the build weighs most, as many as fit.
+	## use without them. Then come the stats the build names to search for, or else the ones it
+	## weighs most, as many as fit.
 	for_build : Verdict.Profile -> Try(Copied, [NoGear])
 	for_build = |profile| {
 		if profile.slots.is_empty() {
@@ -26,16 +27,40 @@ Search := [].{
 		}
 		kinds = kinds_term(profile.slots.map(|slot| short_class(slot.class)))
 		skills = profile.granted_skills.map(|wanted| wanted.skill.with_ascii_lowercased())
-		weighted = profile.weights
-			.keep_if(|entry| entry.weight > 0)
-			.sort_by_reversed(|entry| entry.weight)
-			.map(|entry| words_of(entry.stat))
+		searched = (profile.search ?? most_weighed(profile.weights)).map(words_of)
 		fits = |stats| search_text(kinds, stats).count_utf8_bytes() <= Search.longest
-		stats = skills.concat(weighted).fold(
+		stats = skills.concat(searched).fold(
 			[],
 			|kept, stat| if (fits(kept.append(stat))) kept.append(stat) else kept,
 		)
 		Ok({ text: search_text(kinds, stats), stats })
+	}
+}
+
+## The stats worth most a point. Those only flasks and charms have are left out, because their
+## numbers are small, so a point of them is worth a lot, and they would push out the gear's.
+most_weighed : List({ stat : Str, weight : Dec }) -> List(Str)
+most_weighed = |weights|
+	weights
+		.keep_if(|entry| entry.weight > 0 and !is_flask_or_charm_stat(entry.stat))
+		.sort_by_reversed(|entry| entry.weight)
+		.map(|entry| entry.stat)
+
+## Flasks and charms have stats about their own charges, recovery and duration that don't say
+## whose they are, such as "#% increased Charges gained", where a belt's says "Flask Charges".
+## The word before what such a stat is about is its number, or says how much.
+is_flask_or_charm_stat : Str -> Bool
+is_flask_or_charm_stat = |stat| {
+	words = stat.split_on(" ").map(|word| word.with_ascii_lowercased())
+	about_the_item = ["charges", "recovery", "recovered", "duration"]
+	how_much = ["increased", "reduced", "maximum", "amount", "of"]
+	match words.find_first_index(|word| about_the_item.contains(word)) {
+		Err(NotFound) => False
+		Ok(0) => True
+		Ok(index) => {
+			before = words.get(index - 1) ?? ""
+			before.contains("#") or how_much.contains(before)
+		}
 	}
 }
 
@@ -148,4 +173,55 @@ expect {
 	weights = [{ stat: "+# to Spirit", weight: 1 }]
 	copied = Search.for_build({ ..Fixture.wand_and_belt_profile, granted_skills, weights })?
 	copied.stats == ["skeletal warrior", "to spirit"]
+}
+
+# The build can say what to search for, in its own order, after the skills.
+expect {
+	granted_skills = [{ class: "Sceptres", skill: "Skeletal Warrior", bases: [] }]
+	weights = [{ stat: "#% increased Cast Speed", weight: 1 }, { stat: "+# to maximum Life", weight: 0.3 }]
+	search = Ok(["+# to maximum Life", "#% increased Cast Speed"])
+	copied = Search.for_build({ ..Fixture.wand_and_belt_profile, granted_skills, weights, search })?
+	copied.stats == ["skeletal warrior", "to maximum life", "increased cast speed"]
+}
+
+# A build that names no stats to search for gets none.
+expect {
+	copied = Search.for_build({ ..Fixture.wand_and_belt_profile, search: Ok([]) })?
+	copied.stats == []
+}
+
+# Without the build saying, the stats only flasks and charms have aren't searched for, however
+# much a point of them is worth.
+expect {
+	copied = with_weights([
+		{ stat: "Gains # Charges per Second", weight: 5 },
+		{ stat: "#% increased Life Recovery from Flasks", weight: 0.1 },
+	])?
+	copied.stats == ["recovery from flasks"]
+}
+
+expect {
+	flask_or_charm = [
+		"#% increased Charges gained",
+		"#% increased Maximum Charges",
+		"Gains # Charges per Second",
+		"#% increased Recovery rate",
+		"#% increased Amount Recovered",
+		"#% of Recovery applied Instantly",
+		"#% increased Duration",
+	]
+	flask_or_charm.all(is_flask_or_charm_stat)
+}
+
+expect {
+	gear = [
+		"#% increased Flask Charges gained",
+		"+# to Maximum Power Charges",
+		"#% increased Life Recovery from Flasks",
+		"#% increased Mana Regeneration Rate",
+		"#% increased Skill Effect Duration",
+		"Recover #% of maximum Life on Kill",
+		"+# to maximum Life",
+	]
+	!gear.any(is_flask_or_charm_stat)
 }

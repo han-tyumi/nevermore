@@ -21,8 +21,8 @@ Windows may tuck it behind the arrow there, and you can drag it out to keep it i
 update your item filter, copy a search for sellers, open or use your [settings](#settings), or quit.
 
 Paste the search where a seller or the stash says "Enter keywords here". It lights up the kinds of
-gear your build wears that have a stat it weighs most, or the skill it needs from that kind. It takes
-the place of what you had copied.
+gear your build wears that have a stat it looks for, or the skill it needs from that kind. Your
+[build](#your-build) can say which stats. It takes the place of what you had copied.
 
 There are commands for a terminal opened in Nevermore's folder too, such as `.\nevermore quit`:
 
@@ -364,6 +364,12 @@ its place.
 The skills are levelled in the order the build file lists them, unless `level_order` names some to
 come first, such as `"level_order": ["Bone Cage", "Unearth"]`. A skill the build uses from a level
 on, as the build planner can say, is cut once you reach it.
+
+`search` names the stats the copied search looks for after the skills in `granted_skills`, in the
+order they matter, as `weights` writes them, such as
+`"search": ["+# to Level of all Spell Skills", "+# to maximum Life"]`. The search holds 250
+characters, so the last ones are left out when there's no room. Without `search`, it takes the stats
+whose points are worth most, apart from those only flasks and charms have.
 
 Every other field is needed. A `class` is one of Amulets, Belts, Body Armours, Boots, Bows, Bucklers,
 Charms, Claws, Crest Shields, Crossbows, Daggers, Flails, Foci, Gloves, Helmets, Jewels, Life Flasks,
