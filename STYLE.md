@@ -108,12 +108,16 @@ keeps to none. **Checked** in Roc.
 A Roc file is its `##` doc comment, its imports, the module's type with what other modules use in
 its block, then the helpers and constants only it uses, then its tests. A Zig file is its `//!` doc
 comment, its imports, its fields, its other declarations, then its tests. A function comes before
-the functions it calls.
+the functions it calls, and one that several call comes after the last of them. Naming a function,
+as for a thread or a callback Windows calls, counts as calling it.
 
 In Roc, a module's block starts with what the module is for. What a definition uses follows it, in
-the order it uses them, each with its own helpers and constants, and what several use follows the
-last of them. A type comes right above the first definition that names it. What only tests use goes
-above the first test that needs it, in the same order.
+the order it uses them, each with its own helpers and constants. A type comes right above the first
+definition that names it. What only tests use goes above the first test that needs it, in the same
+order.
+
+In Zig, a type, constant or variable comes before the functions that use it, and a test's helpers
+stay with the tests.
 
 ```roc
 Level :: [].{
