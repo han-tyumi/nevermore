@@ -234,9 +234,9 @@ fn shortcutOf(id: usize) Shortcut {
 
 /// Makes `nextChoice` tell when this file is saved with something new in it, instead of any other.
 /// Without its folder, nothing is watched.
-pub fn watchFile(allocator: std.mem.Allocator, path: []const u8) void {
+pub fn watchFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8) void {
     if (watched) |watch| watch.stop();
-    watched = saves.Watch.start(allocator, path) catch null;
+    watched = saves.Watch.start(allocator, io, path) catch null;
 }
 
 pub fn showIcon(allocator: std.mem.Allocator, tooltip: []const u8) !void {

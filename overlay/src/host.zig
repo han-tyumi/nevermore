@@ -428,7 +428,7 @@ fn nextChoice(shortcuts: abi.HostNext_choiceArgs) callconv(.c) abi.HostNext_choi
 
 fn watchFile(path: abi.RocStr) callconv(.c) void {
     defer path.decref(&roc_host);
-    window.watchFile(allocator, path.asSlice());
+    window.watchFile(allocator, currentIo(), path.asSlice());
 }
 
 fn isPressedTwice() callconv(.c) bool {

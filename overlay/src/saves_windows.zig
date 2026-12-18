@@ -52,17 +52,18 @@ const Settling = struct {
 
 pub const Watch = struct {
     allocator: std.mem.Allocator,
+    io: std.Io,
     path: []const u8,
     folder_changed: win32.FindChangeNotificationHandle,
     settling: Settling,
 
     /// Doesn't count what the file has now as new. Its folder is made if there's none, so a file
     /// that isn't there yet can be watched.
-    pub fn start(allocator: std.mem.Allocator, path: []const u8) !Watch {
+    pub fn start(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Watch {
         const owned_path = try allocator.dupe(u8, path);
         errdefer allocator.free(owned_path);
         const folder = std.Io.Dir.path.dirname(path) orelse return error.NoFolder;
-        try std.Io.Dir.cwd().createDirPath(currentIo(), folder);
+        try std.Io.Dir.cwd().createDirPath(io, folder);
         const wide_folder = try std.unicode.utf8ToUtf16LeAllocZ(allocator, folder);
         defer allocator.free(wide_folder);
         const changes: win32.FILE_NOTIFY_CHANGE = .{ .FILE_NAME = 1, .LAST_WRITE = 1, .SIZE = 1 };
@@ -75,6 +76,7 @@ pub const Watch = struct {
 
         var watch: Watch = .{
             .allocator = allocator,
+            .io = io,
             .path = owned_path,
             .folder_changed = folder_changed,
             .settling = undefined,
@@ -120,13 +122,9 @@ pub const Watch = struct {
     }
 
     fn read(watch: Watch) ?[]u8 {
-        return files.read(watch.allocator, currentIo(), watch.path) catch null;
+        return files.read(watch.allocator, watch.io, watch.path) catch null;
     }
 };
-
-fn currentIo() std.Io {
-    return std.Io.Threaded.global_single_threaded.io();
-}
 
 const invalid_handle: win32.FindChangeNotificationHandle =
     @bitCast(@intFromPtr(win32.INVALID_HANDLE_VALUE));
@@ -197,7 +195,7 @@ test "a file saved in several steps is reported once, in a new folder too, and n
     );
     defer allocator.free(settings);
 
-    var watch: Watch = try .start(allocator, settings);
+    var watch: Watch = try .start(allocator, io, settings);
     defer watch.stop();
     try files.save(io, settings, "after");
     try files.save(io, settings, "after");
