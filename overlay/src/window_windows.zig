@@ -228,10 +228,6 @@ fn shortcutId(shortcut: Shortcut) i32 {
     return @intCast(shortcut.modifiers << key_bits | shortcut.key);
 }
 
-fn shortcutOf(id: usize) Shortcut {
-    return .{ .modifiers = @intCast(id >> key_bits), .key = @intCast(id % (1 << key_bits)) };
-}
-
 /// Makes `nextChoice` tell when this file is saved with something new in it, instead of any other.
 /// Without its folder, nothing is watched.
 pub fn watchFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8) void {
@@ -241,18 +237,6 @@ pub fn watchFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8) voi
 
 pub fn showIcon(allocator: std.mem.Allocator, tooltip: []const u8) !void {
     try menu.showIcon(allocator, handle, tooltip);
-}
-
-/// Takes everything off the screen at once, so it can't cover what's being read.
-pub fn hide() void {
-    if (win32.IsWindowVisible(handle) == 0) return;
-
-    shows_sign = false;
-    card_holder = null;
-    _ = win32.KillTimer(handle, hide_timer);
-    _ = win32.ShowWindow(handle, win32.SW_HIDE);
-    _ = win32.ShowWindow(outline_handle, win32.SW_HIDE);
-    _ = win32.DwmFlush();
 }
 
 /// From 0 for a background that can't be seen to 100 for a solid one.
@@ -322,15 +306,19 @@ fn nextMessage(message: *win32.MSG) enum { message, file_saved, closed } {
     return if (message.message == win32.WM_QUIT) .closed else .message;
 }
 
-/// Whether the last shortcut has been pressed again since, which makes it a double press.
-pub fn isPressedTwice() bool {
-    return double_watcher != null and double.has_second.load(.acquire);
+fn shortcutOf(id: usize) Shortcut {
+    return .{ .modifiers = @intCast(id >> key_bits), .key = @intCast(id % (1 << key_bits)) };
 }
 
 /// Whether the last press is or can still become a double one.
 pub fn canBeDouble() bool {
     if (isPressedTwice()) return true;
     return double_watcher != null and !double.isTooLate(win32.GetTickCount64());
+}
+
+/// Whether the last shortcut has been pressed again since, which makes it a double press.
+pub fn isPressedTwice() bool {
+    return double_watcher != null and double.has_second.load(.acquire);
 }
 
 fn secondPress() Choice {
@@ -526,35 +514,6 @@ fn moveToMonitorInFront() Rect {
     return info.rcWork;
 }
 
-fn hideAfter(milliseconds: u32) void {
-    card_holder = null;
-    _ = win32.SetTimer(handle, hide_timer, milliseconds, null);
-}
-
-/// Windows doesn't say when a shortcut is let go, so this is asked until they all are.
-fn checkHolds() void {
-    const now = win32.GetTickCount64();
-    var index = holds.items.len;
-    while (index > 0) {
-        index -= 1;
-        const hold = &holds.items[index];
-        const is_down = keys.isDown(hold.shortcut.key);
-        const let_go_at = hold.letGoAt(now, is_down) orelse continue;
-        if (std.meta.eql(card_holder, hold.shortcut)) letCardGo(let_go_at);
-        _ = holds.swapRemove(index);
-    }
-    if (holds.items.len == 0) _ = win32.KillTimer(handle, hold_timer);
-}
-
-fn letCardGo(let_go_at: u64) void {
-    const shown_for = let_go_at -| card_shown_at;
-    if (shown_for < longest_tap_milliseconds) {
-        hideAfter(card_milliseconds -| @as(u32, @intCast(shown_for)));
-    } else {
-        hide();
-    }
-}
-
 /// Moves the card left of every outline if it would cover one.
 fn besideOutlines(card: Rect, work_area: Rect) Rect {
     var leftmost = card.right;
@@ -601,29 +560,6 @@ fn showOutlines() void {
     // Windows frees the shape once it's in use.
     if (win32.SetWindowRgn(outline_handle, shape, win32.FALSE) == 0) _ = win32.DeleteObject(shape);
     place(outline_handle, bounds);
-}
-
-fn outlineBounds() Rect {
-    var bounds = outlines.items[0].area;
-    for (outlines.items[1..]) |outline| {
-        bounds = .{
-            .left = @min(bounds.left, outline.area.left),
-            .top = @min(bounds.top, outline.area.top),
-            .right = @max(bounds.right, outline.area.right),
-            .bottom = @max(bounds.bottom, outline.area.bottom),
-        };
-    }
-    return bounds;
-}
-
-/// Measures an area from the top left corner of another.
-fn within(bounds: Rect, area: Rect) Rect {
-    return .{
-        .left = area.left - bounds.left,
-        .top = area.top - bounds.top,
-        .right = area.right - bounds.left,
-        .bottom = area.bottom - bounds.top,
-    };
 }
 
 /// Draws the card, or the sign, and shows it there.
@@ -708,17 +644,8 @@ fn presentSolid(area: Rect) void {
     place(handle, area);
 }
 
-fn backgroundColor() u32 {
-    return if (shows_sign) sign_background else card_background;
-}
-
 fn borderColor() u32 {
     return if (shows_sign) sign_background else card_border;
-}
-
-fn drawContent(canvas: ?win32.HDC, area: Rect) void {
-    fill(canvas, area, .{ .color = backgroundColor() });
-    if (shows_sign) drawDots(canvas) else _ = layOut(canvas, .draw);
 }
 
 /// A picture to draw on, chosen into a canvas, with its pixels stored from the top as blue, green,
@@ -774,6 +701,11 @@ const Shape = struct {
     border_thickness: f32,
 };
 
+const RoundedBox = struct { half_width: f32, half_height: f32, radius: f32 };
+
+/// How far a point is from the middle of the card.
+const FromMiddle = struct { across: f32, down: f32 };
+
 /// Turns something drawn on a solid background into what a see-through window shows. The background
 /// gets the opacity, and anything drawn over it stays solid. Outside the rounded corners is
 /// nothing, and the border goes round inside them. Windows wants each colour multiplied by how
@@ -818,11 +750,6 @@ fn makeSeeThrough(colors: [][4]u8, shape: Shape) void {
         color[3] = @intFromFloat(@round(solidity * solid));
     }
 }
-
-const RoundedBox = struct { half_width: f32, half_height: f32, radius: f32 };
-
-/// How far a point is from the middle of the card.
-const FromMiddle = struct { across: f32, down: f32 };
 
 /// How far a point is outside a box with rounded corners around the middle, which is negative
 /// inside.
@@ -897,12 +824,85 @@ fn handleMessage(
     }
 }
 
+/// Windows doesn't say when a shortcut is let go, so this is asked until they all are.
+fn checkHolds() void {
+    const now = win32.GetTickCount64();
+    var index = holds.items.len;
+    while (index > 0) {
+        index -= 1;
+        const hold = &holds.items[index];
+        const is_down = keys.isDown(hold.shortcut.key);
+        const let_go_at = hold.letGoAt(now, is_down) orelse continue;
+        if (std.meta.eql(card_holder, hold.shortcut)) letCardGo(let_go_at);
+        _ = holds.swapRemove(index);
+    }
+    if (holds.items.len == 0) _ = win32.KillTimer(handle, hold_timer);
+}
+
+fn letCardGo(let_go_at: u64) void {
+    const shown_for = let_go_at -| card_shown_at;
+    if (shown_for < longest_tap_milliseconds) {
+        hideAfter(card_milliseconds -| @as(u32, @intCast(shown_for)));
+    } else {
+        hide();
+    }
+}
+
+fn hideAfter(milliseconds: u32) void {
+    card_holder = null;
+    _ = win32.SetTimer(handle, hide_timer, milliseconds, null);
+}
+
+/// Takes everything off the screen at once, so it can't cover what's being read.
+pub fn hide() void {
+    if (win32.IsWindowVisible(handle) == 0) return;
+
+    shows_sign = false;
+    card_holder = null;
+    _ = win32.KillTimer(handle, hide_timer);
+    _ = win32.ShowWindow(handle, win32.SW_HIDE);
+    _ = win32.ShowWindow(outline_handle, win32.SW_HIDE);
+    _ = win32.DwmFlush();
+}
+
 fn drawOutlines(canvas: ?win32.HDC) void {
     if (outlines.items.len == 0) return;
     const bounds = outlineBounds();
     for (outlines.items) |outline| {
         fill(canvas, within(bounds, outline.area), .{ .color = outline.color });
     }
+}
+
+fn outlineBounds() Rect {
+    var bounds = outlines.items[0].area;
+    for (outlines.items[1..]) |outline| {
+        bounds = .{
+            .left = @min(bounds.left, outline.area.left),
+            .top = @min(bounds.top, outline.area.top),
+            .right = @max(bounds.right, outline.area.right),
+            .bottom = @max(bounds.bottom, outline.area.bottom),
+        };
+    }
+    return bounds;
+}
+
+/// Measures an area from the top left corner of another.
+fn within(bounds: Rect, area: Rect) Rect {
+    return .{
+        .left = area.left - bounds.left,
+        .top = area.top - bounds.top,
+        .right = area.right - bounds.left,
+        .bottom = area.bottom - bounds.top,
+    };
+}
+
+fn drawContent(canvas: ?win32.HDC, area: Rect) void {
+    fill(canvas, area, .{ .color = backgroundColor() });
+    if (shows_sign) drawDots(canvas) else _ = layOut(canvas, .draw);
+}
+
+fn backgroundColor() u32 {
+    return if (shows_sign) sign_background else card_background;
 }
 
 fn drawDots(canvas: ?win32.HDC) void {
