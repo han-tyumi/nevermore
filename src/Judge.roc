@@ -222,7 +222,7 @@ random_item_card = |{ name, class, defences }, known| {
 		Gold(amount) => Ok(amount)
 		_ => Err(Unclear)
 	}
-	advice = class.map_ok(|kind| Gamble.advise({ class: kind, defences }, price, { known: known_for_gamble(known), profile: known.profile })).ok_or({ action: YourCall, reason: "I don't know this kind of item yet." })
+	advice = class.map_ok(|kind| Gamble.advise({ class: kind, defences }, price, { known: known_for_gamble(known), profile: known.profile })).ok_or({ action: YourCall, reason: UnknownKind })
 	Cards.random_item(name, advice, known.look) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 }
 
@@ -231,7 +231,7 @@ random_items_card : Known -> Overlay.Card
 random_items_card = |known| {
 	{ looked: { unsure_of, has_unchecked, .. }, profile, .. } = known
 	about = known_for_gamble(known)
-	found = Gamble.best(about, profile).map_ok(|weak| { item: Gamble.a_random(weak.class), reason: Gamble.reason_for(weak), most_gold: Upgrade.gold_to_risk(about.gold.ok_or(0)) })
+	found = Gamble.best(about, profile).map_ok(|weak| { weak, most_gold: Upgrade.gold_to_risk(about.gold.ok_or(0)) })
 	Cards.random_items(found, { is_sure: unsure_of.is_empty(), has_unchecked }) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 }
 

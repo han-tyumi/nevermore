@@ -1,6 +1,7 @@
 import pf.Overlay
 import Build
 import Color
+import Gamble
 import Item
 import Kind
 import Look
@@ -242,24 +243,24 @@ Cards := [].{
 		])
 
 	## Says whether a random item that's for sale is worth the gold.
-	random_item : Str, { action : Verdict.Action, reason : Str }, Look.Choices -> Overlay.Card
+	random_item : Str, { action : Verdict.Action, reason : Gamble.Reason }, Look.Choices -> Overlay.Card
 	random_item = |name, { action, reason }, look|
 		card([
 			headline(action_word(action), action_color(action, look)),
 			body(name, muted),
-			body(reason, plain),
+			body(gamble_words(reason), plain),
 		])
 
 	## Says which of a seller's random items is worth a try, if any. The prices can't be seen until one is
 	## pointed at.
-	random_items : Try({ item : Str, reason : Str, most_gold : U64 }, [NoneWeak]), { is_sure : Bool, has_unchecked : Bool } -> Overlay.Card
+	random_items : Try({ weak : Gamble.Weak, most_gold : U64 }, [NoneWeak]), { is_sure : Bool, has_unchecked : Bool } -> Overlay.Card
 	random_items = |found, { is_sure, has_unchecked }|
 		match found {
-			Ok({ item, reason, most_gold }) =>
+			Ok({ weak, most_gold }) =>
 				card([
 					heading("One thing is worth a try"),
-					body("Buy ${item} if the price is ${most_gold.to_str()} gold or less.", plain),
-					body(reason, muted),
+					body("Buy ${a_random(weak.class)} if the price is ${most_gold.to_str()} gold or less.", plain),
+					body(worth_a_try(weak), muted),
 					body(if (has_unchecked) unchecked_warning else "", plain),
 				])
 			Err(NoneWeak) => if (is_sure) message("Nothing is worth a try here", "A random item isn't likely to beat what you're wearing.") else message("Nothing is worth a try yet", "I have to know what you're wearing first.")
@@ -828,6 +829,77 @@ expect {
 
 # Buying to upgrade says when the level has to be checked.
 expect reason_words(WouldBeat({ missing_stats: 1, level_to_check: Ok(8) })) == "One more good stat would beat yours if you're level 8."
+
+## Why to buy a random item or not.
+gamble_words : Gamble.Reason -> Str
+gamble_words = |reason|
+	match reason {
+		NotUsed => "This build doesn't use it."
+		NeedsSkill(skill) => "This build wants one with ${skill}, and a random one can come with another skill."
+		HasBetter => "There's a better one in your bag."
+		WearsUnique => "I can't compare it with the unique item you're wearing there."
+		Unsure => "Point at what you're wearing there first, so I can compare."
+		Good(count) => "What you're wearing there already has ${count.to_str()} good stats."
+		UnreadDefences => "I couldn't read if it has energy shield."
+		NotOnlyEnergyShield => "Look for the one with only Energy Shield. The others need Strength or Dexterity."
+		TooMuchGold({ needed }) => "It could help, but it's too much gold to risk. Wait until you have ${needed.to_str()}."
+		TryFirst({ class, most_gold }) => "Look at ${a_random(class)} first. If that costs more than ${most_gold.to_str()} gold, this one is worth a try."
+		Weak(weak) => weakness_words(weak)
+		UnreadPrice => "I couldn't read the price or your gold."
+		UnknownKind => "I don't know this kind of item yet."
+	}
+
+## Why a kind of random item is worth a try, and which one to get when there are several.
+worth_a_try : Gamble.Weak -> Str
+worth_a_try = |weak| if (weak.needs_only_energy_shield) "${weakness_words(weak)} Get the one with only Energy Shield." else weakness_words(weak)
+
+weakness_words : Gamble.Weak -> Str
+weakness_words = |{ good_stats, .. }|
+	match good_stats {
+		Err(EmptySlot) => "You have an empty slot for it."
+		Ok(0) => "What you're wearing there has no good stats."
+		Ok(_) => "What you're wearing there has just one good stat."
+	}
+
+## Such as "a random belt" or "random boots".
+a_random : Str -> Str
+a_random = |class| {
+	called = Kind.called(class)
+	"${if (class.caseless_ascii_equals(called)) "" else "a "}random ${called}"
+}
+
+# Each reason to buy a random item or not reads as its card says it.
+expect {
+	weak = |good_stats| Weak({ class: "Boots", good_stats, needs_only_energy_shield: False })
+	[NotUsed, NeedsSkill("Skeletal Warrior"), HasBetter, WearsUnique, Unsure, Good(2), UnreadDefences, NotOnlyEnergyShield, TooMuchGold({ needed: 2540 }), TryFirst({ class: "Boots", most_gold: 500 }), TryFirst({ class: "Rings", most_gold: 500 }), weak(Err(EmptySlot)), weak(Ok(0)), weak(Ok(1)), UnreadPrice, UnknownKind].map(gamble_words) == [
+		"This build doesn't use it.",
+		"This build wants one with Skeletal Warrior, and a random one can come with another skill.",
+		"There's a better one in your bag.",
+		"I can't compare it with the unique item you're wearing there.",
+		"Point at what you're wearing there first, so I can compare.",
+		"What you're wearing there already has 2 good stats.",
+		"I couldn't read if it has energy shield.",
+		"Look for the one with only Energy Shield. The others need Strength or Dexterity.",
+		"It could help, but it's too much gold to risk. Wait until you have 2540.",
+		"Look at random boots first. If that costs more than 500 gold, this one is worth a try.",
+		"Look at a random ring first. If that costs more than 500 gold, this one is worth a try.",
+		"You have an empty slot for it.",
+		"What you're wearing there has no good stats.",
+		"What you're wearing there has just one good stat.",
+		"I couldn't read the price or your gold.",
+		"I don't know this kind of item yet.",
+	]
+}
+
+# The seller's card names the kind to buy, and which one of it.
+expect {
+	gloves = { class: "Gloves", good_stats: Ok(0), needs_only_energy_shield: True }
+	Cards.random_items(Ok({ weak: gloves, most_gold: 500 }), { is_sure: True, has_unchecked: False }).lines.map(|line| line.text) == [
+		"One thing is worth a try",
+		"Buy random gloves if the price is 500 gold or less.",
+		"What you're wearing there has no good stats. Get the one with only Energy Shield.",
+	]
+}
 
 shown_by_build_failure : Build.Failure -> List(Str)
 shown_by_build_failure = |failure| Cards.build_failure(failure).lines.map(|line| line.text)
