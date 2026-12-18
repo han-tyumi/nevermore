@@ -17,7 +17,7 @@ Build :: [].{
 		NoSection,
 		Missing(Lenient.Gap),
 		WrongType(Lenient.Mismatch),
-		UnknownClass({ place : Str, class : Str, meant : Try(Str, [NoGuess]) }),
+		UnknownClass({ place : Str, class : Str, meant : Try(Kind.Class, [NoGuess]) }),
 		UnknownField(Str),
 		UnweightedStat({ place : Str, stat : Str }),
 	]
@@ -234,17 +234,15 @@ how_far_failed = |failure|
 file_name : Str -> Str
 file_name = |path| path.split_last("/").map_ok(|parts| parts.after) ?? path
 
-read_class : Lenient(Str), Str -> Try(Str, Build.Problem)
+read_class : Lenient(Str), Str -> Try(Kind.Class, Build.Problem)
 read_class = |raw, place|
 	known_class(Lenient.usable(raw, { place: "${place}: class", should_be: "text" })?, place)
 
-known_class : Str, Str -> Try(Str, Build.Problem)
+known_class : Str, Str -> Try(Kind.Class, Build.Problem)
 known_class = |class, place|
-	if Kind.is_class(class) {
-		Ok(class)
-	} else {
-		Err(UnknownClass({ place, class, meant: Kind.find_meant(class).map_err(|_| NoGuess) }))
-	}
+	Kind.find(class).map_err(
+		|_| UnknownClass({ place, class, meant: Kind.find_meant(class).map_err(|_| NoGuess) }),
+	)
 
 read_play : RawPlay -> Try(Play.Plan, Build.Problem)
 read_play = |raw|
@@ -297,7 +295,7 @@ read_step = |step, place| {
 	Ok({ skill, how: if (how.is_empty()) Err(Unsaid) else Ok(how) })
 }
 
-read_slot : RawSlot, Str -> Try({ class : Str, needs_energy_shield : Bool }, Build.Problem)
+read_slot : RawSlot, Str -> Try({ class : Kind.Class, needs_energy_shield : Bool }, Build.Problem)
 read_slot = |slot, place|
 	Ok({
 		class: read_class(slot.class, place)?,
@@ -447,8 +445,8 @@ test_build =
 
 expect profile_in(test_build) == Ok({
 	slots: [
-		{ class: "Helmets", needs_energy_shield: True },
-		{ class: "Boots", needs_energy_shield: False },
+		{ class: Helmets, needs_energy_shield: True },
+		{ class: Boots, needs_energy_shield: False },
 	],
 	granted_skills: [],
 	energy_shield_weight: 0.3,
@@ -529,7 +527,7 @@ play_section =
 
 expect profile_in(with_optional(play_section)).map_ok(|profile| profile.play) == Ok({
 	sources: [
-		{ skill: "Bone Blast", from: Gear("Wands") },
+		{ skill: "Bone Blast", from: Gear(Wands) },
 		{ skill: "Exsanguinate", from: Passive },
 		{ skill: "Bone Cage", from: Cut },
 	],
@@ -546,7 +544,7 @@ expect profile_in(with_optional(play_section.replace_each("First", "")))
 	[{ skill: "Contagion", how: Err(Unsaid) }],
 ])
 expect profile_in(with_optional(play_section.replace_each("\"Wands\"", "\"wand\""))) == Err(
-	UnknownClass({ place: "play: sources entry 1: from", class: "wand", meant: Ok("Wands") }),
+	UnknownClass({ place: "play: sources entry 1: from", class: "wand", meant: Ok(Wands) }),
 )
 expect profile_in(with_optional(play_section.replace_each(", \"boss\": []", ""))) == Err(
 	Missing({ place: "play: stages entry 1: boss", found_instead: Err(NothingElse) }),
@@ -593,7 +591,7 @@ expect profile_in(
 
 # A class the game doesn't have never matches an item.
 expect profile_in(test_build.replace_each("Helmets", "Helmet")) == Err(
-	UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }),
+	UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok(Helmets) }),
 )
 expect profile_in(test_build.replace_each("Boots", "Shoes")) == Err(
 	UnknownClass({ place: "slots entry 2", class: "Shoes", meant: Err(NoGuess) }),
@@ -604,7 +602,7 @@ expect {
 		\\  { "class": "sceptres", "skill": "Skeletal Warrior", "bases": ["Rattling Sceptre"] }
 		\\]
 	profile_in(test_build.replace_each("\"granted_skills\": []", granted)) == Err(
-		UnknownClass({ place: "granted_skills entry 1", class: "sceptres", meant: Ok("Sceptres") }),
+		UnknownClass({ place: "granted_skills entry 1", class: "sceptres", meant: Ok(Sceptres) }),
 	)
 }
 expect {
@@ -660,7 +658,7 @@ expect Build.profile_of([
 ]) == Err(
 	Unusable({
 		file: "Two.build",
-		problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }),
+		problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok(Helmets) }),
 	}),
 )
 

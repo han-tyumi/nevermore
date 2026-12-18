@@ -49,7 +49,7 @@ weapons = |profile, look| {
 	granting
 		.map(
 			|granted| {
-				name: "${granted.skill} ${granted.class.with_ascii_lowercased()}",
+				name: "${granted.skill} ${granted.class.name().with_ascii_lowercased()}",
 				conditions: [class_is([granted.class]), "BaseType == ${quoted(granted.bases)}"],
 				until: look.last_area_level,
 			},
@@ -101,11 +101,11 @@ white_jewellery = |profile, look| {
 		.map(|gear| block("Try outline: ${gear.name}", conditions_of(gear).concat(outline)))
 }
 
-classes_worn : Verdict.Profile, (Str -> Bool) -> List(Str)
+classes_worn : Verdict.Profile, (Kind.Class -> Bool) -> List(Kind.Class)
 classes_worn = |profile, is_kind| profile.slots.map(|slot| slot.class).keep_if(is_kind)
 
 ## Nothing when there are no classes, since a rule without them would match every item.
-gear_of : List(Str), Gear -> List(Gear)
+gear_of : List(Kind.Class), Gear -> List(Gear)
 gear_of = |classes, gear|
 	if classes.is_empty() {
 		[]
@@ -113,8 +113,8 @@ gear_of = |classes, gear|
 		[{ ..gear, conditions: [class_is(classes)].concat(gear.conditions) }]
 	}
 
-class_is : List(Str) -> Str
-class_is = |classes| "Class == ${quoted(classes)}"
+class_is : List(Kind.Class) -> Str
+class_is = |classes| "Class == ${quoted(classes.map(|class| class.name()))}"
 
 conditions_of : Gear -> List(Str)
 conditions_of = |gear| gear.conditions.append("AreaLevel <= ${gear.until.to_str()}")
@@ -203,16 +203,16 @@ test_profile : Verdict.Profile
 test_profile = {
 	..Fixture.profile,
 	slots: [
-		{ class: "Wands", needs_energy_shield: False },
-		{ class: "Sceptres", needs_energy_shield: False },
-		{ class: "Rings", needs_energy_shield: False },
-		{ class: "Boots", needs_energy_shield: False },
-		{ class: "Helmets", needs_energy_shield: True },
-		{ class: "Life Flasks", needs_energy_shield: False },
+		{ class: Wands, needs_energy_shield: False },
+		{ class: Sceptres, needs_energy_shield: False },
+		{ class: Rings, needs_energy_shield: False },
+		{ class: Boots, needs_energy_shield: False },
+		{ class: Helmets, needs_energy_shield: True },
+		{ class: LifeFlasks, needs_energy_shield: False },
 	],
 	granted_skills: [
 		{
-			class: "Sceptres",
+			class: Sceptres,
 			skill: "Skeletal Warrior",
 			bases: ["Rattling Sceptre", "Lupine Sceptre"],
 		},
@@ -220,7 +220,7 @@ test_profile = {
 	pure_energy_shield_after_level: Ok(16),
 }
 
-Drop : { class : Str, traits : List(Str), area_level : U64 }
+Drop : { class : Kind.Class, traits : List(Str), area_level : U64 }
 
 ## The game uses the first rule that fits, so this finds the one a drop would get. A drop's traits
 ## are the conditions it meets, besides its class and where it is.
@@ -228,7 +228,7 @@ shown_with : Drop, { look : Look.Choices, profile : Verdict.Profile } -> Str
 shown_with = |{ class, traits, area_level }, { look, profile }| {
 	fits = |line|
 		if line.starts_with("Class == ") {
-			line.contains("\"${class}\"")
+			line.contains("\"${class.name()}\"")
 		} else if line.starts_with("AreaLevel <= ") {
 			area_level <= (U64.from_str(line.drop_prefix("AreaLevel <= ")) ?? 0)
 		} else {
@@ -244,7 +244,7 @@ shown_with = |{ class, traits, area_level }, { look, profile }| {
 shown_as : Verdict.Profile, Drop -> Str
 shown_as = |profile, drop| shown_with(drop, { look: Look.defaults, profile })
 
-yellow : Str, { traits : List(Str), area_level : U64 } -> Drop
+yellow : Kind.Class, { traits : List(Str), area_level : U64 } -> Drop
 yellow = |class, { traits, area_level }| { class, traits: traits.append("Rarity Rare"), area_level }
 
 pure : List(Str)
@@ -259,64 +259,64 @@ unset = { ..test_profile, pure_energy_shield_after_level: Err(NotSet) }
 # The best of a drop decides how it looks.
 expect shown_as(
 	test_profile,
-	yellow("Rings", { traits: ["UnidentifiedItemTier >= 3", "Quality >= 1"], area_level: 64 }),
+	yellow(Rings, { traits: ["UnidentifiedItemTier >= 3", "Quality >= 1"], area_level: 64 }),
 ) == "Try: jewellery, yellow, high tier, salvage if it's no use"
 expect shown_as(
 	test_profile,
-	yellow("Rings", { traits: ["UnidentifiedItemTier >= 3"], area_level: 64 }),
+	yellow(Rings, { traits: ["UnidentifiedItemTier >= 3"], area_level: 64 }),
 ) == "Try: jewellery, yellow, high tier"
 expect shown_as(
 	test_profile,
-	yellow("Rings", { traits: ["Sockets >= 1"], area_level: 64 }),
+	yellow(Rings, { traits: ["Sockets >= 1"], area_level: 64 }),
 ) == "Try: jewellery, yellow, salvage if it's no use"
 expect shown_as(
 	test_profile,
-	{ class: "Rings", traits: ["Rarity Magic"], area_level: 64 },
+	{ class: Rings, traits: ["Rarity Magic"], area_level: 64 },
 ) == "Try: jewellery, blue"
 
 # White jewellery that can be salvaged is left for the rest of the filter.
 expect shown_as(
 	test_profile,
-	{ class: "Rings", traits: ["Rarity Normal", "Sockets 0", "Quality 0"], area_level: 64 },
+	{ class: Rings, traits: ["Rarity Normal", "Sockets 0", "Quality 0"], area_level: 64 },
 ) == "Try outline: white jewellery"
 expect shown_as(
 	test_profile,
-	{ class: "Rings", traits: ["Rarity Normal", "Sockets 0", "Quality >= 1"], area_level: 64 },
+	{ class: Rings, traits: ["Rarity Normal", "Sockets 0", "Quality >= 1"], area_level: 64 },
 ) == "not shown"
 
 # Mixed armour, and boots without energy shield, stop being worth a look after the level set.
 expect [16, 17, 64, 65].map(
-	|level| shown_as(test_profile, yellow("Helmets", { traits: mixed, area_level: level })),
+	|level| shown_as(test_profile, yellow(Helmets, { traits: mixed, area_level: level })),
 ) == ["Try: energy shield armour, yellow", "not shown", "not shown", "not shown"]
 expect [16, 17].map(
 	|level| shown_as(
 		test_profile,
-		yellow("Boots", { traits: ["BaseArmour 0"], area_level: level }),
+		yellow(Boots, { traits: ["BaseArmour 0"], area_level: level }),
 	),
 ) == ["Try: any armour, yellow", "not shown"]
 expect [16, 17, 64, 65].map(
 	|level| shown_as(
 		test_profile,
-		yellow("Helmets", { traits: pure, area_level: level }),
+		yellow(Helmets, { traits: pure, area_level: level }),
 	) != "not shown",
 ) == [True, True, True, False]
 expect shown_as(
 	test_profile,
-	yellow("Boots", { traits: pure, area_level: 64 }),
+	yellow(Boots, { traits: pure, area_level: 64 }),
 ) == "Try: pure energy shield armour, yellow"
 expect shown_as(
 	test_profile,
-	yellow("Helmets", { traits: ["BaseArmour 0"], area_level: 1 }),
+	yellow(Helmets, { traits: ["BaseArmour 0"], area_level: 1 }),
 ) == "not shown"
 
 # Without a level set, they never do. One set too high doesn't carry on past the other rules.
 expect [64, 65].map(
-	|level| shown_as(unset, yellow("Helmets", { traits: mixed, area_level: level })),
+	|level| shown_as(unset, yellow(Helmets, { traits: mixed, area_level: level })),
 ) == ["Try: energy shield armour, yellow", "not shown"]
 expect [64, 65].map(
 	|level| shown_as(
 		{ ..test_profile, pure_energy_shield_after_level: Ok(90) },
-		yellow("Boots", { traits: [], area_level: level }),
+		yellow(Boots, { traits: [], area_level: level }),
 	),
 ) == ["Try: any armour, yellow", "not shown"]
 
@@ -324,11 +324,11 @@ expect [64, 65].map(
 expect shown_as(
 	test_profile,
 	yellow(
-		"Sceptres",
+		Sceptres,
 		{ traits: ["BaseType == \"Rattling Sceptre\" \"Lupine Sceptre\""], area_level: 1 },
 	),
 ) == "Try: Skeletal Warrior sceptres, yellow"
-expect ["Sceptres", "Gloves", "Amulets", "Life Flasks"].all(
+expect [Sceptres, Gloves, Amulets, LifeFlasks].all(
 	|class| shown_as(test_profile, yellow(class, { traits: pure, area_level: 1 })) == "not shown",
 )
 
@@ -545,7 +545,7 @@ expect {
 	shown = |profile, drop|
 		shown_with(drop, { look: { ..Look.defaults, last_area_level: 30 }, profile })
 	[30, 31].map(
-		|level| shown(test_profile, yellow("Rings", { traits: [], area_level: level })),
+		|level| shown(test_profile, yellow(Rings, { traits: [], area_level: level })),
 	) == [
 		"Try: jewellery, yellow",
 		"not shown",
@@ -555,7 +555,7 @@ expect {
 	shown = |profile, drop|
 		shown_with(drop, { look: { ..Look.defaults, last_area_level: 30 }, profile })
 	[16, 17, 30, 31].map(
-		|level| shown(test_profile, yellow("Helmets", { traits: pure, area_level: level })),
+		|level| shown(test_profile, yellow(Helmets, { traits: pure, area_level: level })),
 	) == [
 		"Try: pure energy shield armour, yellow",
 		"Try: pure energy shield armour, yellow",

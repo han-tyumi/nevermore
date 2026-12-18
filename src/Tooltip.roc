@@ -78,7 +78,7 @@ Tooltip :: [].{
 
 	## A random item for sale. Armour and shields don't say how good their defences are, but do say
 	## which ones they have.
-	Random : { name : Str, class : Try(Str, [UnknownKind]), defences : List(Str) }
+	Random : { name : Str, class : Try(Kind.Class, [UnknownKind]), defences : List(Str) }
 
 	## The random item being pointed at, if that's for sale. Its name can be read with a space too
 	## many.
@@ -98,9 +98,9 @@ Tooltip :: [].{
 			),
 		)
 		class = match (kind, defences) {
-			("SHIELD", ["ARMOUR"]) => Ok("Tower Shields")
-			("SHIELD", ["ARMOUR", "EVASION RATING"]) => Ok("Targes")
-			("SHIELD", ["ARMOUR", "ENERGY SHIELD"]) => Ok("Crest Shields")
+			("SHIELD", ["ARMOUR"]) => Ok(TowerShields)
+			("SHIELD", ["ARMOUR", "EVASION RATING"]) => Ok(Targes)
+			("SHIELD", ["ARMOUR", "ENERGY SHIELD"]) => Ok(CrestShields)
 			_ => Kind.find_shown(|shown| without_spaces(shown) == kind).map_err(|_| UnknownKind)
 		}
 		is_random =
@@ -181,7 +181,7 @@ Tooltip :: [].{
 	gem = |lines| {
 		rows = join_rows(lines)
 		name_row = find_tooltips(rows)
-			.find_first(|tooltip| tooltip.class == "Skill Gems")
+			.find_first(|tooltip| tooltip.class == SkillGems)
 			.map_ok(|tooltip| tooltip.class_row) ? |_| NoGem
 		below = rows.keep_if(
 			|row| row.top > name_row.bottom and row.top < name_row.bottom + 400 and apart(
@@ -360,7 +360,7 @@ areas_between = |rows, { sides: { left, right }, more_than }|
 ## A tooltip that was found, and its rows. The next row is the first one below a gap where rows may
 ## not have been read.
 Found : {
-	class : Str,
+	class : Kind.Class,
 	rarity : Item.Rarity,
 	center : U32,
 	class_row : Tooltip.Line,
@@ -387,8 +387,8 @@ missing_rows = |{ class, center, class_row, titles, details, next_row, .. }| {
 }
 
 ## Gems, currency and quest items say what they are by their name alone.
-is_gear : Str -> Bool
-is_gear = |class| !["Stackable Currency", "Uncut Gems", "Skill Gems", "Quest Items"].contains(class)
+is_gear : Kind.Class -> Bool
+is_gear = |class| ![StackableCurrency, UncutGems, SkillGems, QuestItems].contains(class)
 
 ## A line about what an item does, and not one such as "QUALITY: +5%" or the skill it grants.
 is_modifier : Tooltip.Line -> Bool
@@ -410,7 +410,7 @@ first_item_text = |tooltips, sockets| {
 		Err(if (tooltip.shows_ranges) ShowsRanges else Unclear)
 	} else {
 		Ok(
-			["Item Class: ${tooltip.class}", "Rarity: ${Item.rarity_text(tooltip.rarity)}"]
+			["Item Class: ${tooltip.class.name()}", "Rarity: ${Item.rarity_text(tooltip.rarity)}"]
 				.concat(tooltip.titles.map(|row| Tooltip.tidy(row.text)))
 				.append("--------")
 				.concat(
@@ -508,9 +508,9 @@ gem_at = |name_row, rows| {
 	is_level_row = |row| row.text.starts_with("LEVEL:") and apart(row.left, name_row.left) < 250
 	has_level = rows.any(|row| is_level_row(row) and is_below_name(row))
 	gem = if name_row.text.starts_with("UNCUT") and name_row.text.contains(" GEM") {
-		{ class: "Uncut Gems", rarity: Currency }
+		{ class: UncutGems, rarity: Currency }
 	} else if Tooltip.rarity_of(name_row.color) == Gem and has_level {
-		{ class: "Skill Gems", rarity: Gem }
+		{ class: SkillGems, rarity: Gem }
 	} else {
 		return Err(NotFound)
 	}
@@ -544,8 +544,8 @@ tooltip_at = |class_row, rows| {
 			center,
 		) <= off_center_limit and row.text.contains("FORGEMARK"),
 	)
-	class = if (is_forgemark) "Stackable Currency" else class_named(class_row, name_row.text)?
-	rarity = if (class == "Stackable Currency") Currency else Tooltip.rarity_of(name_row.color)
+	class = if (is_forgemark) StackableCurrency else class_named(class_row, name_row.text)?
+	rarity = if (class == StackableCurrency) Currency else Tooltip.rarity_of(name_row.color)
 
 	# Rare and unique items show their own name above the name of their base.
 	given_name = if rarity == Rare or rarity == Unique {
@@ -563,7 +563,7 @@ tooltip_at = |class_row, rows| {
 
 	is_story = |row| rarity == Unique and Tooltip.rarity_of(row.color) == Unique
 
-	var $details = if (class == "Stackable Currency" and !is_forgemark) [class_row] else []
+	var $details = if (class == StackableCurrency and !is_forgemark) [class_row] else []
 	var $bottom = class_row.bottom
 	var $is_worn = False
 	var $next_row = []
@@ -585,7 +585,7 @@ tooltip_at = |class_row, rows| {
 		}
 
 		# Besides what it does, currency explains how to use it. A quest item only has a story.
-		is_explained = ["Stackable Currency", "Quest Items"].contains(class)
+		is_explained = [StackableCurrency, QuestItems].contains(class)
 		is_requirement = ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start))
 		if !is_explained or Tooltip.rarity_of(row.color) == Magic or is_requirement {
 			$details = $details.append(row)
@@ -732,7 +732,7 @@ is_button_hint = |text| {
 
 ## Tooltips name the class of one item, and don't say what a flask is for. Their small capitals
 ## are sometimes read as lowercase letters.
-class_named : Tooltip.Line, Str -> Try(Str, [NotFound])
+class_named : Tooltip.Line, Str -> Try(Kind.Class, [NotFound])
 class_named = |row, name| {
 	shown_class =
 		match row.text {
@@ -741,9 +741,9 @@ class_named = |row, name| {
 		}
 	class = shown_class.with_ascii_uppercased()
 	match class {
-		"STACK SIZE" => Ok("Stackable Currency")
-		"QUEST ITEM" => Ok("Quest Items")
-		"FLASK" => Ok(if (name.contains("MANA")) "Mana Flasks" else "Life Flasks")
+		"STACK SIZE" => Ok(StackableCurrency)
+		"QUEST ITEM" => Ok(QuestItems)
+		"FLASK" => Ok(if (name.contains("MANA")) ManaFlasks else LifeFlasks)
 		_ => {
 			# Some gear names its makers too, as in "Ezomyte Gloves". Item names end the same way,
 			# but only a plain one is grey, and that has no other name above it.
@@ -1392,7 +1392,7 @@ random_tooltip = |name| [
 
 expect ["RANDOM SCEPTRE", "RANDOM CROSSBOW", "RAN DOM BODY ARMOUR", "RANDOM HAT"].map(
 	|name| Tooltip.random_item(random_tooltip(name)).map_ok(|random| random.class),
-) == [Ok(Ok("Sceptres")), Ok(Ok("Crossbows")), Ok(Ok("Body Armours")), Err(NotRandom)]
+) == [Ok(Ok(Sceptres)), Ok(Ok(Crossbows)), Ok(Ok(BodyArmours)), Err(NotRandom)]
 
 # An unknown kind has to be in the window for random items, because an orb can be about random
 # modifiers.
@@ -1420,11 +1420,11 @@ expect {
 		read("RANDOM SHIELD", [defence("ARMOUR: ?", 1478), energy_shield]),
 		read("RANDOM SHIELD", [defence("ARMOUR: ?", 1478), defence("EVASION RATING: ?", 1478)]),
 	] == [
-		Ok(("Random Helmet", Ok("Helmets"), ["ENERGY SHIELD"])),
-		Ok(("Random Helmet", Ok("Helmets"), ["EVASION RATING", "ENERGY SHIELD"])),
-		Ok(("Random Shield", Ok("Tower Shields"), ["ARMOUR"])),
-		Ok(("Random Shield", Ok("Crest Shields"), ["ARMOUR", "ENERGY SHIELD"])),
-		Ok(("Random Shield", Ok("Targes"), ["ARMOUR", "EVASION RATING"])),
+		Ok(("Random Helmet", Ok(Helmets), ["ENERGY SHIELD"])),
+		Ok(("Random Helmet", Ok(Helmets), ["EVASION RATING", "ENERGY SHIELD"])),
+		Ok(("Random Shield", Ok(TowerShields), ["ARMOUR"])),
+		Ok(("Random Shield", Ok(CrestShields), ["ARMOUR", "ENERGY SHIELD"])),
+		Ok(("Random Shield", Ok(Targes), ["ARMOUR", "EVASION RATING"])),
 	]
 }
 expect Tooltip.random_item(random_tooltip("RANDOM AMULET"))

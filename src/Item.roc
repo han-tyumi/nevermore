@@ -5,7 +5,7 @@ import Kind
 Item := {
 	## What it was read from.
 	text : Str,
-	class : Str,
+	class : Kind.Class,
 	rarity : Rarity,
 	name : Str,
 	base : Str,
@@ -82,7 +82,7 @@ Item := {
 
 	## Whether it's only there for a quest, so there's nothing to decide about it.
 	is_for_quest : Item -> Bool
-	is_for_quest = |item| item.class == "Quest Items"
+	is_for_quest = |item| item.class == QuestItems
 
 	## The same stack with another number of items in it.
 	with_stack_size : Item, U64 -> Item
@@ -214,7 +214,7 @@ Item := {
 	parse = |text| {
 		sections = split_sections(text)
 		header = sections.first() ? |_| NotAnItem
-		class = property(header, "Item Class") ? |_| NotAnItem
+		class = property(header, "Item Class").map_ok(Kind.Class.named) ? |_| NotAnItem
 		rarity = property(header, "Rarity").map_ok(rarity_named) ? |_| NotAnItem
 		titles = header.drop_if(|line| is_property(line))
 		name = titles.first() ? |_| NotAnItem

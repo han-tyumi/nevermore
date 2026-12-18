@@ -6,7 +6,7 @@ import Skill
 Play :: [].{
 
 	## Where a skill comes from. One that isn't said is cut from a gem.
-	Source : [Cut, Passive, Gear(Str)]
+	Source : [Cut, Passive, Gear(Kind.Class)]
 
 	## A skill, and how to use it if the build says.
 	Step : { skill : Str, how : Try(Str, [Unsaid]) }
@@ -71,7 +71,7 @@ staff = test_item(
 test_plan : Play.Plan
 test_plan = {
 	sources: [
-		{ skill: "Bone Blast", from: Gear("Wands") },
+		{ skill: "Bone Blast", from: Gear(Wands) },
 		{ skill: "Exsanguinate", from: Passive },
 	],
 	stages: [

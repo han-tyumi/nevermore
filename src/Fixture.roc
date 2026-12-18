@@ -194,8 +194,8 @@ Fixture :: [].{
 	wand_and_belt_profile = {
 		..profile,
 		slots: [
-			{ class: "Wands", needs_energy_shield: False },
-			{ class: "Belts", needs_energy_shield: False },
+			{ class: Wands, needs_energy_shield: False },
+			{ class: Belts, needs_energy_shield: False },
 		],
 		weights: [
 			{ stat: "#% more Spell Damage", weight: 1 },

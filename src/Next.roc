@@ -244,7 +244,7 @@ a_few = { transmutation: 3, augmentation: 3, regal: 2, exalted: 2 }
 test_profile : Verdict.Profile
 test_profile = {
 	..Fixture.profile,
-	slots: ["Boots", "Gloves", "Belts", "Rings", "Life Flasks"].map(
+	slots: [Boots, Gloves, Belts, Rings, LifeFlasks].map(
 		|class| { class, needs_energy_shield: False },
 	),
 	weights: [

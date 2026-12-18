@@ -1676,7 +1676,7 @@ expect look_in_window({ title: "YOUR OFFER", worn: [Fixture.copied_belt] }).card
 unused_belt_profile : Verdict.Profile
 unused_belt_profile = {
 	..Fixture.wand_and_belt_profile,
-	slots: [{ class: "Wands", needs_energy_shield: False }],
+	slots: [{ class: Wands, needs_energy_shield: False }],
 }
 
 with_text : Sight.Screen, List(Str) -> Sight.Screen
@@ -2383,7 +2383,7 @@ look_at_armour = |middle, { memory, shown, lines, unknown }| {
 		}
 	squares = plain.map_with_index(with_middle)
 	known = {
-		class: "Body Armours",
+		class: BodyArmours,
 		is_unique: False,
 		columns: 2,
 		rows: 3,

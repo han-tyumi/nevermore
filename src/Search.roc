@@ -90,11 +90,11 @@ words_of = |stat| {
 
 ## The start of a class's name that no other class starts with. It's at least two letters,
 ## because "Requires: Level" also has "s: l" in it.
-short_class : Str -> Str
+short_class : Kind.Class -> Str
 short_class = |class| {
-	name = class.with_ascii_lowercased()
+	name = class.name().with_ascii_lowercased()
 	others = Kind.all_classes
-		.map(|other| other.with_ascii_lowercased())
+		.map(|other| other.name().with_ascii_lowercased())
 		.drop_if(|other| other == name)
 	unique_start(name, { others, length: 2 })
 }
@@ -115,11 +115,11 @@ expect words_of("Level # Bone Blast") == "bone blast"
 expect words_of("#% increased Cast Speed") == "increased cast speed"
 
 expect {
-	classes = ["Boots", "Bows", "Body Armours", "Wands", "Talismans"]
+	classes = [Boots, Bows, BodyArmours, Wands, Talismans]
 	classes.map(short_class) == ["boo", "bow", "bod", "wa", "tal"]
 }
 
-expect short_class("Life Flasks") == "li"
+expect short_class(LifeFlasks) == "li"
 
 with_weights : List(Verdict.Weight) -> Try(Search.Copied, [NoGear])
 with_weights = |weights| Search.for_build({ ..Fixture.wand_and_belt_profile, weights })
@@ -131,7 +131,7 @@ expect {
 }
 
 expect {
-	wand = { class: "Wands", needs_energy_shield: False }
+	wand = { class: Wands, needs_energy_shield: False }
 	copied = Search.for_build({ ..Fixture.profile, slots: [wand] })?
 	copied.text == "\"s: wa\""
 }
@@ -169,7 +169,7 @@ expect {
 
 # A sceptre has to come with the skill the build wants from it, which has no weight of its own.
 expect {
-	granted_skills = [{ class: "Sceptres", skill: "Skeletal Warrior", bases: [] }]
+	granted_skills = [{ class: Sceptres, skill: "Skeletal Warrior", bases: [] }]
 	weights = [{ stat: "+# to Spirit", weight: 1 }]
 	copied = Search.for_build({ ..Fixture.wand_and_belt_profile, granted_skills, weights })?
 	copied.stats == ["skeletal warrior", "to spirit"]
@@ -177,7 +177,7 @@ expect {
 
 # The build can say what to search for, in its own order, after the skills.
 expect {
-	granted_skills = [{ class: "Sceptres", skill: "Skeletal Warrior", bases: [] }]
+	granted_skills = [{ class: Sceptres, skill: "Skeletal Warrior", bases: [] }]
 	weights = [
 		{ stat: "#% increased Cast Speed", weight: 1 },
 		{ stat: "+# to maximum Life", weight: 0.3 },

@@ -17,7 +17,7 @@ Verdict := {
 
 	## What a build wants, from its build file.
 	Profile : {
-		slots : List({ class : Str, needs_energy_shield : Bool }),
+		slots : List({ class : Kind.Class, needs_energy_shield : Bool }),
 
 		## The skill some kinds of item have to come with, and the items that do.
 		granted_skills : List(Verdict.GrantedSkill),
@@ -42,7 +42,7 @@ Verdict := {
 	Weight : { stat : Str, weight : Dec }
 
 	## A kind of item that has to come with a skill, and the bases that do.
-	GrantedSkill : { class : Str, skill : Str, bases : List(Str) }
+	GrantedSkill : { class : Kind.Class, skill : Str, bases : List(Str) }
 
 	## What to do with an item, or with an orb, a material or the gold it's about. `Cards` words
 	## each.
@@ -438,7 +438,7 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 		unique_advice(item, profile)
 	} else if item.rarity == Currency {
 		currency_advice(item, profile)
-	} else if item.class == "Skill Gems" {
+	} else if item.class == SkillGems {
 		if uses_skill(item.name, profile) {
 			{ action: Keep, reason: UsesSkill }
 		} else {
@@ -568,7 +568,7 @@ currency_advice = |item, profile| {
 	)
 	if contains_name(item.name, "Uncut Support Gem") {
 		{ action: Use, reason: UncutSupport }
-	} else if item.class == "Uncut Gems" {
+	} else if item.class == UncutGems {
 		{ action: Use, reason: UncutSkill }
 	} else if item.name.ends_with(" Shard") {
 		{ action: Keep, reason: Shard(item.stack_size) }
@@ -685,11 +685,11 @@ contains_name = |longer, name| longer.with_ascii_lowercased().contains(name.with
 test_profile : Verdict.Profile
 test_profile = {
 	slots: [
-		{ class: "Wands", needs_energy_shield: False },
-		{ class: "Gloves", needs_energy_shield: True },
-		{ class: "Sceptres", needs_energy_shield: False },
+		{ class: Wands, needs_energy_shield: False },
+		{ class: Gloves, needs_energy_shield: True },
+		{ class: Sceptres, needs_energy_shield: False },
 	],
-	granted_skills: [{ class: "Sceptres", skill: "Skeletal Warrior", bases: ["Rattling Sceptre"] }],
+	granted_skills: [{ class: Sceptres, skill: "Skeletal Warrior", bases: ["Rattling Sceptre"] }],
 	energy_shield_weight: 0.5,
 	pure_energy_shield_after_level: Ok(16),
 	weights: [
@@ -1314,7 +1314,7 @@ rune_for = |worn| {
 		[test_item(storm_rune)],
 		{ worn: worn.map(test_item), level: Ok(8), profile: test_profile },
 	)
-	found.map_ok(|{ item, stat, .. }| "${item.class}: ${stat}")
+	found.map_ok(|{ item, stat, .. }| "${item.class.name()}: ${stat}")
 }
 
 # A wand gets more out of it than gloves, but only copied text says that its socket is empty. Read

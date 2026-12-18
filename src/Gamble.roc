@@ -30,7 +30,7 @@ Gamble :: [].{
 		UnreadDefences,
 		NotOnlyEnergyShield,
 		TooMuchGold({ needed : U64 }),
-		TryFirst({ class : Str, most_gold : U64 }),
+		TryFirst({ class : Kind.Class, most_gold : U64 }),
 		Weak(Weak),
 		UnreadPrice,
 		UnknownKind,
@@ -38,7 +38,7 @@ Gamble :: [].{
 
 	## Whether a random item is worth its price, going by its class and the defences it shows.
 	advise :
-		Str,
+		Kind.Class,
 		{ defences : List(Str), price : Try(U64, [Unclear]), known : Known } -> {
 			action : Verdict.Action,
 			reason : Reason,
@@ -83,7 +83,11 @@ Gamble :: [].{
 	## A kind of item that a random one could well be better than, and how many good stats the worn
 	## one has. Armour with another defence also needs attributes that a build for energy shield has
 	## little of.
-	Weak : { class : Str, good_stats : Try(U64, [EmptySlot]), needs_only_energy_shield : Bool }
+	Weak : {
+		class : Kind.Class,
+		good_stats : Try(U64, [EmptySlot]),
+		needs_only_energy_shield : Bool,
+	}
 
 	## The kind that's worth a try before any other, if its price is right.
 	best : Known -> Try(Weak, [NoneWeak])
@@ -106,7 +110,7 @@ most_good_stats : U64
 most_good_stats = 1
 
 look_at_slot :
-	Str,
+	Kind.Class,
 	Gamble.Known -> [
 		NotUsed,
 		NeedsSkill(Str),
@@ -146,7 +150,8 @@ look_at_slot = |class, { gear, unsure_of, seen_slots, .. }| {
 
 ## The skill that this kind of item has to come with, or that the worn one does. Which skill a
 ## random one has is up to chance.
-needed_skill : Str, { replaced : List(Item), profile : Verdict.Profile } -> Try(Str, [NoneNeeded])
+needed_skill :
+	Kind.Class, { replaced : List(Item), profile : Verdict.Profile } -> Try(Str, [NoneNeeded])
 needed_skill = |class, { replaced, profile }| {
 	wanted = profile.granted_skills.find_first(|entry| entry.class == class)
 		.map_ok(|entry| entry.skill)
@@ -165,9 +170,9 @@ needed_skill = |class, { replaced, profile }| {
 }
 
 ## Stands in for the item that would be bought.
-random_item : Str -> Try(Item, [NotAnItem])
+random_item : Kind.Class -> Try(Item, [NotAnItem])
 random_item = |class| Item.parse(
-	\\Item Class: ${class}
+	\\Item Class: ${class.name()}
 	\\Rarity: Normal
 	\\Random ${Kind.called(class)}
 )
@@ -183,10 +188,10 @@ rank = |{ class, good_stats, .. }| {
 test_profile : Verdict.Profile
 test_profile = {
 	..Fixture.profile,
-	slots: ["Wands", "Sceptres", "Boots", "Belts", "Rings", "Amulets", "Charms", "Life Flasks"]
+	slots: [Wands, Sceptres, Boots, Belts, Rings, Amulets, Charms, LifeFlasks]
 		.map(|class| { class, needs_energy_shield: False })
-		.append({ class: "Gloves", needs_energy_shield: True }),
-	granted_skills: [{ class: "Sceptres", skill: "Skeletal Warrior", bases: [] }],
+		.append({ class: Gloves, needs_energy_shield: True }),
+	granted_skills: [{ class: Sceptres, skill: "Skeletal Warrior", bases: [] }],
 	energy_shield_weight: 0.3,
 	weights: [
 		{ stat: "+# to maximum Life", weight: 1 },
@@ -196,17 +201,17 @@ test_profile = {
 }
 
 ## Something worn, with this many good stats.
-worn_with : Str, U64 -> Str
+worn_with : Kind.Class, U64 -> Str
 worn_with = |class, good_stats| {
 	stats = ["+5 to maximum Life", "+6 to maximum Mana"]
 		.take_first(good_stats)
 		.append("5% increased Light Radius")
 		|> Str.join_with("\n")
-	"Item Class: ${class}\nRarity: Magic\nThing\n--------\n${stats}"
+	"Item Class: ${class.name()}\nRarity: Magic\nThing\n--------\n${stats}"
 }
 
 all_good : List(Str)
-all_good = ["Wands", "Sceptres", "Boots", "Belts", "Rings", "Rings", "Amulets", "Gloves"]
+all_good = [Wands, Sceptres, Boots, Belts, Rings, Rings, Amulets, Gloves]
 	.map(
 		|class| worn_with(
 			class,
@@ -215,7 +220,7 @@ all_good = ["Wands", "Sceptres", "Boots", "Belts", "Rings", "Rings", "Amulets", 
 	)
 
 ## What's worn instead of the gear with two good stats, next to some gold.
-known_with : List(Str), { instead_of : List(Str), gold : U64 } -> Gamble.Known
+known_with : List(Str), { instead_of : List(Kind.Class), gold : U64 } -> Gamble.Known
 known_with = |others, { instead_of, gold }| {
 	kept = all_good.map(Fixture.item).drop_if(|item| instead_of.contains(item.class))
 	{
@@ -233,22 +238,22 @@ known_with = |others, { instead_of, gold }| {
 	}
 }
 
-action_for : Str, { price : U64, known : Gamble.Known } -> Verdict.Action
+action_for : Kind.Class, { price : U64, known : Gamble.Known } -> Verdict.Action
 action_for = |class, { price, known }|
 	Gamble.advise(class, { defences: ["ENERGY SHIELD"], price: Ok(price), known }).action
 
-best_class : Gamble.Known -> Str
-best_class = |known| Gamble.best(known).map_ok(|weak| weak.class) ?? ""
+best_class : Gamble.Known -> Try(Kind.Class, [NoneWeak])
+best_class = |known| Gamble.best(known).map_ok(|weak| weak.class)
 
 # It takes a slot with one good stat at most, and a quarter of the gold at most.
 expect [0, 1, 2].map(
 	|good_stats| action_for(
-		"Boots",
+		Boots,
 		{
 			price: 500,
 			known: known_with(
-				[worn_with("Boots", good_stats)],
-				{ instead_of: ["Boots"], gold: 2000 },
+				[worn_with(Boots, good_stats)],
+				{ instead_of: [Boots], gold: 2000 },
 			),
 		},
 	),
@@ -258,34 +263,34 @@ expect [0, 1, 2].map(
 	DontBuy,
 ]
 expect {
-	known = known_with([], { instead_of: ["Boots"], gold: 2175 })
-	[543, 544].map(|price| action_for("Boots", { price, known })) == [WorthATry, DontBuyYet]
+	known = known_with([], { instead_of: [Boots], gold: 2175 })
+	[543, 544].map(|price| action_for(Boots, { price, known })) == [WorthATry, DontBuyYet]
 }
 expect {
-	known = known_with([], { instead_of: ["Boots"], gold: 2175 })
-	Gamble.advise("Boots", { defences: ["ENERGY SHIELD"], price: Ok(635), known })
+	known = known_with([], { instead_of: [Boots], gold: 2175 })
+	Gamble.advise(Boots, { defences: ["ENERGY SHIELD"], price: Ok(635), known })
 		.reason == TooMuchGold({ needed: 2540 })
 }
 expect {
-	known = known_with([], { instead_of: ["Boots"], gold: 2175 })
-	Gamble.advise("Boots", { defences: ["ENERGY SHIELD"], price: Err(Unclear), known })
+	known = known_with([], { instead_of: [Boots], gold: 2175 })
+	Gamble.advise(Boots, { defences: ["ENERGY SHIELD"], price: Err(Unclear), known })
 		.action == LookAgain
 }
 
 # Nothing is bought for a slot the build has no use for, or that isn't sold here.
-expect ["Bows", "Charms", "Life Flasks"].map(
+expect [Bows, Charms, LifeFlasks].map(
 	|class| action_for(class, { price: 1, known: known_with([], { instead_of: [], gold: 2000 }) }),
 ) == [
 	DontBuy,
 	DontBuy,
 	DontBuy,
 ]
-expect best_class(known_with([], { instead_of: [], gold: 2000 })) == ""
+expect best_class(known_with([], { instead_of: [], gold: 2000 })) == Err(NoneWeak)
 
 # A random sceptre or wand can come with a skill this build has no use for.
 expect action_for(
-	"Sceptres",
-	{ price: 1, known: known_with([], { instead_of: ["Sceptres"], gold: 2000 }) },
+	Sceptres,
+	{ price: 1, known: known_with([], { instead_of: [Sceptres], gold: 2000 }) },
 ) == DontBuy
 expect {
 	wand = |skill|
@@ -296,8 +301,8 @@ expect {
 		\\Grants Skill: Level 3 ${skill}
 	["Bone Blast", "Chaos Bolt"].map(
 		|skill| action_for(
-			"Wands",
-			{ price: 1, known: known_with([wand(skill)], { instead_of: ["Wands"], gold: 2000 }) },
+			Wands,
+			{ price: 1, known: known_with([wand(skill)], { instead_of: [Wands], gold: 2000 }) },
 		),
 	) == [
 		DontBuy,
@@ -308,21 +313,21 @@ expect {
 # Only one kind is worth a try at a time. Jewellery costs more, so it waits for the rest.
 expect {
 	known = known_with(
-		[worn_with("Boots", 1), worn_with("Belts", 0), worn_with("Rings", 2)],
-		{ instead_of: ["Boots", "Belts", "Rings"], gold: 2000 },
+		[worn_with(Boots, 1), worn_with(Belts, 0), worn_with(Rings, 2)],
+		{ instead_of: [Boots, Belts, Rings], gold: 2000 },
 	)
 	dressed = known_with(
-		[worn_with("Belts", 0), worn_with("Rings", 2)],
-		{ instead_of: ["Belts", "Rings"], gold: 2000 },
+		[worn_with(Belts, 0), worn_with(Rings, 2)],
+		{ instead_of: [Belts, Rings], gold: 2000 },
 	)
-	[known, dressed].map(best_class) == ["Boots", "Rings"]
+	[known, dressed].map(best_class) == [Ok(Boots), Ok(Rings)]
 }
 expect {
 	known = known_with(
-		[worn_with("Boots", 1), worn_with("Belts", 0), worn_with("Rings", 2)],
-		{ instead_of: ["Boots", "Belts", "Rings"], gold: 2000 },
+		[worn_with(Boots, 1), worn_with(Belts, 0), worn_with(Rings, 2)],
+		{ instead_of: [Boots, Belts, Rings], gold: 2000 },
 	)
-	["Boots", "Rings", "Belts"].map(|class| action_for(class, { price: 500, known })) == [
+	[Boots, Rings, Belts].map(|class| action_for(class, { price: 500, known })) == [
 		WorthATry,
 		TryAnotherFirst,
 		TryAnotherFirst,
@@ -330,23 +335,23 @@ expect {
 }
 expect {
 	known = known_with(
-		[worn_with("Boots", 1), worn_with("Belts", 0), worn_with("Rings", 2)],
-		{ instead_of: ["Boots", "Belts", "Rings"], gold: 2000 },
+		[worn_with(Boots, 1), worn_with(Belts, 0), worn_with(Rings, 2)],
+		{ instead_of: [Boots, Belts, Rings], gold: 2000 },
 	)
-	Gamble.advise("Rings", { defences: ["ENERGY SHIELD"], price: Ok(500), known })
+	Gamble.advise(Rings, { defences: ["ENERGY SHIELD"], price: Ok(500), known })
 		.reason == TryFirst({
-		class: "Boots",
+		class: Boots,
 		most_gold: 500,
 	})
 }
 expect {
 	dressed = known_with(
-		[worn_with("Belts", 0), worn_with("Rings", 2)],
-		{ instead_of: ["Belts", "Rings"], gold: 2000 },
+		[worn_with(Belts, 0), worn_with(Rings, 2)],
+		{ instead_of: [Belts, Rings], gold: 2000 },
 	)
-	Gamble.advise("Belts", { defences: ["ENERGY SHIELD"], price: Ok(500), known: dressed })
+	Gamble.advise(Belts, { defences: ["ENERGY SHIELD"], price: Ok(500), known: dressed })
 		.reason == TryFirst({
-		class: "Rings",
+		class: Rings,
 		most_gold: 500,
 	})
 }
@@ -354,12 +359,12 @@ expect {
 # The weaker of two rings is the one to beat.
 expect [0, 2].map(
 	|good_stats| action_for(
-		"Rings",
+		Rings,
 		{
 			price: 500,
 			known: known_with(
-				[worn_with("Rings", 2), worn_with("Rings", good_stats)],
-				{ instead_of: ["Rings"], gold: 2000 },
+				[worn_with(Rings, 2), worn_with(Rings, good_stats)],
+				{ instead_of: [Rings], gold: 2000 },
 			),
 		},
 	),
@@ -370,11 +375,11 @@ expect [0, 2].map(
 
 # Something better in the bag comes first.
 expect {
-	known = known_with([worn_with("Boots", 0)], { instead_of: ["Boots"], gold: 2000 })
+	known = known_with([worn_with(Boots, 0)], { instead_of: [Boots], gold: 2000 })
 	with_found = |class|
 		{ ..known, gear: { ..known.gear, found: [Fixture.item(worn_with(class, 2))] } }
-	["Boots", "Bows"].map(
-		|class| action_for("Boots", { price: 500, known: with_found(class) }),
+	[Boots, Bows].map(
+		|class| action_for(Boots, { price: 500, known: with_found(class) }),
 	) == [
 		DontBuy,
 		WorthATry,
@@ -384,34 +389,34 @@ expect {
 # A unique item's special effects can't be scored, so it isn't taken to be weak.
 expect {
 	known = known_with(
-		[worn_with("Boots", 0).replace_first("Magic", "Unique")],
-		{ instead_of: ["Boots"], gold: 2000 },
+		[worn_with(Boots, 0).replace_first("Magic", "Unique")],
+		{ instead_of: [Boots], gold: 2000 },
 	)
-	action_for("Boots", { price: 500, known }) == YourCall
+	action_for(Boots, { price: 500, known }) == YourCall
 }
 expect {
 	known = known_with(
-		[worn_with("Boots", 0).replace_first("Magic", "Unique")],
-		{ instead_of: ["Boots"], gold: 2000 },
+		[worn_with(Boots, 0).replace_first("Magic", "Unique")],
+		{ instead_of: [Boots], gold: 2000 },
 	)
-	best_class(known) == ""
+	best_class(known) == Err(NoneWeak)
 }
 
 # What's worn there has to be known, and a slot that can't be seen may not be empty.
 expect {
-	known = known_with([], { instead_of: ["Boots"], gold: 2000 })
+	known = known_with([], { instead_of: [Boots], gold: 2000 })
 	others = known.seen_slots.drop_if(|slot| slot == Boots)
 	[{ ..known, unsure_of: [Boots] }, { ..known, seen_slots: others }, known].map(
-		|about| (action_for("Boots", { price: 500, known: about }), best_class(about)),
+		|about| (action_for(Boots, { price: 500, known: about }), best_class(about)),
 	) == [
-		(CantTellYet, ""),
-		(CantTellYet, ""),
-		(WorthATry, "Boots"),
+		(CantTellYet, Err(NoneWeak)),
+		(CantTellYet, Err(NoneWeak)),
+		(WorthATry, Ok(Boots)),
 	]
 }
 
 ## What to do about armour with each defence and each pair of them, at the same price.
-actions : Str, { known : Gamble.Known, profile : Verdict.Profile } -> List(Verdict.Action)
+actions : Kind.Class, { known : Gamble.Known, profile : Verdict.Profile } -> List(Verdict.Action)
 actions = |class, { known, profile }| {
 	known_to_build = { ..known, gear: { ..known.gear, profile } }
 	action_for_defences = |defences|
@@ -422,19 +427,19 @@ actions = |class, { known, profile }| {
 # Sellers have armour with each defence and each pair of them. Which one to get only matters to a
 # build that wants energy shield, and only for armour.
 expect {
-	known = known_with([worn_with("Gloves", 0)], { instead_of: ["Gloves"], gold: 2000 })
-	actions("Gloves", { known, profile: test_profile }) == [WorthATry, DontBuy, DontBuy, LookAgain]
+	known = known_with([worn_with(Gloves, 0)], { instead_of: [Gloves], gold: 2000 })
+	actions(Gloves, { known, profile: test_profile }) == [WorthATry, DontBuy, DontBuy, LookAgain]
 }
 expect {
-	known = known_with([worn_with("Gloves", 0)], { instead_of: ["Gloves"], gold: 2000 })
+	known = known_with([worn_with(Gloves, 0)], { instead_of: [Gloves], gold: 2000 })
 	without_energy_shield = { ..test_profile, energy_shield_weight: 0 }
-	actions("Gloves", { known, profile: without_energy_shield }) == List.repeat(WorthATry, 4)
+	actions(Gloves, { known, profile: without_energy_shield }) == List.repeat(WorthATry, 4)
 }
 expect {
-	known = known_with([worn_with("Belts", 0)], { instead_of: ["Belts"], gold: 2000 })
-	actions("Belts", { known, profile: test_profile }) == List.repeat(WorthATry, 4)
+	known = known_with([worn_with(Belts, 0)], { instead_of: [Belts], gold: 2000 })
+	actions(Belts, { known, profile: test_profile }) == List.repeat(WorthATry, 4)
 }
 expect {
-	known = known_with([worn_with("Gloves", 0)], { instead_of: ["Gloves"], gold: 2000 })
-	Gamble.best(known) == Ok({ class: "Gloves", good_stats: Ok(0), needs_only_energy_shield: True })
+	known = known_with([worn_with(Gloves, 0)], { instead_of: [Gloves], gold: 2000 })
+	Gamble.best(known) == Ok({ class: Gloves, good_stats: Ok(0), needs_only_energy_shield: True })
 }

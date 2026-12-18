@@ -11,7 +11,13 @@ import Verdict
 Likeness :: [].{
 
 	## The picture is without the background.
-	Known : { class : Str, is_unique : Bool, columns : U64, rows : U64, picture : Squares.Picture }
+	Known : {
+		class : Kind.Class,
+		is_unique : Bool,
+		columns : U64,
+		rows : U64,
+		picture : Squares.Picture,
+	}
 
 	## Adds an item that was just read. One that looks the same takes the place of the one before
 	## it, so there's only one of each. Stacks are told by the number on them.
@@ -121,7 +127,7 @@ plain_buckler = "Item Class: Bucklers\nRarity: Normal\nLeather Buckler"
 
 wands_and_boots : Verdict.Profile
 wands_and_boots = {
-	slots: ["Wands", "Boots"].map(|class| { class, needs_energy_shield: False }),
+	slots: [Wands, Boots].map(|class| { class, needs_energy_shield: False }),
 	granted_skills: [],
 	energy_shield_weight: 0,
 	pure_energy_shield_after_level: Err(NotSet),
@@ -235,12 +241,12 @@ expect after_reading([], "Item Class: Stackable Currency\nRarity: Currency\nRega
 
 # The ones that were read last are kept.
 expect {
-	others = List.repeat({ class: "Bows", is_unique: False, columns: 2, rows: 4, picture: [] }, 300)
+	others = List.repeat({ class: Bows, is_unique: False, columns: 2, rows: 4, picture: [] }, 300)
 	known = after_reading(others, plain_buckler)
 	known.len() == most_known
 }
 expect {
-	others = List.repeat({ class: "Bows", is_unique: False, columns: 2, rows: 4, picture: [] }, 300)
+	others = List.repeat({ class: Bows, is_unique: False, columns: 2, rows: 4, picture: [] }, 300)
 	known = after_reading(others, plain_buckler)
-	known.last().map_ok(|{ class, .. }| class) == Ok("Bucklers")
+	known.last().map_ok(|{ class, .. }| class) == Ok(Bucklers)
 }

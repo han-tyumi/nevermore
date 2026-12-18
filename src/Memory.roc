@@ -976,7 +976,7 @@ next_trip = {
 }
 
 # What the belt looks like outlasts the trip, unlike the belt.
-expect after_belt.likenesses.map(|{ class, .. }| class) == ["Belts"]
+expect after_belt.likenesses.map(|{ class, .. }| class) == [Belts]
 expect next_trip.bag.checked == []
 expect next_trip.likenesses == after_belt.likenesses
 
@@ -984,7 +984,7 @@ expect next_trip.likenesses == after_belt.likenesses
 expect {
 	profile = {
 		..Fixture.wand_and_belt_profile,
-		slots: [{ class: "Wands", needs_energy_shield: False }],
+		slots: [{ class: Wands, needs_energy_shield: False }],
 	}
 	{ not_for_build, .. } = after_belt.after_look(
 		Sight.of(screen_from(Fixture.full_bag)),
@@ -995,7 +995,7 @@ expect {
 expect {
 	profile = {
 		..Fixture.wand_and_belt_profile,
-		slots: [{ class: "Wands", needs_energy_shield: False }],
+		slots: [{ class: Wands, needs_energy_shield: False }],
 	}
 	{ has_unchecked, .. } = after_belt.after_look(
 		Sight.of(screen_from(Fixture.full_bag)),
@@ -1044,7 +1044,7 @@ expect {
 		bag: {
 			..after_orb.bag,
 			checked: after_orb.bag.checked
-				.keep_if(|{ item, .. }| item.class == "Stackable Currency")
+				.keep_if(|{ item, .. }| item.class == StackableCurrency)
 				.map(|entry| { ..entry, place: under_tooltip }),
 		},
 	}

@@ -838,7 +838,7 @@ describe = |problem|
 		Missing({ place, .. }) => "${place} is missing"
 		WrongType({ place, should_be }) => "${place} should be ${should_be}"
 		UnknownClass({ place, class, meant: Ok(meant) }) =>
-			"${place}: \"${class}\" isn't an item class. Did you mean \"${meant}\"?"
+			"${place}: \"${class}\" isn't an item class. Did you mean \"${meant.name()}\"?"
 		UnknownClass({ place, class, .. }) =>
 			"${place}: \"${class}\" isn't an item class. The README lists them."
 		UnknownField(field) => "I don't know the field \"${field}\". The README lists them."
@@ -1300,10 +1300,10 @@ worth_a_try = |weak| if weak.needs_only_energy_shield {
 }
 
 ## Such as "a random belt" or "random boots".
-a_random : Str -> Str
+a_random : Kind.Class -> Str
 a_random = |class| {
 	called = Kind.called(class)
-	"${if (class.caseless_ascii_equals(called)) "" else "a "}random ${called}"
+	"${if (class.name().caseless_ascii_equals(called)) "" else "a "}random ${called}"
 }
 
 ## Why to use a forgemark material on an item, or what to keep it for.
@@ -1434,13 +1434,13 @@ would_beat_words = |{ missing_stats, level_to_check }| {
 }
 
 ## Calls an item that's worn by its slot, when it has only one.
-needs : { name : Str, class : Str, is_worn : Bool } -> Str
+needs : { name : Str, class : Kind.Class, is_worn : Bool } -> Str
 needs = |{ name, class, is_worn }| {
 	called = Kind.called(class)
 	if !is_worn or Kind.slots_for(class).len() != 1 {
 		"${name} needs"
 	} else {
-		"Your ${called} ${if (class.caseless_ascii_equals(called)) "need" else "needs"}"
+		"Your ${called} ${if (class.name().caseless_ascii_equals(called)) "need" else "needs"}"
 	}
 }
 
@@ -1679,10 +1679,10 @@ expect {
 		LastOne,
 		RoomForAugmentation,
 		BetterInBag,
-		NeedsItMore({ name: "Thing of Skill", class: "Boots", is_worn: True }),
-		NeedsItMore({ name: "Thing of Skill", class: "Belts", is_worn: True }),
-		NeedsItMore({ name: "Thing of Skill", class: "Rings", is_worn: True }),
-		NeedsItMore({ name: "Thing of Skill", class: "Boots", is_worn: False }),
+		NeedsItMore({ name: "Thing of Skill", class: Boots, is_worn: True }),
+		NeedsItMore({ name: "Thing of Skill", class: Belts, is_worn: True }),
+		NeedsItMore({ name: "Thing of Skill", class: Rings, is_worn: True }),
+		NeedsItMore({ name: "Thing of Skill", class: Boots, is_worn: False }),
 		AddsSocket,
 		NeedsTwoGoodStats,
 		NotForBuild,
@@ -1727,7 +1727,7 @@ expect reason_words(
 
 # Each reason to buy a random item or not reads as its card says it.
 expect {
-	weak = |good_stats| Weak({ class: "Boots", good_stats, needs_only_energy_shield: False })
+	weak = |good_stats| Weak({ class: Boots, good_stats, needs_only_energy_shield: False })
 	reasons = [
 		NotUsed,
 		NeedsSkill("Skeletal Warrior"),
@@ -1738,8 +1738,8 @@ expect {
 		UnreadDefences,
 		NotOnlyEnergyShield,
 		TooMuchGold({ needed: 2540 }),
-		TryFirst({ class: "Boots", most_gold: 500 }),
-		TryFirst({ class: "Rings", most_gold: 500 }),
+		TryFirst({ class: Boots, most_gold: 500 }),
+		TryFirst({ class: Rings, most_gold: 500 }),
 		weak(Err(EmptySlot)),
 		weak(Ok(0)),
 		weak(Ok(1)),
@@ -1771,7 +1771,7 @@ texts_of = |shown| shown.lines.map(|line| line.text)
 
 # The seller's card names the kind to buy, and which one of it.
 expect {
-	gloves = { class: "Gloves", good_stats: Ok(0), needs_only_energy_shield: True }
+	gloves = { class: Gloves, good_stats: Ok(0), needs_only_energy_shield: True }
 	sure = { is_sure: True, has_unchecked: False }
 	texts_of(Cards.random_items(Ok({ weak: gloves, most_gold: 500 }), sure)) == [
 		"One thing is worth a try",
@@ -1885,7 +1885,7 @@ expect shown_by_build_failure(
 expect shown_by_build_failure(
 	Unusable({
 		file: "One.build",
-		problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }),
+		problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok(Helmets) }),
 	}),
 ) == [
 	"Fix the nevermore section of One.build",

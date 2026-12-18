@@ -69,7 +69,7 @@ Bag :: [].{
 			(Ok(item), Ok(place)) => {
 				shown = Squares.picture_of(squares, place)
 				picture = Squares.without_hint(shown, { squares, place })
-				is_stack = item.class == "Stackable Currency"
+				is_stack = item.class == StackableCurrency
 				kept_picture = if (is_stack) Squares.without_number(picture) else picture
 				[{ item, place, picture: kept_picture, lookalikes: 0 }]
 			}

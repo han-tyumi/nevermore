@@ -169,7 +169,7 @@ Upgrade :: [].{
 		TooFewGoodStats,
 		RoomForAugmentation,
 		BetterInBag,
-		NeedsItMore({ name : Str, class : Str, is_worn : Bool }),
+		NeedsItMore({ name : Str, class : Kind.Class, is_worn : Bool }),
 		NeedsTwoGoodStats,
 		AddsSocket,
 		AsItIs(Verdict.Reason),
@@ -508,7 +508,7 @@ usual_stat_on = |worn, profile| {
 test_profile : Verdict.Profile
 test_profile = {
 	..Fixture.profile,
-	slots: ["Wands", "Boots", "Gloves", "Belts", "Rings", "Life Flasks"].map(
+	slots: [Wands, Boots, Gloves, Belts, Rings, LifeFlasks].map(
 		|class| { class, needs_energy_shield: False },
 	),
 	weights: [
@@ -663,7 +663,10 @@ expect [
 	blue("Gloves", "Requires: 9 (unmet) Str\n+5 to maximum Life"),
 	blue("Life Flasks", life(5)),
 ].map(
-	|item| advice(item, { ..wearing(item.class, life(5)), orbs: { ..one_each, regal: 0 } }).0,
+	|item| {
+		worn = wearing(item.class.name(), life(5))
+		advice(item, { ..worn, orbs: { ..one_each, regal: 0 } }).0
+	},
 ) == [Disenchant, Disenchant, Disenchant, Disenchant, Disenchant, Disenchant]
 
 # Nothing is known to be good about either of these.
@@ -955,7 +958,7 @@ expect {
 served : List(Item), Upgrade.Known -> List(Str)
 served = |worn, about|
 	Upgrade.uses({ ..about, worn }).map(
-		|{ orb, item, .. }| "${Verdict.orb_name(orb)} on ${item.class}",
+		|{ orb, item, .. }| "${Verdict.orb_name(orb)} on ${item.class.name()}",
 	)
 
 # What's worth the most goes first, not what has the most good stats. A flask comes last.
@@ -993,8 +996,8 @@ expect {
 	about = |regal| {
 		..well_dressed,
 		worn: well_dressed.worn.map(
-			|item| if (item.class == "Boots") item else yellow(
-				item.class,
+			|item| if (item.class == Boots) item else yellow(
+				item.class.name(),
 				"+24 to maximum Life\n+1 to Accuracy",
 			),
 		),
@@ -1086,9 +1089,9 @@ expect {
 		saved_for(blue("Rings", life(9)), 1),
 		saved_for(blue("Belts", life(9)), 2),
 	] == [
-		worn_for("Boots"),
-		worn_for("Belts"),
-		worn_for("Rings"),
+		worn_for(Boots),
+		worn_for(Belts),
+		worn_for(Rings),
 		Adds({ orb: Augmentation, good_stats: 1 }),
 	]
 }
@@ -1143,7 +1146,7 @@ expect {
 		{ action: UseIt, reason: AddsSocket },
 		{
 			action: SaveIt,
-			reason: NeedsItMore({ name: "Thing of Skill", class: "Boots", is_worn: True }),
+			reason: NeedsItMore({ name: "Thing of Skill", class: Boots, is_worn: True }),
 		},
 		{ action: UseIt, reason: AddsSocket },
 		{ action: SaveIt, reason: BetterInBag },

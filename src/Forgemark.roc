@@ -162,18 +162,18 @@ level_limit : Str
 level_limit = "maximum item level"
 
 ## Shields, foci, bucklers and sceptres are left out, because it isn't known whether they count.
-places : List({ kinds : Str, takes : (Str -> Bool) })
+places : List({ kinds : Str, takes : (Kind.Class -> Bool) })
 places = [
 	{
 		kinds: "weapon or quiver",
-		takes: |class| Kind.is_martial(class) or Kind.is_caster(class) or class == "Quivers",
+		takes: |class| Kind.is_martial(class) or Kind.is_caster(class) or class == Quivers,
 	},
-	{ kinds: "armour or belt", takes: |class| Kind.is_armour(class) or class == "Belts" },
-	{ kinds: "amulet or ring", takes: |class| class == "Amulets" or class == "Rings" },
-	{ kinds: "jewel", takes: |class| class == "Jewels" },
+	{ kinds: "armour or belt", takes: |class| Kind.is_armour(class) or class == Belts },
+	{ kinds: "amulet or ring", takes: |class| class == Amulets or class == Rings },
+	{ kinds: "jewel", takes: |class| class == Jewels },
 ]
 
-goes_on_class : Str, Str -> Bool
+goes_on_class : Str, Kind.Class -> Bool
 goes_on_class = |kinds, class| places.any(|place| place.kinds == kinds and (place.takes)(class))
 
 ## The modifier that's worth the most, out of those on some items.
@@ -229,7 +229,7 @@ safest_to_lose = |modifiers, { item, profile }| {
 test_profile : Verdict.Profile
 test_profile = {
 	..Fixture.profile,
-	slots: ["Wands", "Belts", "Gloves"].map(|class| { class, needs_energy_shield: False }),
+	slots: [Wands, Belts, Gloves].map(|class| { class, needs_energy_shield: False }),
 	energy_shield_weight: 0.5,
 	weights: [
 		{ stat: "#% increased Spell Damage", weight: 1 },

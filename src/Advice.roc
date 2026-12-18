@@ -168,8 +168,8 @@ test_profile : Verdict.Profile
 test_profile = {
 	..Fixture.profile,
 	slots: [
-		{ class: "Wands", needs_energy_shield: False },
-		{ class: "Belts", needs_energy_shield: False },
+		{ class: Wands, needs_energy_shield: False },
+		{ class: Belts, needs_energy_shield: False },
 	],
 	weights: [
 		{ stat: "#% increased Mana Regeneration Rate", weight: 1 },
