@@ -191,7 +191,7 @@ remember = |{ worn, in_bag }| {
 	)
 	{
 		..before,
-		level: 20,
+		level: Ok(20),
 		orbs: { ..Verdict.no_orbs, transmutation: 1 },
 		worn: worn.map(Fixture.item),
 		bag: { ..before.bag, checked },

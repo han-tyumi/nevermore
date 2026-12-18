@@ -377,18 +377,16 @@ stash_tab_card = |known| {
 ## doesn't say.
 skills_card : Known -> Overlay.Card
 skills_card = |known|
-	match planned_now(known) {
-		Ok(steps) => Cards.skills_to_use(steps, known.looked.memory.level) |> with_news(known)
-		Err(NothingPlanned) => to_do_card(known)
+	match (planned_now(known), known.looked.memory.level) {
+		(Ok(steps), Ok(level)) => Cards.skills_to_use(steps, level) |> with_news(known)
+		_ => to_do_card(known)
 	}
 
 planned_now : Known -> Try({ pack : List(Play.Step), boss : List(Play.Step) }, [NothingPlanned])
-planned_now = |{ looked: { memory, .. }, profile, .. }|
-	if memory.level == Verdict.unknown_level {
-		Err(NothingPlanned)
-	} else {
-		Play.now(profile.play, { level: memory.level, worn: memory.worn })
-	}
+planned_now = |{ looked: { memory, .. }, profile, .. }| {
+	level = memory.level ? |_| NothingPlanned
+	Play.now(profile.play, { level, worn: memory.worn })
+}
 
 ## The row of the skill that an uncut gem levels, if the skills window shows it.
 skill_row_for : Item, Known -> List(Overlay.ScreenArea)
@@ -833,7 +831,7 @@ expect look(new_memory, Fixture.character).card.outlines.len() == 9
 expect look(after_wand, Fixture.character).card.outlines.len() == 8
 
 expect {
-	dressed = { ..new_memory, level: 8, pictures: screen_from(Fixture.character).slots }
+	dressed = { ..new_memory, level: Ok(8), pictures: screen_from(Fixture.character).slots }
 	texts(look(dressed, Fixture.character)) == [
 		"What to do next",
 		"Point at the items in your bag to check them.",
@@ -853,7 +851,7 @@ expect {
 expect {
 	dressed = {
 		..new_memory,
-		level: 8,
+		level: Ok(8),
 		pictures: screen_from(Fixture.character).slots,
 		resistances: [{ damage: Cold, percent: 18 }],
 	}
@@ -920,7 +918,7 @@ expect {
 	}
 	shown = |shown_lines| {
 		screen = { ..Sight.unreadable, width: 5120, lines: shown_lines }
-		texts(judge_shown({ ..new_memory, level: 12 }, screen, { ..usual_press, profile }))
+		texts(judge_shown({ ..new_memory, level: Ok(12) }, screen, { ..usual_press, profile }))
 	}
 	gem = lines.drop_first(1)
 
@@ -959,7 +957,7 @@ expect {
 	window = { ..Sight.unreadable, width: 5120, lines: [skills_window] }
 	shown = |memory, { subject, profile }|
 		texts(judge_shown(memory, window, { subject, profile, trip: "", look: Look.defaults }))
-	at_twelve = { ..new_memory, level: 12 }
+	at_twelve = { ..new_memory, level: Ok(12) }
 	nothing_known = [
 		"Nothing to do that I know of",
 		"Look again with just your inventory open to be sure.",
@@ -1014,7 +1012,7 @@ bone_cage_profile = {
 look_at_gem : List(Tooltip.Line) -> Judge.Judged
 look_at_gem = |lines|
 	judge_shown(
-		{ ..new_memory, level: 8 },
+		{ ..new_memory, level: Ok(8) },
 		{ ..Sight.unreadable, width: 5120, lines },
 		{ ..usual_press, profile: bone_cage_profile },
 	)
@@ -1053,7 +1051,7 @@ gem_place = { column: 0, row: 0, columns: 1, rows: 1 }
 ## The card once an uncut gem with this name is in the bag, in sight, with the skills window open.
 card_with_gem : Str -> Overlay.Card
 card_with_gem = |name| {
-	at_eight = { ..new_memory, level: 8 }
+	at_eight = { ..new_memory, level: Ok(8) }
 	looked = at_eight.after_look(skills_in_sight, { profile: bone_cage_profile, trip: "" })
 	item = Fixture.item("Item Class: Uncut Gems\nRarity: Currency\n${name}")
 	verdict = Advice.on_item(item, looked.memory, { unsure_of: [], profile: bone_cage_profile })
@@ -1227,7 +1225,7 @@ expect {
 		judged = look_at_bag({ ..high_belt, level }, { worn: [Fixture.worn_linen_belt] })
 		said(judged).drop_first(1)
 	}
-	[8, 9, Verdict.unknown_level].map(at_level) == [
+	[Ok(8), Ok(9), Err(UnknownLevel)].map(at_level) == [
 		[unchecked_reminder, "1 to stash"],
 		["Wear Good Belt. It's better than yours.", unchecked_reminder],
 		["Wear Good Belt if you're level 9. It's better than yours.", unchecked_reminder],
@@ -1246,7 +1244,7 @@ gem_beside_skills : Judge.Judged
 gem_beside_skills = {
 	memory = {
 		..after_reading("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)"),
-		level: 8,
+		level: Ok(8),
 		worn: [Fixture.item(Fixture.worn_linen_belt)],
 		pictures: screen_from(Fixture.full_bag).slots,
 	}
@@ -1416,7 +1414,8 @@ expect {
 	press = { ..usual_press, profile: { ..Fixture.wand_and_belt_profile, play: test_play } }
 	emptied = { ..screen, bag: empty_bag }
 	shown = |memory| texts(judge_shown({ ..memory, pictures: screen.slots }, emptied, press))
-	[shown(new_memory), shown({ ..new_memory, level: 12 })] == [
+	at = |level| shown({ ..new_memory, level })
+	[at(Err(UnknownLevel)), at(Ok(12)), at(Ok(100)).drop_last(1)] == [
 		[
 			"Nothing to do right now",
 			"I'll know your level once you level up, 60 of 60 bag squares free",
@@ -1427,6 +1426,11 @@ expect {
 			"Level 12, 60 of 60 bag squares free",
 			"On a pack: Contagion",
 			"Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning.",
+		],
+		[
+			"Nothing to do right now",
+			"Level 100, 60 of 60 bag squares free",
+			"On a pack: Contagion",
 		],
 	]
 }
@@ -2086,7 +2090,7 @@ expect {
 	}
 	in_town = {
 		..dressed,
-		level: 12,
+		level: Ok(12),
 		area: Ok({ level: 10, is_there: False, deaths: 0 }),
 		seller_seen_at: Ok(10),
 	}
@@ -2115,7 +2119,7 @@ expect {
 		\\Apply an Upgrading Forgemark to a modifier of your choice
 		\\on a Weapon or Quiver, allowing you to upgrade the tier of
 		\\the modifier at the Reforging Bench
-	worn = { ..with_yellow_wand("20% increased Mana Regeneration Rate"), level: 20 }
+	worn = { ..with_yellow_wand("20% increased Mana Regeneration Rate"), level: Ok(20) }
 	better_wand = Item.parse(
 		\\Item Class: Wands
 		\\Rarity: Rare
@@ -2455,7 +2459,7 @@ expect shown_lines(Fixture.picking_lines) == ["I can't read all of it", "Go back
 
 # A press that had nothing to copy shows nothing, and changes nothing.
 expect {
-	worn = { ..new_memory, level: 8 }
+	worn = { ..new_memory, level: Ok(8) }
 	pressed = Judge.press(
 		worn,
 		NothingCopied({ puts_on: True }),

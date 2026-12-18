@@ -6,6 +6,7 @@ import Forgemark
 import Gamble
 import Item
 import Kind
+import Level
 import Look
 import Next
 import Play
@@ -300,7 +301,7 @@ Cards :: [].{
 		to_do : List({ action : Verdict.Action, count : U64 }),
 		not_for_build : U64,
 		seen_now : SeenNow,
-		level : U64,
+		level : Level.Known,
 		orbs : Verdict.Orbs,
 		play : Try(Planned, [NothingPlanned]),
 		look : Look.Choices,
@@ -328,10 +329,9 @@ Cards :: [].{
 			match seen_now {
 				Everything({ free_squares }) => {
 					owned = counted(orbs)
-					known_level = if level == Verdict.unknown_level {
-						"I'll know your level once you level up"
-					} else {
-						"Level ${level.to_str()}"
+					known_level = match level {
+						Ok(known) => "Level ${known.to_str()}"
+						Err(UnknownLevel) => "I'll know your level once you level up"
 					}
 					card(
 						[
@@ -1907,7 +1907,7 @@ expect {
 		to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }],
 		not_for_build: 0,
 		seen_now: Part,
-		level: 8,
+		level: Ok(8),
 		orbs: Verdict.no_orbs,
 		play: Err(NothingPlanned),
 		look: Look.defaults,
@@ -2071,7 +2071,7 @@ shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
 		to_do: to_do.map(|(action, count)| { action, count }),
 		not_for_build,
 		seen_now,
-		level: 8,
+		level: Ok(8),
 		orbs: Verdict.no_orbs,
 		play: Err(NothingPlanned),
 		look: Look.defaults,
@@ -2110,7 +2110,7 @@ expect {
 			to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }],
 			not_for_build: 0,
 			seen_now: Part,
-			level: 8,
+			level: Ok(8),
 			orbs: Verdict.no_orbs,
 			play: Err(NothingPlanned),
 			look,
@@ -2129,7 +2129,7 @@ expect {
 			to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }],
 			not_for_build: 0,
 			seen_now: Part,
-			level: 8,
+			level: Ok(8),
 			orbs: Verdict.no_orbs,
 			play: Err(NothingPlanned),
 			look,
@@ -2218,7 +2218,7 @@ expect {
 				to_do: [],
 				not_for_build: 0,
 				seen_now: Everything({ free_squares: 27 }),
-				level: 8,
+				level: Ok(8),
 				orbs: Verdict.no_orbs,
 				play,
 				look: Look.defaults,

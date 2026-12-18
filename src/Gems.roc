@@ -1,9 +1,9 @@
 import pf.Overlay
 
 import Color
+import Level
 import Skill
 import Tooltip
-import Verdict
 
 ## The skills in the game's skills window, and which one an uncut gem goes to.
 Gems :: [].{
@@ -84,7 +84,7 @@ Gems :: [].{
 		Uncut,
 		{
 			known : Known,
-			level : U64,
+			level : Level.Known,
 			skills : List({ name : Str, from_level : U64, is_cut : Bool, ..others }),
 		} -> Try(
 			Use,
@@ -98,9 +98,10 @@ Gems :: [].{
 		is_cut_from_gem = |skill| Skill.cut_from(skill.name).map_ok(|cut| cut.gem == gem) ?? False
 		fitting = skills.keep_if(|skill| skill.is_cut and is_cut_from_gem(skill))
 		can_cut = |skill| Skill.cut_from(skill.name).map_ok(|cut| cut.level <= gem_level) ?? False
-		is_level_known = level != Verdict.unknown_level
-		is_due = |skill|
-			is_level_known and skill.from_level > 1 and skill.from_level <= level and can_cut(skill)
+		is_due = |skill| {
+			is_used_by_now = level.map_ok(|now| skill.from_level <= now) ?? False
+			is_used_by_now and skill.from_level > 1 and can_cut(skill)
+		}
 		match fitting.find_first(|skill| is_due(skill) and row_of(skill).is_err()) {
 			Ok(skill) => Ok(Cut(skill.name))
 			Err(NotFound) => {
@@ -238,10 +239,10 @@ test_skills = [
 # A skill that isn't cut from a gem can't be levelled with one either.
 expect use_at(
 	"Uncut Skill Gem (level 3)",
-	{ level: 8, rows: ["LVL:5 UNEARTH", "LVL:5 BONE CAGE", "LVL:2 EXSANGUINATE"] },
+	{ level: Ok(8), rows: ["LVL:5 UNEARTH", "LVL:5 BONE CAGE", "LVL:2 EXSANGUINATE"] },
 ) == Err(NoneBelow)
 
-use_at : Str, { level : U64, rows : List(Str) } -> Try(Gems.Use, [NotSeen, NoneBelow])
+use_at : Str, { level : Level.Known, rows : List(Str) } -> Try(Gems.Use, [NotSeen, NoneBelow])
 use_at = |gem_name, { level, rows }| {
 	known = Gems.remember(
 		[],
@@ -263,43 +264,44 @@ use_at = |gem_name, { level, rows }| {
 }
 
 # Until the window is seen, the skills' levels aren't known.
-expect use_at("Uncut Skill Gem (level 3)", { level: 8, rows: [] }) == Err(NotSeen)
+expect use_at("Uncut Skill Gem (level 3)", { level: Ok(8), rows: [] }) == Err(NotSeen)
 
 # A new skill comes first once the build uses it and the gem can cut it, and a skill gem can't make
 # a spirit one.
-expect [5, 6]
+expect [Ok(5), Ok(6), Ok(100)]
 	.map(|level| use_at("Uncut Skill Gem (level 3)", { level, rows: ["LVL:2 UNEARTH"] })) == [
 	Ok(Level({ skill: "Unearth", to: 3 })),
 	Ok(Cut("BoneCage")),
+	Ok(Cut("BoneCage")),
 ]
-expect use_at("Uncut Skill Gem (level 2)", { level: 6, rows: ["LVL:I UNEARTH"] }) == Ok(
+expect use_at("Uncut Skill Gem (level 2)", { level: Ok(6), rows: ["LVL:I UNEARTH"] }) == Ok(
 	Level({ skill: "Unearth", to: 2 }),
 )
 
 # A skill used from the start isn't new, even when it isn't in the window.
-expect use_at("Uncut Skill Gem (level 2)", { level: 3, rows: ["LVL:I BONE CAGE"] }) == Ok(
+expect use_at("Uncut Skill Gem (level 2)", { level: Ok(3), rows: ["LVL:I BONE CAGE"] }) == Ok(
 	Level({ skill: "BoneCage", to: 2 }),
 )
 expect use_at(
 	"Uncut Spirit Gem (level 4)",
-	{ level: 10, rows: ["LVL:2 UNEARTH", "LVL:3 BONE CAGE"] },
+	{ level: Ok(10), rows: ["LVL:2 UNEARTH", "LVL:3 BONE CAGE"] },
 ) == Ok(Cut("RavenousSwarm"))
 
 # A skill at the gem's level or above it, or that comes with gear, is skipped. Gear raises Bone Cage
 # to 5 here, from 4.
 expect use_at(
 	"Uncut Skill Gem (level 5)",
-	{ level: 8, rows: ["LVL:5 UNEARTH", "LVL:I SKELETAL WARRIOR MINION", "LVL:5 BONE CAGE"] },
+	{ level: Ok(8), rows: ["LVL:5 UNEARTH", "LVL:I SKELETAL WARRIOR MINION", "LVL:5 BONE CAGE"] },
 ) == Ok(Level({ skill: "BoneCage", to: 5 }))
 expect use_at(
 	"Uncut Skill Gem (level 4)",
-	{ level: 8, rows: ["LVL:5 UNEARTH", "LVL:I SKELETAL WARRIOR MINION", "LVL:5 BONE CAGE"] },
+	{ level: Ok(8), rows: ["LVL:5 UNEARTH", "LVL:I SKELETAL WARRIOR MINION", "LVL:5 BONE CAGE"] },
 ) == Err(NoneBelow)
 
 # The character's level isn't known yet.
 expect use_at(
 	"Uncut Skill Gem (level 3)",
-	{ level: Verdict.unknown_level, rows: ["LVL:3 UNEARTH"] },
+	{ level: Err(UnknownLevel), rows: ["LVL:3 UNEARTH"] },
 ) == Err(NoneBelow)
 
 expect Gems.row_for("BoneCage", Gems.rows_in(window)) == Ok({

@@ -1,4 +1,5 @@
 import Item
+import Level
 
 ## Whether a character can get to the attributes an item needs, going by the build's planned
 ## passives and what's worn. How much the character has isn't on screen, so this knows only the
@@ -25,7 +26,7 @@ Reach :: [].{
 	judge :
 		List(Item.AttributeNeeded),
 		Plan,
-		{ gear : Gear, level : U64, wanted : List(Item.Attribute) } -> [
+		{ gear : Gear, level : Level.Known, wanted : List(Item.Attribute) } -> [
 			Near(List({ name : Item.Attribute, passives : U64 })),
 			Never(List(Item.AttributeNeeded)),
 			Unsure,
@@ -75,17 +76,24 @@ per_passive = 5
 few_passives : U64
 few_passives = 2
 
+## The highest level a character can reach.
+highest_level : U64
+highest_level = 100
+
 ## The passives that quests give, on top of one for each level.
 from_quests : U64
 from_quests = 24
 
 ## The limit is what the character surely has, with every planned passive that isn't near another
 ## attribute's put into this one, and a few more to be on the safe side. A plan that already leans
-## to the attribute, has no attribute passives or ends before this level gives no limit.
-is_out_of_reach : U64, Reach.Plan, { name : Item.Attribute, owned : U64, level : U64 } -> Bool
+## to the attribute, has no attribute passives or ends before this level gives no limit. At an
+## unknown level, it has to go on to the highest one.
+is_out_of_reach :
+	U64, Reach.Plan, { name : Item.Attribute, owned : U64, level : Level.Known } -> Bool
 is_out_of_reach = |amount, { attribute_passives, length, .. }, { name, owned, level }| {
 	free_choices = attribute_passives.count_if(is_free_choice)
-	is_planned = !attribute_passives.is_empty() and length >= level + from_quests
+	last_passive = (level ?? highest_level) + from_quests
+	is_planned = !attribute_passives.is_empty() and length >= last_passive
 	is_telling = is_planned and !attribute_passives.any(|id| leans_to(id, name))
 	is_telling and amount > owned + (free_choices + few_passives) * per_passive
 }
@@ -268,8 +276,8 @@ caster = {
 strength : U64 -> Item.AttributeNeeded
 strength = |amount| { name: Strength, amount, is_unmet: True }
 
-at_level_50 : { gear : Reach.Gear, level : U64, wanted : List(Item.Attribute) }
-at_level_50 = { gear: Reach.nothing_worn, level: 50, wanted: [] }
+at_level_50 : { gear : Reach.Gear, level : Level.Known, wanted : List(Item.Attribute) }
+at_level_50 = { gear: Reach.nothing_worn, level: Ok(50), wanted: [] }
 
 # One passive is enough up to 12 and two up to 17. The limit is 27: 7, two passives that can go
 # either way and two more.
@@ -311,6 +319,17 @@ expect {
 }
 expect Reach.judge([strength(200)], caster, { ..at_level_50, wanted: [Strength] }) == Unsure
 expect Reach.judge([strength(200)], { ..caster, length: 74 }, at_level_50) == Never([strength(200)])
+
+# At an unknown level, only a plan that goes on to the highest one is sure.
+expect {
+	judge = |length|
+		Reach.judge(
+			[strength(200)],
+			{ ..caster, length },
+			{ ..at_level_50, level: Err(UnknownLevel) },
+		)
+	[judge(123), judge(124)] == [Unsure, Never([strength(200)])]
+}
 
 # It's the same for another class, which starts with more of its own attributes.
 expect {

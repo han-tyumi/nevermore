@@ -7,6 +7,7 @@ import Fixture
 import Gear
 import Item
 import Judge
+import Level
 import Look
 import Memory
 import Options
@@ -27,7 +28,7 @@ Recording :: [].{
 		subject : Judge.Subject,
 		reading : Judge.Reading,
 		state : Str,
-		level : U64,
+		level : Level.Known,
 		area : Try(Ready.Area, [Unsure]),
 		trip : Str,
 		options : List(Str),
@@ -127,7 +128,7 @@ Saved := {
 	subject : Judge.Subject ?? InFocus,
 	reading : [Showed(SavedScreen), Copied({ text : Str, puts_on : Bool })],
 	state : Str,
-	level : U64,
+	level : Level.Known,
 	area : Try(SavedArea, [Unsure]) ?? Err(Unsure),
 	trip : Str,
 	options : List(Str) ?? [],
@@ -357,7 +358,7 @@ recorded_with = |{ worn_belt, build, settings }| {
 		subject: InFocus,
 		reading: belt_screen,
 		state: { ..new_memory, worn: [Fixture.item(worn_belt)] }.to_saved(),
-		level: 8,
+		level: Ok(8),
 		area: Err(Unsure),
 		trip: "2026/12/15 21:06:10 30892781 2caa05ff [DEBUG",
 		options: [],

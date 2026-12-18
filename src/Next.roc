@@ -1,6 +1,7 @@
 import Fixture
 import Item
 import Kind
+import Level
 import Reach
 import Ready
 import Resistances
@@ -57,7 +58,7 @@ Next :: [].{
 		checked : List({ item : Item, verdict : Verdict, is_in_sight : Bool }),
 		has_unchecked : Bool,
 		some_not_for_build : Bool,
-		level : U64,
+		level : Level.Known,
 		area : Try(Ready.Area, [Unsure]),
 		resistances : Resistances.Known,
 		orbs : Verdict.Orbs,
@@ -85,7 +86,7 @@ Next :: [].{
 		can_see_runes = known.has_counted_orbs and !known.has_seen_runes and best_rune.is_ok()
 		gear = if (known.unsure_of.is_empty()) [] else [PointAtGear]
 		level_to_check = |item|
-			if known.level == Verdict.unknown_level and item.level_needed > 0 {
+			if known.level.is_err() and item.level_needed > 0 {
 				Ok(item.level_needed)
 			} else {
 				Err(LevelIsFine)
@@ -143,8 +144,9 @@ after_deaths = |{ level, area, resistances, .. }|
 	match area {
 		Ok(last) if last.deaths >= 2 => {
 			target = Resistances.target(last.level).percent
+			level_for_area = Ready.level_for(last.level)
 			fix = match Resistances.lowest(resistances) {
-				_ if level < Ready.level_for(last.level) => ReachLevel(Ready.level_for(last.level))
+				_ if Level.is_below(level, level_for_area) => ReachLevel(level_for_area)
 				Ok({ damages, percent }) if percent < target => RaiseResistance({
 					damages,
 					percent,
@@ -160,9 +162,9 @@ after_deaths = |{ level, area, resistances, .. }|
 ## Going back for a few levels, when the last area is too far above the character.
 levelling : Next.Known -> List(Next.Step)
 levelling = |{ level, area, .. }|
-	match area {
-		Ok(last) if level < Ready.level_for(last.level) => [
-			LevelUp({ level, area: last, level_to_reach: Ready.level_for(last.level) }),
+	match (area, level) {
+		(Ok(last), Ok(now)) if now < Ready.level_for(last.level) => [
+			LevelUp({ level: now, area: last, level_to_reach: Ready.level_for(last.level) }),
 		]
 		_ => []
 	}
@@ -173,8 +175,8 @@ levelling = |{ level, area, .. }|
 sellers : Next.Known -> List(Next.Step)
 sellers = |{ level, area, seller_seen_at, .. }| {
 	is_home = area.map_ok(|last| !last.is_there) ?? False
-	has_levelled = seller_seen_at.map_ok(|seen_at| level > seen_at) ?? True
-	if (is_home and has_levelled and level != Verdict.unknown_level) [LookAtSellers] else []
+	has_levelled = seller_seen_at.map_ok(|seen_at| Level.is_above(level, seen_at)) ?? level.is_ok()
+	if (is_home and has_levelled) [LookAtSellers] else []
 }
 
 ## One orb or rune to use. What's in sight comes first, because it can be used now. An orb comes
@@ -321,7 +323,7 @@ all_done = {
 	checked: [],
 	has_unchecked: False,
 	some_not_for_build: False,
-	level: 8,
+	level: Ok(8),
 	area: Err(Unsure),
 	resistances: [],
 	orbs: Verdict.no_orbs,
@@ -346,7 +348,7 @@ checked = |items|
 				{
 					worn_score: 0,
 					profile: test_profile,
-					player: { level: 8, can_salvage: False, gear: Reach.nothing_worn },
+					player: { level: Ok(8), can_salvage: False, gear: Reach.nothing_worn },
 				},
 			),
 			is_in_sight: True,
@@ -408,12 +410,12 @@ expect {
 		["reach 11", "count"],
 	]
 }
-expect [10, 11, Verdict.unknown_level].map(
+expect [Ok(10), Ok(11), Err(UnknownLevel)].map(
 	|level| names(
 		next_steps({
 			..all_done,
 			level,
-			seller_seen_at: Ok(level),
+			seller_seen_at: Ok(11),
 			area: Ok({ level: 14, is_there: False, deaths: 0 }),
 		}),
 	),
@@ -440,7 +442,7 @@ expect {
 			..all_done,
 			level,
 			resistances,
-			seller_seen_at: Ok(level),
+			seller_seen_at: Ok(12),
 			area: Ok({ level: area_level, is_there: False, deaths: 3 }),
 		}) {
 			[Died({ fix: found, .. })] => Ok(found)
@@ -453,11 +455,11 @@ expect {
 		{ damage: Chaos, percent: -20 },
 	]
 	[
-		fix({ level: 8, area_level: 14, resistances: low }),
-		fix({ level: 12, area_level: 14, resistances: low }),
-		fix({ level: 12, area_level: 14, resistances: high }),
-		fix({ level: 12, area_level: 14, resistances: [] }),
-		fix({ level: Verdict.unknown_level, area_level: 70, resistances: high }),
+		fix({ level: Ok(8), area_level: 14, resistances: low }),
+		fix({ level: Ok(12), area_level: 14, resistances: low }),
+		fix({ level: Ok(12), area_level: 14, resistances: high }),
+		fix({ level: Ok(12), area_level: 14, resistances: [] }),
+		fix({ level: Err(UnknownLevel), area_level: 70, resistances: high }),
 	] == [
 		Ok(ReachLevel(11)),
 		Ok(RaiseResistance({ damages: [Lightning], percent: 0, target: 30 })),
@@ -469,7 +471,7 @@ expect {
 
 ## Back in town at level 12, from an area of level 10.
 in_town : Next.Known
-in_town = { ..all_done, level: 12, area: Ok({ level: 10, is_there: False, deaths: 0 }) }
+in_town = { ..all_done, level: Ok(12), area: Ok({ level: 10, is_there: False, deaths: 0 }) }
 
 # Sellers are worth a look once the character is higher than when one was last seen, or if none was.
 expect [Ok(10), Ok(11), Ok(12), Ok(14), Err(NeverSeen)].map(
@@ -480,11 +482,14 @@ expect [Ok(10), Ok(11), Ok(12), Ok(14), Err(NeverSeen)].map(
 expect [Ok({ level: 10, is_there: True, deaths: 0 }), Err(Unsure)].map(
 	|area| next_steps({ ..in_town, area, seller_seen_at: Err(NeverSeen) }),
 ) == [[], []]
-expect next_steps({ ..in_town, level: Verdict.unknown_level, seller_seen_at: Err(NeverSeen) }) == []
+expect [Ok(100), Err(UnknownLevel)].map(
+	|level| names(next_steps({ ..in_town, level, seller_seen_at: Err(NeverSeen) })),
+) == [["sellers"], []]
+expect next_steps({ ..in_town, level: Err(UnknownLevel), seller_seen_at: Ok(10) }) == []
 
 # It comes after what's owned, and makes way for it.
 expect {
-	owning = |known| names(next_steps({ ..known, level: 12, area: in_town.area }))
+	owning = |known| names(next_steps({ ..known, level: Ok(12), area: in_town.area }))
 	[owning({ ..busy, unsure_of: [], checked: [], orbs: Verdict.no_orbs }), owning(busy)] == [
 		["bag", "count", "sellers"],
 		["gear", "wear Good Boots", "bag"],
@@ -503,7 +508,11 @@ expect names(
 expect {
 	at_level = |level| next_steps({ ..all_done, level, checked: checked([better_boots]) })
 	wear_at = |level_to_check| [Wear([{ name: "Good Boots", level_to_check }])]
-	[8, Verdict.unknown_level].map(at_level) == [Err(LevelIsFine), Ok(7)].map(wear_at)
+	[Ok(8), Ok(100), Err(UnknownLevel)].map(at_level) == [
+		Err(LevelIsFine),
+		Err(LevelIsFine),
+		Ok(7),
+	].map(wear_at)
 }
 
 # The item with the most good stats is worth the most, unless only another one's orb is at hand.
@@ -602,7 +611,7 @@ expect {
 	verdicts = Upgrade.judge({
 		worn: dressed.worn,
 		found: [mitts],
-		level: 8,
+		level: Ok(8),
 		can_salvage: False,
 		orbs: a_few,
 		profile: test_profile,
@@ -661,7 +670,7 @@ is_offered = |orb, item|
 ## Whether every item's card, the crafting menu and the next step say the same about each orb.
 says_the_same : { worn : List(Item), found : List(Item), orbs : Verdict.Orbs } -> Bool
 says_the_same = |{ worn, found, orbs }| {
-	about = { worn, found, level: 8, can_salvage: False, orbs, profile: test_profile }
+	about = { worn, found, level: Ok(8), can_salvage: False, orbs, profile: test_profile }
 	verdicts = Upgrade.judge(about)
 	worn_cards = worn.map(
 		|item| {

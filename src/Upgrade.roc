@@ -1,6 +1,7 @@
 import Fixture
 import Item
 import Kind
+import Level
 import Verdict
 import Worn
 
@@ -13,7 +14,7 @@ Upgrade :: [].{
 	Known : {
 		worn : List(Item),
 		found : List(Item),
-		level : U64,
+		level : Level.Known,
 		can_salvage : Bool,
 		orbs : Verdict.Orbs,
 		profile : Verdict.Profile,
@@ -105,7 +106,7 @@ Upgrade :: [].{
 		)
 		match upgrade {
 			Ok({ orb, .. }) if is_cheap => {
-				level_to_check = if level == Verdict.unknown_level and item.level_needed > 0 {
+				level_to_check = if level.is_err() and item.level_needed > 0 {
 					Ok(item.level_needed)
 				} else {
 					Err(LevelIsFine)
@@ -370,8 +371,8 @@ Replacement : { item : Item, place : U64, is_wearable : Bool }
 ## The best item that was found for each slot, if it can be worn now or soon.
 next_worn : Upgrade.Known, List({ item : Item, verdict : Verdict }) -> List(Replacement)
 next_worn = |known, judged| {
-	is_wearable_soon = |item|
-		judge_alone(item, { ..known, level: known.level + levels_ahead }).action == Wear
+	level = known.level.map_ok(|now| now + levels_ahead)
+	is_wearable_soon = |item| judge_alone(item, { ..known, level }).action == Wear
 	is_taken = |best, item| best.any(|other| Kind.compete(item.class, other.item.class))
 	judged
 		.map_with_index(
@@ -551,7 +552,7 @@ known = {
 	{
 		worn: [boots],
 		found: [],
-		level: 8,
+		level: Ok(8),
 		can_salvage: False,
 		orbs: one_each,
 		profile: test_profile,
@@ -811,9 +812,12 @@ expect {
 }
 expect {
 	gloves = blue("Gloves", "Requires: Level 8\n+5 to maximum Life")
-	about = { ..wearing("Gloves", life(14)), level: Verdict.unknown_level }
-	sold = for_sale(gloves, { price: 1, about })
-	sold.reason == WouldBeat({ missing_stats: 1, level_to_check: Ok(8) })
+	about = wearing("Gloves", life(14))
+	sold_at = |level| for_sale(gloves, { price: 1, about: { ..about, level } })
+	[Ok(100), Err(UnknownLevel)].map(|level| sold_at(level).reason) == [
+		WouldBeat({ missing_stats: 1, level_to_check: Err(LevelIsFine) }),
+		WouldBeat({ missing_stats: 1, level_to_check: Ok(8) }),
+	]
 }
 expect {
 	sold = for_sale(blue("Gloves", life(15)), { price: 100, about: wearing("Gloves", life(14)) })

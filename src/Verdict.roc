@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Level
 import Play
 import Reach
 import Skill
@@ -156,19 +157,19 @@ Verdict := {
 		Verdict.every_orb.find_first(|orb| Verdict.orb_name(orb) == name).map_err(|_| NotAnOrb)
 
 	## The gear is what's worn besides an item and what that replaces.
-	Player : { level : U64, can_salvage : Bool, gear : Reach.Gear }
-
-	## Nothing needs more than level 100, so an unknown level never rules an item out.
-	unknown_level : U64
-	unknown_level = 100
+	Player : { level : Level.Known, can_salvage : Bool, gear : Reach.Gear }
 
 	## What the character lacks to use an item at a level: the level, then the attributes.
-	missing_for : Item, U64 -> List(Missing)
+	missing_for : Item, Level.Known -> List(Missing)
 	missing_for = |item, level| {
 		attributes = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet).map(
 			|attribute| Attribute(attribute),
 		)
-		if (item.level_needed > level) [Level(item.level_needed)].concat(attributes) else attributes
+		if Level.is_below(level, item.level_needed) {
+			[Level(item.level_needed)].concat(attributes)
+		} else {
+			attributes
+		}
 	}
 
 	## How much the build wants an item, from its stats and their weights.
@@ -245,7 +246,7 @@ Verdict := {
 		owned = decide(item, { worn_score, profile, player: { ..player, can_salvage: True } })
 		{ action, reason } = match owned.action {
 			Wear if missing_gold > 0 => { action: DontBuyYet, reason: NeedsGold(missing_gold) }
-			Wear if player.level == unknown_level and item.level_needed > 0 => {
+			Wear if player.level.is_err() and item.level_needed > 0 => {
 				action: Buy,
 				reason: BetterAtLevel(item.level_needed),
 			}
@@ -317,7 +318,7 @@ Verdict := {
 	## only goes on gear with two good stats, like the sockets from Artificer's Orbs.
 	best_rune :
 		List(Item),
-		{ worn : List(Item), level : U64, profile : Profile } -> Try(
+		{ worn : List(Item), level : Level.Known, profile : Profile } -> Try(
 			{ rune : Item, item : Item, stat : Str },
 			[NoneFits],
 		)
@@ -325,7 +326,7 @@ Verdict := {
 		is_open = |item| (item.socket == Empty or item.socket == Unsure) and !item.is_corrupted
 		keepers = worn.keep_if(|item| is_open(item) and Verdict.is_keeper(item, profile))
 		var $best = { worth: 0, found: Err(NoneFits) }
-		for rune in runes.keep_if(|known| known.level_needed <= level) {
+		for rune in runes.drop_if(|known| Level.is_below(level, known.level_needed)) {
 			for { gear, stat } in rune.rune_effects {
 				{ pattern, value } = Item.stat_of(stat)
 
@@ -582,12 +583,12 @@ currency_advice = |item, profile| {
 
 ## Whether it's a kind of armour that has stopped being worth a look. The filter goes by the area's
 ## level and this by the player's, which are close.
-is_outgrown : Item, { profile : Verdict.Profile, level : U64 } -> Bool
+is_outgrown : Item, { profile : Verdict.Profile, level : Level.Known } -> Bool
 is_outgrown = |item, { profile, level }| {
 	is_pure = item.energy_shield > 0 and !item.has_armour_or_evasion
-	Kind.is_armour(item.class) and !is_pure and profile.pure_energy_shield_after_level.map_ok(
-		|last_level| level > last_level and level != Verdict.unknown_level,
-	) ?? False
+	is_after = |last_level| Level.is_above(level, last_level)
+	is_late = profile.pure_energy_shield_after_level.map_ok(is_after) ?? False
+	Kind.is_armour(item.class) and !is_pure and is_late
 }
 
 ## Whether an unidentified blue item grants a skill that's worth nothing to this build, and two
@@ -704,7 +705,7 @@ test_profile = {
 }
 
 test_player : Verdict.Player
-test_player = { level: 8, can_salvage: False, gear: Reach.nothing_worn }
+test_player = { level: Ok(8), can_salvage: False, gear: Reach.nothing_worn }
 
 test_item : Str -> Item
 test_item = |text|
@@ -923,7 +924,7 @@ expect verdict_for("Item Class: Bows\nRarity: Normal\nCrude Bow").action == Sell
 
 buying :
 	Str,
-	{ worn_score : Dec, missing_gold : U64, level : U64 } -> {
+	{ worn_score : Dec, missing_gold : U64, level : Level.Known } -> {
 		action : Verdict.Action,
 		reason : Verdict.Reason,
 	}
@@ -945,25 +946,26 @@ wand_for_sale =
 	\\20% increased Spell Damage
 	\\Sockets: S
 
-expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: 8 }) == {
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: Ok(8) }) == {
 	action: Buy,
 	reason: Better,
 }
-expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: Verdict.unknown_level }) == {
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: Ok(100) }).reason == Better
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: Err(UnknownLevel) }) == {
 	action: Buy,
 	reason: BetterAtLevel(8),
 }
-expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 8 }) == {
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: Ok(8) }) == {
 	action: DontBuyYet,
 	reason: NeedsGold(340),
 }
-expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 7 }) == {
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: Ok(7) }) == {
 	action: DontBuyYet,
 	reason: Needs({ missing: [Level(8)], near: [] }),
 }
 expect buying(
 	wand_for_sale.replace_first("Level 8", "Level 8, 9 (unmet) Str"),
-	{ worn_score: 0, missing_gold: 0, level: 8 },
+	{ worn_score: 0, missing_gold: 0, level: Ok(8) },
 ) == {
 	action: DontBuyYet,
 	reason: Needs({
@@ -973,7 +975,7 @@ expect buying(
 }
 
 # It never says to salvage something that isn't owned.
-expect buying(wand_for_sale, { worn_score: 20, missing_gold: 340, level: 8 }) == {
+expect buying(wand_for_sale, { worn_score: 20, missing_gold: 340, level: Ok(8) }) == {
 	action: DontBuy,
 	reason: Recycle(NoBetter),
 }
@@ -985,13 +987,13 @@ expect {
 		"Belts\nRarity: Unique\nThing\nBelt",
 	]
 	action_of = |text| {
-		bought = buying("Item Class: ${text}", { worn_score: 0, missing_gold: 0, level: 8 })
+		bought = buying("Item Class: ${text}", { worn_score: 0, missing_gold: 0, level: Ok(8) })
 		bought.action
 	}
 	texts.map(action_of) == [DontBuy, DontBuy, YourCall, YourCall]
 }
 
-action_at_level : U64, Str -> Verdict.Action
+action_at_level : Level.Known, Str -> Verdict.Action
 action_at_level = |level, text| {
 	player = { ..test_player, level }
 	Verdict.decide(test_item(text), { worn_score: 0, profile: test_profile, player }).action
@@ -1008,11 +1010,16 @@ expect {
 		\\Evasion Rating: 20
 		\\Energy Shield: 9
 		\\Unidentified
-	levels = [16, 17, Verdict.unknown_level]
-	levels.map(|level| action_at_level(level, gloves)) == [Identify, Disenchant, Identify]
+	levels = [Ok(16), Ok(17), Ok(100), Err(UnknownLevel)]
+	levels.map(|level| action_at_level(level, gloves)) == [
+		Identify,
+		Disenchant,
+		Disenchant,
+		Identify,
+	]
 }
 expect action_at_level(
-	17,
+	Ok(17),
 	"Item Class: Gloves\nRarity: Rare\nThing\n--------\nArmour: 20\nEnergy Shield: 9\nUnidentified",
 ) == Disenchant
 expect {
@@ -1024,14 +1031,14 @@ expect {
 		\\Armour: 20
 		\\Energy Shield: 9
 		\\+10% to Fire Resistance
-	action_at_level(17, gloves) == Wear
+	action_at_level(Ok(17), gloves) == Wear
 }
 expect action_at_level(
-	17,
+	Ok(17),
 	"Item Class: Gloves\nRarity: Rare\nThing\n--------\nEnergy Shield: 18\nUnidentified",
 ) == Identify
 expect action_at_level(
-	17,
+	Ok(17),
 	"Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified",
 ) == Identify
 
@@ -1305,7 +1312,7 @@ rune_for : List(Str) -> Try(Str, [NoneFits])
 rune_for = |worn| {
 	found = Verdict.best_rune(
 		[test_item(storm_rune)],
-		{ worn: worn.map(test_item), level: 8, profile: test_profile },
+		{ worn: worn.map(test_item), level: Ok(8), profile: test_profile },
 	)
 	found.map_ok(|{ item, stat, .. }| "${item.class}: ${stat}")
 }
@@ -1394,7 +1401,7 @@ expect {
 	best = |worn| {
 		found = Verdict.best_rune(
 			[storm_rune, iron_rune].map(test_item),
-			{ worn: worn.map(test_item), level: 8, profile: test_profile },
+			{ worn: worn.map(test_item), level: Ok(8), profile: test_profile },
 		)
 		found.map_ok(|{ rune, item, .. }| "${rune.name} in ${item.name}")
 	}

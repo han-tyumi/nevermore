@@ -6,6 +6,7 @@ import Gear
 import Gems
 import Item
 import Kind
+import Level
 import Likeness
 import Options
 import Owned
@@ -24,7 +25,7 @@ import Worn
 ## only once. Resistances come from gear, so they're forgotten when what's worn changes. The level
 ## at the last look at a seller's gear tells whether a seller may have new things since.
 Memory := {
-	level : U64,
+	level : Level.Known,
 	area : Try(Ready.Area, [Unsure]),
 	orbs : Verdict.Orbs,
 	in_stash : Owned.InStash,
@@ -106,10 +107,9 @@ Memory := {
 		still_true = if (gear.remembered.worn == before.worn) before.resistances else []
 		shows_sellers_gear =
 			seen.purpose == Ok(Sell) and !seen.sells_random and seen.random_item.is_err()
-		seller_seen_at = if shows_sellers_gear and before.level != Verdict.unknown_level {
-			Ok(before.level)
-		} else {
-			before.seller_seen_at
+		seller_seen_at = match before.level {
+			Ok(level) if shows_sellers_gear => Ok(level)
+			_ => before.seller_seen_at
 		}
 		{
 			memory: {
@@ -233,7 +233,7 @@ saved_version = 1
 ## them.
 Saved := {
 	version : U64 ?? 1,
-	level : U64 ?? Verdict.unknown_level,
+	level : Level.Known ?? Err(UnknownLevel),
 	orbs : Verdict.Orbs ?? Verdict.no_orbs,
 	in_stash ?: {
 		orbs : Verdict.Orbs,
@@ -718,22 +718,29 @@ expect look_at_sale(
 # A look at a seller's gear remembers the level, once that's known. A seller of random items doesn't
 # show any gear.
 expect {
-	at_twelve = { ..after_wand, level: 12 }
+	at_twelve = { ..after_wand, level: Ok(12) }
 	screen = screen_from(Fixture.full_bag)
-	seen_with = |texts| {
+	seen_with = |memory, texts| {
 		lines = texts.map(
 			|text| { text, left: 917, top: 592, right: 1265, bottom: 642, color: 0xedd58f },
 		)
-		look_at(at_twelve, { ..screen, lines: screen.lines.concat(lines) }).seller_seen_at
+		look_at(memory, { ..screen, lines: screen.lines.concat(lines) }).seller_seen_at
 	}
-	at_unknown_level = look_at_sale(after_wand, ["REGAL ORB", "2,000", "Y Buy Item"]).seller_seen_at
 	[
-		seen_with([]),
-		seen_with(["BUY OR SELL"]),
-		seen_with(["BUY OR SELL", "OBSCURITIES"]),
+		seen_with(at_twelve, []),
+		seen_with(at_twelve, ["BUY OR SELL"]),
+		seen_with(at_twelve, ["BUY OR SELL", "OBSCURITIES"]),
 		look_at_sale(at_twelve, ["RANDOM BELT", "635", "Y Buy Item"]).seller_seen_at,
-		at_unknown_level,
-	] == [Err(NeverSeen), Ok(12), Err(NeverSeen), Err(NeverSeen), Err(NeverSeen)]
+		seen_with({ ..at_twelve, level: Err(UnknownLevel) }, ["BUY OR SELL"]),
+		seen_with({ ..at_twelve, level: Ok(100) }, ["BUY OR SELL"]),
+	] == [
+		Err(NeverSeen),
+		Ok(12),
+		Err(NeverSeen),
+		Err(NeverSeen),
+		Err(NeverSeen),
+		Ok(100),
+	]
 }
 
 ## The crafting menu open for a blue wand with two stats, with a frame around what's given.
@@ -988,7 +995,7 @@ expect {
 	[
 		is_not_understood("{\"level\":8,"),
 		is_not_understood("{\"level\":\"eight\"}"),
-		is_not_understood("{\"level\":8}"),
+		is_not_understood("{\"level\":{\"Ok\":8}}"),
 	] == [True, True, False]
 }
 
@@ -1119,9 +1126,9 @@ expect {
 expect {
 	belt = Fixture.copied_belt.replace_each("\n", "\\n")
 	orbs = "{\"augmentation\":1,\"exalted\":0,\"regal\":0,\"transmutation\":2}"
-	saved = "{\"level\":8,\"orbs\":${orbs},\"worn\":[\"${belt}\"]}"
+	saved = "{\"level\":{\"Ok\":8},\"orbs\":${orbs},\"worn\":[\"${belt}\"]}"
 	Memory.from_saved(saved) == {
-		level: 8,
+		level: Ok(8),
 		area: Err(Unsure),
 		orbs: { transmutation: 2, augmentation: 1, regal: 0, exalted: 0 },
 		in_stash: {

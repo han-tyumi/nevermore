@@ -1,6 +1,7 @@
 import Fixture
 import Item
 import Kind
+import Level
 import Verdict
 
 ## Advice on forgemarks, which change a modifier when the item is reforged. That can be done once
@@ -48,16 +49,17 @@ Forgemark :: [].{
 	## The best use of a material on some worn gear, or what to keep it for.
 	advise :
 		Material,
-		{ worn : List(Item), level : U64, profile : Verdict.Profile } -> {
+		{ worn : List(Item), level : Level.Known, profile : Verdict.Profile } -> {
 			target : Try(Item, [NoneFits]),
 			action : Verdict.Action,
 			reason : Reason,
 		}
 	advise = |{ effect, goes_on, highest_item_level }, { worn, level, profile }| {
-		highest = highest_item_level ?? Verdict.unknown_level
+		is_low_enough = |item|
+			highest_item_level.map_ok(|highest| item.lowest_item_level <= highest) ?? True
 		can_take = |item| item.rarity == Rare and !item.is_corrupted and !item.is_fractured
 		is_for = |item| goes_on_class(goes_on, item.class) and Verdict.suits(item, profile)
-		fits = |item| can_take(item) and item.lowest_item_level <= highest and is_for(item)
+		fits = |item| can_take(item) and is_low_enough(item) and is_for(item)
 		fitting = worn.keep_if(fits)
 		best = match effect {
 			Upgrades => best_to_upgrade(fitting, profile)
@@ -69,7 +71,7 @@ Forgemark :: [].{
 				action: UseIt,
 				reason: Mark({ effect, modifier }),
 			}
-			(Err(NoneFits), Ok(limit)) if level > limit and level != Verdict.unknown_level => {
+			(Err(NoneFits), Ok(limit)) if Level.is_above(level, limit) => {
 				target: Err(NoneFits),
 				action: YourCall,
 				reason: PastLimit({ effect, limit }),
@@ -306,19 +308,23 @@ upgrading : Str -> Forgemark.Material
 upgrading = |goes_on| { effect: Upgrades, goes_on, highest_item_level: Ok(35) }
 
 advice_for :
-	Forgemark.Material, List(Item), { level : U64 } -> (Verdict.Action, Str, Forgemark.Reason)
+	Forgemark.Material,
+	List(Item),
+	{
+		level : Level.Known,
+	} -> (Verdict.Action, Str, Forgemark.Reason)
 advice_for = |material, worn, { level }| {
 	{ target, action, reason } = Forgemark.advise(material, { worn, level, profile: test_profile })
 	(action, target.map_ok(|item| item.name) ?? "nothing", reason)
 }
 
 # The modifier that's worth the most counts, out of the ones on the right kind of item.
-expect advice_for(upgrading("weapon or quiver"), [better_belt, wand], { level: 9 }) == (
+expect advice_for(upgrading("weapon or quiver"), [better_belt, wand], { level: Ok(9) }) == (
 	UseIt,
 	"Doom Song",
 	Mark({ effect: Upgrades, modifier: "9% increased Cast Speed" }),
 )
-expect advice_for(upgrading("armour or belt"), [better_belt, wand], { level: 9 }) == (
+expect advice_for(upgrading("armour or belt"), [better_belt, wand], { level: Ok(9) }) == (
 	UseIt,
 	"Doom Lash",
 	Mark({ effect: Upgrades, modifier: "+50 to maximum Life" }),
@@ -337,7 +343,7 @@ expect {
 	is_stashed = |item| {
 		advice = Forgemark.advise(
 			upgrading("weapon or quiver"),
-			{ worn: [item], level: 9, profile: test_profile },
+			{ worn: [item], level: Ok(9), profile: test_profile },
 		)
 		advice.action == Stash
 	}
@@ -346,7 +352,7 @@ expect {
 expect {
 	advice = Forgemark.advise(
 		upgrading("weapon or quiver"),
-		{ worn: [], level: 9, profile: test_profile },
+		{ worn: [], level: Ok(9), profile: test_profile },
 	)
 	advice.reason == KeepFor({
 		effect: Upgrades,
@@ -359,13 +365,13 @@ expect {
 expect {
 	action_at = |level|
 		Forgemark.advise(upgrading("jewel"), { worn: [], level, profile: test_profile }).action
-	[36, Verdict.unknown_level].map(action_at) == [YourCall, Stash]
+	[Ok(36), Ok(100), Err(UnknownLevel)].map(action_at) == [YourCall, YourCall, Stash]
 }
 
 swapping : Forgemark.Material
 swapping = { effect: Swaps, goes_on: "weapon or quiver", highest_item_level: Err(AnyLevel) }
 
-expect advice_for(swapping, [wand], { level: 40 }) == (
+expect advice_for(swapping, [wand], { level: Ok(40) }) == (
 	UseIt,
 	"Doom Song",
 	Mark({ effect: Swaps, modifier: "Gain 6 Life per Enemy Killed" }),
@@ -380,7 +386,7 @@ expect {
 		\\20% increased Spell Damage
 		\\+5 to Strength
 	)
-	advice_for(swapping, [useful_wand], { level: 40 }).0 == Stash
+	advice_for(swapping, [useful_wand], { level: Ok(40) }).0 == Stash
 }
 
 picked :

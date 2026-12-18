@@ -600,7 +600,7 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 	# Without a level-up in the log for the character of the build, the saved level stays.
 	{ level, area } = match build {
 		Ok({ character: Ok(name), .. }) => {
-			level: Level.last_of(log, name) ?? memory.level,
+			level: Level.last_of(log, name).on_err(|_| memory.level),
 			area: Ready.last_area(log, name),
 		}
 		_ => { level: memory.level, area: Err(Unsure) }

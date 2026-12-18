@@ -222,7 +222,7 @@ known_with = |others, { instead_of, gold }| {
 		gear: {
 			worn: kept.concat(others.map(Fixture.item)),
 			found: [],
-			level: 10,
+			level: Ok(10),
 			can_salvage: False,
 			orbs: Verdict.no_orbs,
 			profile: test_profile,
