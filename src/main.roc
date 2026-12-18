@@ -68,7 +68,8 @@ main! = |arguments|
 
 explain_usage! : () => Try({}, [Exit(I32)])
 explain_usage! = || {
-	Overlay.log!("Usage: nevermore [filter | hide | quit | keys <key> | replay [--status] [--save <folder>] <screenshot or recording>...]")
+	replay = "replay [--status] [--save <folder>] <screenshot or recording>..."
+	Overlay.log!("Usage: nevermore [filter | hide | quit | keys <key> | ${replay}]")
 	Err(Exit(2))
 }
 
@@ -78,24 +79,53 @@ ReplayOptions : { subject : Judge.Subject, save_to : Try(Str, [NotSaving]) }
 replay_request : List(Str) -> Try({ paths : List(Str), options : ReplayOptions }, [Unclear])
 replay_request = |arguments|
 	match arguments {
-		["--status", .. as rest] => replay_request(rest).map_ok(|{ paths, options }| { paths, options: { ..options, subject: Status } })
-		["--save", folder, .. as rest] => replay_request(rest).map_ok(|{ paths, options }| { paths, options: { ..options, save_to: Ok(folder) } })
-		[first, ..] if !first.starts_with("--") => Ok({ paths: arguments, options: { subject: InFocus, save_to: Err(NotSaving) } })
+		["--status", .. as rest] => {
+			with_status = |{ paths, options }| { paths, options: { ..options, subject: Status } }
+			replay_request(rest).map_ok(with_status)
+		}
+		["--save", folder, .. as rest] => {
+			saving = |{ paths, options }| { paths, options: { ..options, save_to: Ok(folder) } }
+			replay_request(rest).map_ok(saving)
+		}
+		[first, ..] if !first.starts_with("--") => Ok({
+			paths: arguments,
+			options: { subject: InFocus, save_to: Err(NotSaving) },
+		})
 		_ => Err(Unclear)
 	}
 
-expect replay_request(["one.png", "two.png"]) == Ok({ paths: ["one.png", "two.png"], options: { subject: InFocus, save_to: Err(NotSaving) } })
-expect replay_request(["--save", "folder", "--status", "one.png"]) == Ok({ paths: ["one.png"], options: { subject: Status, save_to: Ok("folder") } })
-expect [[], ["--status"], ["--save", "folder"], ["--save"], ["--other", "one.png"]].all(|arguments| replay_request(arguments) == Err(Unclear))
+expect replay_request(["one.png", "two.png"]) == Ok({
+	paths: ["one.png", "two.png"],
+	options: { subject: InFocus, save_to: Err(NotSaving) },
+})
+expect replay_request(["--save", "folder", "--status", "one.png"]) == Ok({
+	paths: ["one.png"],
+	options: { subject: Status, save_to: Ok("folder") },
+})
+expect {
+	unclear = [[], ["--status"], ["--save", "folder"], ["--save"], ["--other", "one.png"]]
+	unclear.all(|arguments| replay_request(arguments) == Err(Unclear))
+}
 
 wait_for_shortcuts! : () => Try({}, [Exit(I32)])
 wait_for_shortcuts! = ||
 	match read_settings!() {
 		Err(problem) => fail_to_start!(Cards.settings_failure(problem, "open Nevermore again"))
 		Ok(settings) =>
-			match Overlay.run!({ title: app_name, menu, watched: { path: Overlay.settings_file!({ app_name: app_name }), message: UseSettings }, shortcuts: |running| what_shortcuts_do(running.settings.shortcuts), init!: || start!(settings), update!: act! }) {
+			match Overlay.run!({
+				title: app_name,
+				menu,
+				watched: {
+					path: Overlay.settings_file!({ app_name: app_name }),
+					message: UseSettings,
+				},
+				shortcuts: |running| what_shortcuts_do(running.settings.shortcuts),
+				init!: || start!(settings),
+				update!: act!,
+			}) {
 				Err(AlreadyRunning) => fail_to_start!(Cards.already_running)
-				Err(ShortcutUnavailable(keys)) => fail_to_start!(Cards.shortcut_taken(keys, "open Nevermore again"))
+				Err(ShortcutUnavailable(keys)) =>
+					fail_to_start!(Cards.shortcut_taken(keys, "open Nevermore again"))
 				Ok({}) => Ok({})
 			}
 	}
@@ -104,18 +134,30 @@ start! : Settings.Chosen => Running
 start! = |settings| {
 	Overlay.set_card_opacity!(settings.card_opacity.to_u8_wrap())
 	{ memory, is_saving } = start_memory!()
-	{ memory, is_saving, settings, last_recording: Err(NoCardYet), first_reading: Err(NotRead), unmarked_name: Err(NotMarked) }
+	{
+		memory,
+		is_saving,
+		settings,
+		last_recording: Err(NoCardYet),
+		first_reading: Err(NotRead),
+		unmarked_name: Err(NotMarked),
+	}
 }
 
+## A shortcut's keys and what they do.
+Shortcut(action) : { keys : Overlay.Keys, message : action }
+
 ## The second press of a key only has a first one to go by if pressing it once does something too.
-what_shortcuts_do : List({ keys : Overlay.Keys, message : Settings.Action }) -> List({ keys : Overlay.Keys, message : MenuAction })
-what_shortcuts_do = |shortcuts|
-	shortcuts.map(
-		|{ keys, message }| {
-			has_first = shortcuts.any(|other| Overlay.is_same_keys(other.keys, { ..keys, is_double: False }))
-			{ keys, message: if (keys.is_double and has_first) ActOnSecondPress(message) else Act(message) }
-		},
-	)
+what_shortcuts_do : List(Shortcut(Settings.Action)) -> List(Shortcut(MenuAction))
+what_shortcuts_do = |shortcuts| {
+	for_menu = |{ keys, message }| {
+		single = { ..keys, is_double: False }
+		has_first = shortcuts.any(|other| Overlay.is_same_keys(other.keys, single))
+		action = if (keys.is_double and has_first) ActOnSecondPress(message) else Act(message)
+		{ keys, message: action }
+	}
+	shortcuts.map(for_menu)
+}
 
 expect {
 	messages = |names| {
@@ -135,7 +177,14 @@ expect {
 ## The first reading is from the last press, which can turn out to be the first of a double one.
 ## Nothing is saved while a file that couldn't be read is in the way. The unmarked name is the one
 ## the last press took from a recording by marking it.
-Running : { memory : Memory, is_saving : Bool, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable), first_reading : Try(Seen, [NotRead]), unmarked_name : Try(Str, [NotMarked]) }
+Running : {
+	memory : Memory,
+	is_saving : Bool,
+	settings : Settings.Chosen,
+	last_recording : Try(Str, Cards.Unmarkable),
+	first_reading : Try(Seen, [NotRead]),
+	unmarked_name : Try(Str, [NotMarked]),
+}
 
 ## What a press read from the screen, and when it started and finished.
 Seen : { screen : Sight.Screen, started : U64, read_at : U64 }
@@ -143,13 +192,19 @@ Seen : { screen : Sight.Screen, started : U64, read_at : U64 }
 act! : Running, MenuAction => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 act! = |running, chosen|
 	match chosen {
-		Act(shortcut) => update!({ ..running, first_reading: Err(NotRead), unmarked_name: Err(NotMarked) }, shortcut)
+		Act(shortcut) => update!(
+			{ ..running, first_reading: Err(NotRead), unmarked_name: Err(NotMarked) },
+			shortcut,
+		)
 		ActOnSecondPress(shortcut) => {
 			{ model, card } = update!(unmark!(running), shortcut)
 			{ model: { ..model, first_reading: Err(NotRead) }, card }
 		}
 		OpenSettings =>
-			match Overlay.open_settings!({ app_name: app_name, to_start_from: Settings.with_defaults }) {
+			match Overlay.open_settings!({
+				app_name: app_name,
+				to_start_from: Settings.with_defaults,
+			}) {
 				Ok({}) => { model: running, card: Err(NoCard) }
 				Err(NotOpened) => { model: running, card: Ok(Cards.settings_not_opened) }
 			}
@@ -167,20 +222,31 @@ use_settings! = |before| {
 	match read_settings!() {
 		Err(problem) => { settings: before, card: Cards.settings_failure(problem, then_do) }
 		Ok(changed) =>
-			match Overlay.change_shortcuts!({ from: before.shortcuts.map(|shortcut| shortcut.keys), to: changed.shortcuts.map(|shortcut| shortcut.keys) }) {
-				Err(ShortcutUnavailable(keys)) => { settings: before, card: Cards.shortcut_taken(keys, then_do) }
+			match Overlay.change_shortcuts!({
+				from: before.shortcuts.map(|shortcut| shortcut.keys),
+				to: changed.shortcuts.map(|shortcut| shortcut.keys),
+			}) {
+				Err(ShortcutUnavailable(keys)) => {
+					settings: before,
+					card: Cards.shortcut_taken(keys, then_do),
+				}
 				Ok({}) => {
 					Overlay.set_card_opacity!(changed.card_opacity.to_u8_wrap())
 
 					# Whether the cards have a key to the colours makes no difference to the filter.
-					{ settings: changed, card: Cards.settings_used({ look_changed: { ..changed.look, shows_color_key: before.look.shows_color_key } != before.look }) }
+					ignoring_key = { ..changed.look, shows_color_key: before.look.shows_color_key }
+					{
+						settings: changed,
+						card: Cards.settings_used({ look_changed: ignoring_key != before.look }),
+					}
 				}
 			}
 	}
 }
 
 read_settings! : () => Try(Settings.Chosen, Settings.Problem)
-read_settings! = || Settings.read(Overlay.read_settings!({ app_name: app_name }) ?? Settings.without_file)
+read_settings! = ||
+	Settings.read(Overlay.read_settings!({ app_name: app_name }) ?? Settings.without_file)
 
 ## Says why Nevermore can't start on the screen, and in the terminal it was started from.
 fail_to_start! : Overlay.Card => Try({}, [Exit(I32)])
@@ -281,7 +347,11 @@ replay! = |paths, { subject, save_to }| {
 				Ok(read) => {
 					screen = look_closer!(read, $memory)
 					$all_read = save_screen!(screen, path, { save_to: save_to }) and $all_read
-					judged = Judge.press($memory, Showed(screen), { subject, build: read_profile!(), trip: "", look })
+					judged = Judge.press(
+						$memory,
+						Showed(screen),
+						{ subject, build: read_profile!(), trip: "", look },
+					)
 					$memory = judged.memory
 					print_judged!(judged.card)
 				}
@@ -307,7 +377,10 @@ replay_recording! = |path, { save_to }| {
 		Ok(recording) => {
 			reading = match recording.reading {
 				Copied(_) | NothingCopied(_) => recording.reading
-				Showed(recorded_screen) => Showed(read_again!(path, recorded_screen, { memory: Memory.from_saved(recording.state) }))
+				Showed(recorded_screen) => {
+					memory = Memory.from_saved(recording.state)
+					Showed(read_again!(path, recorded_screen, { memory: memory }))
+				}
 			}
 			is_saved = match reading {
 				Copied(_) | NothingCopied(_) => True
@@ -346,7 +419,10 @@ save_screen! = |screen, path, { save_to }|
 	match save_to {
 		Err(NotSaving) => True
 		Ok(folder) =>
-			match Overlay.write_file!({ path: "${folder}/${file_name(path)}.json", text: Json.to_str(screen) }) {
+			match Overlay.write_file!({
+				path: "${folder}/${file_name(path)}.json",
+				text: Json.to_str(screen),
+			}) {
 				Ok({}) => True
 				Err(NotWritten) => {
 					Overlay.log!("  I can't save to ${folder}")
@@ -402,7 +478,11 @@ start_memory! = || {
 			}
 	}
 	kept = set_aside_state!()
-	Overlay.log!("What I remembered couldn't be read, because ${why}. ${kept.map_ok(|name| "It's kept as ${name}.") ?? "It couldn't be set aside, so nothing is saved until the next start."}")
+	what_now = match kept {
+		Ok(name) => "It's kept as ${name}."
+		Err(NotKept) => "It couldn't be set aside, so nothing is saved until the next start."
+	}
+	Overlay.log!("What I remembered couldn't be read, because ${why}. ${what_now}")
 	{ is_saving, card } = after_unreadable(kept)
 	Overlay.show!({ ..card, seconds: 15 })
 	{ memory: Memory.fresh, is_saving }
@@ -413,7 +493,10 @@ start_memory! = || {
 after_unreadable : Try(Str, [NotKept]) -> { is_saving : Bool, card : Overlay.Card }
 after_unreadable = |kept| { is_saving: kept.is_ok(), card: Cards.started_afresh(kept) }
 
-expect [after_unreadable(Ok("state.unreadable.json")).is_saving, after_unreadable(Err(NotKept)).is_saving] == [True, False]
+expect [
+	after_unreadable(Ok("state.unreadable.json")).is_saving,
+	after_unreadable(Err(NotKept)).is_saving,
+] == [True, False]
 
 ## Keeps the file under a name of its own. One kept before isn't replaced, so a later one has the
 ## time in its name.
@@ -421,7 +504,10 @@ set_aside_state! : () => Try(Str, [NotKept])
 set_aside_state! = || {
 	set_aside_as! = |name| Overlay.set_aside!({ app_name: app_name, name }).map_ok(|_| name)
 	match set_aside_as!("state.unreadable.json") {
-		Err(Taken) => set_aside_as!("state.unreadable.${Recording.name_at(Overlay.local_time!())}.json").map_err(|_| NotKept)
+		Err(Taken) => {
+			stamped = "state.unreadable.${Recording.name_at(Overlay.local_time!())}.json"
+			set_aside_as!(stamped).map_err(|_| NotKept)
+		}
 		kept => kept.map_err(|_| NotKept)
 	}
 }
@@ -467,7 +553,11 @@ use_screen! = |running, subject| {
 			} else if Overlay.is_pressed_twice!() {
 				{ model: with_reading, card: Err(NoCard) }
 			} else {
-				judge_press!(with_reading, Showed(seen.screen), { subject, started: seen.started, read_at: seen.read_at, options })
+				judge_press!(
+					with_reading,
+					Showed(seen.screen),
+					{ subject, started: seen.started, read_at: seen.read_at, options },
+				)
 			}
 		}
 	}
@@ -481,14 +571,25 @@ read_game! = |memory, options| {
 			return Err(NotInFront)
 		}
 		Err(Unreadable) => Sight.unreadable
-		Ok(read) => look_closer!({ ..read, width: if (options.can_use_controller()) read.width else Panel.unknown_width }, memory)
+		Ok(read) => {
+			width = if (options.can_use_controller()) read.width else Panel.unknown_width
+			look_closer!({ ..read, width }, memory)
+		}
 	}
 	Ok({ screen, started, read_at: Overlay.milliseconds!() })
 }
 
 ## Judges what a press read with the build picked in the game, read afresh because it can change,
 ## and saves what it changed.
-judge_press! : Running, Judge.Reading, { subject : Judge.Subject, started : U64, read_at : U64, options : Options } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
+judge_press! :
+	Running,
+	Judge.Reading,
+	{
+		subject : Judge.Subject,
+		started : U64,
+		read_at : U64,
+		options : Options,
+	} => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 judge_press! = |running, reading, { subject, started, read_at, options }| {
 	judged_from = Overlay.milliseconds!()
 	{ memory, is_saving, settings, .. } = running
@@ -498,14 +599,21 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 
 	# Without a level-up in the log for the character of the build, the saved level stays.
 	{ level, area } = match build {
-		Ok({ character: Ok(name), .. }) => { level: Level.last_of(log, name) ?? memory.level, area: Ready.last_area(log, name) }
+		Ok({ character: Ok(name), .. }) => {
+			level: Level.last_of(log, name) ?? memory.level,
+			area: Ready.last_area(log, name),
+		}
 		_ => { level: memory.level, area: Err(Unsure) }
 	}
 	trip = match reading {
 		Showed(_) => Trip.current(log) ?? ""
 		Copied(_) | NothingCopied(_) => ""
 	}
-	judged = Judge.press({ ..memory, level, area, options }, reading, { subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
+	judged = Judge.press(
+		{ ..memory, level, area, options },
+		reading,
+		{ subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look },
+	)
 	if is_saving and judged.memory != memory {
 		match Overlay.save!({ app_name: app_name, text: judged.memory.to_saved() }) {
 			Ok({}) => {}
@@ -530,9 +638,19 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 			card: judged.card,
 			milliseconds: { reading: read_at - started, judging: judged_at - judged_from },
 		}
-		{ model: { ..running, memory: judged.memory, last_recording: record!(recording, { limit: settings.recording_space }) }, card: Err(NoCard) }
+		{
+			model: {
+				..running,
+				memory: judged.memory,
+				last_recording: record!(recording, { limit: settings.recording_space }),
+			},
+			card: Err(NoCard),
+		}
 	} else {
-		{ model: { ..running, memory: judged.memory, last_recording: Err(NoCardYet) }, card: Ok(judged.card) }
+		{
+			model: { ..running, memory: judged.memory, last_recording: Err(NoCardYet) },
+			card: Ok(judged.card),
+		}
 	}
 }
 
@@ -545,7 +663,10 @@ record! = |recording, { limit }| {
 		Overlay.delete_file!("${folder}/${old}")
 	}
 	name = Recording.name_at(Overlay.local_time!())
-	match Overlay.write_file!({ path: "${folder}/${name}.json", text: Recording.to_text(recording) }) {
+	match Overlay.write_file!({
+		path: "${folder}/${name}.json",
+		text: Recording.to_text(recording),
+	}) {
 		Ok({}) => {
 			match recording.reading {
 				Showed(_) => Overlay.save_picture!("${folder}/${name}.png")
@@ -566,21 +687,36 @@ recordings_folder! = || "${Overlay.app_folder!({ app_name: app_name })}/recordin
 mark_card! : Running => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 mark_card! = |running|
 	match running.last_recording {
-		_ if !running.settings.records_presses => { model: running, card: Ok(Cards.mark_failure(RecordingIsOff)) }
+		_ if !running.settings.records_presses => {
+			model: running,
+			card: Ok(Cards.mark_failure(RecordingIsOff)),
+		}
 		Err(problem) => { model: running, card: Ok(Cards.mark_failure(problem)) }
 		Ok(name) => {
 			folder = recordings_folder!()
 			marked = Recording.marked_name(name)
-			match Overlay.rename_file!({ from: "${folder}/${name}.json", to: "${folder}/${marked}.json" }) {
+			match Overlay.rename_file!({
+				from: "${folder}/${name}.json",
+				to: "${folder}/${marked}.json",
+			}) {
 				Err(NotRenamed) => { model: running, card: Ok(Cards.mark_failure(NotRecorded)) }
 				Ok({}) => {
 					# A press that copied an item has no picture.
-					_ = Overlay.rename_file!({ from: "${folder}/${name}.png", to: "${folder}/${marked}.png" })
+					_ = Overlay.rename_file!({
+						from: "${folder}/${name}.png",
+						to: "${folder}/${marked}.png",
+					})
 					if marked != name {
-						Overlay.save_with_card!({ title: game_title, path: "${folder}/${Recording.card_picture(marked)}" })
+						Overlay.save_with_card!({
+							title: game_title,
+							path: "${folder}/${Recording.card_picture(marked)}",
+						})
 					}
 					unmarked_name = if (marked != name) Ok(name) else Err(NotMarked)
-					{ model: { ..running, last_recording: Ok(marked), unmarked_name }, card: Ok(Cards.marked) }
+					{
+						model: { ..running, last_recording: Ok(marked), unmarked_name },
+						card: Ok(Cards.marked),
+					}
 				}
 			}
 		}
@@ -593,10 +729,16 @@ unmark! = |running|
 		(Ok(name), Ok(marked)) => {
 			folder = recordings_folder!()
 			unmarked = { ..running, unmarked_name: Err(NotMarked) }
-			match Overlay.rename_file!({ from: "${folder}/${marked}.json", to: "${folder}/${name}.json" }) {
+			match Overlay.rename_file!({
+				from: "${folder}/${marked}.json",
+				to: "${folder}/${name}.json",
+			}) {
 				Err(NotRenamed) => unmarked
 				Ok({}) => {
-					_ = Overlay.rename_file!({ from: "${folder}/${marked}.png", to: "${folder}/${name}.png" })
+					_ = Overlay.rename_file!({
+						from: "${folder}/${marked}.png",
+						to: "${folder}/${name}.png",
+					})
 					Overlay.delete_file!("${folder}/${Recording.card_picture(marked)}")
 					{ ..unmarked, last_recording: Ok(name) }
 				}
@@ -612,7 +754,11 @@ read_builds! : () => List(Build.File)
 read_builds! = || {
 	var $builds = []
 	for build in Build.active_builds(read_setting!("active_builds") ?? "") {
-		$builds = $builds.append({ path: build.path, character: build.character, text: Overlay.read_file!(build.path) })
+		$builds = $builds.append({
+			path: build.path,
+			character: build.character,
+			text: Overlay.read_file!(build.path),
+		})
 	}
 	$builds
 }
@@ -629,7 +775,8 @@ read_setting! = |name| {
 
 ## Reads the game's options that change what's on screen, and nothing else, in one go.
 read_options! : () => Options
-read_options! = || Options.from_lines(Overlay.lines_with!({ path: game_settings_file!(), texts: Options.wanted }))
+read_options! = ||
+	Options.from_lines(Overlay.lines_with!({ path: game_settings_file!(), texts: Options.wanted }))
 
 game_settings_file! : () => Str
 game_settings_file! = || "${game_files!()}/poe2_production_Config.ini"
@@ -667,10 +814,16 @@ use_copy! : Running, { puts_on : Bool } => { model : Running, card : Try(Overlay
 use_copy! = |running, { puts_on }| {
 	started = Overlay.milliseconds!()
 	copied = Overlay.copy_from!(game_title)
-	times = { subject: InFocus, started, read_at: Overlay.milliseconds!(), options: read_options!() }
+	times = {
+		subject: InFocus,
+		started,
+		read_at: Overlay.milliseconds!(),
+		options: read_options!(),
+	}
 	match copied {
 		Err(NotInFront) => { model: running, card: Err(NoCard) }
-		Err(NothingCopied) | Ok("") => judge_press!(running, NothingCopied({ puts_on: puts_on }), times)
+		Err(NothingCopied) | Ok("") =>
+			judge_press!(running, NothingCopied({ puts_on: puts_on }), times)
 		Ok(text) => judge_press!(running, Copied({ text, puts_on }), times)
 	}
 }
@@ -694,18 +847,26 @@ look_closer! = |read, memory| {
 			}
 			var $stash = []
 			for slot in Stash.slots_on(width) {
-				picture = Overlay.colors_in!(slot.compared, Stash.grid).concat(Overlay.colors_in!(slot.border, Stash.border_grid))
-				number = if (Stash.has_number(slot, picture)) Overlay.colors_in!(Digits.area(slot.frame), Digits.grid) else []
+				compared = Overlay.colors_in!(slot.compared, Stash.grid)
+				border = Overlay.colors_in!(slot.border, Stash.border_grid)
+				picture = compared.concat(border)
+				number = if Stash.has_number(slot, picture) {
+					Overlay.colors_in!(Digits.area(slot.frame), Digits.grid)
+				} else {
+					[]
+				}
 				$stash = $stash.append(picture.concat(number))
 			}
 			if !Stash.count_orbs($stash).is_empty() {
 				for place in memory.orb_places() {
-					$stash = $stash.append(Overlay.colors_in!(Digits.area(Squares.frame(place, panel_side)), Digits.grid))
+					digits = Digits.area(Squares.frame(place, panel_side))
+					$stash = $stash.append(Overlay.colors_in!(digits, Digits.grid))
 				}
 			}
 			var $stacks = []
 			for square in Squares.all_squares {
-				if Digits.read(Overlay.colors_in!(Digits.area(Squares.frame(square, panel_side)), Digits.grid)).is_ok() {
+				digits = Digits.area(Squares.frame(square, panel_side))
+				if Digits.read(Overlay.colors_in!(digits, Digits.grid)).is_ok() {
 					$stacks = $stacks.append(square)
 				}
 			}
@@ -713,7 +874,18 @@ look_closer! = |read, memory| {
 				Ok(grid) => Overlay.colors_in!(Window.area(grid), Window.cells(grid))
 				Err(NoGrid) => []
 			}
-			{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Squares.area(panel_side), Squares.grid), edges: $edges, stacks: $stacks }, stash: $stash, window_squares }
+			{
+				width,
+				lines,
+				slots: $slots,
+				bag: {
+					squares: Overlay.colors_in!(Squares.area(panel_side), Squares.grid),
+					edges: $edges,
+					stacks: $stacks,
+				},
+				stash: $stash,
+				window_squares,
+			}
 		}
 		Ok(panel_side) if Crafting.is_open(lines) => {
 			var $slots = []
@@ -728,7 +900,14 @@ look_closer! = |read, memory| {
 			for line in Crafting.lines_in_bag(panel_side) {
 				$edges = $edges.concat(Overlay.colors_in!(line, Crafting.line_grid))
 			}
-			{ width, lines, slots: $slots, bag: { squares: [], edges: $edges, stacks: [] }, stash: [], window_squares: [] }
+			{
+				width,
+				lines,
+				slots: $slots,
+				bag: { squares: [], edges: $edges, stacks: [] },
+				stash: [],
+				window_squares: [],
+			}
 		}
 		_ => { width, lines, slots: [], bag: Squares.hidden, stash: [], window_squares: [] }
 	}
@@ -739,7 +918,8 @@ clear_up! : List(Tooltip.Line) => List(Tooltip.Line)
 clear_up! = |lines| {
 	var $lines = lines
 	for area in Tooltip.unclear_areas(lines).concat(Resistances.unclear_rows(lines)) {
-		$lines = Tooltip.replace_area($lines, { area, found: Overlay.read_area!(area).map(Tooltip.mark_unmet) })
+		found = Overlay.read_area!(area).map(Tooltip.mark_unmet)
+		$lines = Tooltip.replace_area($lines, { area, found })
 	}
 	$lines
 }
@@ -748,7 +928,10 @@ clear_up! = |lines| {
 find_gold! : List(Tooltip.Line), Try(U32, [UnknownShape]) => List(Tooltip.Line)
 find_gold! = |lines, panel|
 	match Gear.missed_gold(lines, panel) {
-		Ok(area) => Tooltip.replace_area(lines, { area, found: Overlay.read_area!(area).map(Tooltip.mark_unmet) })
+		Ok(area) => {
+			found = Overlay.read_area!(area).map(Tooltip.mark_unmet)
+			Tooltip.replace_area(lines, { area, found })
+		}
 		Err(NotMissed) => lines
 	}
 
