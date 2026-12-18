@@ -18,9 +18,9 @@ Likeness := [].{
 	remember : List(Known), Bag.Checked -> List(Known)
 	remember = |known, { item, place: { columns, rows, .. }, picture: in_color, .. }| {
 		picture = Squares.without_background(in_color)
-		is_unique = item.rarity == "Unique"
+		is_unique = item.rarity == Unique
 		is_same = |other| other.class == item.class and other.is_unique == is_unique and looks_like(other, picture)
-		if item.rarity == "Currency" {
+		if item.rarity == Currency {
 			known
 		} else {
 			known.drop_if(is_same).append({ class: item.class, is_unique, columns, rows, picture }).take_last(most_known)

@@ -208,10 +208,10 @@ next_orb = |item, profile, orbs| {
 		return ""
 	}
 	match item.rarity {
-		"Normal" if orbs.transmutation > 0 => "Orb of Transmutation"
-		"Magic" if good_stats >= needed(1, orbs.augmentation) and Item.has_room(item) and orbs.augmentation > 0 => "Orb of Augmentation"
-		"Magic" if good_stats >= needed(2, orbs.regal) and !(Kind.is_flask(item.class)) and orbs.regal > 0 => "Regal Orb"
-		"Rare" if good_stats >= needed(3, orbs.exalted) and Item.has_room(item) and orbs.exalted > 1 => "Exalted Orb"
+		Normal if orbs.transmutation > 0 => "Orb of Transmutation"
+		Magic if good_stats >= needed(1, orbs.augmentation) and Item.has_room(item) and orbs.augmentation > 0 => "Orb of Augmentation"
+		Magic if good_stats >= needed(2, orbs.regal) and !(Kind.is_flask(item.class)) and orbs.regal > 0 => "Regal Orb"
+		Rare if good_stats >= needed(3, orbs.exalted) and Item.has_room(item) and orbs.exalted > 1 => "Exalted Orb"
 		_ => ""
 	}
 }
@@ -317,7 +317,7 @@ use_on_find = |{ item, gap }, { worn, level, orbs, .. }, profile| {
 ## whether at least a third of the stats there are good.
 usual_stat_on : List(Item), Verdict.Profile -> { worth : Dec, is_common : Bool }
 usual_stat_on = |worn, profile| {
-	worths = worn.drop_if(|item| Kind.is_flask(item.class) or item.rarity == "Unique").join_map(|item| item.modifiers.map(|modifier| Verdict.worth_of(modifier, item, profile)))
+	worths = worn.drop_if(|item| Kind.is_flask(item.class) or item.rarity == Unique).join_map(|item| item.modifiers.map(|modifier| Verdict.worth_of(modifier, item, profile)))
 	good = worths.keep_if(|worth| worth > 0).sort_by(|worth| worth)
 	{ worth: good.get(good.len() // 2).ok_or(0), is_common: good.len() * 3 >= worths.len() }
 }

@@ -131,8 +131,8 @@ Verdict := {
 			"Wear" if missing_gold > 0 => { action: "Don't buy yet", reason: "It's better, but you need ${missing_gold.to_str()} more gold." }
 			"Wear" if player.level == unknown_level and item.level_needed > 0 => { action: "Buy", reason: "It's better than what you're wearing if you're level ${item.level_needed.to_str()}." }
 			"Wear" => { action: "Buy", reason: owned.reason }
-			"Stash" if Kind.is_gear(item.class) and item.rarity != "Unique" => { action: "Don't buy yet", reason: owned.reason }
-			"Stash" if item.rarity != "Unique" => { action: "Don't buy", reason: owned.reason }
+			"Stash" if Kind.is_gear(item.class) and item.rarity != Unique => { action: "Don't buy yet", reason: owned.reason }
+			"Stash" if item.rarity != Unique => { action: "Don't buy", reason: owned.reason }
 			"Stash" | "Keep" | "Identify" | "Use" => { action: "Your call", reason: "I can't tell if it's worth the gold." }
 			_ => { action: "Don't buy", reason: owned.reason }
 		}
@@ -156,7 +156,7 @@ Verdict := {
 	## Whether it's worth something that can't be undone. A blue item with two good stats lasts about as
 	## long as a yellow one.
 	is_keeper : Item, Profile -> Bool
-	is_keeper = |item, profile| (item.rarity == "Magic" or item.rarity == "Rare") and Verdict.suits(item, profile) and Verdict.count_good_stats(item, profile) >= 2
+	is_keeper = |item, profile| (item.rarity == Magic or item.rarity == Rare) and Verdict.suits(item, profile) and Verdict.count_good_stats(item, profile) >= 2
 
 	## What one modifier adds to the item's score.
 	worth_of : Str, Item, Profile -> Dec
@@ -245,9 +245,9 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 	unmet = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet)
 	wanted = Reach.attribute_names.keep_if(|name| weight_of("+# to ${name}", profile) > 0 or weight_of("+# to all Attributes", profile) > 0)
 	reach = Reach.judge(unmet, { gear: player.gear, level: player.level, wanted }, profile.plan)
-	if item.rarity == "Unique" {
+	if item.rarity == Unique {
 		unique_advice(item, profile)
-	} else if item.rarity == "Currency" {
+	} else if item.rarity == Currency {
 		currency_advice(item, profile)
 	} else if item.class == "Skill Gems" {
 		if uses_skill(item.name, profile) {
@@ -390,7 +390,7 @@ is_beaten_for_its_skill : Item, Dec, Verdict.Profile -> Bool
 is_beaten_for_its_skill = |item, worn_score, profile| {
 	level_weights = profile.weights.keep_if(|entry| entry.stat.starts_with("+# to Level of ")).map(|entry| entry.weight)
 	great_stat = 2 * level_weights.fold(0, |highest, weight| if (weight > highest) weight else highest)
-	item.rarity == "Magic" and !(item.granted_skill.is_empty()) and skill_score(item, profile) == 0 and great_stat > 0 and Verdict.score(item, profile) + 2 * great_stat <= worn_score
+	item.rarity == Magic and !(item.granted_skill.is_empty()) and skill_score(item, profile) == 0 and great_stat > 0 and Verdict.score(item, profile) + 2 * great_stat <= worn_score
 }
 
 ## What the level of a granted skill is worth. Without a weight, each level of a skill this build
@@ -421,7 +421,7 @@ recycle = |item, player, reason|
 		} else {
 			{ action: "Stash", reason: "${reason} Salvage it once that's unlocked." }
 		}
-	} else if item.rarity == "Magic" or item.rarity == "Rare" {
+	} else if item.rarity == Magic or item.rarity == Rare {
 		{ action: "Disenchant", reason }
 	} else {
 		{ action: "Sell", reason }
@@ -436,10 +436,10 @@ orb_between = |before, now| {
 		return ""
 	}
 	match (before.rarity, now.rarity) {
-		("Normal", "Magic") => "Orb of Transmutation"
-		("Magic", "Magic") if has_more => "Orb of Augmentation"
-		("Magic", "Rare") => "Regal Orb"
-		("Rare", "Rare") if has_more => "Exalted Orb"
+		(Normal, Magic) => "Orb of Transmutation"
+		(Magic, Magic) if has_more => "Orb of Augmentation"
+		(Magic, Rare) => "Regal Orb"
+		(Rare, Rare) if has_more => "Exalted Orb"
 		_ => ""
 	}
 }

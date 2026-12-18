@@ -34,7 +34,7 @@ Forgemark := [].{
 	advise : Material, { worn : List(Item), level : U64 }, Verdict.Profile -> { target : Try(Item, [NoneFits]), action : Str, reason : Str }
 	advise = |{ effect, goes_on, highest_item_level }, { worn, level }, profile| {
 		highest = highest_item_level.ok_or(Verdict.unknown_level)
-		fits = |item| item.rarity == "Rare" and !(item.is_corrupted) and !(item.is_fractured) and item.lowest_item_level <= highest and goes_on_class(goes_on, item.class) and Verdict.suits(item, profile)
+		fits = |item| item.rarity == Rare and !(item.is_corrupted) and !(item.is_fractured) and item.lowest_item_level <= highest and goes_on_class(goes_on, item.class) and Verdict.suits(item, profile)
 		fitting = worn.keep_if(fits)
 		best = match effect {
 			Upgrades => best_to_upgrade(fitting, profile)

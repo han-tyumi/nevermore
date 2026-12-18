@@ -93,7 +93,7 @@ look_at_slot = |class, { gear, unsure_of, seen_slots, .. }, profile|
 				_ if Upgrade.replacements(gear, profile).any(|other| Kind.compete(other.class, class)) => HasBetter
 				_ if Next.is_unsure(item, unsure_of) => Unsure
 				_ if replaced.is_empty() and !(Kind.slots_for(class).all(|slot| seen_slots.contains(slot))) => Unsure
-				_ if replaced.any(|worn| worn.rarity == "Unique") => WearsUnique
+				_ if replaced.any(|worn| worn.rarity == Unique) => WearsUnique
 				_ if good_stats > most_good_stats => Good(good_stats)
 				_ => Weak(weak)
 			}

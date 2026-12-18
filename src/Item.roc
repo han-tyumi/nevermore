@@ -5,7 +5,7 @@ Item := {
 	## What it was read from.
 	text : Str,
 	class : Str,
-	rarity : Str,
+	rarity : Rarity,
 	name : Str,
 	base : Str,
 	level_needed : U64,
@@ -46,6 +46,9 @@ Item := {
 
 	AttributeNeeded : { name : Str, amount : U64, is_unmet : Bool }
 
+	## As the game names it after "Rarity:". Anything else is kept as it was written.
+	Rarity : [Normal, Magic, Rare, Unique, Currency, Gem, Other(Str)]
+
 	## Whether it's only there for a quest, so there's nothing to decide about it.
 	is_for_quest : Item -> Bool
 	is_for_quest = |item| item.class == "Quest Items"
@@ -64,9 +67,9 @@ Item := {
 	has_room : Item -> Bool
 	has_room = |item|
 		match item.rarity {
-			"Normal" => True
-			"Magic" => item.modifier_lines == 1 or (item.modifier_lines > 1 and !(item.name.with_ascii_lowercased().contains(" of ")))
-			"Rare" => item.modifier_lines > 0 and item.modifier_lines < 6
+			Normal => True
+			Magic => item.modifier_lines == 1 or (item.modifier_lines > 1 and !(item.name.with_ascii_lowercased().contains(" of ")))
+			Rare => item.modifier_lines > 0 and item.modifier_lines < 6
 			_ => False
 		}
 
@@ -77,9 +80,9 @@ Item := {
 		contains = |longer, shorter| longer.with_ascii_lowercased().contains(shorter.with_ascii_lowercased())
 		is_same = |one, other| one.caseless_ascii_equals(other)
 		fits = match (before.rarity, now.rarity) {
-			("Normal", _) => contains(now.base, before.name.drop_prefix("Superior "))
-			("Magic", "Magic") => contains(now.name, before.name) or contains(before.name, now.name)
-			("Magic", "Rare") => contains(before.name, now.base)
+			(Normal, _) => contains(now.base, before.name.drop_prefix("Superior "))
+			(Magic, Magic) => contains(now.name, before.name) or contains(before.name, now.name)
+			(Magic, Rare) => contains(before.name, now.base)
 			_ => before.rarity == now.rarity and is_same(before.name, now.name) and is_same(before.base, now.base)
 		}
 		before.class == now.class and fits
@@ -96,7 +99,7 @@ Item := {
 	## Whether one item is surely what the other was before using orbs on it. Two yellow items hardly ever
 	## have the same name, and any other is known by the stats it keeps, or is left with.
 	is_before : Item, Item -> Bool
-	is_before = |before, now| Item.can_become(before, now) and (before.rarity == "Rare" or Item.keeps_stats(before, now) or (now.rarity == "Magic" and Item.keeps_stats(now, before)))
+	is_before = |before, now| Item.can_become(before, now) and (before.rarity == Rare or Item.keeps_stats(before, now) or (now.rarity == Magic and Item.keeps_stats(now, before)))
 
 	## Whether an item has anything that tells it from others of its base.
 	has_own_stats : Item -> Bool
@@ -141,7 +144,7 @@ Item := {
 		sections = split_sections(text)
 		header = sections.first() ? |_| NotAnItem
 		class = property(header, "Item Class") ? |_| NotAnItem
-		rarity = property(header, "Rarity") ? |_| NotAnItem
+		rarity = property(header, "Rarity").map_ok(rarity_named) ? |_| NotAnItem
 		titles = header.drop_if(|line| is_property(line))
 		name = titles.first() ? |_| NotAnItem
 		lines = sections.drop_first(1).join_map(|section| section)
@@ -149,7 +152,7 @@ Item := {
 		effects = lines.drop_if(|line| is_property(line) or is_note(line))
 
 		# A white item has nothing else than what comes from its base, which the screen doesn't mark.
-		own_modifiers = if (rarity == "Normal") [] else effects.drop_if(|line| [" (implicit)", " (rune)", " (enchant)"].any(|tag| line.ends_with(tag)))
+		own_modifiers = if (rarity == Normal) [] else effects.drop_if(|line| [" (implicit)", " (rune)", " (enchant)"].any(|tag| line.ends_with(tag)))
 
 		Ok({
 			text,
@@ -174,10 +177,22 @@ Item := {
 			modifiers: own_modifiers.drop_if(is_locked).map(Item.without_ranges),
 			modifier_lines: own_modifiers.len(),
 			is_fractured: own_modifiers.any(is_locked),
-			rune_effects: if (rarity == "Currency" and name.contains("Rune")) sections.join_map(rune_effects) else [],
+			rune_effects: if (rarity == Currency and name.contains("Rune")) sections.join_map(rune_effects) else [],
 		})
 	}
 }
+
+rarity_named : Str -> Item.Rarity
+rarity_named = |name|
+	match name {
+		"Normal" => Normal
+		"Magic" => Magic
+		"Rare" => Rare
+		"Unique" => Unique
+		"Currency" => Currency
+		"Gem" => Gem
+		_ => Other(name)
+	}
 
 ## Reforging locks a modifier.
 is_locked : Str -> Bool
@@ -508,3 +523,6 @@ expect {
 	wide = "Life Flasks\nRarity: Magic\nMedium Life Flask of the Wide\n--------\nRecovers 90 Life over 5 Seconds\nConsumes 10 of 81 Charges on Use\n25% increased Maximum Charges\nRefill in Town"
 	became([flask, wide]) == [{ can: True, surely: True }] and became([wide, wide.replace_first("25%", "20%")]) == [{ can: True, surely: False }]
 }
+
+# A rarity the game hasn't shown before is kept as it's written, so it matches none of the others.
+expect ["Rare", "Relic"].map(|rarity| Item.parse("Item Class: Rings\nRarity: ${rarity}\nRing").map_ok(|item| item.rarity)) == [Ok(Rare), Ok(Other("Relic"))]

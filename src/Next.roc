@@ -350,10 +350,10 @@ full_item = |class, { life }| test_item("${class}\nRarity: Magic\nFull Thing ${l
 is_offered : Str, Item -> Bool
 is_offered = |orb, item|
 	match orb {
-		"Orb of Transmutation" => item.rarity == "Normal"
-		"Orb of Augmentation" => item.rarity == "Magic" and Item.has_room(item)
-		"Regal Orb" => item.rarity == "Magic"
-		_ => item.rarity == "Rare" and Item.has_room(item)
+		"Orb of Transmutation" => item.rarity == Normal
+		"Orb of Augmentation" => item.rarity == Magic and Item.has_room(item)
+		"Regal Orb" => item.rarity == Magic
+		_ => item.rarity == Rare and Item.has_room(item)
 	}
 
 # Every item's card, the crafting menu and the next step say the same about each orb, however many there
