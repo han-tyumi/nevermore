@@ -43,19 +43,12 @@ Item := {
 	is_fractured : Bool,
 	rune_effects : List({ gear : Str, stat : Str }),
 }.{
-	is_eq : _
+
+	## As the game names it after "Rarity:". Anything else is kept as it was written.
+	Rarity : [Normal, Magic, Rare, Unique, Currency, Gem, Other(Str)]
 
 	## One of the three attributes.
 	Attribute : [Strength, Dexterity, Intelligence]
-
-	## An attribute as the game names it.
-	attribute_name : Item.Attribute -> Str
-	attribute_name = |attribute|
-		match attribute {
-			Strength => "Strength"
-			Dexterity => "Dexterity"
-			Intelligence => "Intelligence"
-		}
 
 	## What an item needs of an attribute. Unmet means the character doesn't have that much.
 	AttributeNeeded : { name : Item.Attribute, amount : U64, is_unmet : Bool }
@@ -64,150 +57,7 @@ Item := {
 	## such as "Adds # to # Physical Damage" and 4.
 	Stat : { pattern : Str, value : Dec }
 
-	## As the game names it after "Rarity:". Anything else is kept as it was written.
-	Rarity : [Normal, Magic, Rare, Unique, Currency, Gem, Other(Str)]
-
-	## A rarity as the game writes it after "Rarity:".
-	rarity_text : Item.Rarity -> Str
-	rarity_text = |rarity|
-		match rarity {
-			Normal => "Normal"
-			Magic => "Magic"
-			Rare => "Rare"
-			Unique => "Unique"
-			Currency => "Currency"
-			Gem => "Gem"
-			Other(name) => name
-		}
-
-	## Whether it's only there for a quest, so there's nothing to decide about it.
-	is_for_quest : Item -> Bool
-	is_for_quest = |item| item.class == QuestItems
-
-	## The same stack with another number of items in it.
-	with_stack_size : Item, U64 -> Item
-	with_stack_size = |item, count| {
-		..item,
-		text: item.text.replace_first(
-			"Stack Size: ${item.stack_size.to_str()}/",
-			"Stack Size: ${count.to_str()}/",
-		),
-		stack_size: count,
-	}
-
-	## Whether an orb can surely add a modifier. A blue item has room for one that adds to the start
-	## of its name and one that adds "of" something to the end, and a yellow one for six. A modifier
-	## can take up two lines, so an item that may be full is taken to be.
-	has_room : Item -> Bool
-	has_room = |item|
-		match item.rarity {
-			Normal => True
-			Magic => {
-				has_ending = item.name.with_ascii_lowercased().contains(" of ")
-				item.modifier_lines == 1 or (item.modifier_lines > 1 and !has_ending)
-			}
-			Rare => item.modifier_lines > 0 and item.modifier_lines < 6
-			Unique | Currency | Gem | Other(_) => False
-		}
-
-	## Whether using orbs on one item can have made it the other, going by their names. A stat adds
-	## to a blue item's name, and taking it away does the opposite. A yellow one gets its own name,
-	## and keeps it.
-	can_become : Item, Item -> Bool
-	can_become = |before, now| {
-		contains = |longer, shorter|
-			longer.with_ascii_lowercased().contains(shorter.with_ascii_lowercased())
-		is_same = |one, other| one.caseless_ascii_equals(other)
-		fits = match (before.rarity, now.rarity) {
-			(Normal, _) => contains(now.base, before.name.drop_prefix("Superior "))
-			(Magic, Magic) => contains(now.name, before.name) or contains(before.name, now.name)
-			(Magic, Rare) => contains(before.name, now.base)
-			_ => before.rarity == now.rarity and is_same(before.name, now.name) and is_same(
-				before.base,
-				now.base,
-			)
-		}
-		before.class == now.class and fits
-	}
-
-	## Whether every stat of one item is on the other too. A stat can change how much a flask
-	## recovers and uses, and the rest of a flask's text without a number is how to use it.
-	keeps_stats : Item, Item -> Bool
-	keeps_stats = |before, now| {
-		is_compared = |stat| !Kind.is_flask(before.class) or (
-			stat.pattern.contains("#") and ![
-				"Recovers ",
-				"Consumes ",
-			].any(|start| stat.pattern.starts_with(start))
-		)
-		before.stats.keep_if(is_compared).all(
-			|stat| now.stats.any(
-				|other| Item.is_same_stat(
-					stat.pattern,
-					other.pattern,
-				) and stat.value == other.value,
-			),
-		)
-	}
-
-	## Whether one item is surely what the other was before using orbs on it. Two yellow items
-	## hardly ever have the same name, and any other is known by the stats it keeps, or is left
-	## with.
-	is_before : Item, Item -> Bool
-	is_before = |before, now| {
-		is_kept = before.keeps_stats(now) or (now.rarity == Magic and now.keeps_stats(before))
-		before.can_become(now) and (before.rarity == Rare or is_kept)
-	}
-
-	## Whether an item has anything that tells it from others of its base.
-	has_own_stats : Item -> Bool
-	has_own_stats = |item| !item.own_stats.is_empty()
-
-	## Splits a line such as "+12% to Fire Resistance" into its pattern and number.
-	stat_of : Str -> Item.Stat
-	stat_of = |line| to_stat(line)
-
-	## Text read off the screen has different capitals, and can lose a plus sign or have a letter or
-	## two misread, such as "{ysical" under the cursor.
-	is_same_stat : Str, Str -> Bool
-	is_same_stat = |one, other| {
-		first = one.drop_prefix("+").with_ascii_lowercased().to_utf8()
-		second = other.drop_prefix("+").with_ascii_lowercased().to_utf8()
-		first == second or is_misread(first, second)
-	}
-
-	## Turns "17(10-19)% increased Spell Damage" into "17% increased Spell Damage".
-	without_ranges : Str -> Str
-	without_ranges = |line|
-		match line.split_on("(") {
-			[start, .. as rest] =>
-				rest.fold(
-					start,
-					|text, part|
-						match part {
-							"${_})${after_range}" => "${text}${after_range}"
-							_ => text
-						},
-				)
-			_ => line
-		}
-
-	## How much wearing it adds to an attribute. A stat can be for two or all of them.
-	given : Item, Item.Attribute -> U64
-	given = |item, attribute|
-		item.stats
-			.keep_if(
-				|stat| {
-					named = stat.pattern.with_ascii_lowercased()
-						.drop_prefix("+")
-						.drop_prefix("# to ")
-					named == "all attributes" or named.split_on(" and ").contains(
-						Item.attribute_name(attribute).with_ascii_lowercased(),
-					)
-				},
-			)
-			.map(|stat| stat.value.to_u64_wrap())
-			.sum()
+	is_eq : _
 
 	## Reads the text the game copies for an item. Any other text isn't one.
 	parse : Str -> Try(Item, [NotAnItem])
@@ -260,67 +110,158 @@ Item := {
 			rune_effects: if (is_rune) sections.join_map(rune_effects) else [],
 		})
 	}
+
+	## Turns "17(10-19)% increased Spell Damage" into "17% increased Spell Damage".
+	without_ranges : Str -> Str
+	without_ranges = |line|
+		match line.split_on("(") {
+			[start, .. as rest] =>
+				rest.fold(
+					start,
+					|text, part|
+						match part {
+							"${_})${after_range}" => "${text}${after_range}"
+							_ => text
+						},
+				)
+			_ => line
+		}
+
+	## A rarity as the game writes it after "Rarity:".
+	rarity_text : Item.Rarity -> Str
+	rarity_text = |rarity|
+		match rarity {
+			Normal => "Normal"
+			Magic => "Magic"
+			Rare => "Rare"
+			Unique => "Unique"
+			Currency => "Currency"
+			Gem => "Gem"
+			Other(name) => name
+		}
+
+	## Whether it's only there for a quest, so there's nothing to decide about it.
+	is_for_quest : Item -> Bool
+	is_for_quest = |item| item.class == QuestItems
+
+	## The same stack with another number of items in it.
+	with_stack_size : Item, U64 -> Item
+	with_stack_size = |item, count| {
+		..item,
+		text: item.text.replace_first(
+			"Stack Size: ${item.stack_size.to_str()}/",
+			"Stack Size: ${count.to_str()}/",
+		),
+		stack_size: count,
+	}
+
+	## Whether an orb can surely add a modifier. A blue item has room for one that adds to the start
+	## of its name and one that adds "of" something to the end, and a yellow one for six. A modifier
+	## can take up two lines, so an item that may be full is taken to be.
+	has_room : Item -> Bool
+	has_room = |item|
+		match item.rarity {
+			Normal => True
+			Magic => {
+				has_ending = item.name.with_ascii_lowercased().contains(" of ")
+				item.modifier_lines == 1 or (item.modifier_lines > 1 and !has_ending)
+			}
+			Rare => item.modifier_lines > 0 and item.modifier_lines < 6
+			Unique | Currency | Gem | Other(_) => False
+		}
+
+	## Whether one item is surely what the other was before using orbs on it. Two yellow items
+	## hardly ever have the same name, and any other is known by the stats it keeps, or is left
+	## with.
+	is_before : Item, Item -> Bool
+	is_before = |before, now| {
+		is_kept = before.keeps_stats(now) or (now.rarity == Magic and now.keeps_stats(before))
+		before.can_become(now) and (before.rarity == Rare or is_kept)
+	}
+
+	## Whether every stat of one item is on the other too. A stat can change how much a flask
+	## recovers and uses, and the rest of a flask's text without a number is how to use it.
+	keeps_stats : Item, Item -> Bool
+	keeps_stats = |before, now| {
+		is_compared = |stat| !Kind.is_flask(before.class) or (
+			stat.pattern.contains("#") and ![
+				"Recovers ",
+				"Consumes ",
+			].any(|start| stat.pattern.starts_with(start))
+		)
+		before.stats.keep_if(is_compared).all(
+			|stat| now.stats.any(
+				|other| Item.is_same_stat(
+					stat.pattern,
+					other.pattern,
+				) and stat.value == other.value,
+			),
+		)
+	}
+
+	## Text read off the screen has different capitals, and can lose a plus sign or have a letter or
+	## two misread, such as "{ysical" under the cursor.
+	is_same_stat : Str, Str -> Bool
+	is_same_stat = |one, other| {
+		first = one.drop_prefix("+").with_ascii_lowercased().to_utf8()
+		second = other.drop_prefix("+").with_ascii_lowercased().to_utf8()
+		first == second or is_misread(first, second)
+	}
+
+	## Whether using orbs on one item can have made it the other, going by their names. A stat adds
+	## to a blue item's name, and taking it away does the opposite. A yellow one gets its own name,
+	## and keeps it.
+	can_become : Item, Item -> Bool
+	can_become = |before, now| {
+		contains = |longer, shorter|
+			longer.with_ascii_lowercased().contains(shorter.with_ascii_lowercased())
+		is_same = |one, other| one.caseless_ascii_equals(other)
+		fits = match (before.rarity, now.rarity) {
+			(Normal, _) => contains(now.base, before.name.drop_prefix("Superior "))
+			(Magic, Magic) => contains(now.name, before.name) or contains(before.name, now.name)
+			(Magic, Rare) => contains(before.name, now.base)
+			_ => before.rarity == now.rarity and is_same(before.name, now.name) and is_same(
+				before.base,
+				now.base,
+			)
+		}
+		before.class == now.class and fits
+	}
+
+	## Whether an item has anything that tells it from others of its base.
+	has_own_stats : Item -> Bool
+	has_own_stats = |item| !item.own_stats.is_empty()
+
+	## Splits a line such as "+12% to Fire Resistance" into its pattern and number.
+	stat_of : Str -> Item.Stat
+	stat_of = |line| to_stat(line)
+
+	## How much wearing it adds to an attribute. A stat can be for two or all of them.
+	given : Item, Item.Attribute -> U64
+	given = |item, attribute|
+		item.stats
+			.keep_if(
+				|stat| {
+					named = stat.pattern.with_ascii_lowercased()
+						.drop_prefix("+")
+						.drop_prefix("# to ")
+					named == "all attributes" or named.split_on(" and ").contains(
+						Item.attribute_name(attribute).with_ascii_lowercased(),
+					)
+				},
+			)
+			.map(|stat| stat.value.to_u64_wrap())
+			.sum()
+
+	## An attribute as the game names it.
+	attribute_name : Item.Attribute -> Str
+	attribute_name = |attribute|
+		match attribute {
+			Strength => "Strength"
+			Dexterity => "Dexterity"
+			Intelligence => "Intelligence"
+		}
 }
-
-rarity_named : Str -> Item.Rarity
-rarity_named = |name|
-	match name {
-		"Normal" => Normal
-		"Magic" => Magic
-		"Rare" => Rare
-		"Unique" => Unique
-		"Currency" => Currency
-		"Gem" => Gem
-		_ => Other(name)
-	}
-
-## Reforging locks a modifier.
-is_locked : Str -> Bool
-is_locked = |line| line.ends_with(" (fractured)")
-
-## Copied text marks what a rune added. A tooltip doesn't, or say whether a socket is empty. Copied
-## text always has an item level, and a tooltip's is left out.
-socket_in : List(Str) -> [NoSocket, Empty, Filled, Unsure]
-socket_in = |lines|
-	if property(lines, "Sockets").is_err() {
-		NoSocket
-	} else if lines.any(|line| line.ends_with(" (rune)")) {
-		Filled
-	} else if property(lines, "Item Level").is_ok() {
-		Empty
-	} else {
-		Unsure
-	}
-
-## Finds "Level 2 Bone Blast" in "Grants Skill: Level 2 Bone Blast". On screen there's a symbol
-## before it, which can be read as letters, or as part of the first word. That gives the word a
-## small "g".
-granted_skill : Str -> Try(Str, [NoSkill])
-granted_skill = |line|
-	match line {
-		"${_}rants Skill: ${skill}" => Ok(skill)
-		_ => Err(NoSkill)
-	}
-
-## Finds what a rune does to each kind of gear, such as "Armour: +10% to Fire Resistance".
-## A long effect carries on over the next line.
-rune_effects : List(Str) -> List({ gear : Str, stat : Str })
-rune_effects = |lines|
-	lines.fold(
-		[],
-		|effects, line|
-			match line {
-				"${gear}: ${stat}" if Kind.is_gear_name(gear) => effects.append({ gear, stat })
-				_ =>
-					match effects.last() {
-						Ok(effect) => effects.drop_last(1).append({
-							..effect,
-							stat: "${effect.stat} ${line}",
-						})
-						Err(_) => effects
-					}
-			},
-	)
 
 split_sections : Str -> List(List(Str))
 split_sections = |text|
@@ -334,44 +275,20 @@ split_sections = |text|
 		)
 		.drop_if(|section| section.is_empty())
 
-property : List(Str), Str -> Try(Str, [NotFound])
-property = |lines, key| {
-	prefix = "${key}: "
-	line = lines.find_first(|candidate| candidate.starts_with(prefix))?
-	Ok(line.drop_prefix(prefix).trim())
-}
+rarity_named : Str -> Item.Rarity
+rarity_named = |name|
+	match name {
+		"Normal" => Normal
+		"Magic" => Magic
+		"Rare" => Rare
+		"Unique" => Unique
+		"Currency" => Currency
+		"Gem" => Gem
+		_ => Other(name)
+	}
 
 is_property : Str -> Bool
 is_property = |line| line.contains(": ") or line.ends_with(":")
-
-## Detailed copies describe each modifier in braces on the line above it. A flask says how full it
-## is.
-is_note : Str -> Bool
-is_note = |line| {
-	is_fullness = line.with_ascii_lowercased().starts_with("currently has ")
-	line.starts_with("{") or line == "Unidentified" or line == "Corrupted" or is_fullness
-}
-
-## Scores "Recovers 90 Life over 5 Seconds" as the amount plus the amount per second, so a
-## faster flask beats a slower one of the same size.
-recovery_strength : Str -> Dec
-recovery_strength = |line|
-	match line {
-		"${recovered} over ${duration}" => {
-			amount = first_number(recovered)
-			seconds = first_number(duration)
-			if (seconds > 0) amount + amount / seconds else amount
-		}
-		_ => first_number(line)
-	}
-
-## Finds 3 in "3/40".
-stack_count : Str -> U64
-stack_count = |stack|
-	match stack {
-		"${count}/${_}" => U64.from_str(count) ?? 1
-		_ => 1
-	}
 
 ## Finds 5 in "Level 5, 11 Int". Items without a level requirement leave that part out.
 required_level : Str -> U64
@@ -381,6 +298,14 @@ required_level = |requirements|
 		.find_first(|requirement| requirement.starts_with("Level "))
 		.map_ok(|requirement| first_number(requirement).to_u64_wrap())
 		?? 0
+
+## Detailed copies describe each modifier in braces on the line above it. A flask says how full it
+## is.
+is_note : Str -> Bool
+is_note = |line| {
+	is_fullness = line.with_ascii_lowercased().starts_with("currently has ")
+	line.starts_with("{") or line == "Unidentified" or line == "Corrupted" or is_fullness
+}
 
 ## Finds both in "Level 5, 9 (unmet) Str, 8 Int". The first one can be written in full on screen.
 required_attributes : Str -> List(Item.AttributeNeeded)
@@ -403,8 +328,84 @@ required_attributes = |requirements|
 			},
 		)
 
+## Finds 3 in "3/40".
+stack_count : Str -> U64
+stack_count = |stack|
+	match stack {
+		"${count}/${_}" => U64.from_str(count) ?? 1
+		_ => 1
+	}
+
+## Scores "Recovers 90 Life over 5 Seconds" as the amount plus the amount per second, so a
+## faster flask beats a slower one of the same size.
+recovery_strength : Str -> Dec
+recovery_strength = |line|
+	match line {
+		"${recovered} over ${duration}" => {
+			amount = first_number(recovered)
+			seconds = first_number(duration)
+			if (seconds > 0) amount + amount / seconds else amount
+		}
+		_ => first_number(line)
+	}
+
 first_number : Str -> Dec
 first_number = |text| to_stat(text).value
+
+## Copied text marks what a rune added. A tooltip doesn't, or say whether a socket is empty. Copied
+## text always has an item level, and a tooltip's is left out.
+socket_in : List(Str) -> [NoSocket, Empty, Filled, Unsure]
+socket_in = |lines|
+	if property(lines, "Sockets").is_err() {
+		NoSocket
+	} else if lines.any(|line| line.ends_with(" (rune)")) {
+		Filled
+	} else if property(lines, "Item Level").is_ok() {
+		Empty
+	} else {
+		Unsure
+	}
+
+property : List(Str), Str -> Try(Str, [NotFound])
+property = |lines, key| {
+	prefix = "${key}: "
+	line = lines.find_first(|candidate| candidate.starts_with(prefix))?
+	Ok(line.drop_prefix(prefix).trim())
+}
+
+## Finds "Level 2 Bone Blast" in "Grants Skill: Level 2 Bone Blast". On screen there's a symbol
+## before it, which can be read as letters, or as part of the first word. That gives the word a
+## small "g".
+granted_skill : Str -> Try(Str, [NoSkill])
+granted_skill = |line|
+	match line {
+		"${_}rants Skill: ${skill}" => Ok(skill)
+		_ => Err(NoSkill)
+	}
+
+## Reforging locks a modifier.
+is_locked : Str -> Bool
+is_locked = |line| line.ends_with(" (fractured)")
+
+## Finds what a rune does to each kind of gear, such as "Armour: +10% to Fire Resistance".
+## A long effect carries on over the next line.
+rune_effects : List(Str) -> List({ gear : Str, stat : Str })
+rune_effects = |lines|
+	lines.fold(
+		[],
+		|effects, line|
+			match line {
+				"${gear}: ${stat}" if Kind.is_gear_name(gear) => effects.append({ gear, stat })
+				_ =>
+					match effects.last() {
+						Ok(effect) => effects.drop_last(1).append({
+							..effect,
+							stat: "${effect.stat} ${line}",
+						})
+						Err(_) => effects
+					}
+			},
+	)
 
 ## Whether two long texts differ in one place, by two letters at most. A number or percent sign
 ## there makes them different stats.
@@ -684,9 +685,6 @@ expect {
 	) == Ok({ modifiers: ["+6 to maximum Life"], is_fractured: True, lowest_item_level: 12 })
 }
 
-room_in : Str -> Try(Bool, [NotAnItem])
-room_in = |text| Item.parse("Item Class: Rings\nRarity: ${text}").map_ok(Item.has_room)
-
 fire_ring : Str
 fire_ring =
 	\\Magic
@@ -697,6 +695,9 @@ fire_ring =
 	\\+25% to Fire Resistance (implicit)
 	\\--------
 	\\9% increased Cast Speed
+
+room_in : Str -> Try(Bool, [NotAnItem])
+room_in = |text| Item.parse("Item Class: Rings\nRarity: ${text}").map_ok(Item.has_room)
 
 # What every item of a base has takes no room, and nor does a rune.
 expect {

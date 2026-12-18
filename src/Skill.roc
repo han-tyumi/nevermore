@@ -9,10 +9,6 @@ Skill :: [].{
 		found.map_ok(|skill| skill.name) ?? id.drop_prefix("Ascendancy")
 	}
 
-	## Whether two names are the same skill, however they're spaced or written.
-	is_same : Str, Str -> Bool
-	is_same = |one, other| only_letters(one) == only_letters(other)
-
 	## Whether a line such as "Level 3 Skeletal Warrior Minion" names the skill.
 	is_named_in : Str, Str -> Bool
 	is_named_in = |name, line|
@@ -35,6 +31,10 @@ Skill :: [].{
 			.map_ok(|{ gem, level, .. }| { gem, level })
 			.map_err(|_| NotCut)
 
+	## Whether two names are the same skill, however they're spaced or written.
+	is_same : Str, Str -> Bool
+	is_same = |one, other| only_letters(one) == only_letters(other)
+
 	## The name with spaces between its words, as "Bone Cage" for "BoneCage".
 	readable : Str -> Str
 	readable = |name|
@@ -51,10 +51,6 @@ Skill :: [].{
 			Str.from_utf8_lossy(spaced.join())
 		}
 }
-
-only_letters : Str -> List(U8)
-only_letters = |name|
-	name.with_ascii_lowercased().to_utf8().keep_if(|byte| byte >= 'a' and byte <= 'z')
 
 ## The gems that can be cut and the skills from ascendancies whose names can't be told from their
 ## ids, in version 1.0 of the game. https://repoe-fork.github.io/poe2/skill_gems.json has every id
@@ -462,6 +458,10 @@ least_levels = [
 		],
 	},
 ]
+
+only_letters : Str -> List(U8)
+only_letters = |name|
+	name.with_ascii_lowercased().to_utf8().keep_if(|byte| byte >= 'a' and byte <= 'z')
 
 is_named : Str, Str -> Bool
 is_named = |id, name| Skill.is_same(Skill.name_of(id), name)

@@ -11,9 +11,6 @@ Gems :: [].{
 	## A row of the skills window, such as "LVL:5 BONE CAGE". A level that gear raises is blue.
 	Row : { name : Str, level : U64, is_raised : Bool, area : Overlay.ScreenArea }
 
-	## Each skill's level when the window was last seen.
-	Known : List({ name : Str, level : U64, is_raised : Bool })
-
 	## The rows in the text of the skills window. A name can be read apart from its level, and the
 	## digit 1 as "I".
 	rows_in : List(Tooltip.Line) -> List(Row)
@@ -58,6 +55,9 @@ Gems :: [].{
 			},
 		)
 	}
+
+	## Each skill's level when the window was last seen.
+	Known : List({ name : Str, level : U64, is_raised : Bool })
 
 	## Keeps the level of a skill that wasn't read this time, which can be scrolled out of sight.
 	remember : Known, List(Row) -> Known
@@ -244,21 +244,6 @@ expect {
 	]
 }
 
-test_skills : List({ name : Str, from_level : U64, is_cut : Bool })
-test_skills = [
-	{ name: "Unearth", from_level: 1, is_cut: True },
-	{ name: "Skeletal Warrior", from_level: 1, is_cut: False },
-	{ name: "BoneCage", from_level: 6, is_cut: True },
-	{ name: "RavenousSwarm", from_level: 10, is_cut: True },
-	{ name: "Exsanguinate", from_level: 1, is_cut: True },
-]
-
-# A skill that isn't cut from a gem can't be levelled with one either.
-expect use_at(
-	"Uncut Skill Gem (level 3)",
-	{ level: Ok(8), rows: ["LVL:5 UNEARTH", "LVL:5 BONE CAGE", "LVL:2 EXSANGUINATE"] },
-) == Err(NoneBelow)
-
 use_at : Str, { level : Level.Known, rows : List(Str) } -> Try(Gems.Use, [NotSeen, NoneBelow])
 use_at = |gem_name, { level, rows }| {
 	known = Gems.remember(
@@ -279,6 +264,21 @@ use_at = |gem_name, { level, rows }| {
 	uncut = Gems.uncut_in(gem_name) ? |_| NotSeen
 	Gems.use_on(uncut, { known, level, skills: test_skills })
 }
+
+test_skills : List({ name : Str, from_level : U64, is_cut : Bool })
+test_skills = [
+	{ name: "Unearth", from_level: 1, is_cut: True },
+	{ name: "Skeletal Warrior", from_level: 1, is_cut: False },
+	{ name: "BoneCage", from_level: 6, is_cut: True },
+	{ name: "RavenousSwarm", from_level: 10, is_cut: True },
+	{ name: "Exsanguinate", from_level: 1, is_cut: True },
+]
+
+# A skill that isn't cut from a gem can't be levelled with one either.
+expect use_at(
+	"Uncut Skill Gem (level 3)",
+	{ level: Ok(8), rows: ["LVL:5 UNEARTH", "LVL:5 BONE CAGE", "LVL:2 EXSANGUINATE"] },
+) == Err(NoneBelow)
 
 # Until the window is seen, the skills' levels aren't known.
 expect use_at("Uncut Skill Gem (level 3)", { level: Ok(8), rows: [] }) == Err(NotSeen)

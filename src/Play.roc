@@ -43,30 +43,11 @@ Play :: [].{
 	}
 }
 
-test_item : Str -> Item
-test_item = |text|
-	match Item.parse("Item Class: ${text}") {
-		Ok(item) => item
-		Err(NotAnItem) => crash "This should be an item"
-	}
-
-bone_wand : Item
-bone_wand = test_item(
-	\\Wands
-	\\Rarity: Normal
-	\\Bone Wand
-	\\--------
-	\\Grants Skill: Level 3 Bone Blast
-)
-
-staff : Item
-staff = test_item(
-	\\Staves
-	\\Rarity: Normal
-	\\Voltaic Staff
-	\\--------
-	\\Grants Skill: Level 3 Lightning Bolt
-)
+skills_at : U64, List(Item) -> Try({ pack : List(Str), boss : List(Str) }, [NothingPlanned])
+skills_at = |level, worn|
+	Play.now(test_plan, { level, worn }).map_ok(
+		|{ pack, boss }| { pack: pack.map(|step| step.skill), boss: boss.map(|step| step.skill) },
+	)
 
 test_plan : Play.Plan
 test_plan = {
@@ -95,11 +76,21 @@ test_plan = {
 	],
 }
 
-skills_at : U64, List(Item) -> Try({ pack : List(Str), boss : List(Str) }, [NothingPlanned])
-skills_at = |level, worn|
-	Play.now(test_plan, { level, worn }).map_ok(
-		|{ pack, boss }| { pack: pack.map(|step| step.skill), boss: boss.map(|step| step.skill) },
-	)
+bone_wand : Item
+bone_wand = test_item(
+	\\Wands
+	\\Rarity: Normal
+	\\Bone Wand
+	\\--------
+	\\Grants Skill: Level 3 Bone Blast
+)
+
+test_item : Str -> Item
+test_item = |text|
+	match Item.parse("Item Class: ${text}") {
+		Ok(item) => item
+		Err(NotAnItem) => crash "This should be an item"
+	}
 
 # Each stage lasts until the next one, whatever order they're written in.
 expect [1, 5, 6, 19, 20].map(|level| skills_at(level, [bone_wand])) == [
@@ -109,6 +100,15 @@ expect [1, 5, 6, 19, 20].map(|level| skills_at(level, [bone_wand])) == [
 	Ok({ pack: ["Bone Cage", "Bone Blast"], boss: [] }),
 	Ok({ pack: ["Exsanguinate"], boss: [] }),
 ]
+
+staff : Item
+staff = test_item(
+	\\Staves
+	\\Rarity: Normal
+	\\Voltaic Staff
+	\\--------
+	\\Grants Skill: Level 3 Lightning Bolt
+)
 
 # A skill from a wand is left out once another weapon is known to be worn instead, and so is a stage
 # that leaves nothing to do.
