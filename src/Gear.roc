@@ -27,7 +27,15 @@ Gear :: [].{
 
 	## The slots that can be seen when some areas are covered. Like text, they're measured on a
 	## picture 3200 pixels tall.
-	visible_slots : U32, List(Overlay.ScreenArea) -> List({ slot : Kind.Slot, area : Overlay.ScreenArea, frame : Overlay.ScreenArea })
+	visible_slots :
+		U32,
+		List(Overlay.ScreenArea) -> List(
+			{
+				slot : Kind.Slot,
+				area : Overlay.ScreenArea,
+				frame : Overlay.ScreenArea,
+			},
+		)
 	visible_slots = |panel_side, covered| {
 		slots
 			.map(
@@ -41,15 +49,26 @@ Gear :: [].{
 
 	## The gold shown under the bag, without the commas, or nothing if it isn't showing.
 	gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Str
-	gold = |lines, panel_side| lines.find_first(|line| is_gold(line, panel_side)).map_ok(|line| digits(line.text)) ?? ""
+	gold = |lines, panel_side|
+		lines.find_first(|line| is_gold(line, panel_side)).map_ok(|line| digits(line.text)) ?? ""
 
 	## Where to read the gold again when it was missed. It's always there in the inventory, and
 	## beside a window for selling, disenchanting or stashing.
-	missed_gold : List({ text : Str, left : U32, top : U32, .. }), Try(U32, [UnknownShape]) -> Try(Overlay.ScreenArea, [NotMissed])
+	missed_gold :
+		List({ text : Str, left : U32, top : U32, .. }),
+		Try(U32, [UnknownShape]) -> Try(
+			Overlay.ScreenArea,
+			[NotMissed],
+		)
 	missed_gold = |lines, panel| {
 		panel_side = panel ? |_| NotMissed
-		is_open = Window.purpose(lines).is_ok() or Window.is_stash(lines) or lines.any(|line| line.text == "INVENTORY")
-		if (is_open and Gear.gold(lines, panel_side).is_empty()) Ok({ left: panel_side - 1250, top: 2800, right: panel_side - 900, bottom: 2900 }) else Err(NotMissed)
+		is_inventory = lines.any(|line| line.text == "INVENTORY")
+		is_open = Window.purpose(lines).is_ok() or Window.is_stash(lines) or is_inventory
+		if is_open and Gear.gold(lines, panel_side).is_empty() {
+			Ok({ left: panel_side - 1250, top: 2800, right: panel_side - 900, bottom: 2900 })
+		} else {
+			Err(NotMissed)
+		}
 	}
 
 	## Whether the gear panel is open, going by the gold under the bag. Inspecting an item and the
@@ -58,8 +77,14 @@ Gear :: [].{
 	## explanations can dim everything behind them, and the gold along with it.
 	is_shown : List({ text : Str, left : U32, top : U32, color : U32, .. }), U32 -> Bool
 	is_shown = |lines, panel_side| {
-		is_on_gear = lines.any(|line| line.text.ends_with("Equip") or line.text.ends_with("Unequip") or line.text.starts_with("EQUIPPED"))
-		is_other_view = |line| line.text.starts_with("INSPECT MODE") or line.text.starts_with("CRAFTING TARGET") or (!is_on_gear and line.top < 400 and line.text.caseless_ascii_equals("Skills"))
+		is_gear_button = |{ text, .. }|
+			text.ends_with("Equip") or text.ends_with("Unequip") or text.starts_with("EQUIPPED")
+		is_on_gear = lines.any(is_gear_button)
+		is_skills_title = |line|
+			!is_on_gear and line.top < 400 and line.text.caseless_ascii_equals("Skills")
+		is_other_title = |{ text, .. }|
+			text.starts_with("INSPECT MODE") or text.starts_with("CRAFTING TARGET")
+		is_other_view = |line| is_other_title(line) or is_skills_title(line)
 		is_lit = |line| Color.brightness(line.color) > 170
 		lines.any(|line| is_gold(line, panel_side) and is_lit(line)) and !lines.any(is_other_view)
 	}
@@ -70,7 +95,16 @@ Gear :: [].{
 
 	## Brings the remembered gear up to date with the worn item that was just read, if any, and
 	## the slots that can be seen. Returns the slots that need to be pointed at.
-	sync : Remembered, { read : Try(Item, [NothingRead]), seen : List(SlotPicture), profile : Verdict.Profile } -> { remembered : Remembered, unsure_of : List(Kind.Slot) }
+	sync :
+		Remembered,
+		{
+			read : Try(Item, [NothingRead]),
+			seen : List(SlotPicture),
+			profile : Verdict.Profile,
+		} -> {
+			remembered : Remembered,
+			unsure_of : List(Kind.Slot),
+		}
 	sync = |before, { read, seen, profile }| {
 		after_reading = match read {
 			Err(NothingRead) => before
@@ -84,18 +118,29 @@ Gear :: [].{
 		came_off = |class| {
 			possible = Kind.slots_for(class)
 			left = possible.drop_if(|name| empty.any(|entry| entry.slot == name))
-			!possible.is_empty() and after_reading.worn.count_if(|item| item.class == class) > left.len()
+			worn_of_class = after_reading.worn.count_if(|item| item.class == class)
+			!possible.is_empty() and worn_of_class > left.len()
 		}
 		missing = after_reading.worn.map(|item| item.class).keep_if(came_off)
 		worn = after_reading.worn.drop_if(|item| missing.contains(item.class))
-		kept = after_reading.pictures.drop_if(|known| empty.any(|entry| entry.slot == known.slot) or missing.any(|class| Kind.slots_for(class).contains(known.slot)))
+		is_in_missing_slot = |known| missing.any(|class| Kind.slots_for(class).contains(known.slot))
+		is_gone = |known| empty.any(|entry| entry.slot == known.slot) or is_in_missing_slot(known)
+		kept = after_reading.pictures.drop_if(is_gone)
 
 		# A slot seen for the first time is taken to hold the item remembered for it.
-		pictures = filled.fold(
-			kept,
-			|known, entry| if (!known.any(|other| other.slot == entry.slot) and has_spare_item(entry.slot, { worn, pictures: known })) known.append(entry) else known,
-		)
-		is_settled = |entry| pictures.any(|known| known.slot == entry.slot and looks_same(known.picture, entry.picture))
+		add_first_seen = |known, entry| {
+			is_first_seen = !known.any(|other| other.slot == entry.slot)
+			if is_first_seen and has_spare_item(entry.slot, { worn, pictures: known }) {
+				known.append(entry)
+			} else {
+				known
+			}
+		}
+		pictures = filled.fold(kept, add_first_seen)
+		is_settled = |entry|
+			pictures.any(
+				|known| known.slot == entry.slot and looks_same(known.picture, entry.picture),
+			)
 		{
 			remembered: { worn, pictures },
 			unsure_of: filled.drop_if(is_settled).map(|entry| entry.slot),
@@ -106,7 +151,8 @@ Gear :: [].{
 is_gold : { text : Str, left : U32, top : U32, .. }, U32 -> Bool
 is_gold = |line, panel_side| {
 	from_right = panel_side.minus_saturated(line.left)
-	from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880 and !digits(line.text).is_empty()
+	is_under_bag = from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880
+	is_under_bag and !digits(line.text).is_empty()
 }
 
 digits : Str -> Str
@@ -117,50 +163,133 @@ digits = |text| text.to_utf8().keep_if(Digits.is_digit) |> Str.from_utf8_lossy
 ## border.
 slots : List({ name : Kind.Slot, area : Overlay.ScreenArea, margin : Margin })
 slots = [
-	{ name: Weapon, area: { left: 1796, top: 598, right: 1551, bottom: 1064 }, margin: { across: 39, down: 74 } },
-	{ name: OffHand, area: { left: 651, top: 598, right: 404, bottom: 1064 }, margin: { across: 39, down: 74 } },
-	{ name: Helmet, area: { left: 1215, top: 519, right: 987, bottom: 747 }, margin: { across: 36, down: 36 } },
-	{ name: Amulet, area: { left: 885, top: 732, right: 741, bottom: 881 }, margin: { across: 23, down: 24 } },
-	{ name: LeftRing, area: { left: 1457, top: 965, right: 1312, bottom: 1114 }, margin: { across: 23, down: 24 } },
-	{ name: RightRing, area: { left: 885, top: 965, right: 741, bottom: 1114 }, margin: { across: 23, down: 24 } },
-	{ name: BodyArmour, area: { left: 1225, top: 887, right: 981, bottom: 1236 }, margin: { across: 39, down: 55 } },
-	{ name: Gloves, area: { left: 1578, top: 1218, right: 1333, bottom: 1468 }, margin: { across: 39, down: 39 } },
-	{ name: Belt, area: { left: 1225, top: 1345, right: 979, bottom: 1485 }, margin: { across: 39, down: 22 } },
-	{ name: Boots, area: { left: 869, top: 1218, right: 624, bottom: 1468 }, margin: { across: 39, down: 39 } },
-	{ name: LifeFlask, area: { left: 1573, top: 1618, right: 1497, bottom: 1802 }, margin: { across: 36, down: 56 } },
-	{ name: ManaFlask, area: { left: 703, top: 1618, right: 632, bottom: 1802 }, margin: { across: 36, down: 56 } },
+	{
+		name: Weapon,
+		area: { left: 1796, top: 598, right: 1551, bottom: 1064 },
+		margin: { across: 39, down: 74 },
+	},
+	{
+		name: OffHand,
+		area: { left: 651, top: 598, right: 404, bottom: 1064 },
+		margin: { across: 39, down: 74 },
+	},
+	{
+		name: Helmet,
+		area: { left: 1215, top: 519, right: 987, bottom: 747 },
+		margin: { across: 36, down: 36 },
+	},
+	{
+		name: Amulet,
+		area: { left: 885, top: 732, right: 741, bottom: 881 },
+		margin: { across: 23, down: 24 },
+	},
+	{
+		name: LeftRing,
+		area: { left: 1457, top: 965, right: 1312, bottom: 1114 },
+		margin: { across: 23, down: 24 },
+	},
+	{
+		name: RightRing,
+		area: { left: 885, top: 965, right: 741, bottom: 1114 },
+		margin: { across: 23, down: 24 },
+	},
+	{
+		name: BodyArmour,
+		area: { left: 1225, top: 887, right: 981, bottom: 1236 },
+		margin: { across: 39, down: 55 },
+	},
+	{
+		name: Gloves,
+		area: { left: 1578, top: 1218, right: 1333, bottom: 1468 },
+		margin: { across: 39, down: 39 },
+	},
+	{
+		name: Belt,
+		area: { left: 1225, top: 1345, right: 979, bottom: 1485 },
+		margin: { across: 39, down: 22 },
+	},
+	{
+		name: Boots,
+		area: { left: 869, top: 1218, right: 624, bottom: 1468 },
+		margin: { across: 39, down: 39 },
+	},
+	{
+		name: LifeFlask,
+		area: { left: 1573, top: 1618, right: 1497, bottom: 1802 },
+		margin: { across: 36, down: 56 },
+	},
+	{
+		name: ManaFlask,
+		area: { left: 703, top: 1618, right: 632, bottom: 1802 },
+		margin: { across: 36, down: 56 },
+	},
 ]
 
 from_side : Overlay.ScreenArea, U32 -> Overlay.ScreenArea
-from_side = |area, panel_side| { ..area, left: panel_side.minus_saturated(area.left), right: panel_side.minus_saturated(area.right) }
+from_side = |area, panel_side|
+	{
+		..area,
+		left: panel_side.minus_saturated(area.left),
+		right: panel_side.minus_saturated(area.right),
+	}
 
 Margin : { across : U32, down : U32 }
 
 widen : Overlay.ScreenArea, Margin -> Overlay.ScreenArea
-widen = |{ left, top, right, bottom }, { across, down }| { left: left.minus_saturated(across), top: top.minus_saturated(down), right: right + across, bottom: bottom + down }
+widen = |{ left, top, right, bottom }, { across, down }|
+	{
+		left: left.minus_saturated(across),
+		top: top.minus_saturated(down),
+		right: right + across,
+		bottom: bottom + down,
+	}
 
 overlaps : Overlay.ScreenArea, Overlay.ScreenArea -> Bool
-overlaps = |one, other| one.left < other.right and other.left < one.right and one.top < other.bottom and other.top < one.bottom
+overlaps = |one, other| {
+	is_across = one.left < other.right and other.left < one.right
+	is_down = one.top < other.bottom and other.top < one.bottom
+	is_across and is_down
+}
 
 ## Puts on the item that was read, and works out which slot it's in.
-remember : Gear.Remembered, { item : Item, seen : List(Gear.SlotPicture), profile : Verdict.Profile } -> Gear.Remembered
+remember :
+	Gear.Remembered,
+	{
+		item : Item,
+		seen : List(Gear.SlotPicture),
+		profile : Verdict.Profile,
+	} -> Gear.Remembered
 remember = |before, { item, seen, profile }| {
-	worn = if (Worn.holds(before.worn, { item, profile })) Worn.read_again(before.worn, { item, profile }) else Worn.wear(before.worn, { item, profile })
+	worn =
+		if Worn.holds(before.worn, { item, profile }) {
+			Worn.read_again(before.worn, { item, profile })
+		} else {
+			Worn.wear(before.worn, { item, profile })
+		}
 	possible = Kind.slots_for(item.class)
-	is_settled = |entry| before.pictures.any(|known| known.slot == entry.slot and looks_same(known.picture, entry.picture))
-	found = seen.find_first(|entry| possible.contains(entry.slot) and !is_empty(entry.picture) and !is_settled(entry))
+	is_settled = |entry|
+		before.pictures.any(
+			|known| known.slot == entry.slot and looks_same(known.picture, entry.picture),
+		)
+	found = seen.find_first(
+		|entry| possible.contains(entry.slot) and !is_empty(entry.picture) and !is_settled(entry),
+	)
 	pictures = match found {
 		Ok(entry) => before.pictures.drop_if(|known| known.slot == entry.slot).append(entry)
 
 		# If its slot can't be seen now, the next look at it counts.
-		Err(_) => before.pictures.drop_if(|known| possible.contains(known.slot) and !seen.any(|entry| entry.slot == known.slot))
+		Err(_) => before.pictures.drop_if(
+			|known| possible.contains(known.slot) and !seen.any(|entry| entry.slot == known.slot),
+		)
 	}
 	{ worn, pictures }
 }
 
 has_spare_item : Kind.Slot, { worn : List(Item), pictures : List(Gear.SlotPicture) } -> Bool
 has_spare_item = |name, { worn, pictures }| {
-	fitting = worn.map(|item| Kind.slots_for(item.class)).keep_if(|possible| possible.contains(name))
+	fitting = worn.map(|item| Kind.slots_for(item.class)).keep_if(
+		|possible| possible.contains(name),
+	)
 	fitting.len() > pictures.count_if(|known| fitting.any(|possible| possible.contains(known.slot)))
 }
 
@@ -171,7 +300,9 @@ is_empty = |picture| shades(picture).all(|shade| shade < 48)
 looks_same : Gear.Picture, Gear.Picture -> Bool
 looks_same = |one, other| {
 	other_shades = shades(other)
-	differences = shades(one).map_with_index(|shade, index| shade.abs_diff(other_shades.get(index) ?? 0))
+	differences = shades(one).map_with_index(
+		|shade, index| shade.abs_diff(other_shades.get(index) ?? 0),
+	)
 	one.len() == other.len() and differences.sum() < 72
 }
 
@@ -191,7 +322,13 @@ test_profile : Verdict.Profile
 test_profile = { ..Fixture.profile, weights: [{ stat: "+# to maximum Life", weight: 1 }] }
 
 test_item : Str, Str -> Item
-test_item = |class, life| Fixture.item("Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life")
+test_item = |class, life| Fixture.item(
+	\\Item Class: ${class}
+	\\Rarity: Magic
+	\\Thing
+	\\--------
+	\\+${life} to maximum Life
+)
 
 ## A slot filled with one shade of grey.
 shown : Kind.Slot, U32 -> Gear.SlotPicture
@@ -206,41 +343,99 @@ new_boots = test_item("Boots", "9")
 in_boots : Gear.Remembered
 in_boots = { worn: [boots], pictures: [shown(Boots, 90)] }
 
-look : Gear.Remembered, List(Gear.SlotPicture) -> { remembered : Gear.Remembered, unsure_of : List(Kind.Slot) }
+look :
+	Gear.Remembered,
+	List(Gear.SlotPicture) -> {
+		remembered : Gear.Remembered,
+		unsure_of : List(Kind.Slot),
+	}
 look = |before, seen| Gear.sync(before, { read: Err(NothingRead), seen, profile: test_profile })
 
 expect look(in_boots, [shown(Boots, 90)]) == { remembered: in_boots, unsure_of: [] }
 expect look(in_boots, [shown(Boots, 120)]) == { remembered: in_boots, unsure_of: [Boots] }
 
+## A small slot as it looks pointed at, with its sides and bottom glowing.
+glowing : Gear.SlotPicture -> Gear.SlotPicture
+glowing = |{ slot, picture }| {
+	is_edge = |index| index % 6 == 0 or index % 6 == 5 or index >= 30
+	{
+		slot,
+		picture: picture.map_with_index(
+			|color, index| if (is_edge(index)) color + 0x303030 else color,
+		),
+	}
+}
+
 # A small slot's sides and bottom glow while it's pointed at, and stop when it isn't.
 expect {
-	glowing = |{ slot, picture }| { slot, picture: picture.map_with_index(|color, index| if (index % 6 == 0 or index % 6 == 5 or index >= 30) color + 0x303030 else color) }
 	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [] }
-	pointed_at = Gear.sync(one_amulet, { read: Ok(test_item("Amulets", "5")), seen: [glowing(shown(Amulet, 90))], profile: test_profile })
+	pointed_at = Gear.sync(
+		one_amulet,
+		{
+			read: Ok(test_item("Amulets", "5")),
+			seen: [glowing(shown(Amulet, 90))],
+			profile: test_profile,
+		},
+	)
 	look(pointed_at.remembered, [shown(Amulet, 90)]).unsure_of == []
 }
 expect {
-	glowing = |{ slot, picture }| { slot, picture: picture.map_with_index(|color, index| if (index % 6 == 0 or index % 6 == 5 or index >= 30) color + 0x303030 else color) }
 	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [] }
 	look(one_amulet, [glowing(shown(Amulet, 20))]).remembered.worn == []
 }
-expect look(in_boots, [shown(Boots, 20)]) == { remembered: { worn: [], pictures: [] }, unsure_of: [] }
+expect look(in_boots, [shown(Boots, 20)]) == {
+	remembered: { worn: [], pictures: [] },
+	unsure_of: [],
+}
 expect look(in_boots, []) == { remembered: in_boots, unsure_of: [] }
-expect look({ worn: [boots], pictures: [] }, [shown(Boots, 90)]) == { remembered: in_boots, unsure_of: [] }
+expect look({ worn: [boots], pictures: [] }, [shown(Boots, 90)]) == {
+	remembered: in_boots,
+	unsure_of: [],
+}
 expect look({ worn: [], pictures: [] }, [shown(Boots, 90)]).unsure_of == [Boots]
-expect Gear.sync(in_boots, { read: Ok(new_boots), seen: [shown(Boots, 120)], profile: test_profile }) == { remembered: { worn: [new_boots], pictures: [shown(Boots, 120)] }, unsure_of: [] }
-expect Gear.sync(in_boots, { read: Ok(new_boots), seen: [], profile: test_profile }).remembered == { worn: [new_boots], pictures: [] }
+expect Gear.sync(
+	in_boots,
+	{ read: Ok(new_boots), seen: [shown(Boots, 120)], profile: test_profile },
+) == {
+	remembered: { worn: [new_boots], pictures: [shown(Boots, 120)] },
+	unsure_of: [],
+}
+expect Gear.sync(in_boots, { read: Ok(new_boots), seen: [], profile: test_profile }).remembered == {
+	worn: [new_boots],
+	pictures: [],
+}
 
 one_ring : Gear.Remembered
 one_ring = { worn: [test_item("Rings", "5")], pictures: [] }
 
-expect look(one_ring, [shown(LeftRing, 90), shown(RightRing, 20)]) == { remembered: { ..one_ring, pictures: [shown(LeftRing, 90)] }, unsure_of: [] }
+expect look(one_ring, [shown(LeftRing, 90), shown(RightRing, 20)]) == {
+	remembered: { ..one_ring, pictures: [shown(LeftRing, 90)] },
+	unsure_of: [],
+}
 expect look(one_ring, [shown(LeftRing, 90), shown(RightRing, 99)]).unsure_of == [RightRing]
-expect look({ worn: [test_item("Rings", "5"), test_item("Rings", "7")], pictures: [shown(LeftRing, 90), shown(RightRing, 99)] }, [shown(LeftRing, 90), shown(RightRing, 20)]) == { remembered: { worn: [], pictures: [] }, unsure_of: [LeftRing] }
-expect Gear.visible_slots(5120, [{ left: 0, top: 0, right: 4000, bottom: 3200 }]).map(|entry| entry.slot) == [OffHand, Amulet, RightRing, Boots, ManaFlask]
+expect look(
+	{
+		worn: [test_item("Rings", "5"), test_item("Rings", "7")],
+		pictures: [shown(LeftRing, 90), shown(RightRing, 99)],
+	},
+	[shown(LeftRing, 90), shown(RightRing, 20)],
+) == {
+	remembered: { worn: [], pictures: [] },
+	unsure_of: [LeftRing],
+}
+expect Gear.visible_slots(5120, [{ left: 0, top: 0, right: 4000, bottom: 3200 }])
+	.map(|entry| entry.slot) == [
+	OffHand,
+	Amulet,
+	RightRing,
+	Boots,
+	ManaFlask,
+]
 expect slots.all(|slot| Kind.all_slots.contains(slot.name))
 expect Kind.all_slots.all(|name| slots.any(|slot| slot.name == name))
-expect Gear.visible_slots(5120, []).find_first(|entry| entry.slot == Belt).map_ok(|entry| entry.frame) == Ok({ left: 3856, top: 1323, right: 4180, bottom: 1507 })
+expect Gear.visible_slots(5120, [])
+	.find_first(|entry| entry.slot == Belt)
+	.map_ok(|entry| entry.frame) == Ok({ left: 3856, top: 1323, right: 4180, bottom: 1507 })
 
 gold_line : { text : Str, left : U32, top : U32, color : U32 }
 gold_line = { text: "1,087", left: 3987, top: 2827, color: 0xcaaf59 }
@@ -248,16 +443,50 @@ gold_line = { text: "1,087", left: 3987, top: 2827, color: 0xcaaf59 }
 expect Gear.is_shown([gold_line], 5120)
 expect {
 	title = { ..gold_line, text: "BUY OR SELL", left: 922, top: 592 }
-	missed = [([title], Ok(5120)), ([{ ..title, text: "INVENTORY" }], Ok(5120)), ([{ ..title, text: "Enter keywords here..." }], Ok(5468)), ([title, gold_line], Ok(5120)), ([{ ..title, text: "LIFE" }], Ok(5120)), ([title], Err(UnknownShape))]
-	missed.map(|(lines, panel_side)| Gear.missed_gold(lines, panel_side).map_ok(|area| area.left)) == [Ok(3870), Ok(3870), Ok(4218), Err(NotMissed), Err(NotMissed), Err(NotMissed)]
+	missed = [
+		([title], Ok(5120)),
+		([{ ..title, text: "INVENTORY" }], Ok(5120)),
+		([{ ..title, text: "Enter keywords here..." }], Ok(5468)),
+		([title, gold_line], Ok(5120)),
+		([{ ..title, text: "LIFE" }], Ok(5120)),
+		([title], Err(UnknownShape)),
+	]
+	missed.map(
+		|(lines, panel_side)| Gear.missed_gold(lines, panel_side).map_ok(|area| area.left),
+	) == [
+		Ok(3870),
+		Ok(3870),
+		Ok(4218),
+		Err(NotMissed),
+		Err(NotMissed),
+		Err(NotMissed),
+	]
 }
 
 # An explanation over the game dims everything behind it, so nothing can be told from the gear.
 expect !Gear.is_shown([{ ..gold_line, color: 0x8e7b3c }], 5120)
-expect Gear.gold([{ text: "414", left: 4872, top: 1010 }, { text: "1,087", left: 3987, top: 2827 }], 5120) == "1087"
-expect [5468, 0].map(|panel_side| Gear.gold([{ text: "5,066", left: 4328, top: 2829 }], panel_side)) == ["5066", ""]
-expect !Gear.is_shown([gold_line, { ..gold_line, text: "INSPECT MODE", left: 2322, top: 2906 }], 5120)
+expect Gear.gold(
+	[{ text: "414", left: 4872, top: 1010 }, { text: "1,087", left: 3987, top: 2827 }],
+	5120,
+) == "1087"
+expect [5468, 0].map(
+	|panel_side| Gear.gold([{ text: "5,066", left: 4328, top: 2829 }], panel_side),
+) == [
+	"5066",
+	"",
+]
+expect !Gear.is_shown(
+	[gold_line, { ..gold_line, text: "INSPECT MODE", left: 2322, top: 2906 }],
+	5120,
+)
 expect !Gear.is_shown([{ ..gold_line, left: 4872, top: 1010 }], 5120)
 expect !Gear.is_shown([gold_line, { ..gold_line, text: "SKILLS", left: 2470, top: 265 }], 5120)
-expect Gear.is_shown([gold_line, { ..gold_line, text: "SKILLS", left: 2470, top: 265 }, { ..gold_line, text: "X Equip", left: 3440, top: 1860 }], 5120)
+expect Gear.is_shown(
+	[
+		gold_line,
+		{ ..gold_line, text: "SKILLS", left: 2470, top: 265 },
+		{ ..gold_line, text: "X Equip", left: 3440, top: 1860 },
+	],
+	5120,
+)
 expect Gear.without_empty([shown(Boots, 90), shown(Belt, 20)]) == [shown(Boots, 90)]
