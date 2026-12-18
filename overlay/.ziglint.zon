@@ -1,6 +1,7 @@
 // What `mise run check` lints, and which of ziglint's rules it holds. STYLE.md has the rules.
 .{
     // Every Zig file but roc_platform_abi.zig, which `mise run glue` writes and ziglint can't skip.
+    // `zig build test` fails if one is missing.
     .paths = .{
         "build.zig",
         "src/files.zig",
@@ -12,6 +13,7 @@
         "src/programs_windows.zig",
         "src/saves_windows.zig",
         "src/screen_windows.zig",
+        "src/tests.zig",
         "src/window_windows.zig",
     },
     .rules = .{
