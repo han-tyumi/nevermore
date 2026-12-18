@@ -16,7 +16,14 @@ Overlay :: [].{
 
 	## The card moves aside when it would cover an outline. Under its lines, the lines of the row go
 	## side by side, as many as fit across, such as a key to the colours of the outlines.
-	Card : { lines : List(Line), row : List(Line), outlines : List(Outline), background : U32, border : U32, seconds : U32 }
+	Card : {
+		lines : List(Line),
+		row : List(Line),
+		outlines : List(Outline),
+		background : U32,
+		border : U32,
+		seconds : U32,
+	}
 
 	## A shortcut, with the numbers Windows has for it, and whether it has to be pressed twice
 	## quickly.
@@ -46,7 +53,8 @@ Overlay :: [].{
 	## Whether two shortcuts are the same, however they're written. One key can be used both ways,
 	## once and twice.
 	is_same_keys : Keys, Keys -> Bool
-	is_same_keys = |one, other| numbers_in(one) == numbers_in(other) and one.is_double == other.is_double
+	is_same_keys = |one, other|
+		numbers_in(one) == numbers_in(other) and one.is_double == other.is_double
 
 	## Makes a model, then waits for shortcuts, and for choices from the menu of an icon in the
 	## notification area. Each one's message goes to [Overlay.update!]. However long a shortcut is
@@ -56,7 +64,14 @@ Overlay :: [].{
 	## with something new in it, its message goes to [Overlay.update!] too, but not when it's
 	## deleted. Returns once the overlay's window is closed, or right away if one with this title is
 	## open.
-	run! : { title : Str, menu : List({ label : Str, message : message }), watched : { path : Str, message : message }, shortcuts : model -> List({ keys : Keys, message : message }), init! : () => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
+	run! : {
+		title : Str,
+		menu : List({ label : Str, message : message }),
+		watched : { path : Str, message : message },
+		shortcuts : model -> List({ keys : Keys, message : message }),
+		init! : () => model,
+		update! : model, message => { model : model, card : Try(Card, [NoCard]) },
+	} => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
 	run! = |{ title, menu, watched, shortcuts, init!, update! }| {
 		if !Host.open!(title) {
 			return Err(AlreadyRunning)
@@ -68,12 +83,20 @@ Overlay :: [].{
 		Host.watch_file!(watched.path)
 		while True {
 			known = shortcuts($model)
-			chosen = match Host.next_choice!({ can_double: known.keep_if(|{ keys, .. }| keys.is_double).map(|{ keys, .. }| numbers_in(keys)) }) {
+			doubles = known.keep_if(|{ keys, .. }| keys.is_double)
+			can_double = doubles.map(|{ keys, .. }| numbers_in(keys))
+			chosen = match Host.next_choice!({ can_double: can_double }) {
 				Err(Closed) => {
 					return Ok({})
 				}
-				Ok(Shortcut({ modifiers, key, is_double })) => known.find_first(|{ keys, .. }| numbers_in(keys) == { modifiers, key } and keys.is_double == is_double).map_ok(|shortcut| shortcut.message)
-				Ok(MenuEntry(index)) => menu.get(index.to_u64()).map_ok(|entry| entry.message).map_err(|_| NotFound)
+				Ok(Shortcut({ modifiers, key, is_double })) => {
+					is_chosen = |{ keys, .. }|
+						numbers_in(keys) == { modifiers, key } and keys.is_double == is_double
+					known.find_first(is_chosen).map_ok(|shortcut| shortcut.message)
+				}
+				Ok(MenuEntry(index)) => menu.get(index.to_u64())
+					.map_ok(|entry| entry.message)
+					.map_err(|_| NotFound)
 				Ok(FileSaved) => Ok(watched.message)
 			}
 			match chosen {
@@ -93,7 +116,8 @@ Overlay :: [].{
 	## Switches to other shortcuts while [Overlay.run!] waits, which is for [Overlay.update!] to do
 	## before it changes what the model's shortcuts are. If another program has a new one, the old
 	## ones all stay.
-	change_shortcuts! : { from : List(Keys), to : List(Keys) } => Try({}, [ShortcutUnavailable(Str)])
+	change_shortcuts! :
+		{ from : List(Keys), to : List(Keys) } => Try({}, [ShortcutUnavailable(Str)])
 	change_shortcuts! = |{ from, to }| {
 		var $added = []
 		for keys in missing_from(from, to) {
@@ -135,7 +159,8 @@ Overlay :: [].{
 	## Waits until a key is down, or until it's up. It only looks at the key, so it doesn't matter
 	## which program uses it.
 	wait_for_key! : Keys, { is_down : Bool } => Try({}, [NotWatched])
-	wait_for_key! = |{ key, .. }, { is_down }| if (Host.wait_for_key!({ key, is_down })) Ok({}) else Err(NotWatched)
+	wait_for_key! = |{ key, .. }, { is_down }|
+		if (Host.wait_for_key!({ key, is_down })) Ok({}) else Err(NotWatched)
 
 	## Shows a card for its time without waiting for shortcuts, and ends this program's overlay if
 	## it had one.
@@ -164,7 +189,15 @@ Overlay :: [].{
 
 	## Text found on screen. Positions are measured as if the window were 3200 pixels tall, and the
 	## colour is written as 0xRRGGBB. Each of its words has a colour of its own too.
-	ScreenLine : { text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32, word_colors : List(U32) }
+	ScreenLine : {
+		text : Str,
+		left : U32,
+		top : U32,
+		right : U32,
+		bottom : U32,
+		color : U32,
+		word_colors : List(U32),
+	}
 
 	## The text read from a window or a picture, and the width of what was read.
 	ScreenText : { width : U32, lines : List(ScreenLine) }
@@ -199,7 +232,8 @@ Overlay :: [].{
 	## Splits part of what [Overlay.read_screen!] just saw into a grid, and averages the colour of
 	## each cell. It goes along each row in turn.
 	colors_in! : ScreenArea, { columns : U32, rows : U32 } => List(U32)
-	colors_in! = |{ left, top, right, bottom }, { columns, rows }| Host.colors_in!({ left, top, right, bottom, columns, rows })
+	colors_in! = |{ left, top, right, bottom }, { columns, rows }|
+		Host.colors_in!({ left, top, right, bottom, columns, rows })
 
 	## The folder of the program that owns the window with this title.
 	program_folder! : Str => Try(Str, [NotRunning])
@@ -300,7 +334,10 @@ app_file! : Str, Str => Str
 app_file! = |app_name, file| "${Overlay.app_folder!({ app_name: app_name })}/${file}"
 
 is_in_app_folder! : Str, Str => Bool
-is_in_app_folder! = |app_name, file| Host.files_in!(Overlay.app_folder!({ app_name: app_name })).any(|listed| listed.name.caseless_ascii_equals(file))
+is_in_app_folder! = |app_name, file| {
+	listed = Host.files_in!(Overlay.app_folder!({ app_name: app_name }))
+	listed.any(|entry| entry.name.caseless_ascii_equals(file))
+}
 
 saved_file : Str
 saved_file = "state.json"
@@ -313,17 +350,25 @@ numbers_in = |{ modifiers, key, .. }| { modifiers, key }
 missing_from : List(Overlay.Keys), List(Overlay.Keys) -> List(Overlay.Keys)
 missing_from = |known, others| {
 	is_in = |list, keys| list.any(|other| numbers_in(keys) == numbers_in(other))
-	others.fold([], |missing, keys| if (is_in(known, keys) or is_in(missing, keys)) missing else missing.append(keys))
+	add_if_missing = |missing, keys|
+		if (is_in(known, keys) or is_in(missing, keys)) missing else missing.append(keys)
+	others.fold([], add_if_missing)
 }
 
 ## Letters and digits have their own character codes, and the function keys are in order.
 key_named : Str -> Try({ key : U32, is_for_typing : Bool }, [NotFound])
 key_named = |name|
 	match (name.to_utf8(), U32.from_str(name.drop_prefix("f"))) {
-		([byte], _) if byte >= 'a' and byte <= 'z' => Ok({ key: byte.to_u32() - 32, is_for_typing: True })
-		([byte], _) if byte >= '0' and byte <= '9' => Ok({ key: byte.to_u32(), is_for_typing: True })
-		(['f', ..], Ok(number)) if number >= 1 and number <= 24 => Ok({ key: 0x6F + number, is_for_typing: False })
-		_ => other_keys.find_first(|other| other.name == name).map_ok(|other| { key: other.key, is_for_typing: False })
+		([byte], _) if byte >= 'a' and byte <= 'z' =>
+			Ok({ key: byte.to_u32() - 32, is_for_typing: True })
+		([byte], _) if byte >= '0' and byte <= '9' =>
+			Ok({ key: byte.to_u32(), is_for_typing: True })
+		(['f', ..], Ok(number)) if number >= 1 and number <= 24 =>
+			Ok({ key: 0x6F + number, is_for_typing: False })
+		_ => {
+			found = other_keys.find_first(|other| other.name == name)
+			found.map_ok(|other| { key: other.key, is_for_typing: False })
+		}
 	}
 
 other_keys : List({ name : Str, key : U32 })
@@ -344,7 +389,10 @@ numbers_of = |name| Overlay.parse_keys(name).map_ok(|keys| (keys.modifiers, keys
 expect numbers_of("Ctrl+Alt+D") == Ok((3, 68))
 expect numbers_of("shift + alt + pageup") == Ok((5, 0x21))
 expect ["F1", "F13", "F24"].map(numbers_of) == [Ok((0, 0x70)), Ok((0, 0x7C)), Ok((0, 0x87))]
-expect ["F0", "F25", "Wheel", "Ctrl", "Ctrl+", "D+Ctrl", "Win+D", ""].all(|name| numbers_of(name) == Err(UnknownKeys))
+expect {
+	unknown = ["F0", "F25", "Wheel", "Ctrl", "Ctrl+", "D+Ctrl", "Win+D", ""]
+	unknown.all(|name| numbers_of(name) == Err(UnknownKeys))
+}
 
 # These are for typing and copying.
 expect ["D", "7", "Shift+D", "Ctrl+C"].all(|name| numbers_of(name) == Err(NeededElsewhere))
@@ -352,7 +400,8 @@ expect ["D", "7", "Shift+D", "Ctrl+C"].all(|name| numbers_of(name) == Err(Needed
 # Only what changed is let go of or asked for, so a shortcut that stays can't be lost on the way.
 expect {
 	keys_named = |names| names.keep_oks(Overlay.parse_keys)
-	missing = |known, others| missing_from(keys_named(known), keys_named(others)).map(|keys| keys.name)
+	missing = |known, others|
+		missing_from(keys_named(known), keys_named(others)).map(|keys| keys.name)
 	before = ["F9", "Ctrl+Alt+Q"]
 	after = ["F13", "alt+ctrl+q", "Shift+F9"]
 	missing(before, after) == ["F13", "Shift+F9"] and missing(after, before) == ["F9"]
@@ -361,14 +410,28 @@ expect {
 # Windows only knows a shortcut that's pressed twice as the same one, so it's only asked for once.
 expect {
 	keys_named = |names| names.keep_oks(Overlay.parse_keys)
-	missing = |known, others| missing_from(keys_named(known), keys_named(others)).map(|keys| keys.name)
+	missing = |known, others|
+		missing_from(keys_named(known), keys_named(others)).map(|keys| keys.name)
 	both = ["F13", "F13 twice"]
-	[missing([], both), missing(["F13"], both), missing(both, ["F13"]), missing(["F13 twice"], [])] == [["F13"], [], [], []]
+	[
+		missing([], both),
+		missing(["F13"], both),
+		missing(both, ["F13"]),
+		missing(["F13 twice"], []),
+	] == [["F13"], [], [], []]
 }
 
 expect {
-	twice = |name| Overlay.parse_keys(name).map_ok(|keys| (keys.modifiers, keys.key, keys.is_double))
-	["F13", "F13 twice", "ctrl+alt+l  Twice"].map(twice) == [Ok((0, 0x7C, False)), Ok((0, 0x7C, True)), Ok((3, 76, True))]
+	twice = |name|
+		Overlay.parse_keys(name).map_ok(|keys| (keys.modifiers, keys.key, keys.is_double))
+	["F13", "F13 twice", "ctrl+alt+l  Twice"].map(twice) == [
+		Ok((0, 0x7C, False)),
+		Ok((0, 0x7C, True)),
+		Ok((3, 76, True)),
+	]
 }
-expect ["twice", "F13twice", "twice F13", "F13 twice twice"].all(|name| numbers_of(name) == Err(UnknownKeys))
+expect {
+	unknown = ["twice", "F13twice", "twice F13", "F13 twice twice"]
+	unknown.all(|name| numbers_of(name) == Err(UnknownKeys))
+}
 expect ["K twice", "Ctrl+C twice"].all(|name| numbers_of(name) == Err(NeededElsewhere))
