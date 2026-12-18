@@ -12,6 +12,9 @@ const Rect = @import("window_windows.zig").Rect;
 const Object = *anyopaque;
 const Box = extern struct { left: f32, top: f32, width: f32, height: f32 };
 
+/// Where a box's sides are, in the pixels of the part of a picture it was found in.
+const Edges = struct { left: f32, top: f32, right: f32, bottom: f32 };
+
 pub const Area = struct { left: u32, top: u32, right: u32, bottom: u32 };
 pub const Line = struct {
     text: []u8,
@@ -471,25 +474,32 @@ fn outline(allocator: Allocator, found_line: Object, picture: Picture, area: Are
     defer release(words);
     const word_colors = try allocator.alloc(u32, try lengthOf(words));
     errdefer allocator.free(word_colors);
-    var left: f32 = @floatFromInt(area.right - area.left);
-    var top: f32 = @floatFromInt(area.bottom - area.top);
-    var right: f32 = 0;
-    var bottom: f32 = 0;
+    var line_edges: Edges = .{
+        .left = @floatFromInt(area.right - area.left),
+        .top = @floatFromInt(area.bottom - area.top),
+        .right = 0,
+        .bottom = 0,
+    };
     for (word_colors, 0..) |*word_color, index| {
         const word = try itemOf(words, index);
         defer release(word);
         var box: Box = undefined;
         try check(method(word, slot.word_box, OneBox)(word, &box));
-        left = @min(left, box.left);
-        top = @min(top, box.top);
-        right = @max(right, box.left + box.width);
-        bottom = @max(bottom, box.top + box.height);
-        const box_right = box.left + box.width;
-        const box_bottom = box.top + box.height;
-        const word_area = placed(box.left, box.top, box_right, box_bottom, area);
-        word_color.* = picture.textColor(word_area);
+        const word_edges: Edges = .{
+            .left = box.left,
+            .top = box.top,
+            .right = box.left + box.width,
+            .bottom = box.top + box.height,
+        };
+        line_edges = .{
+            .left = @min(line_edges.left, word_edges.left),
+            .top = @min(line_edges.top, word_edges.top),
+            .right = @max(line_edges.right, word_edges.right),
+            .bottom = @max(line_edges.bottom, word_edges.bottom),
+        };
+        word_color.* = picture.textColor(placed(word_edges, area));
     }
-    const whole = placed(left, top, right, bottom, area);
+    const whole = placed(line_edges, area);
     return .{
         .text = &.{},
         .left = whole.left,
@@ -501,15 +511,17 @@ fn outline(allocator: Allocator, found_line: Object, picture: Picture, area: Are
     };
 }
 
-/// Where a box is in the picture, when it was found in part of it.
-fn placed(left: f32, top: f32, right: f32, bottom: f32, area: Area) Area {
+/// Where a box is in the picture, when it was found in this part of it.
+fn placed(edges: Edges, area: Area) Area {
     const width: f32 = @floatFromInt(area.right - area.left);
     const height: f32 = @floatFromInt(area.bottom - area.top);
+    const right = @max(edges.left, edges.right);
+    const bottom = @max(edges.top, edges.bottom);
     return .{
-        .left = area.left + @as(u32, @trunc(std.math.clamp(left, 0, width))),
-        .top = area.top + @as(u32, @trunc(std.math.clamp(top, 0, height))),
-        .right = area.left + @as(u32, @trunc(std.math.clamp(@max(left, right), 0, width))),
-        .bottom = area.top + @as(u32, @trunc(std.math.clamp(@max(top, bottom), 0, height))),
+        .left = area.left + @as(u32, @trunc(std.math.clamp(edges.left, 0, width))),
+        .top = area.top + @as(u32, @trunc(std.math.clamp(edges.top, 0, height))),
+        .right = area.left + @as(u32, @trunc(std.math.clamp(right, 0, width))),
+        .bottom = area.top + @as(u32, @trunc(std.math.clamp(bottom, 0, height))),
     };
 }
 
@@ -643,6 +655,13 @@ test "a picture reads back the same after it's saved" {
     for (picture.pixels, read_back.pixels) |pixel, found| {
         try std.testing.expectEqualSlices(u8, pixel[0..3], found[0..3]);
     }
+}
+
+test "a box found in part of a picture is placed in the whole, and kept inside that part" {
+    const part: Area = .{ .left = 100, .top = 50, .right = 300, .bottom = 150 };
+    const expected: Area = .{ .left = 100, .top = 60, .right = 300, .bottom = 90 };
+    const found: Edges = .{ .left = -5, .top = 10.7, .right = 250, .bottom = 40.2 };
+    try std.testing.expectEqual(expected, placed(found, part));
 }
 
 test "finds part of a picture on the screen it came from" {
