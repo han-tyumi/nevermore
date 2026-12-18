@@ -16,6 +16,7 @@ pub const Rule = enum {
     argument_count,
     options_last,
     tests_last,
+    callers_first,
     comment_spacing,
     comment_ending,
     one_letter_name,
@@ -31,6 +32,7 @@ fn isOn(rule: Rule) bool {
         .argument_count,
         .options_last,
         .tests_last,
+        .callers_first,
         .comment_spacing,
         .comment_ending,
         .one_letter_name,
@@ -118,7 +120,7 @@ pub fn check(allocator: Allocator, source: []const u8, options: CheckOptions) ![
     };
     try checker.checkImports();
     try checker.checkDefinitions();
-    try checker.checkTestsLast();
+    try checker.checkOrder();
     try checker.checkComments();
     try checker.checkLines();
     std.mem.sort(Problem, checker.problems.items, {}, isEarlier);
@@ -299,41 +301,127 @@ const Checker = struct {
         });
     }
 
-    /// No definition that the code above the first `expect` uses comes after it. A name that code
-    /// also binds for itself, which Roc allows, could mean either, so it's left alone.
-    fn checkTestsLast(checker: *Checker) !void {
-        var statements: Statements = .{ .lines = checker.lines, .depth = 0 };
-        const first_test = while (statements.next()) |index| {
-            if (std.mem.startsWith(u8, checker.lines[index].body, "expect")) break index;
-        } else return;
+    /// Tests come after the code, and a definition after what uses it, at the top and in a block.
+    fn checkOrder(checker: *Checker) !void {
+        const units = try checker.unitsOf(checker.lines, 0);
+        try checker.checkTestsLast(units);
+        try checker.checkCallersFirst(units);
+        for (units) |unit| try checker.checkCallersFirst(unit.members);
+    }
 
-        var used: std.StringHashMapUnmanaged(void) = .empty;
+    /// No definition that the code above the first test uses comes after it.
+    fn checkTestsLast(checker: *Checker, units: []const Unit) !void {
+        for (units, 0..) |unit, index| {
+            if (unit.tests_above == 0) continue;
+            for (units[0..index]) |earlier| {
+                if (earlier.tests_above > 0 or !earlier.uses(unit)) continue;
+                try checker.report(.{
+                    .line_number = unit.line_number,
+                    .rule = .tests_last,
+                    .message = try checker.allocator.print(
+                        "`{s}` comes after the tests, but the code above them uses it",
+                        .{unit.name},
+                    ),
+                });
+                break;
+            }
+        }
+    }
+
+    /// No definition comes before one that uses it, unless they use each other. What only tests use
+    /// comes after the code, above the first test that needs it, so it can use what's above that.
+    /// Types go above what uses them, so they're left out.
+    fn checkCallersFirst(checker: *Checker, units: []const Unit) !void {
+        for (units, 0..) |unit, index| {
+            if (unit.name.len == 0 or std.ascii.isUpper(unit.name[0])) continue;
+            for (units[index + 1 ..]) |later| {
+                if (!later.uses(unit) or unit.uses(later)) continue;
+                const is_in_same_part = unit.is_code == later.is_code and
+                    unit.tests_above == later.tests_above;
+                if (later.name.len == 0 or (!later.is_code and !is_in_same_part)) continue;
+                try checker.report(.{
+                    .line_number = unit.line_number,
+                    .rule = .callers_first,
+                    .message = try checker.allocator.print(
+                        "`{s}` comes before `{s}`, which uses it",
+                        .{ unit.name, later.name },
+                    ),
+                });
+                break;
+            }
+        }
+    }
+
+    /// The values, types with a block and tests that start at one depth, in order.
+    fn unitsOf(checker: *Checker, lines: []const Line, depth: usize) ![]Unit {
+        var units: std.ArrayList(Unit) = .empty;
+        var statements: Statements = .{ .lines = lines, .depth = depth };
+        var annotation: ?Definition = null;
+        var annotation_line: usize = 0;
+        var tests_above: usize = 0;
+        while (statements.next()) |index| {
+            const line = lines[index];
+            const is_test = std.mem.startsWith(u8, line.body, "expect");
+            if (is_test) tests_above += 1;
+            const definition: Definition = if (is_test)
+                .{ .name = "", .kind = .value, .type_text = "" }
+            else
+                Definition.of(line.body) orelse continue;
+            if (definition.kind == .annotation) {
+                annotation = definition;
+                annotation_line = line.number;
+                continue;
+            }
+            const is_annotated = if (annotation) |above| definition.isDefinedBy(above) else false;
+            const block = if (is_test) null else blockOf(lines, index);
+            const members: []const Unit = if (block) |inside|
+                try checker.unitsOf(inside, depth + 1)
+            else
+                &.{};
+            var names: std.ArrayList([]const u8) = .empty;
+            for (members) |member| try names.appendSlice(checker.allocator, member.names);
+            if (block == null) {
+                try checker.addNames(&names, lines[index..statementEnd(lines, index)]);
+            }
+            var unit: Unit = .{
+                .name = definition.name,
+                .line_number = if (is_annotated) annotation_line else line.number,
+                .names = names.items,
+                .members = members,
+                .is_member = depth > 0,
+                .is_code = depth > 0 or block != null or std.mem.eql(u8, definition.name, "main!"),
+                .tests_above = tests_above,
+            };
+            for (units.items) |earlier| {
+                if (earlier.is_code and earlier.uses(unit)) unit.is_code = true;
+            }
+            try units.append(checker.allocator, unit);
+        }
+        return units.items;
+    }
+
+    /// Adds the names some code refers to. A name it also binds for itself, which Roc allows, could
+    /// mean either, so it's left alone.
+    fn addNames(checker: *Checker, used: *std.ArrayList([]const u8), lines: []const Line) !void {
         var bound: std.StringHashMapUnmanaged(void) = .empty;
-        for (checker.lines[0..first_test]) |line| {
+        var found: std.ArrayList([]const u8) = .empty;
+        for (lines, 0..) |line, index| {
             if (line.kind != .code) continue;
-            const binding_end = if (line.depth > 0) bindingEnd(line.body) else 0;
+            const binding_end = if (index > 0) bindingEnd(line.body) else 0;
             var names: Names = .{ .code = line.body };
             while (names.next()) |name| {
                 if (name.is_argument or name.start < binding_end) {
                     try bound.put(checker.allocator, name.text, {});
                 } else if (isUse(.{ .code = line.body, .name = name })) {
-                    try used.put(checker.allocator, name.text, {});
+                    try found.append(checker.allocator, name.text);
+                } else if (isMember(checker.module_name, .{ .code = line.body, .name = name })) {
+                    const with_dot = line.body[name.start - 1 ..][0 .. name.text.len + 1];
+                    try used.append(checker.allocator, with_dot);
                 }
             }
         }
-        while (statements.next()) |index| {
-            const line = checker.lines[index];
-            const definition = Definition.of(line.body) orelse continue;
-            if (!std.ascii.isLower(definition.name[0]) or bound.contains(definition.name)) continue;
-            if (used.fetchRemove(definition.name) == null) continue;
-            try checker.report(.{
-                .line_number = line.number,
-                .rule = .tests_last,
-                .message = try checker.allocator.print(
-                    "`{s}` comes after the tests, but the code above them uses it",
-                    .{definition.name},
-                ),
-            });
+        for (found.items) |name| {
+            if (!bound.contains(name)) try used.append(checker.allocator, name);
         }
     }
 
@@ -383,7 +471,7 @@ const Checker = struct {
             if (line.kind != .code) continue;
             var names: Names = .{ .code = line.body };
             while (names.next()) |name| {
-                const letters = std.mem.trimStart(u8, name.text, "$");
+                const letters = std.mem.trim(u8, name.text, "$!");
                 if (letters.len == 1 and std.ascii.isAlphabetic(letters[0])) try checker.report(.{
                     .line_number = line.number,
                     .rule = .one_letter_name,
@@ -398,6 +486,36 @@ const Checker = struct {
 
     fn report(checker: *Checker, problem: Problem) !void {
         try checker.problems.append(checker.allocator, problem);
+    }
+};
+
+/// A value, a type with a block or a test, with what's needed to tell whether it's in its place.
+const Unit = struct {
+    /// Empty for a test.
+    name: []const u8,
+    line_number: usize,
+
+    /// The names its code refers to, with a dot first if the module's name is before it, as in
+    /// `Level.last_of`. A method called on a value isn't one, as its type isn't known here.
+    names: []const []const u8,
+
+    /// What's in a type's block.
+    members: []const Unit,
+    is_member: bool,
+
+    /// Whether the app uses it: the module's type, `main!`, and what either of them uses.
+    is_code: bool,
+
+    /// How many tests there are up to here.
+    tests_above: usize,
+
+    fn uses(unit: Unit, definition: Unit) bool {
+        for (unit.names) |name| {
+            const is_after_module = definition.is_member and std.mem.startsWith(u8, name, ".");
+            const own_name = if (is_after_module) name[1..] else name;
+            if (std.mem.eql(u8, own_name, definition.name)) return true;
+        }
+        return false;
     }
 };
 
@@ -597,6 +715,14 @@ fn blockOf(lines: []const Line, statement: usize) ?[]const Line {
     return lines[opening + 1 .. closing];
 }
 
+/// The index after a statement's last line.
+fn statementEnd(lines: []const Line, statement: usize) usize {
+    for (lines[statement + 1 ..], statement + 1..) |line, index| {
+        if (startsStatement(line, lines[statement].depth)) return index;
+    }
+    return lines.len;
+}
+
 /// A statement's code lines, joined by spaces.
 fn statementText(allocator: Allocator, place: Place) ![]const u8 {
     const first = place.lines[place.index];
@@ -689,6 +815,9 @@ const Names = struct {
                     while (names.index < code.len and isNameCharacter(code[names.index])) {
                         names.index += 1;
                     }
+                    const is_effect = std.mem.startsWith(u8, code[names.index..], "!") and
+                        !std.mem.startsWith(u8, code[names.index..], "!=");
+                    if (is_effect) names.index += 1;
                     if (std.ascii.isDigit(character)) continue;
                     return .{
                         .text = code[start..names.index],
@@ -716,6 +845,15 @@ fn bindingEnd(body: []const u8) usize {
     const is_taken_apart = std.mem.startsWith(u8, body, "{") or std.mem.startsWith(u8, body, "(");
     if (is_taken_apart) end = @max(end, std.mem.find(u8, body, " = ") orelse 0);
     return end;
+}
+
+/// Whether a name is a member of a module, as in `Level.last_of`.
+fn isMember(module_name: []const u8, found: struct { code: []const u8, name: Name }) bool {
+    const before = std.mem.cutSuffix(u8, found.code[0..found.name.start], ".") orelse return false;
+    const start = std.mem.cutSuffix(u8, before, module_name) orelse return false;
+    if (start.len == 0) return true;
+    const last = start[start.len - 1];
+    return !isNameCharacter(last) and last != '.';
 }
 
 /// Whether a name refers to a definition, and isn't a record's field, as in `item.level` or
@@ -1038,6 +1176,95 @@ test "tests come after the code they test" {
         \\level : Str
         \\level = "level"
     , .{ .rule = .tests_last, .lines = &.{9} });
+}
+
+test "a function with an effect comes before the tests too" {
+    try expectProblems(
+        \\main! = |_| {
+        \\    log!("text")
+        \\}
+        \\
+        \\expect is_level("level")
+        \\
+        \\log! : Str => {}
+        \\log! = |_| {}
+    , .{ .rule = .tests_last, .lines = &.{7} });
+}
+
+test "a definition comes after what uses it" {
+    try expectProblems(
+        \\Level :: [].{
+        \\    ## The caller first.
+        \\    last_of : List(Str) -> U64
+        \\    last_of = |lines| lines.map(Level.level_in).max() ?? lowest
+        \\
+        \\    ## Read by the one above.
+        \\    level_in : Str -> U64
+        \\    level_in = |line| match line {
+        \\        "level ${digits}" => parsed(digits)
+        \\        _ => other.twice(line)
+        \\    }
+        \\
+        \\    ## Not the one above, but a method of something else.
+        \\    twice : Str -> U64
+        \\    twice = |line| 2 * line.level_in()
+        \\}
+        \\
+        \\parsed : Str -> U64
+        \\parsed = |digits| if (digits == "") lowest else again(digits)
+        \\
+        \\## These two use each other.
+        \\again : Str -> U64
+        \\again = |digits| parsed(digits.drop_first(1)) + Level.last_of([])
+        \\
+        \\lowest : U64
+        \\lowest = 1
+        \\
+        \\own_name : Str -> U64
+        \\own_name = |lowest| lowest
+        \\
+        \\## Only tests use this, so it's below what it uses.
+        \\read : Str -> U64
+        \\read = |digits| parsed(digits) + extra
+        \\
+        \\extra : U64
+        \\extra = 0
+        \\
+        \\expect read("8") == 8
+        \\
+        \\read_twice : Str -> U64
+        \\read_twice = |digits| 2 * read(digits)
+        \\
+        \\expect read_twice("8") == 16
+    , .{ .rule = .callers_first, .lines = &.{}, .module_name = "Level" });
+    try expectProblems(
+        \\Level :: [].{
+        \\    ## Above the one that uses it.
+        \\    level_in : Str -> U64
+        \\    level_in = |line| line.len()
+        \\
+        \\    ## Uses it by its full name.
+        \\    last_of! : List(Str) => U64
+        \\    last_of! = |lines| lines.map(Level.level_in).max() ?? second!()
+        \\}
+        \\
+        \\lowest : U64
+        \\lowest = 1
+        \\
+        \\first! : () => U64
+        \\first! = || lowest
+        \\
+        \\second! : () => U64
+        \\second! = || first!() + lowest
+        \\
+        \\extra : U64
+        \\extra = 0
+        \\
+        \\read : Str -> U64
+        \\read = |digits| digits.len() + extra
+        \\
+        \\expect read("8") == 1
+    , .{ .rule = .callers_first, .lines = &.{ 3, 11, 14, 20 }, .module_name = "Level" });
 }
 
 test "a comment has a blank line above it, unless it starts a block" {

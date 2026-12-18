@@ -110,6 +110,11 @@ its block, then the helpers and constants only it uses, then its tests. A Zig fi
 comment, its imports, its fields, its other declarations, then its tests. A function comes before
 the functions it calls.
 
+In Roc, a module's block starts with what the module is for. What a definition uses follows it, in
+the order it uses them, each with its own helpers and constants, and what several use follows the
+last of them. A type comes right above the first definition that names it. What only tests use goes
+above the first test that needs it, in the same order.
+
 ```roc
 Level :: [].{
 	last_of = |lines, character| … Level.level_up_in(line) …   # This: the caller first
@@ -127,6 +132,8 @@ module uses.
 Source: langref `modules.md` › Hiding implementation details, and fields and tests as `std` orders
 them. Callers first is **Ours**: the authors' code goes both ways, and it's the order the type and
 its helpers already have.
+**Checked** in Roc for tests last and callers first, but not for types or a method called on a
+value.
 
 ### Imports in groups
 
