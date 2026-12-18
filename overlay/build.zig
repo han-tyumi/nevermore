@@ -26,8 +26,15 @@ const shared_windows_libraries = [_][]const u8{
     "user32",
 };
 
-/// Windows libraries the overlay uses to draw and to read text, which the shared link inputs don't include.
-const extra_windows_libraries = [_][]const u8{ "gdi32", "dwmapi", "ole32", "api-ms-win-core-winrt-l1-1-0", "api-ms-win-core-winrt-string-l1-1-0" };
+/// Windows libraries the overlay uses to draw and to read text, which the shared link inputs don't
+/// include.
+const extra_windows_libraries = [_][]const u8{
+    "gdi32",
+    "dwmapi",
+    "ole32",
+    "api-ms-win-core-winrt-l1-1-0",
+    "api-ms-win-core-winrt-string-l1-1-0",
+};
 
 pub fn build(b: *std.Build) !void {
     const optimize = b.standardOptimizeOption(.{});
@@ -37,7 +44,11 @@ pub fn build(b: *std.Build) !void {
         .linkage = .static,
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/host.zig"),
-            .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .msvc }),
+            .target = b.resolveTargetQuery(.{
+                .cpu_arch = .x86_64,
+                .os_tag = .windows,
+                .abi = .msvc,
+            }),
             .optimize = optimize,
             .strip = optimize != .debug,
             .pic = true,
@@ -54,12 +65,21 @@ pub fn build(b: *std.Build) !void {
     const link_inputs = b.dependency("link_inputs", .{}).path("targets/x64win");
     for (shared_windows_libraries) |name| {
         const file_name = b.fmt("{s}.lib", .{name});
-        copy.addCopyFileToSource(link_inputs.path(b, file_name), b.pathJoin(&.{ target_folder, file_name }));
+        copy.addCopyFileToSource(
+            link_inputs.path(b, file_name),
+            b.pathJoin(&.{ target_folder, file_name }),
+        );
     }
     var extra_library_files: [extra_windows_libraries.len]std.Build.LazyPath = undefined;
     for (extra_windows_libraries, &extra_library_files) |name, *file| {
         const file_name = b.fmt("{s}.lib", .{name});
-        const make_library = b.addSystemCommand(&.{ b.graph.zig_exe, "dlltool", "-m", "i386:x86-64", "-d" });
+        const make_library = b.addSystemCommand(&.{
+            b.graph.zig_exe,
+            "dlltool",
+            "-m",
+            "i386:x86-64",
+            "-d",
+        });
         make_library.addFileArg(b.path(b.fmt("src/{s}.def", .{name})));
         make_library.addArg("-l");
         file.* = make_library.addOutputFileArg(file_name);
@@ -67,7 +87,10 @@ pub fn build(b: *std.Build) !void {
     }
     const draw_icon = b.addRunArtifact(b.addExecutable(.{
         .name = "icon",
-        .root_module = b.createModule(.{ .root_source_file = b.path("src/icon.zig"), .target = b.graph.host }),
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/icon.zig"),
+            .target = b.graph.host,
+        }),
     }));
     const icon = draw_icon.addOutputFileArg("app.ico");
     const compile_resources = b.addSystemCommand(&.{ b.graph.zig_exe, "rc" });
@@ -75,7 +98,10 @@ pub fn build(b: *std.Build) !void {
     compile_resources.addArg("--");
     compile_resources.addFileArg(b.path("src/app.rc"));
     compile_resources.addFileInput(b.path("src/app.manifest"));
-    copy.addCopyFileToSource(compile_resources.addOutputFileArg("app.res"), target_folder ++ "/app.res");
+    copy.addCopyFileToSource(
+        compile_resources.addOutputFileArg("app.res"),
+        target_folder ++ "/app.res",
+    );
     b.getInstallStep().dependOn(&copy.step);
 
     const test_step = b.step("test", "Run the tests");
@@ -114,8 +140,12 @@ fn filesLeftOut(b: *std.Build) !?[]const u8 {
         const is_tested = std.mem.eql(u8, name, "tests.zig") or std.mem.eql(u8, name, "host.zig") or
             std.mem.find(u8, test_root, b.fmt("@import(\"{s}\")", .{name})) != null;
         const is_linted = std.mem.find(u8, lint_settings, b.fmt("\"src/{s}\"", .{name})) != null;
-        if (!is_tested) try left_out.print(b.allocator, "src/tests.zig doesn't import {s}\n", .{name});
-        if (!is_linted) try left_out.print(b.allocator, ".ziglint.zon doesn't list src/{s}\n", .{name});
+        if (!is_tested) {
+            try left_out.print(b.allocator, "src/tests.zig doesn't import {s}\n", .{name});
+        }
+        if (!is_linted) {
+            try left_out.print(b.allocator, ".ziglint.zon doesn't list src/{s}\n", .{name});
+        }
     }
     return if (left_out.items.len == 0) null else std.mem.trimEnd(u8, left_out.items, "\n");
 }

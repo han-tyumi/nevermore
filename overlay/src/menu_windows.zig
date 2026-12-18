@@ -2,6 +2,8 @@
 const std = @import("std");
 const win32 = @import("win32").everything;
 
+const wide = std.unicode.utf8ToUtf16LeStringLiteral;
+
 /// Posted to the icon's window when a menu entry is picked, with the entry's place in the menu.
 pub const entry_picked = win32.WM_APP;
 
@@ -37,7 +39,7 @@ pub fn showIcon(allocator: std.mem.Allocator, window: ?win32.HWND, tooltip: []co
     @memcpy(shown.szTip[0..length], wide_tooltip[0..length]);
     icon = shown;
 
-    taskbar_created = win32.RegisterWindowMessageW(std.unicode.utf8ToUtf16LeStringLiteral("TaskbarCreated"));
+    taskbar_created = win32.RegisterWindowMessageW(wide("TaskbarCreated"));
     _ = win32.SetConsoleCtrlHandler(&takeDownBeforeExit, win32.TRUE);
     putUp();
 }
@@ -47,7 +49,14 @@ fn putUp() void {
     const shown = if (icon) |*known| known else return;
     takeDown();
     const size = win32.GetSystemMetricsForDpi(win32.SM_CXSMICON, win32.GetDpiForWindow(shown.hWnd));
-    shown.hIcon = @ptrCast(win32.LoadImageW(win32.GetModuleHandleW(null), program_icon, win32.IMAGE_ICON, size, size, .{}));
+    shown.hIcon = @ptrCast(win32.LoadImageW(
+        win32.GetModuleHandleW(null),
+        program_icon,
+        win32.IMAGE_ICON,
+        size,
+        size,
+        .{},
+    ));
     _ = win32.Shell_NotifyIconW(win32.NIM_ADD, shown);
     _ = win32.Shell_NotifyIconW(win32.NIM_SETVERSION, shown);
 }
@@ -83,21 +92,47 @@ pub fn handleMessage(message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) b
         putUp();
     } else if (message == icon_used) {
         switch (win32.zig.loword(lparam)) {
-            win32.NIN_SELECT, win32.NIN_SELECT | win32.NINF_KEY, win32.WM_CONTEXTMENU => open(shown.hWnd, win32.zig.pointFromLparam(@bitCast(wparam))),
+            win32.NIN_SELECT, win32.NIN_SELECT | win32.NINF_KEY, win32.WM_CONTEXTMENU => {
+                open(shown.hWnd, win32.zig.pointFromLparam(@bitCast(wparam)));
+            },
             else => {},
         }
     } else return false;
     return true;
 }
 
-/// A menu only closes on a click elsewhere if its window is in front. The overlay's own window never
-/// is, so the menu gets one that nobody sees.
+/// A menu only closes on a click elsewhere if its window is in front. The overlay's own window
+/// never is, so the menu gets one that nobody sees.
 fn open(window: ?win32.HWND, corner: win32.POINT) void {
     if (menu_window != null) return;
-    menu_window = win32.CreateWindowExW(.{ .TOOLWINDOW = 1 }, std.unicode.utf8ToUtf16LeStringLiteral("Static"), null, win32.WS_POPUP, 0, 0, 0, 0, null, null, win32.GetModuleHandleW(null), null) orelse return;
+    menu_window = win32.CreateWindowExW(
+        .{ .TOOLWINDOW = 1 },
+        wide("Static"),
+        null,
+        win32.WS_POPUP,
+        0,
+        0,
+        0,
+        0,
+        null,
+        null,
+        win32.GetModuleHandleW(null),
+        null,
+    ) orelse return;
     _ = win32.SetForegroundWindow(menu_window);
-    const options: win32.TRACK_POPUP_MENU_FLAGS = .{ .RETURNCMD = 1, .NONOTIFY = 1, .RIGHTBUTTON = 1 };
-    const picked = win32.TrackPopupMenuEx(menu, @bitCast(options), corner.x, corner.y, menu_window, null);
+    const options: win32.TRACK_POPUP_MENU_FLAGS = .{
+        .RETURNCMD = 1,
+        .NONOTIFY = 1,
+        .RIGHTBUTTON = 1,
+    };
+    const picked = win32.TrackPopupMenuEx(
+        menu,
+        @bitCast(options),
+        corner.x,
+        corner.y,
+        menu_window,
+        null,
+    );
     if (picked == 0) return leaveFront();
     _ = win32.PostMessageW(window, entry_picked, @intCast(picked - 1), 0);
 }

@@ -1,4 +1,5 @@
-//! Draws the program's icon: a dark N on an amber tile, so it stands out on light and dark taskbars.
+//! Draws the program's icon: a dark N on an amber tile, so it stands out on light and dark
+//! taskbars.
 const std = @import("std");
 
 const sizes = [_]u32{ 16, 20, 24, 32, 40, 48, 64, 256 };
@@ -32,7 +33,12 @@ fn write(output: *std.Io.Writer) !void {
     for (sizes) |size| {
         const length = @sizeOf(BitmapHeader) + size * size * 4 + maskLength(size);
         const shown_size: u8 = @truncate(size);
-        const entry: Entry = .{ .width = shown_size, .height = shown_size, .length = length, .offset = offset };
+        const entry: Entry = .{
+            .width = shown_size,
+            .height = shown_size,
+            .length = length,
+            .offset = offset,
+        };
         try output.writeStruct(entry, .little);
         offset += length;
     }
@@ -98,13 +104,17 @@ fn pixel(column: usize, row: usize, size: u32) [4]u8 {
     if (in_tile == 0) return @splat(0);
     const letter_share = in_letter / in_tile;
     var color: [4]u8 = undefined;
-    for (0..3) |channel| color[2 - channel] = @intFromFloat(@round(std.math.lerp(tile_color[channel], letter_color[channel], letter_share)));
+    for (0..3) |channel| {
+        const mixed = std.math.lerp(tile_color[channel], letter_color[channel], letter_share);
+        color[2 - channel] = @intFromFloat(@round(mixed));
+    }
     color[3] = @intFromFloat(@round(255 * in_tile / (samples * samples)));
     return color;
 }
 
 fn place(pixel_index: usize, sample: usize, size: u32) f32 {
-    const pixels = @as(f32, @floatFromInt(pixel_index)) + (@as(f32, @floatFromInt(sample)) + 0.5) / samples;
+    const within_pixel = (@as(f32, @floatFromInt(sample)) + 0.5) / samples;
+    const pixels = @as(f32, @floatFromInt(pixel_index)) + within_pixel;
     return pixels * grid / @as(f32, @floatFromInt(size));
 }
 

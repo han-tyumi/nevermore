@@ -13,10 +13,22 @@ pub const Ticker = struct {
     timer: win32.HANDLE,
 
     pub fn start() !Ticker {
-        const timer = win32.CreateWaitableTimerExW(null, null, win32.CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, @backingInt(win32.TIMER_ALL_ACCESS)) orelse return error.TimerNotCreated;
+        const timer = win32.CreateWaitableTimerExW(
+            null,
+            null,
+            win32.CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+            @backingInt(win32.TIMER_ALL_ACCESS),
+        ) orelse return error.TimerNotCreated;
         errdefer _ = win32.CloseHandle(timer);
         const right_away = std.mem.zeroes(win32.LARGE_INTEGER);
-        if (win32.SetWaitableTimer(timer, &right_away, check_milliseconds, null, null, win32.FALSE) == 0) return error.TimerNotSet;
+        if (win32.SetWaitableTimer(
+            timer,
+            &right_away,
+            check_milliseconds,
+            null,
+            null,
+            win32.FALSE,
+        ) == 0) return error.TimerNotSet;
         return .{ .timer = timer };
     }
 
@@ -29,8 +41,8 @@ pub const Ticker = struct {
     }
 };
 
-/// Goes on from the time Windows gives messages, which is in steps of up to 16 milliseconds, with steps
-/// of one.
+/// Goes on from the time Windows gives messages, which is in steps of up to 16 milliseconds, with
+/// steps of one.
 pub const Clock = struct {
     started_at: u64,
     count_at_start: i64,
@@ -39,11 +51,18 @@ pub const Clock = struct {
     pub fn start() Clock {
         var counts_per_second: win32.LARGE_INTEGER = undefined;
         _ = win32.QueryPerformanceFrequency(&counts_per_second);
-        return .{ .started_at = win32.GetTickCount64(), .count_at_start = count(), .counts_per_second = counts_per_second.QuadPart };
+        return .{
+            .started_at = win32.GetTickCount64(),
+            .count_at_start = count(),
+            .counts_per_second = counts_per_second.QuadPart,
+        };
     }
 
     pub fn now(clock: Clock) u64 {
-        const passed: u64 = @intCast(@divTrunc((count() - clock.count_at_start) * std.time.ms_per_s, clock.counts_per_second));
+        const passed: u64 = @intCast(@divTrunc(
+            (count() - clock.count_at_start) * std.time.ms_per_s,
+            clock.counts_per_second,
+        ));
         return clock.started_at + passed;
     }
 

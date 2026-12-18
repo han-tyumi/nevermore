@@ -62,9 +62,13 @@ pub fn list(allocator: Allocator, folder: []const u8) ![]Listed {
     while (true) {
         const attributes: win32.FILE_FLAGS_AND_ATTRIBUTES = @bitCast(entry.dwFileAttributes);
         if (attributes.FILE_ATTRIBUTE_DIRECTORY == 0) {
-            const name = try std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.sliceTo(&entry.cFileName, 0));
+            const name = try std.unicode.utf16LeToUtf8Alloc(
+                allocator,
+                std.mem.sliceTo(&entry.cFileName, 0),
+            );
             errdefer allocator.free(name);
-            try found.append(allocator, .{ .name = name, .bytes = @as(u64, entry.nFileSizeHigh) << 32 | entry.nFileSizeLow });
+            const bytes = @as(u64, entry.nFileSizeHigh) << 32 | entry.nFileSizeLow;
+            try found.append(allocator, .{ .name = name, .bytes = bytes });
         }
         if (win32.FindNextFileW(search, &entry) == 0) break;
     }
@@ -72,7 +76,12 @@ pub fn list(allocator: Allocator, folder: []const u8) ![]Listed {
 }
 
 /// The lines with any of these texts in them, in order.
-pub fn linesWith(allocator: Allocator, io: std.Io, path: []const u8, texts: []const []const u8) ![][]u8 {
+pub fn linesWith(
+    allocator: Allocator,
+    io: std.Io,
+    path: []const u8,
+    texts: []const []const u8,
+) ![][]u8 {
     const file = try Dir.cwd().openFile(io, path, .{});
     defer file.close(io);
     const length = try file.length(io);
@@ -83,7 +92,10 @@ pub fn linesWith(allocator: Allocator, io: std.Io, path: []const u8, texts: []co
     const buffer = try allocator.alloc(u8, @intCast(length - start));
     defer allocator.free(buffer);
     var searched = buffer[0..try file.readPositionalAll(io, buffer, start)];
-    if (is_cut) searched = searched[if (std.mem.findScalar(u8, searched, '\n')) |end| end + 1 else searched.len..];
+    if (is_cut) {
+        const first_line_end = std.mem.findScalar(u8, searched, '\n');
+        searched = searched[if (first_line_end) |end| end + 1 else searched.len..];
+    }
 
     var found: std.ArrayList([]u8) = .empty;
     errdefer {
@@ -107,7 +119,10 @@ test "a file that exists is never replaced by a new one" {
     defer folder.cleanup();
     const path = try folder.dir.realPathFileAlloc(io, ".", std.testing.allocator);
     defer std.testing.allocator.free(path);
-    const settings = try Dir.path.join(std.testing.allocator, &.{ path, "missing folder", "settings.json" });
+    const settings = try Dir.path.join(
+        std.testing.allocator,
+        &.{ path, "missing folder", "settings.json" },
+    );
     defer std.testing.allocator.free(settings);
 
     try create(io, settings, "first");
@@ -152,7 +167,9 @@ test "a line that starts before the part of a log that's searched isn't found" {
     @memcpy(searched[0.."level 8\n".len], "level 8\n");
     searched[searched.len - 1] = '\n';
 
-    for ([_][]const u8{ "level 4\n", "level 4 " }, [_][]const []const u8{ &.{"level 8"}, &.{} }) |before, expected| {
+    const before_searched = [_][]const u8{ "level 4\n", "level 4 " };
+    const expected_lines = [_][]const []const u8{ &.{"level 8"}, &.{} };
+    for (before_searched, expected_lines) |before, expected| {
         const text = try std.mem.concat(allocator, u8, &.{ before, searched });
         defer allocator.free(text);
         try save(io, log, text);
@@ -162,7 +179,9 @@ test "a line that starts before the part of a log that's searched isn't found" {
             allocator.free(found);
         }
         try std.testing.expectEqual(expected.len, found.len);
-        for (expected, found) |line, found_line| try std.testing.expectEqualStrings(line, found_line);
+        for (expected, found) |line, found_line| {
+            try std.testing.expectEqualStrings(line, found_line);
+        }
     }
 }
 

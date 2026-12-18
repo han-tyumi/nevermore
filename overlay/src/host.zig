@@ -1,4 +1,5 @@
-//! Runs a Roc overlay app: gives it memory, a log, the clipboard, shortcuts, a menu, and a card and outlines to draw.
+//! Runs a Roc overlay app: gives it memory, a log, the clipboard, shortcuts, a menu, and a card and
+//! outlines to draw.
 const std = @import("std");
 const builtin = @import("builtin");
 const abi = @import("roc_platform_abi.zig");
@@ -69,7 +70,10 @@ fn readScreen(title: abi.RocStr) callconv(.c) abi.HostRead_screenResult {
     defer title.decref(&roc_host);
     var result = std.mem.zeroes(abi.HostRead_screenResult);
     if (linesOnScreen(title.asSlice())) |reading| {
-        result.payload = .{ .ok = .{ .lines = handOverLines(reading.lines), .width = @intCast(reading.width) } };
+        result.payload = .{ .ok = .{
+            .lines = handOverLines(reading.lines),
+            .width = @intCast(reading.width),
+        } };
         result.tag = .Ok;
     } else |problem| {
         result.payload = .{ .err = switch (problem) {
@@ -86,7 +90,10 @@ fn readPicture(path: abi.RocStr) callconv(.c) abi.HostRead_pictureResult {
     var result = std.mem.zeroes(abi.HostRead_pictureResult);
     result.tag = .Err;
     if (linesInFile(path.asSlice())) |reading| {
-        result.payload = .{ .ok = .{ .lines = handOverLines(reading.lines), .width = @intCast(reading.width) } };
+        result.payload = .{ .ok = .{
+            .lines = handOverLines(reading.lines),
+            .width = @intCast(reading.width),
+        } };
         result.tag = .Ok;
     } else |_| {}
     return result;
@@ -95,7 +102,10 @@ fn readPicture(path: abi.RocStr) callconv(.c) abi.HostRead_pictureResult {
 /// Reads part of the last picture.
 fn readArea(area: abi.HostRead_areaArgs) callconv(.c) abi.RocList(abi.HostRead_screenOkLines) {
     const picture = last_picture orelse return handOverLines(&.{});
-    const lines = picture.readArea(allocator, .{ .left = area.left, .top = area.top, .right = area.right, .bottom = area.bottom }) catch return handOverLines(&.{});
+    const lines = picture.readArea(
+        allocator,
+        .{ .left = area.left, .top = area.top, .right = area.right, .bottom = area.bottom },
+    ) catch return handOverLines(&.{});
     return handOverLines(lines);
 }
 
@@ -103,8 +113,18 @@ fn readArea(area: abi.HostRead_areaArgs) callconv(.c) abi.RocList(abi.HostRead_s
 fn colorsIn(grid: abi.HostColors_inArgs) callconv(.c) abi.RocListWith(u32, false) {
     const Colors = abi.RocListWith(u32, false);
     const picture = last_picture orelse return Colors.allocate(0, &roc_host);
-    const area: screen.Area = .{ .left = grid.left, .top = grid.top, .right = grid.right, .bottom = grid.bottom };
-    const colors = picture.colorsIn(allocator, area, grid.columns, grid.rows) catch return Colors.allocate(0, &roc_host);
+    const area: screen.Area = .{
+        .left = grid.left,
+        .top = grid.top,
+        .right = grid.right,
+        .bottom = grid.bottom,
+    };
+    const colors = picture.colorsIn(
+        allocator,
+        area,
+        grid.columns,
+        grid.rows,
+    ) catch return Colors.allocate(0, &roc_host);
     defer allocator.free(colors);
     const roc_colors = Colors.allocate(colors.len, &roc_host);
     if (roc_colors.elements_ptr) |elements| @memcpy(elements[0..colors.len], colors);
@@ -183,7 +203,10 @@ fn saveWithCard(picture: abi.HostSave_with_cardArgs) callconv(.c) void {
     defer picture.decref(&roc_host);
     if (!window.isCardUp()) return;
     const front = programs.frontWindow(allocator, picture.title.asSlice()) catch return;
-    saveInBackground(screen.Picture.of(front, .{ .with_card = true }) catch return, picture.path.asSlice());
+    saveInBackground(
+        screen.Picture.of(front, .{ .with_card = true }) catch return,
+        picture.path.asSlice(),
+    );
 }
 
 /// Hands a picture over to a thread of its own, because writing one takes about a second.
@@ -224,7 +247,9 @@ fn programFolder(title: abi.RocStr) callconv(.c) abi.HostProgram_folderResult {
 
 fn linesWith(search: abi.HostLines_withArgs) callconv(.c) abi.RocList(abi.RocStr) {
     defer search.decref(&roc_host);
-    return findLines(search.path.asSlice(), search.texts.items()) catch abi.RocList(abi.RocStr).allocate(0, &roc_host);
+    const Lines = abi.RocList(abi.RocStr);
+    const texts = search.texts.items();
+    return findLines(search.path.asSlice(), texts) catch Lines.allocate(0, &roc_host);
 }
 
 fn findLines(path: []const u8, roc_texts: []const abi.RocStr) !abi.RocList(abi.RocStr) {
@@ -294,11 +319,14 @@ fn deleteFile(path: abi.RocStr) callconv(.c) void {
 
 fn filesIn(folder: abi.RocStr) callconv(.c) abi.RocList(abi.HostFiles_in) {
     defer folder.decref(&roc_host);
-    const found = files.list(allocator, folder.asSlice()) catch return abi.RocList(abi.HostFiles_in).allocate(0, &roc_host);
+    const Files = abi.RocList(abi.HostFiles_in);
+    const found = files.list(allocator, folder.asSlice()) catch return Files.allocate(0, &roc_host);
     defer allocator.free(found);
-    const roc_files = abi.RocList(abi.HostFiles_in).allocate(found.len, &roc_host);
+    const roc_files = Files.allocate(found.len, &roc_host);
     if (roc_files.elements_ptr) |elements| {
-        for (elements[0..found.len], found) |*element, file| element.* = .{ .name = handOver(file.name), .bytes = file.bytes };
+        for (elements[0..found.len], found) |*element, file| {
+            element.* = .{ .name = handOver(file.name), .bytes = file.bytes };
+        }
     }
     return roc_files;
 }
@@ -365,17 +393,28 @@ fn nextChoice(shortcuts: abi.HostNext_choiceArgs) callconv(.c) abi.HostNext_choi
     defer shortcuts.decref(&roc_host);
     var buffer: [32]window.Shortcut = undefined;
     var can_double: std.ArrayList(window.Shortcut) = .initBuffer(&buffer);
-    for (shortcuts.can_double.items()) |shortcut| can_double.appendBounded(.{ .modifiers = shortcut.modifiers, .key = shortcut.key }) catch break;
+    for (shortcuts.can_double.items()) |shortcut| {
+        const doubled: window.Shortcut = .{ .modifiers = shortcut.modifiers, .key = shortcut.key };
+        can_double.appendBounded(doubled) catch break;
+    }
 
     var result = std.mem.zeroes(abi.HostNext_choiceResult);
     result.tag = .Err;
     while (true) {
-        // The picture is large, and only needed while handling the shortcut that took it, or pressing
-        // it again.
+        // The picture is large, and only needed while handling the shortcut that took it, or
+        // pressing it again.
         if (!window.canBeDouble()) forgetPicture();
-        result.payload = .{ .ok = switch (window.nextChoice(can_double.items) orelse return result) {
+        const choice = window.nextChoice(can_double.items) orelse return result;
+        result.payload = .{ .ok = switch (choice) {
             .no_second_press => continue,
-            .shortcut => |pressed| .{ .payload = .{ .shortcut = .{ .modifiers = pressed.keys.modifiers, .key = pressed.keys.key, .is_double = pressed.is_double } }, .tag = .Shortcut },
+            .shortcut => |pressed| .{
+                .payload = .{ .shortcut = .{
+                    .modifiers = pressed.keys.modifiers,
+                    .key = pressed.keys.key,
+                    .is_double = pressed.is_double,
+                } },
+                .tag = .Shortcut,
+            },
             .menu_entry => |index| .{ .payload = .{ .menu_entry = index }, .tag = .MenuEntry },
             .file_saved => .{ .payload = .{ .file_saved = .{} }, .tag = .FileSaved },
         } };
@@ -402,15 +441,29 @@ fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
     defer card.decref(&roc_host);
     window.clear();
     for (card.lines.items()) |*line| {
-        window.addLine(line.text.asSlice(), .{ .color = line.color, .size = line.size, .bold = line.bold }) catch break;
+        window.addLine(
+            line.text.asSlice(),
+            .{ .color = line.color, .size = line.size, .bold = line.bold },
+        ) catch break;
     }
     for (card.row.items()) |*line| {
-        window.addLine(line.text.asSlice(), .{ .color = line.color, .size = line.size, .bold = line.bold, .in_row = true }) catch break;
+        window.addLine(
+            line.text.asSlice(),
+            .{ .color = line.color, .size = line.size, .bold = line.bold, .in_row = true },
+        ) catch break;
     }
     if (last_picture) |picture| {
         for (card.outlines.items()) |outline| {
-            const area: screen.Area = .{ .left = outline.area.left, .top = outline.area.top, .right = outline.area.right, .bottom = outline.area.bottom };
-            window.addOutline(.{ .area = picture.onScreen(area), .color = outline.color }) catch break;
+            const area: screen.Area = .{
+                .left = outline.area.left,
+                .top = outline.area.top,
+                .right = outline.area.right,
+                .bottom = outline.area.bottom,
+            };
+            window.addOutline(.{
+                .area = picture.onScreen(area),
+                .color = outline.color,
+            }) catch break;
         }
     }
     window.show(.{ .background = card.background, .border = card.border, .seconds = card.seconds });

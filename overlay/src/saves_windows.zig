@@ -1,5 +1,5 @@
-//! Notices a file being saved with something new in it. Windows signals a change in its folder, which
-//! the message loop waits on along with its messages, so nothing has to keep checking.
+//! Notices a file being saved with something new in it. Windows signals a change in its folder,
+//! which the message loop waits on along with its messages, so nothing has to keep checking.
 const std = @import("std");
 const win32 = @import("win32").everything;
 const files = @import("files.zig");
@@ -8,8 +8,8 @@ const files = @import("files.zig");
 /// twice. The file is read once its folder has been quiet for this long.
 const quiet_milliseconds = 300;
 
-/// When the file can be read, and whether what it has then is new. Only what was read decides that, so
-/// a file saved again as it was, or one that's gone, isn't new.
+/// When the file can be read, and whether what it has then is new. Only what was read decides that,
+/// so a file saved again as it was, or one that's gone, isn't new.
 pub const Settling = struct {
     /// A hash of the text the file had when it was last read, unless there was none yet.
     last_text: ?u64,
@@ -23,7 +23,8 @@ pub const Settling = struct {
         settling.changed_at = now;
     }
 
-    /// How long until the folder has been quiet for long enough, or null with no change to wait for.
+    /// How long until the folder has been quiet for long enough, or null with no change to wait
+    /// for.
     pub fn timeLeft(settling: Settling, now: u64) ?u64 {
         const changed_at = settling.changed_at orelse return null;
         return quiet_milliseconds -| (now -| changed_at);
@@ -52,8 +53,8 @@ pub const Watch = struct {
     folder_changed: win32.FindChangeNotificationHandle,
     settling: Settling,
 
-    /// Doesn't count what the file has now as new. Its folder is made if there's none, so a file that
-    /// isn't there yet can be watched.
+    /// Doesn't count what the file has now as new. Its folder is made if there's none, so a file
+    /// that isn't there yet can be watched.
     pub fn start(allocator: std.mem.Allocator, path: []const u8) !Watch {
         const owned_path = try allocator.dupe(u8, path);
         errdefer allocator.free(owned_path);
@@ -62,10 +63,19 @@ pub const Watch = struct {
         const wide_folder = try std.unicode.utf8ToUtf16LeAllocZ(allocator, folder);
         defer allocator.free(wide_folder);
         const changes: win32.FILE_NOTIFY_CHANGE = .{ .FILE_NAME = 1, .LAST_WRITE = 1, .SIZE = 1 };
-        const folder_changed = win32.FindFirstChangeNotificationW(wide_folder, win32.FALSE, changes);
+        const folder_changed = win32.FindFirstChangeNotificationW(
+            wide_folder,
+            win32.FALSE,
+            changes,
+        );
         if (folder_changed == invalid_handle) return error.FolderNotWatched;
 
-        var watch: Watch = .{ .allocator = allocator, .path = owned_path, .folder_changed = folder_changed, .settling = undefined };
+        var watch: Watch = .{
+            .allocator = allocator,
+            .path = owned_path,
+            .folder_changed = folder_changed,
+            .settling = undefined,
+        };
         const text = watch.read();
         defer if (text) |found| allocator.free(found);
         watch.settling = .of(text);
@@ -83,8 +93,15 @@ pub const Watch = struct {
         const time_left = watch.settling.timeLeft(win32.GetTickCount64());
         const longest_wait: u32 = if (time_left) |left| @intCast(left) else win32.INFINITE;
         const handles = [_]?win32.HANDLE{watch.signal()};
-        const woken_by = win32.MsgWaitForMultipleObjectsEx(handles.len, &handles, longest_wait, win32.QS_ALLINPUT, win32.MWMO_INPUTAVAILABLE);
-        if (woken_by == @backingInt(win32.WAIT_OBJECT_0) and win32.FindNextChangeNotification(watch.folder_changed) != 0) {
+        const woken_by = win32.MsgWaitForMultipleObjectsEx(
+            handles.len,
+            &handles,
+            longest_wait,
+            win32.QS_ALLINPUT,
+            win32.MWMO_INPUTAVAILABLE,
+        );
+        const is_signaled = woken_by == @backingInt(win32.WAIT_OBJECT_0);
+        if (is_signaled and win32.FindNextChangeNotification(watch.folder_changed) != 0) {
             watch.settling.noticeChange(win32.GetTickCount64());
             return false;
         }
@@ -108,7 +125,8 @@ fn currentIo() std.Io {
     return std.Io.Threaded.global_single_threaded.io();
 }
 
-const invalid_handle: win32.FindChangeNotificationHandle = @bitCast(@intFromPtr(win32.INVALID_HANDLE_VALUE));
+const invalid_handle: win32.FindChangeNotificationHandle =
+    @bitCast(@intFromPtr(win32.INVALID_HANDLE_VALUE));
 
 test "a file is read once its folder has been quiet for long enough" {
     var settling: Settling = .of("before");
@@ -145,14 +163,17 @@ test "a file that's gone, or back as it was, isn't new" {
     try std.testing.expect(without_file.isNew(""));
 }
 
-test "a file written in several steps is reported once, even in a folder that wasn't there, and not when it's gone" {
+test "a file saved in several steps is reported once, in a new folder too, and not once it's gone" {
     const io = std.testing.io;
     const allocator = std.testing.allocator;
     var folder = std.testing.tmpDir(.{});
     defer folder.cleanup();
     const path = try folder.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(path);
-    const settings = try std.Io.Dir.path.join(allocator, &.{ path, "missing folder", "settings.json" });
+    const settings = try std.Io.Dir.path.join(
+        allocator,
+        &.{ path, "missing folder", "settings.json" },
+    );
     defer allocator.free(settings);
 
     var watch: Watch = try .start(allocator, settings);
@@ -169,8 +190,8 @@ test "a file written in several steps is reported once, even in a folder that wa
 }
 
 /// Waits for the change that has already happened, so a test can't wait forever, and then until the
-/// folder is quiet. Messages that other tests left are taken first, as the message loop does before it
-/// waits, because one of them can wake the wait before the change does.
+/// folder is quiet. Messages that other tests left are taken first, as the message loop does before
+/// it waits, because one of them can wake the wait before the change does.
 fn savesUntilQuiet(watch: *Watch) !u32 {
     const changed = win32.WaitForSingleObject(watch.signal(), 1000);
     try std.testing.expectEqual(win32.WAIT_OBJECT_0, changed);

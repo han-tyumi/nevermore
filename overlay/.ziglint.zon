@@ -17,8 +17,8 @@
         "src/window_windows.zig",
     },
     .rules = .{
-        // Rules in STYLE.md that the code doesn't meet yet.
-        .Z024 = .{ .enabled = false, .max_length = 100 },
+        // STYLE.md's lines of at most 100 characters, which ziglint counts in bytes.
+        .Z024 = .{ .max_length = 100 },
 
         // Win32's own names, such as HRESULT, keep Win32's spelling.
         .Z032 = .{ .enabled = false },

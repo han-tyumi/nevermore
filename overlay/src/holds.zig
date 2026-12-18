@@ -1,9 +1,9 @@
 //! Tells a new press of a shortcut from one that's still held, and the second press of a double one
 //! from both.
 //!
-//! Some controllers send a held button as a string of presses for as long as it's held. Depending on
-//! their settings, each is down for about 48 milliseconds with 13 to 23 in between, or for about 295
-//! with 15 to 32.
+//! Some controllers send a held button as a string of presses for as long as it's held. Depending
+//! on their settings, each is down for about 48 milliseconds with 13 to 23 in between, or for about
+//! 295 with 15 to 32.
 const std = @import("std");
 
 pub const Shortcut = struct { modifiers: u32, key: u32 };
@@ -11,8 +11,9 @@ pub const Shortcut = struct { modifiers: u32, key: u32 };
 /// A key has to be seen up for this long to have been let go.
 const longest_gap_milliseconds = 100;
 
-/// For a double press, the key has to be up for this long in between. After a short press, that only has
-/// to be longer than the gaps in a hold, because two quick clicks can be just 31 milliseconds apart.
+/// For a double press, the key has to be up for this long in between. After a short press, that
+/// only has to be longer than the gaps in a hold, because two quick clicks can be just 31
+/// milliseconds apart.
 const shortest_break_milliseconds = struct {
     const after_short_press = 27;
     const after_long_press = 70;
@@ -20,7 +21,8 @@ const shortest_break_milliseconds = struct {
 
 const longest_short_press_milliseconds = 100;
 
-/// The second press of a double one starts this soon after the first. The third part of a hold doesn't.
+/// The second press of a double one starts this soon after the first. The third part of a hold
+/// doesn't.
 const longest_double_milliseconds = 600;
 
 /// With longer between two checks, a key could have been down and up again unseen.
@@ -40,8 +42,8 @@ pub const Hold = struct {
     }
 };
 
-/// Watches the key of a press for a second one. Another thread does that, because this can't wait until
-/// the first press is handled.
+/// Watches the key of a press for a second one. Another thread does that, because this can't wait
+/// until the first press is handled.
 pub const DoublePress = struct {
     shortcut: Shortcut,
     pressed_at: u64,
@@ -54,11 +56,17 @@ pub const DoublePress = struct {
     has_second: std.atomic.Value(bool) = .init(false),
 
     pub fn of(shortcut: Shortcut, pressed_at: u64) DoublePress {
-        return .{ .shortcut = shortcut, .pressed_at = pressed_at, .checked_at = pressed_at, .down_since = pressed_at };
+        return .{
+            .shortcut = shortcut,
+            .pressed_at = pressed_at,
+            .checked_at = pressed_at,
+            .down_since = pressed_at,
+        };
     }
 
-    /// Takes in whether the key was down at some moment between the two times. The key counts as up for
-    /// no longer than it must have been, so a wait between asking and the answer can't make a break.
+    /// Takes in whether the key was down at some moment between the two times. The key counts as up
+    /// for no longer than it must have been, so a wait between asking and the answer can't make a
+    /// break.
     pub fn check(double: *DoublePress, is_down: bool, asked_at: u64, answered_at: u64) void {
         defer double.checked_at = answered_at;
         if (is_down) {
@@ -71,8 +79,14 @@ pub const DoublePress = struct {
         const up_since = double.up_since orelse answered_at;
         double.up_since = up_since;
         const was_short = up_since -| double.down_since <= longest_short_press_milliseconds;
-        const shortest_break: u64 = if (was_short) shortest_break_milliseconds.after_short_press else shortest_break_milliseconds.after_long_press;
-        if (asked_at -| up_since >= shortest_break and double.let_go_at.load(.acquire) == 0) double.let_go_at.store(asked_at, .release);
+        const shortest_break: u64 = if (was_short)
+            shortest_break_milliseconds.after_short_press
+        else
+            shortest_break_milliseconds.after_long_press;
+        const has_break = asked_at -| up_since >= shortest_break;
+        if (has_break and double.let_go_at.load(.acquire) == 0) {
+            double.let_go_at.store(asked_at, .release);
+        }
     }
 
     /// Whether a press at this time is the second one.
@@ -86,8 +100,14 @@ pub const DoublePress = struct {
     }
 };
 
-/// Tells what a press is, going by the holds there are and the press before it if that can be doubled.
-pub fn kindOf(holds: *std.ArrayList(Hold), before: ?*const DoublePress, shortcut: Shortcut, pressed_at: u64) enum { repeated, new, second } {
+/// Tells what a press is, going by the holds there are and the press before it if that can be
+/// doubled.
+pub fn kindOf(
+    holds: *std.ArrayList(Hold),
+    before: ?*const DoublePress,
+    shortcut: Shortcut,
+    pressed_at: u64,
+) enum { repeated, new, second } {
     const is_new = isNewPress(holds, shortcut, pressed_at);
     if (before) |double| {
         if (std.meta.eql(double.shortcut, shortcut) and double.isSecond(pressed_at)) return .second;
@@ -116,35 +136,46 @@ const Press = struct { down: u64, up: u64, shortcut: Shortcut = look };
 
 const Card = enum { single, double };
 
-/// What came of some presses, when handling each new one takes a while and nothing is seen meanwhile,
-/// except by the thread that watches for a second press if there can be one.
+/// What came of some presses, when handling each new one takes a while and nothing is seen
+/// meanwhile, except by the thread that watches for a second press if there can be one.
 const Outcome = struct {
     can_double: bool = false,
     now: u64 = 0,
     double: ?DoublePress = null,
-    buffers: struct { holds: [4]Hold = undefined, handled: [8]u64 = undefined, let_go: [8]u64 = undefined, cards: [8]Card = undefined } = .{},
+    buffers: struct {
+        holds: [4]Hold = undefined,
+        handled: [8]u64 = undefined,
+        let_go: [8]u64 = undefined,
+        cards: [8]Card = undefined,
+    } = .{},
     handled: std.ArrayList(u64) = .empty,
     let_go: std.ArrayList(u64) = .empty,
     cards: std.ArrayList(Card) = .empty,
 
     fn of(outcome: *Outcome, presses: []const Press, handling_milliseconds: u64) !void {
-        const check_milliseconds = 16;
+        const checks_apart = 16;
         var holds: std.ArrayList(Hold) = .initBuffer(&outcome.buffers.holds);
         outcome.handled = .initBuffer(&outcome.buffers.handled);
         outcome.let_go = .initBuffer(&outcome.buffers.let_go);
         outcome.cards = .initBuffer(&outcome.buffers.cards);
         var next: usize = 0;
-        while (next < presses.len or holds.items.len > 0) : (outcome.pass(presses, check_milliseconds)) {
+        while (next < presses.len or holds.items.len > 0) : (outcome.pass(presses, checks_apart)) {
             while (next < presses.len and presses[next].down <= outcome.now) : (next += 1) {
                 const press = presses[next];
-                switch (kindOf(&holds, if (outcome.double) |*double| double else null, press.shortcut, press.down)) {
+                const before = if (outcome.double) |*double| double else null;
+                switch (kindOf(&holds, before, press.shortcut, press.down)) {
                     .repeated => continue,
                     .second => try outcome.answerSecond(),
                     .new => {
                         try outcome.handled.appendBounded(press.down);
-                        outcome.double = if (outcome.can_double) .of(press.shortcut, press.down) else null;
+                        outcome.double = null;
+                        if (outcome.can_double) outcome.double = .of(press.shortcut, press.down);
                         outcome.pass(presses, handling_milliseconds);
-                        if (outcome.hasSecond()) try outcome.answerSecond() else try outcome.cards.appendBounded(.single);
+                        if (outcome.hasSecond()) {
+                            try outcome.answerSecond();
+                        } else {
+                            try outcome.cards.appendBounded(.single);
+                        }
                     },
                 }
             }
@@ -152,7 +183,9 @@ const Outcome = struct {
             var index = holds.items.len;
             while (index > 0) {
                 index -= 1;
-                const let_go_at = holds.items[index].letGoAt(now, isDown(presses, holds.items[index].shortcut, now)) orelse continue;
+                const hold = &holds.items[index];
+                const is_down = isDown(presses, hold.shortcut, now);
+                const let_go_at = hold.letGoAt(now, is_down) orelse continue;
                 try outcome.let_go.appendBounded(let_go_at);
                 _ = holds.swapRemove(index);
             }
@@ -172,13 +205,17 @@ const Outcome = struct {
     fn pass(outcome: *Outcome, presses: []const Press, milliseconds: u64) void {
         for (0..milliseconds) |_| {
             outcome.now += 1;
-            if (outcome.double) |*double| double.check(isDown(presses, double.shortcut, outcome.now), outcome.now, outcome.now);
+            if (outcome.double) |*double| {
+                const is_down = isDown(presses, double.shortcut, outcome.now);
+                double.check(is_down, outcome.now, outcome.now);
+            }
         }
     }
 
     fn isDown(presses: []const Press, shortcut: Shortcut, now: u64) bool {
         for (presses) |press| {
-            if (std.meta.eql(press.shortcut, shortcut) and press.down <= now and now < press.up) return true;
+            if (!std.meta.eql(press.shortcut, shortcut)) continue;
+            if (press.down <= now and now < press.up) return true;
         }
         return false;
     }
@@ -200,7 +237,9 @@ fn sentAs(comptime timing: Timing, comptime milliseconds: u64) []const Press {
     return comptime sent: {
         var presses: []const Press = &.{};
         var down: u64 = 0;
-        while (down < milliseconds) : (down += timing.press + timing.shortest_gap + presses.len * 5 % (timing.longest_gap + 1 - timing.shortest_gap)) {
+        const shortest_step = timing.press + timing.shortest_gap;
+        const gap_spread = timing.longest_gap + 1 - timing.shortest_gap;
+        while (down < milliseconds) : (down += shortest_step + presses.len * 5 % gap_spread) {
             presses = presses ++ .{Press{ .down = down, .up = down + timing.press }};
         }
         break :sent presses;
@@ -274,7 +313,10 @@ test "holding the second press is still one press, until it's let go" {
     const held = comptime heldButton(5000);
     var presses: [held.len + 1]Press = undefined;
     presses[0] = .{ .down = 0, .up = 80 };
-    for (presses[1..], held) |*press, part| press.* = .{ .down = part.down + 200, .up = part.up + 200 };
+    for (presses[1..], held) |*press, part| press.* = .{
+        .down = part.down + 200,
+        .up = part.up + 200,
+    };
     var outcome: Outcome = .{ .can_double = true };
     try outcome.of(&presses, 700);
     try std.testing.expectEqualSlices(Card, &.{.double}, outcome.cards.items);
@@ -290,13 +332,23 @@ test "a held button is never pressed twice, however long it's held" {
 
 test "a held button that sends short presses is never pressed twice" {
     inline for (.{ 1, 130, 311, 650, 1300, 3000 }) |held_for| {
-        for (0..12) |step| try expectCards(&.{.single}, heldShortButton(held_for), 100 + step * 100);
+        for (0..12) |step| {
+            try expectCards(&.{.single}, heldShortButton(held_for), 100 + step * 100);
+        }
     }
 }
 
 test "two clicks that a controller sends as short presses are a double one" {
-    const first = [_]Press{ .{ .down = 0, .up = 48 }, .{ .down = 63, .up = 111 }, .{ .down = 132, .up = 181 } };
-    const second = [_]Press{ .{ .down = 357, .up = 405 }, .{ .down = 420, .up = 468 }, .{ .down = 490, .up = 535 } };
+    const first = [_]Press{
+        .{ .down = 0, .up = 48 },
+        .{ .down = 63, .up = 111 },
+        .{ .down = 132, .up = 181 },
+    };
+    const second = [_]Press{
+        .{ .down = 357, .up = 405 },
+        .{ .down = 420, .up = 468 },
+        .{ .down = 490, .up = 535 },
+    };
     try expectCards(&.{.double}, &(first ++ second), 700);
     try expectCards(&.{ .single, .double }, &(first ++ second), 100);
 }
@@ -306,7 +358,10 @@ test "two quick clicks are a double one, however short the break a controller le
     for ([_]u64{ 31, 40, 43, 49, 58, 64, 80, 100 }) |pause| {
         const again = click[1].up + pause;
         var presses = click ++ click;
-        for (presses[2..], click) |*press, part| press.* = .{ .down = part.down + again, .up = part.up + again };
+        for (presses[2..], click) |*press, part| press.* = .{
+            .down = part.down + again,
+            .up = part.up + again,
+        };
         try expectCards(&.{.double}, &presses, 700);
     }
 }
@@ -325,7 +380,7 @@ test "a wait between asking for the key and the answer isn't a break" {
     try std.testing.expect(!double.has_second.raw);
 }
 
-test "two clicks that a controller stretches are a hold, unless there's a clear break between them" {
+test "two clicks a controller stretches are a hold, unless there's a clear break between them" {
     const first: Press = .{ .down = 0, .up = 295 };
     try expectCards(&.{.single}, &.{ first, .{ .down = 327, .up = 622 } }, 700);
     try expectCards(&.{.single}, &.{ first, .{ .down = 360, .up = 655 } }, 700);
@@ -335,12 +390,20 @@ test "two clicks that a controller stretches are a hold, unless there's a clear 
 
 test "two looks about a second apart aren't a double press" {
     for ([_]u64{ 620, 800, 1000, 1300 }) |again| {
-        try expectCards(&.{ .single, .single }, &.{ .{ .down = 0, .up = 295 }, .{ .down = again, .up = again + 295 } }, 500);
+        try expectCards(
+            &.{ .single, .single },
+            &.{ .{ .down = 0, .up = 295 }, .{ .down = again, .up = again + 295 } },
+            500,
+        );
     }
 }
 
 test "another shortcut isn't the second press" {
-    try expectCards(&.{ .single, .single }, &.{ .{ .down = 0, .up = 70 }, .{ .down = 200, .up = 270, .shortcut = other } }, 700);
+    try expectCards(
+        &.{ .single, .single },
+        &.{ .{ .down = 0, .up = 70 }, .{ .down = 200, .up = 270, .shortcut = other } },
+        700,
+    );
 }
 
 test "a key that wasn't watched for a while may have been held" {

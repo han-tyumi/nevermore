@@ -50,16 +50,32 @@ pub const Picture = struct {
     pub fn of(window: win32.HWND, options: struct { with_card: bool }) !Picture {
         var area: Rect = undefined;
         var corner: win32.POINT = .{ .x = 0, .y = 0 };
-        if (win32.GetClientRect(window, &area) == 0 or win32.ClientToScreen(window, &corner) == 0) return error.WindowGone;
+        if (win32.GetClientRect(window, &area) == 0) return error.WindowGone;
+        if (win32.ClientToScreen(window, &corner) == 0) return error.WindowGone;
         const screen = win32.GetDC(null);
         defer _ = win32.ReleaseDC(null, screen);
         if (area.right <= 0 or area.bottom <= 0) return error.NothingToRead;
         var picture: Picture = try .blank(screen, area.right, area.bottom);
         errdefer picture.free();
-        picture.source = .{ .left = corner.x, .top = corner.y, .right = corner.x + area.right, .bottom = corner.y + area.bottom };
+        picture.source = .{
+            .left = corner.x,
+            .top = corner.y,
+            .right = corner.x + area.right,
+            .bottom = corner.y + area.bottom,
+        };
         var operation = win32.SRCCOPY;
         operation.CAPTUREBLT = @intFromBool(options.with_card);
-        if (win32.BitBlt(picture.canvas, 0, 0, area.right, area.bottom, screen, corner.x, corner.y, operation) == 0) return error.CaptureFailed;
+        if (win32.BitBlt(
+            picture.canvas,
+            0,
+            0,
+            area.right,
+            area.bottom,
+            screen,
+            corner.x,
+            corner.y,
+            operation,
+        ) == 0) return error.CaptureFailed;
         _ = win32.GdiFlush();
         return picture;
     }
@@ -80,16 +96,34 @@ pub const Picture = struct {
     pub fn save(picture: Picture, allocator: Allocator, io: std.Io, path: []const u8) !void {
         const colors = try allocator.alloc(zigimg.color.Rgb24, picture.pixels.len);
         defer allocator.free(colors);
-        for (colors, picture.pixels) |*color, pixel| color.* = .{ .r = pixel[2], .g = pixel[1], .b = pixel[0] };
-        const image: zigimg.Image = .{ .width = picture.width, .height = picture.pixels.len / picture.width, .pixels = .{ .rgb24 = colors } };
+        for (colors, picture.pixels) |*color, pixel| color.* = .{
+            .r = pixel[2],
+            .g = pixel[1],
+            .b = pixel[0],
+        };
+        const image: zigimg.Image = .{
+            .width = picture.width,
+            .height = picture.pixels.len / picture.width,
+            .pixels = .{ .rgb24 = colors },
+        };
 
-        var file = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .make_path = true, .replace = true });
+        var file = try std.Io.Dir.cwd().createFileAtomic(
+            io,
+            path,
+            .{ .make_path = true, .replace = true },
+        );
         defer file.deinit(io);
         var buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
 
         // The Paeth filter on every row makes pictures of the game about 4% smaller than the
         // encoder's own choice of filters, and quicker to write. It's still lossless.
-        try image.writeToFile(allocator, io, file.file, &buffer, .{ .png = .{ .filter_choice = .{ .specified = .paeth } } });
+        try image.writeToFile(
+            allocator,
+            io,
+            file.file,
+            &buffer,
+            .{ .png = .{ .filter_choice = .{ .specified = .paeth } } },
+        );
         try file.replace(io);
     }
 
@@ -98,20 +132,39 @@ pub const Picture = struct {
         const area = original.source;
         const source_width = area.right - area.left;
         const source_height = area.bottom - area.top;
-        const width: i32 = @min(largest_width, @divTrunc(source_width * read_height, source_height));
+        const width: i32 = @min(
+            largest_width,
+            @divTrunc(source_width * read_height, source_height),
+        );
         const height: i32 = @divTrunc(source_height * width, source_width);
 
         var picture: Picture = try .blank(original.canvas, width, height);
         errdefer picture.free();
         picture.source = area;
         _ = win32.SetStretchBltMode(picture.canvas, win32.HALFTONE);
-        if (win32.StretchBlt(picture.canvas, 0, 0, width, height, original.canvas, 0, 0, source_width, source_height, win32.SRCCOPY) == 0) return error.CaptureFailed;
+        if (win32.StretchBlt(
+            picture.canvas,
+            0,
+            0,
+            width,
+            height,
+            original.canvas,
+            0,
+            0,
+            source_width,
+            source_height,
+            win32.SRCCOPY,
+        ) == 0) return error.CaptureFailed;
         _ = win32.GdiFlush();
         return picture;
     }
 
     pub fn copy(original: Picture) !Picture {
-        var picture: Picture = try .blank(original.canvas, @intCast(original.width), @intCast(original.pixels.len / original.width));
+        var picture: Picture = try .blank(
+            original.canvas,
+            @intCast(original.width),
+            @intCast(original.pixels.len / original.width),
+        );
         picture.source = original.source;
         @memcpy(picture.pixels, original.pixels);
         return picture;
@@ -129,7 +182,14 @@ pub const Picture = struct {
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
         var memory: ?*anyopaque = null;
-        const bitmap = win32.CreateDIBSection(canvas, &info, win32.DIB_RGB_COLORS, &memory, null, 0) orelse return error.OutOfMemory;
+        const bitmap = win32.CreateDIBSection(
+            canvas,
+            &info,
+            win32.DIB_RGB_COLORS,
+            &memory,
+            null,
+            0,
+        ) orelse return error.OutOfMemory;
         errdefer _ = win32.DeleteObject(bitmap);
         const pixels: [*][4]u8 = @ptrCast(memory orelse return error.OutOfMemory);
         const previous = win32.SelectObject(canvas, bitmap);
@@ -163,7 +223,12 @@ pub const Picture = struct {
     }
 
     pub fn read(picture: Picture, allocator: Allocator) ![]Line {
-        const everything: Area = .{ .left = 0, .top = 0, .right = std.math.maxInt(u32), .bottom = std.math.maxInt(u32) };
+        const everything: Area = .{
+            .left = 0,
+            .top = 0,
+            .right = std.math.maxInt(u32),
+            .bottom = std.math.maxInt(u32),
+        };
         return picture.readShades(allocator, everything, darkOnLight);
     }
 
@@ -173,7 +238,12 @@ pub const Picture = struct {
         return picture.readShades(allocator, area, brightness);
     }
 
-    fn readShades(picture: Picture, allocator: Allocator, wanted: Area, comptime shadeOf: fn ([4]u8) u8) ![]Line {
+    fn readShades(
+        picture: Picture,
+        allocator: Allocator,
+        wanted: Area,
+        comptime shadeOf: fn ([4]u8) u8,
+    ) ![]Line {
         const area: Area = .{
             .left = wanted.left,
             .top = wanted.top,
@@ -185,16 +255,26 @@ pub const Picture = struct {
         const shades = try allocator.alloc(u8, @as(usize, width) * (area.bottom - area.top));
         defer allocator.free(shades);
         for (area.top..area.bottom, 0..) |row, index| {
-            for (shades[index * width ..][0..width], picture.rowOf(row, area.left, area.right)) |*shade, pixel| shade.* = shadeOf(pixel);
+            const pixels = picture.rowOf(row, area.left, area.right);
+            const row_shades = shades[index * width ..][0..width];
+            for (row_shades, pixels) |*shade, pixel| shade.* = shadeOf(pixel);
         }
         return recognize(allocator, shades, picture, area);
     }
 
     /// The average colour of each cell when an area is split into a grid.
-    pub fn colorsIn(picture: Picture, allocator: Allocator, area: Area, columns: u32, rows: u32) ![]u32 {
+    pub fn colorsIn(
+        picture: Picture,
+        allocator: Allocator,
+        area: Area,
+        columns: u32,
+        rows: u32,
+    ) ![]u32 {
         const height = picture.pixels.len / picture.width;
-        if (columns == 0 or rows == 0 or area.right > picture.width or area.bottom > height) return error.NothingToRead;
-        if (area.left + columns > area.right or area.top + rows > area.bottom) return error.NothingToRead;
+        if (columns == 0 or rows == 0) return error.NothingToRead;
+        if (area.right > picture.width or area.bottom > height) return error.NothingToRead;
+        const cells_fit = area.left + columns <= area.right and area.top + rows <= area.bottom;
+        if (!cells_fit) return error.NothingToRead;
         const colors = try allocator.alloc(u32, @as(usize, columns) * rows);
         for (colors, 0..) |*color, index| {
             const column = index % columns;
@@ -219,7 +299,8 @@ pub const Picture = struct {
     fn textColor(picture: Picture, area: Area) u32 {
         var brightest: u32 = 0;
         for (area.top..area.bottom) |row| {
-            for (picture.rowOf(row, area.left, area.right)) |pixel| brightest = @max(brightest, brightness(pixel));
+            const pixels = picture.rowOf(row, area.left, area.right);
+            for (pixels) |pixel| brightest = @max(brightest, brightness(pixel));
         }
         return picture.averageColor(area, brightest * 4 / 5);
     }
@@ -257,7 +338,10 @@ fn darkOnLight(pixel: [4]u8) u8 {
 const shade_for_brightness = shades: {
     var shades: [256]u8 = undefined;
     const range = brightest_background - dimmest_text;
-    for (&shades, 0..) |*shade, bright| shade.* = @max(0, 255 - @as(i32, bright -| dimmest_text) * 255 / range);
+    for (&shades, 0..) |*shade, bright| {
+        const above_text: i32 = bright -| dimmest_text;
+        shade.* = @max(0, 255 - above_text * 255 / range);
+    }
     break :shades shades;
 };
 
@@ -268,7 +352,14 @@ const OneNumber = *const fn (Object, *u32) callconv(.winapi) HRESULT;
 const NumberToObject = *const fn (Object, u32, *?Object) callconv(.winapi) HRESULT;
 const OneBox = *const fn (Object, *Box) callconv(.winapi) HRESULT;
 const BytesToObject = *const fn (Object, u32, [*]const u8, *?Object) callconv(.winapi) HRESULT;
-const BufferToBitmap = *const fn (Object, Object, i32, i32, i32, *?Object) callconv(.winapi) HRESULT;
+const BufferToBitmap = *const fn (
+    Object,
+    Object,
+    i32,
+    i32,
+    i32,
+    *?Object,
+) callconv(.winapi) HRESULT;
 
 /// Where each method sits in its interface's table, as Windows' metadata lists them. zigwin32 has
 /// types for none of these interfaces but `IUnknown`, which every one of them starts with.
@@ -305,28 +396,40 @@ pub fn stopReading() void {
 fn recognize(allocator: Allocator, shades: []const u8, picture: Picture, area: Area) ![]Line {
     startRuntime();
 
-    const buffers = try factory("Windows.Security.Cryptography.CryptographicBuffer", .initString("320b7e22-3cb0-4cdf-8663-1d28910065eb"));
+    const buffers = try factory(
+        "Windows.Security.Cryptography.CryptographicBuffer",
+        .initString("320b7e22-3cb0-4cdf-8663-1d28910065eb"),
+    );
     defer release(buffers);
-    const bitmaps = try factory("Windows.Graphics.Imaging.SoftwareBitmap", .initString("df0385db-672f-4a9d-806e-c2442f343e86"));
+    const bitmaps = try factory(
+        "Windows.Graphics.Imaging.SoftwareBitmap",
+        .initString("df0385db-672f-4a9d-806e-c2442f343e86"),
+    );
     defer release(bitmaps);
-    const engines = try factory("Windows.Media.Ocr.OcrEngine", .initString("5bffa85a-3384-3540-9940-699120d428a8"));
+    const engines = try factory(
+        "Windows.Media.Ocr.OcrEngine",
+        .initString("5bffa85a-3384-3540-9940-699120d428a8"),
+    );
     defer release(engines);
 
     var made: ?Object = null;
-    const buffer = try given(method(buffers, slot.buffer_from_bytes, BytesToObject)(buffers, @intCast(shades.len), shades.ptr, &made), made);
+    const from_bytes = method(buffers, slot.buffer_from_bytes, BytesToObject);
+    const buffer = try given(from_bytes(buffers, @intCast(shades.len), shades.ptr, &made), made);
     defer release(buffer);
 
     made = null;
     const gray = 62;
     const width: i32 = @intCast(area.right - area.left);
     const height: i32 = @intCast(area.bottom - area.top);
-    const bitmap = try given(method(bitmaps, slot.bitmap_from_buffer, BufferToBitmap)(bitmaps, buffer, gray, width, height, &made), made);
+    const from_buffer = method(bitmaps, slot.bitmap_from_buffer, BufferToBitmap);
+    const bitmap = try given(from_buffer(bitmaps, buffer, gray, width, height, &made), made);
     defer release(bitmap);
 
     const engine = try child(engines, slot.engine_for_user);
     defer release(engine);
     made = null;
-    const operation = try given(method(engine, slot.recognize, ObjectToObject)(engine, bitmap, &made), made);
+    const recognize_bitmap = method(engine, slot.recognize, ObjectToObject);
+    const operation = try given(recognize_bitmap(engine, bitmap, &made), made);
     defer release(operation);
     try waitFor(operation);
 
@@ -370,7 +473,10 @@ fn outline(allocator: Allocator, found_line: Object, picture: Picture, area: Are
         top = @min(top, box.top);
         right = @max(right, box.left + box.width);
         bottom = @max(bottom, box.top + box.height);
-        word_color.* = picture.textColor(placed(box.left, box.top, box.left + box.width, box.top + box.height, area));
+        const box_right = box.left + box.width;
+        const box_bottom = box.top + box.height;
+        const word_area = placed(box.left, box.top, box_right, box_bottom, area);
+        word_color.* = picture.textColor(word_area);
     }
     const whole = placed(left, top, right, bottom, area);
     return .{
@@ -401,7 +507,10 @@ fn textOf(allocator: Allocator, found_line: Object) ![]u8 {
     try check(method(found_line, slot.line_text, OneString)(found_line, &text));
     defer _ = win32.WindowsDeleteString(text);
     var length: u32 = 0;
-    const characters = win32.WindowsGetStringRawBuffer(text, &length) orelse return allocator.alloc(u8, 0);
+    const characters = win32.WindowsGetStringRawBuffer(
+        text,
+        &length,
+    ) orelse return allocator.alloc(u8, 0);
     return std.unicode.utf16LeToUtf8Alloc(allocator, characters[0..length]);
 }
 
@@ -446,7 +555,8 @@ fn lengthOf(list: Object) !u32 {
 
 fn itemOf(list: Object, index: usize) !Object {
     var found: ?Object = null;
-    return given(method(list, slot.list_item, NumberToObject)(list, @intCast(index), &found), found);
+    const item_at = method(list, slot.list_item, NumberToObject);
+    return given(item_at(list, @intCast(index), &found), found);
 }
 
 fn release(object: Object) void {
@@ -501,21 +611,41 @@ test "a picture reads back the same after it's saved" {
     defer folder.cleanup();
     const folder_path = try folder.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(folder_path);
-    const path = try std.Io.Dir.path.join(allocator, &.{ folder_path, "missing folder", "saved.png" });
+    const path = try std.Io.Dir.path.join(
+        allocator,
+        &.{ folder_path, "missing folder", "saved.png" },
+    );
     defer allocator.free(path);
 
     const picture: Picture = try .blank(null, 33, 20);
     defer picture.free();
-    for (picture.pixels, 0..) |*pixel, index| pixel.* = .{ @truncate(index), @truncate(index * 7), @truncate(index / 3), 0 };
+    for (picture.pixels, 0..) |*pixel, index| pixel.* = .{
+        @truncate(index),
+        @truncate(index * 7),
+        @truncate(index / 3),
+        0,
+    };
     try picture.save(allocator, io, path);
     const read_back: Picture = try .fromFile(allocator, io, path);
     defer read_back.free();
     try std.testing.expectEqual(picture.width, read_back.width);
-    for (picture.pixels, read_back.pixels) |pixel, found| try std.testing.expectEqualSlices(u8, pixel[0..3], found[0..3]);
+    for (picture.pixels, read_back.pixels) |pixel, found| {
+        try std.testing.expectEqualSlices(u8, pixel[0..3], found[0..3]);
+    }
 }
 
 test "finds part of a picture on the screen it came from" {
-    const picture: Picture = .{ .canvas = undefined, .bitmap = undefined, .previous = null, .pixels = &.{}, .width = 5120, .source = .{ .left = 100, .top = 50, .right = 2660, .bottom = 1650 } };
+    const picture: Picture = .{
+        .canvas = undefined,
+        .bitmap = undefined,
+        .previous = null,
+        .pixels = &.{},
+        .width = 5120,
+        .source = .{ .left = 100, .top = 50, .right = 2660, .bottom = 1650 },
+    };
     const expected: Rect = .{ .left = 2028, .top = 711, .right = 2190, .bottom = 803 };
-    try std.testing.expectEqual(expected, picture.onScreen(.{ .left = 3856, .top = 1323, .right = 4180, .bottom = 1507 }));
+    try std.testing.expectEqual(
+        expected,
+        picture.onScreen(.{ .left = 3856, .top = 1323, .right = 4180, .bottom = 1507 }),
+    );
 }

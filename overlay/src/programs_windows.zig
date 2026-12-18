@@ -4,6 +4,8 @@ const win32 = @import("win32").everything;
 const window = @import("window_windows.zig");
 
 const Allocator = std.mem.Allocator;
+const wide = std.unicode.utf8ToUtf16LeStringLiteral;
+
 const copy_wait_milliseconds = 500;
 
 /// Presses Ctrl+C in the window with this title, but only if it's in front.
@@ -26,20 +28,30 @@ pub fn frontWindow(allocator: Allocator, title: []const u8) !win32.HWND {
 }
 
 /// The shortcut's own keys are usually still held. Alt and Shift would change what's copied, so
-/// they're lifted, and put back if Ctrl is held too. Without Ctrl, the keys stay down long enough to
-/// be noticed, and whatever was lifted could be let go in that time, so it stays up.
+/// they're lifted, and put back if Ctrl is held too. Without Ctrl, the keys stay down long enough
+/// to be noticed, and whatever was lifted could be let go in that time, so it stays up.
 fn pressCopy() void {
     const in_the_way = [_]win32.VIRTUAL_KEY{ win32.VK_MENU, win32.VK_SHIFT };
     const are_held = [_]bool{ isHeld(win32.VK_MENU), isHeld(win32.VK_SHIFT) };
     var buffer: [6]win32.INPUT = undefined;
     var inputs: std.ArrayList(win32.INPUT) = .initBuffer(&buffer);
-    for (in_the_way, are_held) |key, is_held| if (is_held) inputs.appendAssumeCapacity(keyInput(key, .up));
+    for (in_the_way, are_held) |key, is_held| {
+        if (is_held) inputs.appendAssumeCapacity(keyInput(key, .up));
+    }
     if (isHeld(win32.VK_CONTROL)) {
-        inputs.appendSliceAssumeCapacity(&.{ keyInput(win32.VK_C, .down), keyInput(win32.VK_C, .up) });
-        for (in_the_way, are_held) |key, is_held| if (is_held) inputs.appendAssumeCapacity(keyInput(key, .down));
+        inputs.appendSliceAssumeCapacity(&.{
+            keyInput(win32.VK_C, .down),
+            keyInput(win32.VK_C, .up),
+        });
+        for (in_the_way, are_held) |key, is_held| {
+            if (is_held) inputs.appendAssumeCapacity(keyInput(key, .down));
+        }
         send(inputs.items);
     } else {
-        inputs.appendSliceAssumeCapacity(&.{ keyInput(win32.VK_CONTROL, .down), keyInput(win32.VK_C, .down) });
+        inputs.appendSliceAssumeCapacity(&.{
+            keyInput(win32.VK_CONTROL, .down),
+            keyInput(win32.VK_C, .down),
+        });
         send(inputs.items);
         win32.Sleep(50);
         send(&.{ keyInput(win32.VK_C, .up), keyInput(win32.VK_CONTROL, .up) });
@@ -68,12 +80,21 @@ pub fn programFolder(allocator: Allocator, title: []const u8) ![]u8 {
     const owner = try findWindow(allocator, title) orelse return error.NotRunning;
     var process_id: u32 = 0;
     _ = win32.GetWindowThreadProcessId(owner, &process_id);
-    const process = win32.OpenProcess(.{ .QUERY_LIMITED_INFORMATION = 1 }, win32.FALSE, process_id) orelse return error.NotRunning;
+    const process = win32.OpenProcess(
+        .{ .QUERY_LIMITED_INFORMATION = 1 },
+        win32.FALSE,
+        process_id,
+    ) orelse return error.NotRunning;
     defer _ = win32.CloseHandle(process);
 
     var buffer: [std.os.windows.PATH_MAX_WIDE:0]u16 = undefined;
     var length: u32 = buffer.len;
-    if (win32.QueryFullProcessImageNameW(process, win32.PROCESS_NAME_WIN32, &buffer, &length) == 0) return error.NotRunning;
+    if (win32.QueryFullProcessImageNameW(
+        process,
+        win32.PROCESS_NAME_WIN32,
+        &buffer,
+        &length,
+    ) == 0) return error.NotRunning;
     const program = try std.unicode.utf16LeToUtf8Alloc(allocator, buffer[0..length]);
     defer allocator.free(program);
     return allocator.dupe(u8, std.Io.Dir.path.dirname(program) orelse return error.NotRunning);
@@ -86,28 +107,37 @@ pub fn openFile(allocator: Allocator, path: []const u8) !void {
     std.mem.replaceScalar(u16, file, '/', '\\');
     if (start(file, null)) return;
 
-    const quote = std.unicode.utf8ToUtf16LeStringLiteral("\"");
+    const quote = wide("\"");
     const quoted_file = try std.mem.concatWithSentinel(allocator, u16, &.{ quote, file, quote }, 0);
     defer allocator.free(quoted_file);
-    if (!start(std.unicode.utf8ToUtf16LeStringLiteral("notepad.exe"), quoted_file)) return error.NotOpened;
+    if (!start(wide("notepad.exe"), quoted_file)) return error.NotOpened;
 }
 
 fn start(file: [*:0]const u16, arguments: ?[*:0]const u16) bool {
     const largest_problem = 32;
-    const result = win32.ShellExecuteW(null, std.unicode.utf8ToUtf16LeStringLiteral("open"), file, arguments, null, win32.SW_SHOWNORMAL);
+    const verb = wide("open");
+    const result = win32.ShellExecuteW(null, verb, file, arguments, null, win32.SW_SHOWNORMAL);
     return @intFromPtr(result) > largest_problem;
 }
 
 pub fn documentsFolder(allocator: Allocator) ![]u8 {
     var folder: ?[*:0]u16 = null;
     defer win32.CoTaskMemFree(folder);
-    if (win32.SHGetKnownFolderPath(&win32.FOLDERID_Documents, win32.KF_FLAG_DEFAULT, null, &folder).failed) return error.NoDocumentsFolder;
-    return std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.span(folder orelse return error.NoDocumentsFolder));
+    if (win32.SHGetKnownFolderPath(
+        &win32.FOLDERID_Documents,
+        win32.KF_FLAG_DEFAULT,
+        null,
+        &folder,
+    ).failed) return error.NoDocumentsFolder;
+    return std.unicode.utf16LeToUtf8Alloc(
+        allocator,
+        std.mem.span(folder orelse return error.NoDocumentsFolder),
+    );
 }
 
 pub fn appDataFolder(allocator: Allocator) ![]u8 {
     var buffer: [std.os.windows.PATH_MAX_WIDE:0]u16 = undefined;
-    const length = win32.GetEnvironmentVariableW(std.unicode.utf8ToUtf16LeStringLiteral("LOCALAPPDATA"), &buffer, buffer.len);
+    const length = win32.GetEnvironmentVariableW(wide("LOCALAPPDATA"), &buffer, buffer.len);
     if (length == 0 or length >= buffer.len) return error.NoAppDataFolder;
     return std.unicode.utf16LeToUtf8Alloc(allocator, buffer[0..length]);
 }
@@ -120,7 +150,19 @@ pub fn yieldToOthers() void {
 pub fn localTime(buffer: *[32]u8) []const u8 {
     var time: win32.SYSTEMTIME = undefined;
     win32.GetLocalTime(&time);
-    return std.mem.print(buffer, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}", .{ time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, time.wMilliseconds }) catch unreachable;
+    return std.mem.print(
+        buffer,
+        "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}",
+        .{
+            time.wYear,
+            time.wMonth,
+            time.wDay,
+            time.wHour,
+            time.wMinute,
+            time.wSecond,
+            time.wMilliseconds,
+        },
+    ) catch unreachable;
 }
 
 fn findWindow(allocator: Allocator, title: []const u8) !?win32.HWND {
