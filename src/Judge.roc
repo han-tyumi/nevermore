@@ -411,7 +411,7 @@ frames_in_bag = |places, seen|
 mark_unused_in_window : Overlay.Card, Known -> Overlay.Card
 mark_unused_in_window = |card, { seen, looked, profile, .. }|
 	match seen.in_window {
-		Ok({ grid, squares, uncovered }) => Cards.mark_unused(card, Likeness.not_for_build(looked.memory.likenesses, { squares, unchecked: uncovered }, profile).map(|place| Window.frame(grid, place)))
+		Ok({ grid, squares, uncovered }) => Cards.mark_unused(card, Likeness.not_for_build(looked.memory.likenesses, { squares, unchecked: uncovered, profile }).map(|place| Window.frame(grid, place)))
 		Err(NoGrid) => card
 	}
 

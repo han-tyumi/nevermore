@@ -30,8 +30,8 @@ Likeness :: [].{
 	## Where the unchecked items are that look like a kind of gear this build never uses, and like nothing
 	## else that was read. One that's partly covered isn't among them. The squares can be those of the bag,
 	## or of a seller's window or a stash tab.
-	not_for_build : List(Known), { squares : Squares.Picture, unchecked : List(Squares.Place) }, Verdict.Profile -> List(Squares.Place)
-	not_for_build = |known, { squares, unchecked }, profile| {
+	not_for_build : List(Known), { squares : Squares.Picture, unchecked : List(Squares.Place), profile : Verdict.Profile } -> List(Squares.Place)
+	not_for_build = |known, { squares, unchecked, profile }| {
 		is_unused = |{ class, is_unique, .. }| !is_unique and Kind.is_gear(class) and !profile.slots.any(|slot| slot.class == class)
 		is_unchecked = |place| unchecked.count_if(|square| Squares.overlap(square, place)) == place.columns * place.rows
 		sizes = known.keep_if(is_unused).fold([], |found, { columns, rows, .. }| if (found.contains({ columns, rows })) found else found.append({ columns, rows }))
@@ -98,7 +98,7 @@ wands_and_boots = {
 
 ## Which of them aren't for the build, when each of their squares is unchecked.
 found_in : Squares.Picture, List(Likeness.Known) -> List(Squares.Place)
-found_in = |squares, known| Likeness.not_for_build(known, { squares, unchecked: Squares.all_squares }, wands_and_boots)
+found_in = |squares, known| Likeness.not_for_build(known, { squares, unchecked: Squares.all_squares, profile: wands_and_boots })
 
 # One that's read on a red background is known on a blue one, and elsewhere in the bag.
 expect found_in(bag_with(Fixture.boots.usable, other_place), after_reading([], plain_buckler)) == [other_place]
@@ -108,7 +108,7 @@ expect found_in(bag_with(Fixture.boots.usable, other_place), []) == []
 expect {
 	taller = List.repeat(0x050505, 96 * 48).concat(bag_with(Fixture.boots.usable, other_place))
 	lower = Squares.all_squares.map(|square| { ..square, row: square.row + 6 })
-	Likeness.not_for_build(after_reading([], plain_buckler), { squares: taller, unchecked: lower }, wands_and_boots) == [{ ..other_place, row: 8 }]
+	Likeness.not_for_build(after_reading([], plain_buckler), { squares: taller, unchecked: lower, profile: wands_and_boots }) == [{ ..other_place, row: 8 }]
 }
 
 # Gear that the build uses always has to be pointed at, and so does what isn't gear.
@@ -133,7 +133,7 @@ expect {
 # A checked square, or one that a tooltip could be over, isn't part of an unchecked item.
 expect {
 	unchecked = Squares.all_squares.drop_if(|square| square == { column: 8, row: 2, columns: 1, rows: 1 })
-	Likeness.not_for_build(after_reading([], plain_buckler), { squares: bag_with(Fixture.boots.usable, other_place), unchecked }, wands_and_boots) == []
+	Likeness.not_for_build(after_reading([], plain_buckler), { squares: bag_with(Fixture.boots.usable, other_place), unchecked, profile: wands_and_boots }) == []
 }
 
 # Belts and rings have no room for a socket, so all of them counts.

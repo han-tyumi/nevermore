@@ -49,7 +49,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		gear = gear_after(before, seen, { gone: checked.gone, profile })
 		just_read = if (read.is_ok()) bag.checked.keep_if(|entry| Ok(entry.place) == Squares.pointed_at(in_bag)) else []
 		likenesses = just_read.fold(before.likenesses, Likeness.remember)
-		not_for_build = Likeness.not_for_build(likenesses, { squares: in_bag.squares, unchecked: checked.unchecked }, profile)
+		not_for_build = Likeness.not_for_build(likenesses, { squares: in_bag.squares, unchecked: checked.unchecked, profile })
 		with_empty_socket = if (before.options.sockets() == Shown) not_for_build.keep_if(|place| Squares.has_empty_socket(in_bag.squares, place)) else []
 		{ orbs, in_stash } = owned_after(before, seen, { bag, crafted, profile })
 		still_true = if (gear.remembered.worn == before.worn) before.resistances else []
