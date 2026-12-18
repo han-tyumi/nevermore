@@ -999,6 +999,24 @@ fn closeAfterTest() void {
     card_holder = null;
 }
 
+const test_line: LineStyle = .{ .color = test_text, .size = 18, .bold = true };
+const test_row_line: LineStyle = .{ .color = test_text, .size = 14, .bold = true, .in_row = true };
+
+/// Lays the card out on a canvas that's never shown, and returns its height.
+fn testLayOut(mode: enum { measure, draw }) i32 {
+    const canvas = win32.CreateCompatibleDC(null);
+    defer _ = win32.DeleteDC(canvas);
+    return switch (mode) {
+        .measure => layOut(canvas, .measure),
+        .draw => layOut(canvas, .draw),
+    };
+}
+
+/// How many of Windows' drawing objects this program holds.
+fn drawingObjects() u32 {
+    return win32.GetGuiResources(win32.GetCurrentProcess(), win32.GR_GDIOBJECTS);
+}
+
 test "the game shows through the background, but not through the text or the border" {
     const colors = testCard(128);
     try std.testing.expectEqual([4]u8{ 5, 3, 12, 128 }, colors[15 * test_width + 21]);
@@ -1102,19 +1120,6 @@ test "another program's request takes the card away" {
     try std.testing.expect(!isCardUp());
 }
 
-const test_line: LineStyle = .{ .color = test_text, .size = 18, .bold = true };
-const test_row_line: LineStyle = .{ .color = test_text, .size = 14, .bold = true, .in_row = true };
-
-/// Lays the card out on a canvas that's never shown, and returns its height.
-fn testLayOut(mode: enum { measure, draw }) i32 {
-    const canvas = win32.CreateCompatibleDC(null);
-    defer _ = win32.DeleteDC(canvas);
-    return switch (mode) {
-        .measure => layOut(canvas, .measure),
-        .draw => layOut(canvas, .draw),
-    };
-}
-
 test "a few short lines of a row make the card one row taller" {
     try open(std.testing.allocator, "");
     defer closeAfterTest();
@@ -1183,11 +1188,6 @@ test "closing forgets the card's window and the outlines' window" {
     close();
     try std.testing.expectEqual(null, handle);
     try std.testing.expectEqual(null, outline_handle);
-}
-
-/// How many of Windows' drawing objects this program holds.
-fn drawingObjects() u32 {
-    return win32.GetGuiResources(win32.GetCurrentProcess(), win32.GR_GDIOBJECTS);
 }
 
 test "a picture that can't be put on a canvas isn't kept" {

@@ -247,6 +247,12 @@ fn sentAs(comptime timing: Timing, comptime milliseconds: u64) []const Press {
     };
 }
 
+fn expectCards(expected: []const Card, presses: []const Press, handling_milliseconds: u64) !void {
+    var outcome: Outcome = .{ .can_double = true };
+    try outcome.of(presses, handling_milliseconds);
+    try std.testing.expectEqualSlices(Card, expected, outcome.cards.items);
+}
+
 test "a tap is handled once, and let go of by the time it has been" {
     var outcome: Outcome = .{};
     try outcome.of(heldButton(1), 900);
@@ -294,12 +300,6 @@ test "another shortcut waits its turn, without making the held one count again" 
     var outcome: Outcome = .{};
     try outcome.of(held[0..2] ++ .{meanwhile} ++ held[2..], 900);
     try std.testing.expectEqualSlices(u64, &.{ 0, meanwhile.down }, outcome.handled.items);
-}
-
-fn expectCards(expected: []const Card, presses: []const Press, handling_milliseconds: u64) !void {
-    var outcome: Outcome = .{ .can_double = true };
-    try outcome.of(presses, handling_milliseconds);
-    try std.testing.expectEqualSlices(Card, expected, outcome.cards.items);
 }
 
 test "pressing twice gives one card while the first press is handled, and another after that" {
