@@ -273,7 +273,7 @@ skills_in = |text| {
 		.map(
 			|{ id, short_id }| {
 				name: Skill.name_of(short_id),
-				note: notes.find_first(|skill| skill.id == id).map_ok(|skill| skill.additional_text).ok_or(""),
+				note: notes.find_first(|skill| skill.id == id).map_ok(|skill| skill.additional_text) ?? "",
 				from_level: times.find_first(|skill| skill.id == id).map_ok(|skill| (skill.level_interval.first() ?? 0) + 1) ?? 1,
 
 				# One id is spelled "Ascendany".
@@ -308,7 +308,7 @@ plan_in = |text| {
 	planned : Try({ passives : List(Anything) }, [InvalidJson(Str)])
 	planned = Json.parse(text)
 	{
-		ascendancy: named.map_ok(|build| build.ascendancy).ok_or(""),
+		ascendancy: named.map_ok(|build| build.ascendancy) ?? "",
 		attribute_passives: text.split_on("\"").keep_if(Reach.is_attribute_passive),
 		length: planned.map_ok(|build| build.passives.len()) ?? 0,
 	}

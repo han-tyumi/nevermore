@@ -463,8 +463,11 @@ expect Memory.from_saved(after_bench.to_saved()) == after_bench
 # trip was.
 expect {
 	text = after_belt.to_saved()
-	after_bag = text.split_first(",\"level\":").map_ok(|parts| parts.after).ok_or("")
-	without_bag = "{\"level\":${after_bag}"
+	without_bag =
+		match text {
+			"${_},\"level\":${after_bag}" => "{\"level\":${after_bag}"
+			_ => text
+		}
 	without_visit = text.replace_first(",\"trip\":\"\"", "")
 	without_trip = text.replace_first("\"trip\":\"\"", "\"town_visit\":\"2026/12/15 21:06:10 30892781 2caa05ff\"")
 	[without_bag, without_visit, without_trip].all(|older| older != text and Memory.from_saved(older) == { ..after_belt, bag: Bag.nothing })
@@ -542,7 +545,11 @@ expect {
 }
 expect {
 	text = after_belt.to_saved()
-	older = text.split_first(",\"likenesses\":[").map_ok(|{ before, after }| "${before}${after.split_first("}],").map_ok(|rest| ",${rest.after}").ok_or("")}").ok_or("")
+	older =
+		match text {
+			"${before},\"likenesses\":[${_}}],${after}" => "${before},${after}"
+			_ => text
+		}
 	Memory.from_saved(older) == { ..after_belt, likenesses: [] }
 }
 

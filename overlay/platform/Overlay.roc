@@ -33,7 +33,8 @@ Overlay :: [].{
 		if held.any(|part| !["alt", "ctrl", "shift"].contains(part)) {
 			return Err(UnknownKeys)
 		}
-		{ key, is_for_typing } = key_named(parts.last().ok_or("")) ? |_| UnknownKeys
+		last_part = parts.last() ? |_| UnknownKeys
+		{ key, is_for_typing } = key_named(last_part) ? |_| UnknownKeys
 		modifier = |part, number| if (held.contains(part)) number else 0
 		modifiers = modifier("alt", 1) + modifier("ctrl", 2) + modifier("shift", 4)
 		is_typed = is_for_typing and (modifiers == 0 or modifiers == 4)

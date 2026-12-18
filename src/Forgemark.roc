@@ -44,7 +44,7 @@ Forgemark :: [].{
 	## The best use of a material on some worn gear, or what to keep it for.
 	advise : Material, { worn : List(Item), level : U64 }, Verdict.Profile -> { target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Reason }
 	advise = |{ effect, goes_on, highest_item_level }, { worn, level }, profile| {
-		highest = highest_item_level.ok_or(Verdict.unknown_level)
+		highest = highest_item_level ?? Verdict.unknown_level
 		fits = |item| item.rarity == Rare and !item.is_corrupted and !item.is_fractured and item.lowest_item_level <= highest and goes_on_class(goes_on, item.class) and Verdict.suits(item, profile)
 		fitting = worn.keep_if(fits)
 		best = match effect {
@@ -153,7 +153,7 @@ safest_to_lose = |modifiers, item, profile| {
 	before = [""].concat(modifiers)
 	after = modifiers.drop_first(1).append("")
 	useless = modifiers
-		.map_with_index(|modifier, index| { modifier, may_take_another: [before, after].any(|others| is_wanted(others.get(index).ok_or(""))) })
+		.map_with_index(|modifier, index| { modifier, may_take_another: [before, after].any(|others| others.get(index).map_ok(is_wanted) ?? False) })
 		.drop_if(|{ modifier, .. }| is_wanted(modifier))
 	first = useless.first() ? |_| NoneFits
 	Ok(useless.find_first(|{ may_take_another, .. }| !may_take_another) ?? first)
@@ -191,7 +191,7 @@ upgrading = |goes_on| { effect: Upgrades, goes_on, highest_item_level: Ok(35) }
 advice_for : Forgemark.Material, List(Item), { level : U64 } -> (Verdict.Action, Str, Forgemark.Reason)
 advice_for = |material, worn, { level }| {
 	{ target, action, reason } = Forgemark.advise(material, { worn, level }, test_profile)
-	(action, target.map_ok(|item| item.name).ok_or("nothing"), reason)
+	(action, target.map_ok(|item| item.name) ?? "nothing", reason)
 }
 
 # The modifier that's worth the most counts, out of the ones on the right kind of item.

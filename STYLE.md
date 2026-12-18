@@ -222,6 +222,7 @@ first = items.first().ok_or(0)   # Not this
 ```
 
 Source: langref `operators.md` › `??`, and `Builtin`'s doc comment on `ok_or`.
+**Checked** for any `.ok_or(`.
 
 ### Something missing is a `Try` or a tag
 

@@ -169,8 +169,8 @@ shown_with = |look, profile, { class, traits, area_level }| {
 		}
 	rules(profile, look)
 		.find_first(|rule| rule.split_on("\n").all(|line| fits(line.trim())))
-		.map_ok(|rule| rule.split_on("\n").first().ok_or("").drop_prefix("Show # "))
-		.ok_or("not shown")
+		.map_ok(|rule| (rule.split_on("\n").first() ?? "").drop_prefix("Show # "))
+		?? "not shown"
 }
 
 shown_as : Verdict.Profile, Drop -> Str
@@ -240,7 +240,7 @@ lines_of : Str -> List(Str)
 lines_of = |rule| rule.split_on("\n").map(|line| line.trim())
 
 rule_named : Look.Choices, Str -> Str
-rule_named = |look, name| rules(test_profile, look).find_first(|rule| lines_of(rule).first() == Ok("Show # ${name}")).ok_or("")
+rule_named = |look, name| rules(test_profile, look).find_first(|rule| lines_of(rule).first() == Ok("Show # ${name}")) ?? ""
 
 # One choice of colour is written to every rule that means it, and the rest are left alone.
 expect {
@@ -258,7 +258,7 @@ expect {
 expect lines_of(rule_named({ ..Look.defaults, white_jewellery_color: 0x112233 }, "Try outline: white jewellery")).contains("SetBorderColor 17 34 51 255")
 
 # The comments in the rules name what the rule is for, not a colour, so they stay true.
-expect rules(test_profile, Look.defaults).all(|rule| lines_of(rule).first().ok_or("").drop_prefix("Show # ").starts_with("Try"))
+expect rules(test_profile, Look.defaults).all(|rule| (lines_of(rule).first() ?? "").drop_prefix("Show # ").starts_with("Try"))
 
 # Sizes, the sound and its volume are written as chosen.
 expect {

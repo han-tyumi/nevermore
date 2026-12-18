@@ -350,8 +350,8 @@ halves_of : Str -> List(Str)
 halves_of = |pattern|
 	match pattern.split_first(" and ") {
 		Ok({ before, after }) => {
-			start = before.split_last(" ").map_ok(|parts| parts.before).ok_or("")
-			end = after.split_first(" ").map_ok(|parts| parts.after).ok_or("")
+			start = before.split_last(" ").map_ok(|parts| parts.before) ?? ""
+			end = after.split_first(" ").map_ok(|parts| parts.after) ?? ""
 			["${before} ${end}".trim(), "${start} ${after}".trim()]
 		}
 		Err(_) => []

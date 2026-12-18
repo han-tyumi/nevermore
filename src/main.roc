@@ -293,8 +293,12 @@ replay! = |paths, { subject, save_to }| {
 ## Judges a recorded press again, after reading its picture again, and says whether the card is still
 ## the one that was shown. Returns whether the recording could be used.
 replay_recording! : Str, { save_to : Try(Str, [NotSaving]) } => Bool
-replay_recording! = |path, { save_to }|
-	match Recording.from_text(Overlay.read_file!(path).ok_or("")) {
+replay_recording! = |path, { save_to }| {
+	recorded = match Overlay.read_file!(path) {
+		Ok(text) => Recording.from_text(text)
+		Err(NotFound) => Err(NotARecording)
+	}
+	match recorded {
 		Err(NotARecording) => {
 			Overlay.log!("  I can't read this recording")
 			False
@@ -316,6 +320,7 @@ replay_recording! = |path, { save_to }|
 			is_saved
 		}
 	}
+}
 
 ## Reads the picture beside a recording, or makes do with what was read from it before.
 read_again! : Str, Sight.Screen, { memory : Memory } => Sight.Screen
@@ -495,7 +500,7 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 		_ => { level: memory.level, area: Err(Unsure) }
 	}
 	trip = match reading {
-		Showed(_) => Trip.current(log).ok_or("")
+		Showed(_) => Trip.current(log) ?? ""
 		Copied(_) | NothingCopied(_) => ""
 	}
 	judged = Judge.press({ ..memory, level, area, options }, reading, { subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
@@ -603,7 +608,7 @@ read_profile! = || Build.profile_of(read_builds!()).map_ok(|picked| picked.profi
 read_builds! : () => List(Build.File)
 read_builds! = || {
 	var $builds = []
-	for build in Build.active_builds(read_setting!("active_builds").ok_or("")) {
+	for build in Build.active_builds(read_setting!("active_builds") ?? "") {
 		$builds = $builds.append({ path: build.path, character: build.character, text: Overlay.read_file!(build.path) })
 	}
 	$builds
@@ -637,7 +642,7 @@ update_filter! = ||
 ## Brings the filter up to date with the build and how the settings say it should look.
 update_filter_for! : { look : Look.Choices } => Try(Overlay.Card, Overlay.Card)
 update_filter_for! = |{ look }| {
-	name = read_setting!("item_filter").ok_or("")
+	name = read_setting!("item_filter") ?? ""
 	path = "${game_files!()}/${name}"
 	match (read_profile!(), Overlay.read_file!(path)) {
 		(Err(failure), _) => Err(Cards.build_failure(failure))

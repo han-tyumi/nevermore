@@ -1084,7 +1084,7 @@ forgemark_words = |reason|
 				Upgrades => "a stat this build wants"
 				Swaps => "two good stats and one to lose"
 			}
-			up_to = limit.map_ok(|level| ", up to item level ${level.to_str()}").ok_or("")
+			up_to = limit.map_ok(|level| ", up to item level ${level.to_str()}") ?? ""
 			"${forgemark_purpose(effect)} Keep it for a yellow ${goes_on} with ${wanted}${up_to}."
 		}
 	}
@@ -1110,7 +1110,7 @@ pick_words = |reason|
 		UseElsewhere(scores) => "${scores_words(scores)}Go back and use this on another item."
 		NoUseForAny => "This build has no use for any of these. Go back and use this on another item."
 		WantsAll => "This build wants all of these. Go back and use this on another item."
-		UnknownEffect({ most_wanted }) => "I don't know what happens to the one you pick.${most_wanted.map_ok(|modifier| " This build wants ${modifier} most.").ok_or("")}"
+		UnknownEffect({ most_wanted }) => "I don't know what happens to the one you pick.${most_wanted.map_ok(|modifier| " This build wants ${modifier} most.") ?? ""}"
 	}
 
 ## The scores, when they're shown.

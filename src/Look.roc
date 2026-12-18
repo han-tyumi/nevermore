@@ -99,7 +99,7 @@ Look :: [].{
 	## Writes a colour like "#CD5AFF".
 	color_text : U32 -> Str
 	color_text = |color| {
-		digit = |place| hex_digits.get((color // place % 16).to_u64()).ok_or("")
+		digit = |place| hex_digits.get((color // place % 16).to_u64()) ?? ""
 		"#${[0x100000, 0x10000, 0x1000, 0x100, 0x10, 1].map(digit) |> Str.join_with("")}"
 	}
 

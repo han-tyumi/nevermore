@@ -164,7 +164,7 @@ only_energy_shield : Str -> { class : Str, defences : List(Str) }
 only_energy_shield = |class| { class, defences: ["ENERGY SHIELD"] }
 
 best_class : Gamble.Known -> Str
-best_class = |known| Gamble.best(known, test_profile).map_ok(|weak| weak.class).ok_or("")
+best_class = |known| Gamble.best(known, test_profile).map_ok(|weak| weak.class) ?? ""
 
 # It takes a slot with one good stat at most, and a quarter of the gold at most.
 expect [0, 1, 2].map(|good_stats| action_for("Boots", 500, known_with([worn_with("Boots", good_stats)], { instead_of: ["Boots"], gold: 2000 }))) == [WorthATry, WorthATry, DontBuy]

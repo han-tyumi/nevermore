@@ -90,7 +90,7 @@ digits : List(Digit)
 digits = {
 	var $digits = []
 	for value in 0..<10 {
-		pictured = drawn.map(|line| line.split_on(" ").get(value).ok_or("").to_utf8())
+		pictured = drawn.map(|line| (line.split_on(" ").get(value) ?? "").to_utf8())
 		marks = pictured
 			.map_with_index(|line, row| line.map_with_index(|mark, column| { mark, column, row }))
 			.join_map(|line| line.drop_if(|{ mark, .. }| mark == '.'))
@@ -149,7 +149,7 @@ drawing = |number| {
 	$colors
 }
 
-expect ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "117", "5000"].map(|number| Digits.read(drawing(number)).ok_or(404)) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 117, 5000]
+expect ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "117", "5000"].map(|number| Digits.read(drawing(number))) == [Ok(0), Ok(1), Ok(2), Ok(3), Ok(4), Ok(5), Ok(6), Ok(7), Ok(8), Ok(9), Ok(10), Ok(117), Ok(5000)]
 expect [[], drawing("")].map(Digits.read) == [Err(Unsure), Err(Unsure)]
 
 # Half of the 2 is covered, which mustn't make it a 1.

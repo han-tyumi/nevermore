@@ -88,7 +88,7 @@ logging_in = |time| "2026/12/15 ${time} 30892781 3ef23181 [INFO Client 18028] Co
 started : List(Str) -> Try(Str, [Untold])
 started = |codes| {
 	lines = codes.map_with_index(|code, index| if (code == "login") logging_in("21:0${index.to_str()}") else entering("21:0${index.to_str()}", code))
-	Trip.current(lines).map_ok(|header| header.split_on(" ").get(1).ok_or(""))
+	Trip.current(lines).map_ok(|header| header.split_on(" ").get(1) ?? "")
 }
 
 # It lasts through other areas and back into town, until leaving again.

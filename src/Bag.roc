@@ -433,7 +433,7 @@ expect {
 # An ordinary trip: check some items, find more gold, go home, and sell them one by one.
 expect {
 	entering = |code| "2026/12/15 21:06:10 ${code} 2caa05ff [DEBUG Client 18028] Generating level 4 area \"${code}\" with seed 1"
-	trip_after = |codes| Trip.current(codes.map(entering)).ok_or("")
+	trip_after = |codes| Trip.current(codes.map(entering)) ?? ""
 	without = |sold| {
 		square_at = |index| { column: index % 96 // Squares.cells, row: index // 96 // Squares.cells, columns: 1, rows: 1 }
 		{ ..full_bag, squares: full_bag.squares.map_with_index(|color, index| if (sold.any(|place| Squares.overlap(place, square_at(index)))) 0x050505 else color) }

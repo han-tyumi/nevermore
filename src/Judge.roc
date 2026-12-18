@@ -137,7 +137,7 @@ about_item = |known| {
 	can_see_worn = seen.panel_side > 0 or seen.worn.is_ok()
 	match seen.planned_gem {
 		Ok({ name, level, reserves_spirit: is_spirit }) => {
-			note = profile.skills.find_first(|skill| Skill.is_same(skill.name, name)).map_ok(|skill| skill.note).ok_or("")
+			note = profile.skills.find_first(|skill| Skill.is_same(skill.name, name)).map_ok(|skill| skill.note) ?? ""
 			return Cards.planned_gem({ name, uncut_gem: Skill.uncut_gem(name, { reserves_spirit: is_spirit }), level, note })
 		}
 		Err(NoGem) => {}

@@ -41,7 +41,7 @@ Gear :: [].{
 
 	## The gold shown under the bag, without the commas, or nothing if it isn't showing.
 	gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Str
-	gold = |lines, panel_side| lines.find_first(|line| is_gold(line, panel_side)).map_ok(|line| digits(line.text)).ok_or("")
+	gold = |lines, panel_side| lines.find_first(|line| is_gold(line, panel_side)).map_ok(|line| digits(line.text)) ?? ""
 
 	## Where to read the gold again when it was missed. It's always there in the inventory, and beside a
 	## window for selling, disenchanting or stashing.

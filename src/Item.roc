@@ -312,7 +312,7 @@ required_attributes = |requirements|
 		.split_on(", ")
 		.keep_oks(
 			|requirement| {
-				shown_name = requirement.split_on(" ").last().ok_or("").with_ascii_lowercased()
+				shown_name = (requirement.split_on(" ").last() ?? "").with_ascii_lowercased()
 				known = [("str", "Strength"), ("dex", "Dexterity"), ("int", "Intelligence")].find_first(|(start, _)| shown_name.starts_with(start))
 				known.map_ok(|(_, name)| { name, amount: first_number(requirement).to_u64_wrap(), is_unmet: requirement.contains("(unmet)") })
 			},
