@@ -48,30 +48,6 @@ pub fn showIcon(allocator: std.mem.Allocator, window: ?win32.HWND, tooltip: []co
     putUp();
 }
 
-/// Explorer asks for this again when it restarts, and when the size of icons changes.
-fn putUp() void {
-    const shown = if (icon) |*known| known else return;
-    takeDown();
-    const size = win32.GetSystemMetricsForDpi(win32.SM_CXSMICON, win32.GetDpiForWindow(shown.hWnd));
-    shown.hIcon = @ptrCast(win32.LoadImageW(
-        win32.GetModuleHandleW(null),
-        program_icon,
-        win32.IMAGE_ICON,
-        size,
-        size,
-        .{},
-    ));
-    _ = win32.Shell_NotifyIconW(win32.NIM_ADD, shown);
-    _ = win32.Shell_NotifyIconW(win32.NIM_SETVERSION, shown);
-}
-
-fn takeDown() void {
-    const shown = if (icon) |*known| known else return;
-    _ = win32.Shell_NotifyIconW(win32.NIM_DELETE, shown);
-    if (shown.hIcon) |image| _ = win32.DestroyIcon(image);
-    shown.hIcon = null;
-}
-
 /// Closing the terminal it was started from ends the program without another chance to do this.
 fn takeDownBeforeExit(_: u32) callconv(.winapi) win32.BOOL {
     if (icon) |shown| {
@@ -103,6 +79,30 @@ pub fn handleMessage(message: Message) bool {
         }
     } else return false;
     return true;
+}
+
+/// Explorer asks for this again when it restarts, and when the size of icons changes.
+fn putUp() void {
+    const shown = if (icon) |*known| known else return;
+    takeDown();
+    const size = win32.GetSystemMetricsForDpi(win32.SM_CXSMICON, win32.GetDpiForWindow(shown.hWnd));
+    shown.hIcon = @ptrCast(win32.LoadImageW(
+        win32.GetModuleHandleW(null),
+        program_icon,
+        win32.IMAGE_ICON,
+        size,
+        size,
+        .{},
+    ));
+    _ = win32.Shell_NotifyIconW(win32.NIM_ADD, shown);
+    _ = win32.Shell_NotifyIconW(win32.NIM_SETVERSION, shown);
+}
+
+fn takeDown() void {
+    const shown = if (icon) |*known| known else return;
+    _ = win32.Shell_NotifyIconW(win32.NIM_DELETE, shown);
+    if (shown.hIcon) |image| _ = win32.DestroyIcon(image);
+    shown.hIcon = null;
 }
 
 /// A menu only closes on a click elsewhere if its window is in front. The overlay's own window
