@@ -446,13 +446,13 @@ fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
     for (card.lines.items()) |*line| {
         window.addLine(
             line.text.asSlice(),
-            .{ .color = line.color, .size = line.size, .bold = line.bold },
+            .{ .color = line.color, .size = line.size, .is_bold = line.bold },
         ) catch break;
     }
     for (card.row.items()) |*line| {
         window.addLine(
             line.text.asSlice(),
-            .{ .color = line.color, .size = line.size, .bold = line.bold, .in_row = true },
+            .{ .color = line.color, .size = line.size, .is_bold = line.bold, .is_in_row = true },
         ) catch break;
     }
     if (last_picture) |picture| {

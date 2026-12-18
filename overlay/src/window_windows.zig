@@ -50,7 +50,7 @@ const font_face = wide("Segoe UI");
 const clipboard_attempts = 10;
 const clipboard_retry_milliseconds = 10;
 
-const LineStyle = struct { color: u32, size: u32, bold: bool, in_row: bool = false };
+const LineStyle = struct { color: u32, size: u32, is_bold: bool, is_in_row: bool = false };
 
 /// The area is where the line was put the last time the card was laid out.
 const Line = struct { text: [:0]const u16, style: LineStyle, area: Rect = undefined };
@@ -915,7 +915,7 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
     var top = scaled(padding);
     var row_so_far: ?Rect = null;
     for (lines.items) |*line| {
-        const weight: win32.FONT_WEIGHT = if (line.style.bold) .BOLD else .NORMAL;
+        const weight: win32.FONT_WEIGHT = if (line.style.is_bold) .BOLD else .NORMAL;
         var font_spec = std.mem.zeroes(win32.LOGFONTW);
         font_spec.lfHeight = -scaled(@intCast(line.style.size));
         font_spec.lfWeight = @intCast(@backingInt(weight));
@@ -930,14 +930,14 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
         const right = scaled(width - padding);
         var area: Rect = .{ .left = scaled(padding), .top = top, .right = right, .bottom = top };
         const length: i32 = @intCast(line.text.len);
-        const format: win32.DRAW_TEXT_FORMAT = if (line.style.in_row)
+        const format: win32.DRAW_TEXT_FORMAT = if (line.style.is_in_row)
             .{ .SINGLELINE = 1, .NOPREFIX = 1 }
         else
             .{ .WORDBREAK = 1, .NOPREFIX = 1 };
         var measuring = format;
         measuring.CALCRECT = 1;
         _ = win32.DrawTextW(canvas, line.text.ptr, length, &area, measuring);
-        if (!line.style.in_row) {
+        if (!line.style.is_in_row) {
             row_so_far = null;
         } else {
             if (row_so_far) |so_far| {
@@ -1008,8 +1008,13 @@ fn closeAfterTest() void {
     card_holder = null;
 }
 
-const test_line: LineStyle = .{ .color = test_text, .size = 18, .bold = true };
-const test_row_line: LineStyle = .{ .color = test_text, .size = 14, .bold = true, .in_row = true };
+const test_line: LineStyle = .{ .color = test_text, .size = 18, .is_bold = true };
+const test_row_line: LineStyle = .{
+    .color = test_text,
+    .size = 14,
+    .is_bold = true,
+    .is_in_row = true,
+};
 
 /// Lays the card out on a canvas that's never shown, and returns its height.
 fn testLayOut(mode: enum { measure, draw }) i32 {
@@ -1071,7 +1076,7 @@ test "a solid background looks the way it was drawn" {
 test "hiding takes the card and outlines away at once, even while a held key keeps the card up" {
     try open(std.testing.allocator, "");
     defer closeAfterTest();
-    try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
+    try addLine("Wear this", .{ .color = test_text, .size = 18, .is_bold = true });
     try addOutline(.{ .area = out_of_sight, .color = test_border });
     card_background = test_background;
     try std.testing.expect(presentSeeThrough(out_of_sight));
@@ -1099,7 +1104,7 @@ test "the card and the sign are drawn see-through however solid they are, after 
     for (0..2) |_| {
         try open(std.testing.allocator, "");
         defer closeAfterTest();
-        try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
+        try addLine("Wear this", .{ .color = test_text, .size = 18, .is_bold = true });
         card_background = test_background;
         for ([_]u8{ 0, 75, 100 }) |percent| {
             setBackgroundOpacity(percent);
@@ -1115,7 +1120,7 @@ test "the card and the sign are drawn see-through however solid they are, after 
 test "a card that can't be see-through is drawn solid instead" {
     try open(std.testing.allocator, "");
     defer closeAfterTest();
-    try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
+    try addLine("Wear this", .{ .color = test_text, .size = 18, .is_bold = true });
 
     // Windows refuses a see-through picture for a window that's been given one opacity.
     _ = win32.SetLayeredWindowAttributes(handle, .black, solid, win32.LWA_ALPHA);
@@ -1137,7 +1142,7 @@ test "a percentage becomes how solid the background is, and no more than solid" 
 test "another program's request takes the card away" {
     try open(std.testing.allocator, "");
     defer closeAfterTest();
-    try addLine("Wear this", .{ .color = test_text, .size = 18, .bold = true });
+    try addLine("Wear this", .{ .color = test_text, .size = 18, .is_bold = true });
     card_background = test_background;
     try std.testing.expect(presentSeeThrough(out_of_sight));
     try std.testing.expect(isCardUp());
@@ -1196,7 +1201,7 @@ test "the card is as tall when it's drawn as when it was measured" {
     try addLine("What to do next", test_line);
     try addLine(
         "Point at the bag items without an outline to check them, then come back here.",
-        .{ .color = test_text, .size = 16, .bold = false },
+        .{ .color = test_text, .size = 16, .is_bold = false },
     );
     const row = [_][]const u8{
         "2 to sell",
