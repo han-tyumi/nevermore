@@ -18,6 +18,21 @@ Skill := [].{
 	uncut_gem : Str, { reserves_spirit : Bool } -> [SkillGem, SpiritGem]
 	uncut_gem = |name, { reserves_spirit }|
 		if (reserves_spirit and !(spirit_minions.any(|minion| Skill.is_same(minion, name)))) SpiritGem else SkillGem
+
+	## The uncut gem a skill is cut from, and the least level that can cut it, unless it isn't cut.
+	cut_from : Str -> Try({ gem : [SkillGem, SpiritGem], level : U64 }, [NotCut])
+	cut_from = |name| least_levels.find_first(|group| group.skills.any(|skill| Skill.is_same(skill, name))).map_ok(|{ gem, level, .. }| { gem, level }).map_err(|_| NotCut)
+
+	## The name with spaces between its words, as "Bone Cage" for "BoneCage".
+	readable : Str -> Str
+	readable = |name|
+		if name.contains(" ") {
+			name
+		} else {
+			bytes = name.to_utf8()
+			spaced = bytes.map_with_index(|byte, index| if (index > 0 and byte >= 'A' and byte <= 'Z') [' ', byte] else [byte]).join()
+			Str.from_utf8_lossy(spaced)
+		}
 }
 
 only_letters : Str -> List(U8)
@@ -65,6 +80,23 @@ renamed = [
 spirit_minions : List(Str)
 spirit_minions = ["Bind Spectre", "Skeletal Arsonist", "Skeletal Brute", "Skeletal Cleric", "Skeletal Frost Mage", "Skeletal Reaver", "Skeletal Sniper", "Skeletal Storm Mage", "Tame Beast"]
 
+## The skills that can be cut, by the least level of the uncut gem that cuts them, in version 1.0 of the
+## game. https://repoe-fork.github.io/poe2/skill_gems.json has them as crafting_level. Skills that only
+## come with gear, passives or ascendancies aren't here, nor those named after the story.
+least_levels : List({ gem : [SkillGem, SpiritGem], level : U64, skills : List(Str) })
+least_levels = [
+	{ gem: SkillGem, level: 1, skills: ["Armour Piercing Rounds", "Bloodied Blade", "Boneshatter", "Charged Slash", "Contagion", "Disengage", "Earthquake", "Engage", "Entangle", "Escape Shot", "Ethereal Knives", "Explosive Grenade", "Explosive Spear", "Falling Thunder", "Flame Wall", "Fragmentation Rounds", "Freezing Trap", "Frost Bomb", "Frozen Locus", "Furious Slam", "Glacial Cascade", "Ice Nova", "Killing Palm", "Lightning Arrow", "Lightning Rod", "Lunar Assault", "Molten Forge", "Permafrost Bolts", "Poisonburst Arrow", "Rolling Slam", "Sand Scour", "Shroud", "Skeletal Sniper", "Spark", "Twister", "Unearth", "Viper Strike", "Volcano", "Whirling Slash"] },
+	{ gem: SkillGem, level: 3, skills: ["Armour Breaker", "Blade of Night", "Bone Cage", "Concussive Trap", "Cull The Weak", "Earthrend", "Enfeeble", "Essence Drain", "Fangs of Frost", "Fireball", "Flash Grenade", "Freezing Salvo", "Frost Darts", "Haemorrhage", "High Velocity Rounds", "Incendiary Shot", "Infernal Cry", "Intimidate", "Lightning Spear", "Living Bomb", "Pestilent Volley", "Pounce", "Rake", "Rolling Magma", "Shield Charge", "Shockwave Totem", "Skeletal Arsonist", "Snap", "Snipe", "Staggering Palm", "Stormcaller Arrow", "Tempest Bell", "Vine Arrow", "Wind Blast", "Wing Blast"] },
+	{ gem: SpiritGem, level: 4, skills: ["Alchemist's Boon", "Arcane Parry", "Arctic Armour", "Attrition", "Briarpatch", "Convalescence", "Ghost Dance", "Grim Feast", "Herald of Ash", "Herald of Blood", "Herald of Ice", "Herald of Thunder", "Iron Ward", "Jagged Edge", "Magma Barrier", "Mana Remnants", "Plague Bearer", "Raging Spirits", "Ravenous Swarm", "Savage Fury", "Scavenged Plating", "Scrap Collector", "Seething Metal", "War Banner", "Wind Dancer", "Withering Presence"] },
+	{ gem: SkillGem, level: 5, skills: ["Arc", "Arctic Howl", "Barrage", "Blade Plunge", "Bonestorm", "Cobra Lash", "Devour", "Electrocuting Arrow", "Ember Fusillade", "Fire Trap", "Frostbolt", "Fury of the Mountain", "Galvanic Rounds", "Gas Grenade", "Ice Shards", "Ice Shot", "Ice Strike", "Molten Blast", "Orb of Storms", "Pain Offering", "Perfect Strike", "Perforate", "Raise Zombie", "Rapid Assault", "Rapid Shot", "Rending Dash", "Resonating Shield", "Shadow Assault", "Skeletal Frost Mage", "Spearfield", "Storm Lance", "Tempest Flurry", "Thunderstorm", "Toxic Growth", "Vaulting Impact", "Whispers of the Damned"] },
+	{ gem: SkillGem, level: 7, skills: ["Artillery Ballista", "Bind Spectre", "Blood Hunt", "Blood Rage", "Cross Slash", "Cyclone", "Detonate Dead", "Earthshatter", "Elemental Weakness", "Explosive Shot", "Ferocious Roar", "Freezing Mark", "Gas Arrow", "Glacial Bolt", "Glacial Lance", "Leap Slam", "Mana Tempest", "Poison Trap", "Profane Ritual", "Shadow Extraction", "Shield Wall", "Siphoning Strike", "Skewer", "Slicing Winds", "Sniper's Mark", "Spell Totem", "Storm Wave", "Tame Beast", "Temporal Chains", "Volcanic Fissure", "Voltaic Grenade", "Voltaic Mark", "Vulnerability", "Wave of Frost", "Whirling Blades"] },
+	{ gem: SpiritGem, level: 8, skills: ["Barkskin", "Barrier Invocation", "Blasphemy", "Blink", "Cast on Minion Death", "Combat Frenzy", "Defiance Banner", "Elemental Invocation", "Grim Bargain", "Herald of Plague", "Lingering Illusion", "Overwhelming Presence", "Projected Mirage", "Shard Scavenger", "Siphon Elements", "Time of Need", "Trail of Caltrops", "Wolf Pack"] },
+	{ gem: SkillGem, level: 9, skills: ["Blade Conduit", "Bloodhound's Mark", "Charged Staff", "Dark Effigy", "Despair", "Detonate", "Detonating Arrow", "Duplicity", "Echoing Strikes", "Electrocution Trap", "Forge Hammer", "Fortifying Cry", "Frost Wall", "Gladiator's Prowess", "Ice-Tipped Arrows", "Incinerate", "Lightning Warp", "Mantra of Destruction", "Oil Barrage", "Oil Grenade", "Primal Strikes", "Rain of Arrows", "Shockburst Shards", "Siege Ballista", "Skeletal Reaver", "Sunder", "Thrashing Vines", "Thunderous Leap", "Viper's Bite"] },
+	{ gem: SkillGem, level: 11, skills: ["Ball Lightning", "Blade Vortex", "Bone Offering", "Comet", "Contingency Plan", "Elemental Sundering", "Emergency Reload", "Eviscerate", "Firestorm", "Hailstorm Rounds", "Hexblast", "Mortar Cannon", "Null Trap", "Rampage", "Seismic Cry", "Shattering Palm", "Shockchain Arrow", "Skeletal Storm Mage", "Soul Extraction", "Stampede", "Stormblast Bolts", "Supercharged Slam", "Tornado", "Tornado Shot", "Whirling Assault", "Whirlwind Lance", "Worldcutter"] },
+	{ gem: SkillGem, level: 13, skills: ["Ancestral Cry", "Ancestral Warrior Totem", "Cluster Grenade", "Cluster Trap", "Eclipse", "Eye of Winter", "Flame Breath", "Flameblast", "Flicker Strike", "Gathering Storm", "Hammer of the Gods", "Lightning Conduit", "Lunar Blessing", "Magnetic Salvo", "Nightmare", "Plasma Blast", "Rain of Steel", "Sandblast", "Shock and Awe", "Siege Cascade", "Skeletal Brute", "Skeletal Cleric", "Soul Offering", "Spiral Volley", "Toxic Domain", "Walking Calamity", "Weaver's Trap", "Wind Serpent's Fury"] },
+	{ gem: SpiritGem, level: 14, skills: ["Archmage", "Berserk", "Cast on Critical", "Cast on Dodge", "Cast on Elemental Ailment", "Charge Regulation", "Cloak of Darkness", "Dread Banner", "Elemental Conflux", "Eternal Rage", "Feral Invocation", "Reaper's Invocation", "Rhoa Mount", "Sacrifice", "Trinity"] },
+]
+
 is_named : Str, Str -> Bool
 is_named = |id, name| Skill.is_same(Skill.name_of(id), name)
 
@@ -86,3 +118,8 @@ expect !(Skill.is_named_in("Bone Blast", "Level 3 Bone Cage"))
 expect Skill.uncut_gem("RAVENOUS SWARM", { reserves_spirit: True }) == SpiritGem
 expect Skill.uncut_gem("Bone Cage", { reserves_spirit: False }) == SkillGem
 expect Skill.uncut_gem("SKELETAL SNIPER", { reserves_spirit: True }) == SkillGem
+
+# A build file calls skills by ids, and the skills window by names in capitals.
+expect ["RavenousSwarm", "BoneCage", "SKELETAL SNIPER", "Exsanguinate"].map(Skill.cut_from) == [Ok({ gem: SpiritGem, level: 4 }), Ok({ gem: SkillGem, level: 3 }), Ok({ gem: SkillGem, level: 1 }), Err(NotCut)]
+
+expect ["BoneCage", "Unearth", "Siege Ballista"].map(Skill.readable) == ["Bone Cage", "Unearth", "Siege Ballista"]

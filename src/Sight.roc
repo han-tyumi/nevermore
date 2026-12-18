@@ -1,5 +1,6 @@
 import Bag
 import Crafting
+import Gems
 import Gear
 import Item
 import Panel
@@ -49,6 +50,9 @@ Sight := [].{
 		sells_random : Bool,
 		is_stash_open : Bool,
 		is_skills_open : Bool,
+
+		## The rows of the skills window, if it's open.
+		skill_rows : List(Gems.Row),
 		is_salvage_bench_near : Bool,
 		is_gear_shown : Bool,
 
@@ -100,6 +104,7 @@ Sight := [].{
 			sells_random: Window.sells_random(lines),
 			is_stash_open: Window.is_stash(lines),
 			is_skills_open: Window.is_skills(lines),
+			skill_rows: if (Window.is_skills(lines)) Gems.rows_in(lines) else [],
 			is_salvage_bench_near: lines.any(is_salvage_bench),
 			is_gear_shown,
 			covered,

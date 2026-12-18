@@ -7,6 +7,7 @@ import Cards
 import Forgemark
 import Gamble
 import Gear
+import Gems
 import Item
 import Kind
 import Look
@@ -88,7 +89,7 @@ Judge := [].{
 					RandomItems => random_items_card(known)
 					OpenWindow => window_card(known)
 					StashTab => stash_tab_card(known)
-					Skills => skills_card(known)
+					Skills => skills_card(known) |> with_gem_to_use(known)
 					WhatToDo => to_do_card(known) |> with_resistances(known)
 				}
 				suggested = if (card.lines.contains(Cards.show_sockets)) memory.suggested.append(Options.sockets_name) else memory.suggested
@@ -173,6 +174,7 @@ to_use_with_item = |known| {
 		(Ok(item), Err(NotCrafting)) =>
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
 				Ok({ target: Ok(target), .. }) => frames_of(target, known)
+				_ if Gems.uncut_in(item.name).is_ok() => skill_row_for(item, known)
 				_ => {
 					{ orb, .. } = if (Worn.holds(memory.worn, item, profile)) Advice.on_worn(item, memory, profile) else verdict_on(item, known).orb_tip
 					find(orb, known).map_ok(|area| [area]).ok_or([])
@@ -257,6 +259,24 @@ skills_card = |known|
 planned_now : Known -> Try({ pack : List(Play.Step), boss : List(Play.Step) }, [NothingPlanned])
 planned_now = |{ looked: { memory, .. }, profile, .. }|
 	if (memory.level == Verdict.unknown_level) Err(NothingPlanned) else Play.now(profile.play, { level: memory.level, worn: memory.worn })
+
+## The row of the skill that an uncut gem levels, if the skills window shows it.
+skill_row_for : Item, Known -> List(Overlay.ScreenArea)
+skill_row_for = |item, { seen, looked: { memory, .. }, profile, .. }|
+	match Gems.uncut_in(item.name).map_ok(|uncut| Gems.use_on(uncut, { known: memory.skill_levels, level: memory.level, skills: profile.skills })) {
+		Ok(Ok(Level({ skill, .. }))) => Gems.row_for(skill, seen.skill_rows).map_ok(|area| [area]).ok_or([])
+		_ => []
+	}
+
+## Says what to do with an uncut gem in the bag that levels a skill in sight, and outlines both.
+with_gem_to_use : Overlay.Card, Known -> Overlay.Card
+with_gem_to_use = |card, known| {
+	with_row = in_sight(known).keep_oks(|{ item, area, verdict, .. }| skill_row_for(item, known).first().map_ok(|row| { item, verdict, areas: [area, row] }))
+	match with_row.first() {
+		Ok({ item, verdict, areas }) => Cards.mark_use(Cards.with_line(card, "${item.name}: ${verdict.reason}"), areas)
+		Err(_) => card
+	}
+}
 
 ## The card for what to do next, whatever is on screen.
 to_do_card : Known -> Overlay.Card
@@ -537,7 +557,7 @@ expect {
 		at("RESERVATION:", (1417, 1297, 1747, 1337), 0x719e9b),
 		at("30 SPIRIT", (1769, 1296, 1988, 1342), 0xdedad0),
 	]
-	profile = { ..test_profile, skills: [{ name: "RavenousSwarm", note: "Your first Spirit gem." }], play: test_play }
+	profile = { ..test_profile, skills: [{ name: "RavenousSwarm", note: "Your first Spirit gem.", from_level: 9, is_cut: True }], play: test_play }
 	shown = |shown_lines| texts(Judge.screen({ ..new_memory, level: 12 }, { ..Sight.unreadable, width: 5120, lines: shown_lines }, { subject: InFocus, profile, trip: "", look: Look.defaults }))
 	gem = lines.drop_first(1)
 
@@ -568,6 +588,41 @@ expect {
 		shown(at_twelve, { subject: InFocus, profile: test_profile }),
 		shown(new_memory, { subject: InFocus, profile: with_play }),
 	] == [["Skills to use at level 12", "On a pack", "1. Contagion: First"], nothing_known, nothing_known, nothing_known]
+}
+
+# Pointing at an uncut gem with the skills window open says which skill to level, and outlines its row.
+expect {
+	at = |text, (left, top, right, bottom), color| { text, left, top, right, bottom, color }
+	bone_cage = at("LVL:I BONE CAGE", (558, 1841, 981, 1880), 0xd9d4c0)
+	gem = [
+		at("UNCUT", (2283, 575, 2463, 608), 0xe6e09f),
+		at("UNCUT SKILL GEM (LEVEL 2)", (1306, 798, 2090, 862), 0xada083),
+		at("CREATES A SKILL GEM OR LEVEL AN EXISTING GEM TO LEVEL 2", (968, 910, 2424, 952), 0xa3a3f2),
+	]
+	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 0, is_cut: True }] }
+	judged = |lines| Judge.screen({ ..new_memory, level: 8 }, { ..Sight.unreadable, width: 5120, lines }, { subject: InFocus, profile, trip: "", look: Look.defaults })
+	in_window = judged(gem.concat([skills_window, bone_cage]))
+	elsewhere = judged(gem)
+	row = { left: 558, top: 1841, right: 981, bottom: 1880 }
+	[texts(in_window), texts(elsewhere)] == [["Use", "Uncut Skill Gem (level 2)", "Level Bone Cage to 2."], ["Use", "Uncut Skill Gem (level 2)", "Look once with the skills window open, so I can say which skill to level."]]
+		and in_window.card.outlines.map(|outline| outline.area) == [row]
+		and elsewhere.card.outlines == []
+}
+
+# With the skills window open, an uncut gem in the bag that levels a skill in sight is outlined, with
+# its row.
+expect {
+	row = { text: "LVL:I BONE CAGE", left: 558, top: 1841, right: 981, bottom: 1880, color: 0xd9d4c0 }
+	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 0, is_cut: True }] }
+	seen = Sight.of({ ..Sight.unreadable, width: 5120, lines: [skills_window, row] })
+	looked = Memory.after_look({ ..new_memory, level: 8 }, seen, { profile, trip: "" })
+	place = { column: 0, row: 0, columns: 1, rows: 1 }
+	in_bag = |name| Item.parse("Item Class: Uncut Gems\nRarity: Currency\n${name}").map_ok(|item| [{ item, place, verdict: Advice.on_item(item, looked.memory, { unsure_of: [], profile }), is_settled: True }]).ok_or([])
+	card_with = |name| with_gem_to_use(Cards.nothing, { before: new_memory, seen, looked: { ..looked, in_sight: [place] }, bag: in_bag(name), profile, look: Look.defaults })
+	levelling = card_with("Uncut Skill Gem (level 2)")
+	levelling.lines.last().map_ok(|line| line.text) == Ok("Uncut Skill Gem (level 2): Level Bone Cage to 2.")
+		and levelling.outlines.map(|outline| outline.area) == [Bag.frame(place, seen.panel_side), { left: 558, top: 1841, right: 981, bottom: 1880 }]
+		and card_with("Uncut Skill Gem (level 1)") == Cards.nothing
 }
 
 ## The outlines in the bag, which are all below the gear.

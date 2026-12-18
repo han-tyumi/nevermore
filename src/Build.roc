@@ -101,7 +101,15 @@ Build := [].{
 			Ok(raw) => read_play(Lenient.usable(raw, { place: "play", should_be: "an object" })?)?
 			Err(_) => { sources: [], stages: [] }
 		}
-		Ok({ slots, granted_skills, energy_shield_weight, pure_energy_shield_after_level, weights, skills: skills_in(text), plan: plan_in(text), play })
+		orders : Try({ nevermore : Dict(Str, Lenient(List(Lenient(Str)))) }, [InvalidJson(Str)])
+		orders = Json.parse(text)
+		{ nevermore: as_orders } = orders ? |_| not_an_object
+		level_order = match as_orders.get("level_order") {
+			Ok(raw) => Lenient.read_list(raw, { list: "level_order", each_is: "text", read_entry: |name, _| Ok(name) })?
+			Err(_) => []
+		}
+		skills = skills_in(text).map(|skill| { ..skill, is_cut: skill.is_cut and is_cut_by_section(skill.name, { granted_skills, play }) })
+		Ok({ slots, granted_skills, energy_shield_weight, pure_energy_shield_after_level, weights, skills: in_level_order(skills, level_order), plan: plan_in(text), play })
 	}
 }
 
@@ -117,7 +125,7 @@ needed_fields : List(Str)
 needed_fields = ["slots", "granted_skills", "energy_shield_weight", "weights"]
 
 optional_fields : List(Str)
-optional_fields = ["pure_energy_shield_after_level", "play"]
+optional_fields = ["pure_energy_shield_after_level", "play", "level_order"]
 
 ## How the build is played, which only builds that say so have.
 RawPlay : {
@@ -218,17 +226,48 @@ read_weight = |weighted, place|
 	})
 
 ## A skill can be an object or only an id, such as "Metadata/Items/Gem/SkillGemBoneCage", so this
-## looks for the ids themselves. Only an object can have a note.
-skills_in : Str -> List({ name : Str, note : Str })
+## looks for the ids themselves. Only an object can have a note, or the levels it's used at, which
+## start from 0.
+skills_in : Str -> List({ name : Str, note : Str, from_level : U64, is_cut : Bool })
 skills_in = |text| {
 	noted : Try({ skills : List(Lenient({ id : Str, additional_text : Str })) }, [InvalidJson(Str)])
 	noted = Json.parse(text)
 	notes = noted.map_ok(|build| build.skills.keep_oks(|skill| Lenient.usable(skill, { place: "skills", should_be: "an object" }))).ok_or([])
+	timed : Try({ skills : List(Lenient({ id : Str, level_interval : List(U64) })) }, [InvalidJson(Str)])
+	timed = Json.parse(text)
+	times = timed.map_ok(|build| build.skills.keep_oks(|skill| Lenient.usable(skill, { place: "skills", should_be: "an object" }))).ok_or([])
 	text
 		.split_on("\"")
 		.keep_if(|part| part.starts_with("Metadata/Items/"))
-		.keep_oks(|id| id.split_first("/SkillGem").map_ok(|parts| { id, name: Skill.name_of(parts.after) }))
-		.map(|{ id, name }| { name, note: notes.find_first(|skill| skill.id == id).map_ok(|skill| skill.additional_text).ok_or("") })
+		.keep_oks(|id| id.split_first("/SkillGem").map_ok(|parts| { id, short_id: parts.after }))
+		.map(
+			|{ id, short_id }| {
+				name: Skill.name_of(short_id),
+				note: notes.find_first(|skill| skill.id == id).map_ok(|skill| skill.additional_text).ok_or(""),
+				from_level: times.find_first(|skill| skill.id == id).map_ok(|skill| skill.level_interval.first().ok_or(0)).ok_or(0),
+
+				# One id is spelled "Ascendany".
+				is_cut: !(short_id.starts_with("Ascendan")),
+			},
+		)
+}
+
+## Whether the section doesn't say the skill comes from gear or a passive.
+is_cut_by_section : Str, { granted_skills : List({ class : Str, skill : Str, bases : List(Str) }), play : Play.Plan } -> Bool
+is_cut_by_section = |name, { granted_skills, play }| {
+	is_granted = granted_skills.any(|granted| Skill.is_same(granted.skill, name))
+	match play.sources.find_first(|source| Skill.is_same(source.skill, name)) {
+		Ok({ from: Gear(_), .. }) | Ok({ from: Passive, .. }) => False
+		_ => !(is_granted)
+	}
+}
+
+## The skills the section names come first, in its order.
+in_level_order : List({ name : Str, ..others }), List(Str) -> List({ name : Str, ..others })
+in_level_order = |skills, level_order| {
+	is_named = |skill, name| Skill.is_same(skill.name, name)
+	first = level_order.join_map(|name| skills.keep_if(|skill| is_named(skill, name)))
+	first.concat(skills.drop_if(|skill| level_order.any(|name| is_named(skill, name))))
 }
 
 ## What the rest of the file says about attributes. A passive can be an object or only an id too.
@@ -269,7 +308,7 @@ expect Build.profile_in(test_build) == Ok({
 	energy_shield_weight: 0.3,
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 0.3 }],
-	skills: [{ name: "Contagion", note: "" }, { name: "Shockburst Shards", note: "" }, { name: "BoneCage", note: "Hits around you." }],
+	skills: [{ name: "Contagion", note: "", from_level: 0, is_cut: True }, { name: "Shockburst Shards", note: "", from_level: 0, is_cut: True }, { name: "BoneCage", note: "Hits around you.", from_level: 0, is_cut: True }],
 	plan: { ascendancy: "Witch2", attribute_passives: ["strength89", "attributes33"], length: 3 },
 	play: { sources: [], stages: [] },
 })
@@ -345,3 +384,35 @@ expect Build.profile_of([
 	{ path: "C:/Builds/Two.build", character: Err(Unnamed), text: Ok(test_build.replace_each("Helmets", "Helmet")) },
 	{ path: "C:/Builds/Three.build", character: Err(Unnamed), text: Err(NotFound) },
 ]) == Err(Unusable({ file: "Two.build", problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }) }))
+
+# A skill says from which level it's used, and one that comes with gear, a passive or an ascendancy
+# isn't cut. The section can say which to level first.
+expect {
+	build =
+		\\{
+		\\  "skills": [
+		\\    { "id": "Metadata/Items/Gem/SkillGemBoneCage", "level_interval": [5, 100] },
+		\\    "Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill",
+		\\    "Metadata/Items/Gems/SkillGemExsanguinate",
+		\\    { "id": "Metadata/Items/Gem/SkillGemAscendancyLifeRemnants", "level_interval": [0, 100] },
+		\\    "Metadata/Items/Gems/SkillGemContagion"
+		\\  ],
+		\\  "nevermore": {
+		\\    "slots": [],
+		\\    "granted_skills": [{ "class": "Sceptres", "skill": "Skeletal Warrior", "bases": [] }],
+		\\    "energy_shield_weight": 0,
+		\\    "weights": [],
+		\\    "play": { "sources": [{ "skill": "Exsanguinate", "from": "passive" }], "stages": [] },
+		\\    "level_order": ["Contagion"]
+		\\  }
+		\\}
+	Build.profile_in(build).map_ok(|profile| profile.skills.map(|{ name, from_level, is_cut, .. }| { name, from_level, is_cut })) == Ok([
+		{ name: "Contagion", from_level: 0, is_cut: True },
+		{ name: "BoneCage", from_level: 5, is_cut: True },
+		{ name: "Skeletal Warrior", from_level: 0, is_cut: False },
+		{ name: "Exsanguinate", from_level: 0, is_cut: False },
+		{ name: "LifeRemnants", from_level: 0, is_cut: False },
+	])
+}
+
+expect Build.profile_in(with_optional("\"level_order\": \"Contagion\"")) == Err(WrongType({ place: "level_order", should_be: "a list" }))

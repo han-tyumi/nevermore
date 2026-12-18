@@ -25,8 +25,9 @@ Verdict := {
 		weights : List({ stat : Str, weight : Dec }),
 
 		## By name, which can be without spaces and punctuation, such as "BoneCage", with the build's
-		## note on each.
-		skills : List({ name : Str, note : Str }),
+		## note on each, in the order to level them. A skill that comes from gear, a passive or an
+		## ascendancy isn't cut from a gem.
+		skills : List({ name : Str, note : Str, from_level : U64, is_cut : Bool }),
 		plan : Reach.Plan,
 		play : Play.Plan,
 	}
@@ -453,7 +454,7 @@ test_profile = {
 	energy_shield_weight: 0.5,
 	pure_energy_shield_after_level: Ok(16),
 	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
-	skills: ["Contagion", "BoneCage", "AlchemistsBoon"].map(|name| { name, note: "" }),
+	skills: ["Contagion", "BoneCage", "AlchemistsBoon"].map(|name| { name, note: "", from_level: 0, is_cut: True }),
 	plan: Reach.no_plan,
 	play: { sources: [], stages: [] },
 }

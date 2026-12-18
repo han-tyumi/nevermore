@@ -136,6 +136,13 @@ Point at a skill in the game's build plan, and the card says which uncut gem mak
 level. The game lists skills from spirit gems when you cut a skill gem too, but picking one of those does
 nothing. The build's note on the skill follows.
 
+Look once with the game's skills window open, and each skill's level there is remembered. Then an
+uncut skill or spirit gem says which of the build's skills to level with it, and to what, or which
+new one to cut once the build uses it at your level and the gem can cut it. A skill at the gem's
+level or above it is skipped, and so is one from gear, a passive or an ascendancy. A level in blue is
+raised by gear, and is taken to be one above the gem's own. With the skills window open, that skill's
+row is outlined. Look there again after using the gem, so the level is up to date.
+
 Point at a material that leaves a forgemark, and the card says what it does and which of your yellow
 items to use it on. Look again on the screen where you pick the modifier, and it says which one. It
 warns you there if yours is better than the item, because an item can only be reforged once. A
@@ -340,6 +347,10 @@ its place.
   ]
 }
 ```
+
+The skills are levelled in the order the build file lists them, unless `level_order` names some to
+come first, such as `"level_order": ["Bone Cage", "Unearth"]`. A skill the build uses from a level
+on, as the build planner can say, is cut once you reach it.
 
 Every other field is needed. A `class` is one of Amulets, Belts, Body Armours, Boots, Bows, Bucklers,
 Charms, Claws, Crest Shields, Crossbows, Daggers, Flails, Foci, Gloves, Helmets, Jewels, Life Flasks,

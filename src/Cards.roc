@@ -109,6 +109,10 @@ Cards := [].{
 		{ ..shown, lines: shown.lines.append(body("Resistances: ${Str.join_with(percents, ", ")}.${lowest}", plain)) }
 	}
 
+	## Adds a line about something else on screen.
+	with_line : Overlay.Card, Str -> Overlay.Card
+	with_line = |shown, text| { ..shown, lines: shown.lines.append(body(text, plain)) }
+
 	## How much of the gear and bag is on screen. A tooltip hides part of it.
 	SeenNow : [Everything({ free_squares : U64 }), Part, Nothing]
 

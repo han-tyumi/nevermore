@@ -1,9 +1,11 @@
 import Bag
 import Forgemark
+import Gems
 import Item
 import Memory
 import Next
 import Reach
+import Skill
 import Upgrade
 import Verdict
 import Worn
@@ -59,12 +61,22 @@ Advice := [].{
 		)
 }
 
-## Says where to use an Artificer's Orb, if that's what it is.
+## Says where to use an Artificer's Orb or an uncut gem, if that's what it is.
 with_place_for : Verdict, Item, Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> Verdict
 with_place_for = |verdict, item, memory, { unsure_of, profile }|
-	match Upgrade.without_socket(Advice.known_to(memory, profile), profile).find_first(|gear| !(Next.is_unsure(gear, unsure_of))) {
-		Ok(gear) if item.name == "Artificer's Orb" => { ..verdict, reason: "You have ${item.stack_size.to_str()}. Use one on ${if (memory.worn.contains(gear)) Worn.your(gear) else gear.name}, for a rune." }
-		_ => verdict
+	match Gems.uncut_in(item.name) {
+		Ok(uncut) =>
+			match Gems.use_on(uncut, { known: memory.skill_levels, level: memory.level, skills: profile.skills }) {
+				Ok(Cut(skill)) => { ..verdict, reason: "Cut ${Skill.readable(skill)} from it." }
+				Ok(Level({ skill, to })) => { ..verdict, reason: "Level ${Skill.readable(skill)} to ${to.to_str()}." }
+				Err(NotSeen) => { ..verdict, reason: "Look once with the skills window open, so I can say which skill to level." }
+				Err(NoneBelow) => { ..verdict, action: "Keep", reason: "None of your build's skills is below level ${uncut.level.to_str()}. Save it for later." }
+			}
+		Err(NotUncut) =>
+			match Upgrade.without_socket(Advice.known_to(memory, profile), profile).find_first(|gear| !(Next.is_unsure(gear, unsure_of))) {
+				Ok(gear) if item.name == "Artificer's Orb" => { ..verdict, reason: "You have ${item.stack_size.to_str()}. Use one on ${if (memory.worn.contains(gear)) Worn.your(gear) else gear.name}, for a rune." }
+				_ => verdict
+			}
 	}
 
 judge_bag : Memory, Verdict.Profile -> List({ item : Item, place : Bag.Place, verdict : Verdict })
@@ -157,4 +169,16 @@ expect {
 	memory = { ..remember({ worn: [worn_belt, blue_wand], in_bag: [worn_belt, plain_bow] }), orbs }
 	on_both = |text| Item.parse(text).map_ok(|item| (Advice.on_worn(item, memory, test_profile).orb, Advice.on_orb("Orb of Augmentation", item, memory, test_profile).action))
 	[worn_belt, blue_wand].map(on_both) == [Ok(("", "Save it")), Ok(("Orb of Augmentation", "Use it"))] and Advice.on_bag(memory, { unsure_of: [], profile: test_profile }).map(|{ item, verdict, .. }| (item.name, verdict.action)) == [("Crude Bow", "Sell")]
+}
+
+# An uncut gem says which skill to level, once the skills window has been seen.
+expect {
+	gem = Item.parse("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 3)")
+	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 0, is_cut: True }] }
+	advice_with = |skill_levels| gem.map_ok(|item| Advice.on_item(item, { ..remember({ worn: [], in_bag: [] }), skill_levels }, { unsure_of: [], profile })).map_ok(|{ action, reason, .. }| "${action}: ${reason}")
+	[[], [{ name: "BONE CAGE", level: 2, is_raised: False }], [{ name: "BONE CAGE", level: 3, is_raised: False }]].map(advice_with) == [
+		Ok("Use: Look once with the skills window open, so I can say which skill to level."),
+		Ok("Use: Level Bone Cage to 3."),
+		Ok("Keep: None of your build's skills is below level 3. Save it for later."),
+	]
 }
