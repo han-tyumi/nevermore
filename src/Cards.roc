@@ -338,8 +338,8 @@ Cards :: [].{
 	pick = |item, { action, reason }| advise(item, { action, reason: pick_words(reason) })
 
 	## Says whether a random item that's for sale is worth the gold.
-	random_item : Str, { action : Verdict.Action, reason : Gamble.Reason }, Look.Choices -> Overlay.Card
-	random_item = |name, { action, reason }, look|
+	random_item : Str, { action : Verdict.Action, reason : Gamble.Reason, look : Look.Choices } -> Overlay.Card
+	random_item = |name, { action, reason, look }|
 		card([
 			headline(action_word(action), action_color(action, look)),
 			body(name, muted),

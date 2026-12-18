@@ -218,8 +218,8 @@ random_item_card = |{ name, class, defences }, known| {
 		Gold(amount) => Ok(amount)
 		NotForSale | Unclear => Err(Unclear)
 	}
-	advice = class.map_ok(|kind| Gamble.advise(kind, { defences, price, known: known_for_gamble(known) })) ?? { action: YourCall, reason: UnknownKind }
-	Cards.random_item(name, advice, known.look) |> with_news(known) |> Cards.point_out(unsure_frames(known))
+	{ action, reason } = class.map_ok(|kind| Gamble.advise(kind, { defences, price, known: known_for_gamble(known) })) ?? { action: YourCall, reason: UnknownKind }
+	Cards.random_item(name, { action, reason, look: known.look }) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 }
 
 ## The card for a seller's random items, when none is pointed at.
