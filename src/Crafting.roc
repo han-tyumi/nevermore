@@ -152,22 +152,22 @@ lines_around = |{ column, row, columns, rows }|
 		},
 	)
 
-target_of : List(U32), List(U32), List(U32) -> Crafting.Target
-target_of = |gloves, weapon, lines_in_bag| Crafting.target({ sides: [{ slot: Gloves, picture: gloves }, { slot: Weapon, picture: weapon }], lines_in_bag })
+target_of : { gloves : List(U32), weapon : List(U32), lines_in_bag : List(U32) } -> Crafting.Target
+target_of = |{ gloves, weapon, lines_in_bag }| Crafting.target({ sides: [{ slot: Gloves, picture: gloves }, { slot: Weapon, picture: weapon }], lines_in_bag })
 
-expect target_of(framed_side, plain_side, plain_lines) == Worn
-expect [{ column: 0, row: 0, columns: 2, rows: 1 }, { column: 11, row: 2, columns: 1, rows: 3 }].all(|place| target_of(plain_side, plain_side, lines_around(place)) == InBag(place))
+expect target_of({ gloves: framed_side, weapon: plain_side, lines_in_bag: plain_lines }) == Worn
+expect [{ column: 0, row: 0, columns: 2, rows: 1 }, { column: 11, row: 2, columns: 1, rows: 3 }].all(|place| target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag: lines_around(place) }) == InBag(place))
 
 # Nothing is framed, half of it is covered, it's in two places, or there's something green beside it.
-expect target_of(plain_side, plain_side, plain_lines) == Unseen
-expect target_of(framed_side.take_first(4).concat(plain_side.drop_first(4)), plain_side, plain_lines) == Unseen
-expect target_of(framed_side, framed_side, plain_lines) == Unseen
-expect target_of(framed_side, plain_side, lines_around({ column: 0, row: 0, columns: 2, rows: 1 })) == Unseen
+expect target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag: plain_lines }) == Unseen
+expect target_of({ gloves: framed_side.take_first(4).concat(plain_side.drop_first(4)), weapon: plain_side, lines_in_bag: plain_lines }) == Unseen
+expect target_of({ gloves: framed_side, weapon: framed_side, lines_in_bag: plain_lines }) == Unseen
+expect target_of({ gloves: framed_side, weapon: plain_side, lines_in_bag: lines_around({ column: 0, row: 0, columns: 2, rows: 1 }) }) == Unseen
 expect {
 	covered = |cell| lines_around({ column: 3, row: 0, columns: 1, rows: 2 }).map_with_index(|color, index| if (index // 5 == 4 and index % 5 >= cell) 0x0a0811 else color)
-	[0, 1, 2].map(|cell| target_of(plain_side, plain_side, covered(cell))) == [Unseen, Unseen, InBag({ column: 3, row: 0, columns: 1, rows: 2 })]
+	[0, 1, 2].map(|cell| target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag: covered(cell) })) == [Unseen, Unseen, InBag({ column: 3, row: 0, columns: 1, rows: 2 })]
 }
-expect target_of(List.repeat(0x2c4a33, 8), plain_side, plain_lines) == Unseen
+expect target_of({ gloves: List.repeat(0x2c4a33, 8), weapon: plain_side, lines_in_bag: plain_lines }) == Unseen
 
 # The lines around a framed belt, with the menu over some of the others.
 expect {
@@ -186,7 +186,7 @@ expect {
 		[0x010000, 0x010000, 0x060502, 0x2b272c, 0x383331],
 		[0x010100, 0x010000, 0x050402, 0x0a0811, 0x0a0811],
 	]
-	target_of(plain_side, plain_side, covered_lines.join()) == InBag({ column: 8, row: 3, columns: 2, rows: 1 })
+	target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag: covered_lines.join() }) == InBag({ column: 8, row: 3, columns: 2, rows: 1 })
 }
 
 # A recording from before the frame was looked for has no colours.

@@ -349,8 +349,8 @@ greyed = |{ place, has_cursor }| {
 }
 
 ## Syncs what's remembered with a bag that may have squares greyed out.
-sync_greyed : Bag.Remembered, Squares.Seen, Try(Item, [NothingRead]) -> Bag.Synced
-sync_greyed = |before, seen, read| Bag.sync(before, { seen: Squares.without_greyed_out(seen, before.checked), covered: no_tooltips, moment: in_field, read })
+sync_greyed : Bag.Remembered, { seen : Squares.Seen, read : Try(Item, [NothingRead]) } -> Bag.Synced
+sync_greyed = |before, { seen, read }| Bag.sync(before, { seen: Squares.without_greyed_out(seen, before.checked), covered: no_tooltips, moment: in_field, read })
 
 offered : Squares.Seen
 offered = greyed({ place: first_gem, has_cursor: False })
@@ -358,16 +358,16 @@ offered = greyed({ place: first_gem, has_cursor: False })
 # What's greyed out for disenchanting hasn't left, doesn't need checking, and isn't remembered the way
 # it looks now.
 expect {
-	in_sight = sync_greyed(after_gems, offered, Err(NothingRead)).in_sight.map(|entry| entry.item.name)
+	in_sight = sync_greyed(after_gems, { seen: offered, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
 	in_sight == ["belt", "second gem"]
 }
 expect {
-	read_there = sync_greyed(after_gems, greyed({ place: first_gem, has_cursor: True }), Ok(test_item("first gem")))
-	[sync_greyed(after_gems, offered, Err(NothingRead)).remembered, read_there.remembered].all(|remembered| marked(remembered, full_bag) == ["belt", "first gem", "second gem"])
+	read_there = sync_greyed(after_gems, { seen: greyed({ place: first_gem, has_cursor: True }), read: Ok(test_item("first gem")) })
+	[sync_greyed(after_gems, { seen: offered, read: Err(NothingRead) }).remembered, read_there.remembered].all(|remembered| marked(remembered, full_bag) == ["belt", "first gem", "second gem"])
 }
 expect {
 	only_greyed = { ..offered, squares: offered.squares.map_with_index(|color, index| if (index % 96 // Squares.cells == 0 and index // 96 // Squares.cells == 0) color else 0x050505) }
-	sync_greyed(Bag.nothing, only_greyed, Err(NothingRead)).unchecked == []
+	sync_greyed(Bag.nothing, { seen: only_greyed, read: Err(NothingRead) }).unchecked == []
 }
 
 ## The full bag with nothing in it but an item drawn from this picture, which is pointed at.
@@ -383,15 +383,15 @@ bag_with = |picture| {
 }
 
 ## What's remembered once that item, named this, was read from this picture.
-read_in : Squares.Picture, Bag.Remembered, Str -> Bag.Remembered
-read_in = |picture, remembered, name| Bag.sync(remembered, { seen: bag_with(picture), covered: no_tooltips, moment: in_field, read: Ok(test_item(name)) }).remembered
+read_in : Squares.Picture, { remembered : Bag.Remembered, name : Str } -> Bag.Remembered
+read_in = |picture, { remembered, name }| Bag.sync(remembered, { seen: bag_with(picture), covered: no_tooltips, moment: in_field, read: Ok(test_item(name)) }).remembered
 
 # The game makes the background of an item red when it can't be worn, and blue when it can. An item that
 # was read before that changed has to be read again, whichever way it went.
 expect {
 	{ unusable, usable } = Fixture.boots
 	look_again = |before, after| {
-		{ in_sight, still_there, unchecked, .. } = Bag.sync(read_in(before, Bag.nothing, "boots"), { seen: bag_with(after), covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
+		{ in_sight, still_there, unchecked, .. } = Bag.sync(read_in(before, { remembered: Bag.nothing, name: "boots" }), { seen: bag_with(after), covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
 		(in_sight.len(), still_there.len(), !unchecked.is_empty())
 	}
 	[look_again(unusable, unusable), look_again(unusable, usable), look_again(usable, unusable)] == [(1, 1, False), (0, 0, True), (0, 0, True)]
@@ -403,7 +403,7 @@ expect {
 }
 expect {
 	{ unusable, usable } = Fixture.boots
-	read_twice = read_in(usable, read_in(unusable, Bag.nothing, "unmet"), "met")
+	read_twice = read_in(usable, { remembered: read_in(unusable, { remembered: Bag.nothing, name: "unmet" }), name: "met" })
 	read_twice.checked.map(|{ item, .. }| item.name) == ["met"]
 }
 

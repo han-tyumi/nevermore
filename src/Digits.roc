@@ -108,7 +108,7 @@ next_digit = |colors, left| {
 	for start in left..<(left + 5) {
 		for { value, width, marks } in digits {
 			if start + width <= columns {
-				misfits = marks.count_if(|mark| !fits(colors, mark, start))
+				misfits = marks.count_if(|mark| !fits(colors, { mark, left: start }))
 				least = $best.map_ok(|best| best.misfits) ?? marks.len() // 4
 				if misfits < least {
 					$best = Ok({ value, misfits, after: start + width - 1 })
@@ -119,8 +119,8 @@ next_digit = |colors, left| {
 	$best
 }
 
-fits : List(U32), Mark, U64 -> Bool
-fits = |colors, { column, row, is_white }, left| {
+fits : List(U32), { mark : Mark, left : U64 } -> Bool
+fits = |colors, { mark: { column, row, is_white }, left }| {
 	color = colors.get(row * columns + left + column) ?? 0
 	if (is_white) is_bright(color) else is_dark(color)
 }
