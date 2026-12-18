@@ -9,7 +9,7 @@ Color :: [].{
 	brightness : U32 -> U32
 	brightness = |color| {
 		{ red, green, blue } = Color.channels(color)
-		U32.max(red, U32.max(green, blue))
+		red.max(green.max(blue))
 	}
 }
 

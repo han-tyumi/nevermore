@@ -51,7 +51,7 @@ armour : Verdict.Profile, Look.Choices -> List(Gear)
 armour = |profile, look| {
 	worn = profile.slots.keep_if(|slot| Kind.is_armour(slot.class))
 	{ pure, until } = match profile.pure_energy_shield_after_level {
-		Ok(level) => { pure: worn, until: U64.min(level, look.last_area_level) }
+		Ok(level) => { pure: worn, until: level.min(look.last_area_level) }
 		Err(NotSet) => { pure: [], until: look.last_area_level }
 	}
 	classes = |slots| slots.map(|slot| slot.class)

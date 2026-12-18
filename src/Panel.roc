@@ -10,9 +10,9 @@ Panel :: [].{
 	## The shape of a screen this wide. Only the ones that screenshots have shown are known.
 	shape : U32 -> Shape
 	shape = |screen_width|
-		if U32.abs_diff(screen_width, 5120) <= rounding {
+		if screen_width.abs_diff(5120) <= rounding {
 			SixteenByTen
-		} else if U32.abs_diff(screen_width, 5688) <= rounding {
+		} else if screen_width.abs_diff(5688) <= rounding {
 			SixteenByNine
 		} else {
 			Unknown

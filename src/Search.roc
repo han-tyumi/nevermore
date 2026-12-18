@@ -152,7 +152,7 @@ expect {
 expect {
 	copied = with_weights([
 		{ stat: "+# to maximum Life", weight: 0.3 },
-		{ stat: "#% increased ${Str.repeat("x", 240)} Spell Damage", weight: 0.5 },
+		{ stat: "#% increased ${"x".repeat(240)} Spell Damage", weight: 0.5 },
 		{ stat: "#% increased Cast Speed", weight: 1 },
 	])?
 	copied.stats == ["increased cast speed", "to maximum life"]
@@ -161,7 +161,7 @@ expect {
 # The box takes 250 characters, quotes and all.
 expect {
 	stats_of_length = |length| {
-		weights = [{ stat: "+# ${Str.repeat("x", length)}", weight: 1 }]
+		weights = [{ stat: "+# ${"x".repeat(length)}", weight: 1 }]
 		with_weights(weights).map_ok(|copied| copied.stats.len())
 	}
 	[stats_of_length(235), stats_of_length(236)] == [Ok(1), Ok(0)]

@@ -156,8 +156,8 @@ Tooltip :: [].{
 					joined = {
 						..row,
 						text: "${row.text} ${line.text}",
-						right: U32.max(row.right, line.right),
-						bottom: U32.max(row.bottom, line.bottom),
+						right: row.right.max(line.right),
+						bottom: row.bottom.max(line.bottom),
 					}
 					$rows = $rows.map(|other| if (other == row) joined else other)
 				}
@@ -332,11 +332,11 @@ find_other_boxes = |rows|
 		.keep_if(|box| box.details.len() >= 2)
 
 covered_by = |tooltip, rows| {
-	reach = U32.max(reach_of(tooltip.titles.concat(tooltip.details), tooltip.center) + 150, widest_plain_reach)
+	reach = (reach_of(tooltip.titles.concat(tooltip.details), tooltip.center) + 150).max(widest_plain_reach)
 	top = tooltip.titles.map(|row| row.top).min() ?? 0
 	bottom = rows
 		.keep_if(|row| row.top >= top and row.left < tooltip.center + reach and row.right + reach > tooltip.center)
-		.fold(top, |lowest, row| if (row.top < lowest + 240) U32.max(lowest, row.bottom) else lowest)
+		.fold(top, |lowest, row| if (row.top < lowest + 240) lowest.max(row.bottom) else lowest)
 	{ left: tooltip.center.minus_saturated(reach), top: top.minus_saturated(80), right: tooltip.center + reach, bottom: bottom + 130 }
 }
 
@@ -517,13 +517,13 @@ is_requirement = |text|
 
 ## How far some rows spread from the middle of the tooltip.
 reach_of : List(Tooltip.Line), U32 -> U32
-reach_of = |rows, center| rows.fold(0, |reach, row| U32.max(reach, U32.max(apart(row.left, center), apart(row.right, center))))
+reach_of = |rows, center| rows.fold(0, |reach, row| reach.max(apart(row.left, center).max(apart(row.right, center))))
 
 center_of : Tooltip.Line -> U32
 center_of = |row| (row.left + row.right) // 2
 
 apart : U32, U32 -> U32
-apart = |one, other| U32.abs_diff(one, other)
+apart = |one, other| one.abs_diff(other)
 
 ## Tooltips are in capitals, unlike the buttons below them.
 is_button_hint : Str -> Bool
@@ -565,7 +565,7 @@ property_in = |row| {
 	letters = bytes.take_first(name_length).keep_if(is_letter)
 	is_meant = |known| {
 		known_letters = known.to_utf8().keep_if(is_letter)
-		count_shared(letters, known_letters) * 2 > U64.max(letters.len(), known_letters.len())
+		count_shared(letters, known_letters) * 2 > letters.len().max(known_letters.len())
 	}
 	name = properties.find_first(is_meant) ? |_| NotAProperty
 	value = Str.from_utf8_lossy(bytes.drop_first(name_length)).drop_prefix(":").trim()
@@ -582,7 +582,7 @@ count_shared = |one, other| {
 		for (index, (candidate, diagonal)) in List.map2(other, before, |candidate, diagonal| (candidate, diagonal)).map_with_index(|pair, index| (index, pair)) {
 			beside = $row.last() ?? 0
 			above = before.get(index + 1) ?? 0
-			$row = $row.append(if (candidate == letter) diagonal + 1 else U64.max(beside, above))
+			$row = $row.append(if (candidate == letter) diagonal + 1 else beside.max(above))
 		}
 		$counts = $row
 	}

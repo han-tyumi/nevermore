@@ -304,7 +304,7 @@ color_apart : U32, U32 -> U32
 color_apart = |one, other| {
 	first = Color.channels(one)
 	second = Color.channels(other)
-	U32.max(U32.abs_diff(first.red, second.red), U32.max(U32.abs_diff(first.green, second.green), U32.abs_diff(first.blue, second.blue)))
+	first.red.abs_diff(second.red).max(first.green.abs_diff(second.green).max(first.blue.abs_diff(second.blue)))
 }
 
 ## The background of an item is never this dark, unless something is over it.
@@ -316,7 +316,7 @@ is_dark = |color| Color.brightness(color) < 24
 is_colorless : U32 -> Bool
 is_colorless = |color| {
 	{ red, green, blue } = Color.channels(color)
-	U32.min(U32.abs_diff(red, green), U32.abs_diff(green, blue)) <= 2
+	red.abs_diff(green).min(green.abs_diff(blue)) <= 2
 }
 
 full_bag : Squares.Seen

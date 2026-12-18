@@ -162,7 +162,7 @@ add_socket = |item, known, profile| {
 	is_same = |other| Worn.holds([other], item, profile)
 	about = if (known.worn.any(is_same)) known else { ..known, found: known.found.append(item) }
 	waiting = Upgrade.without_socket(about, profile)
-	count = U64.max(1, known.found.keep_if(|other| other.name == "Artificer's Orb").map(|stack| stack.stack_size).sum())
+	count = known.found.keep_if(|other| other.name == "Artificer's Orb").map(|stack| stack.stack_size).sum().max(1)
 	is_kept = gear_to_keep(about, next_worn(about, judge_each(about, profile), profile), profile).any(|gear| is_same(gear.item))
 	if !Verdict.is_keeper(item, profile) {
 		{ action: SaveIt, reason: NeedsTwoGoodStats }

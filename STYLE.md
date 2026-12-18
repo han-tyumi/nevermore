@@ -182,6 +182,7 @@ Verdict.decide(item, profile)   # This: `decide` belongs to Verdict, and `item` 
 
 Source: langref `static-dispatch.md` › Calling Methods allows both. One form is **Ours**, as one
 reads more easily than a mix.
+**Checked** for the number types, `Str` and `List`.
 
 ### A module of functions is `Name :: [].{`
 

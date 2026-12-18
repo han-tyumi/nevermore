@@ -86,7 +86,7 @@ Crafting :: [].{
 is_currency_name : U32 -> Bool
 is_currency_name = |color| {
 	{ red, green, blue } = Color.channels(color)
-	[(red, 172), (green, 160), (blue, 130)].all(|(part, expected)| U32.abs_diff(part, expected) < 10)
+	[(red, 172), (green, 160), (blue, 130)].all(|(part, expected)| part.abs_diff(expected) < 10)
 }
 
 ## The squares between the only two framed lines, if they're framed along the same rows.

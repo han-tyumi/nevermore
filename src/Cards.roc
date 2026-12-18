@@ -556,7 +556,7 @@ key_line = |text, color| { text, color, size: 14, bold: True }
 
 ## A number with at most one decimal.
 short : Dec -> Str
-short = |number| (Dec.round(number * 10) / 10).to_str().drop_suffix(".0")
+short = |number| ((number * 10).round() / 10).to_str().drop_suffix(".0")
 
 expect [103.333333333333333333, 14.55, 87.5, 12, 0].map(short) == ["103.3", "14.6", "87.5", "12", "0"]
 
@@ -1166,7 +1166,7 @@ oklab = |color, vision| {
 			if (value <= 0.04045) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
 		},
 	)
-	seen = times(vision, linear).map(|value| F64.max(value, 0))
+	seen = times(vision, linear).map(|value| value.max(0))
 	times(to_oklab, times(to_cones, seen).map(|value| value.pow(1 / 3)))
 }
 

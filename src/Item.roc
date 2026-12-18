@@ -302,7 +302,7 @@ first_number = |text| to_stat(text).value
 ## makes them different stats.
 is_misread : List(U8), List(U8) -> Bool
 is_misread = |one, other| {
-	if U64.abs_diff(one.len(), other.len()) > 2 or U64.min(one.len(), other.len()) < 12 {
+	if one.len().abs_diff(other.len()) > 2 or one.len().min(other.len()) < 12 {
 		return False
 	}
 	before = count_shared(one, other)

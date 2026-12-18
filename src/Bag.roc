@@ -58,7 +58,7 @@ Bag :: [].{
 		checked = known
 			.drop_if(|old| gone.any(|other| Squares.is_alike(other.picture, old.picture)) or now_read.any(|new| new.place == old.place))
 			.concat(now_read)
-			.map(|entry| { ..entry, lookalikes: U64.max(entry.lookalikes, count_alike(squares, entry)) })
+			.map(|entry| { ..entry, lookalikes: entry.lookalikes.max(count_alike(squares, entry)) })
 
 		still_there = checked.keep_if(|entry| is_sure(checked, entry) and !Squares.has_left(in_view, entry))
 		in_sight = still_there.keep_if(|{ place, picture, .. }| Squares.matches(Squares.without_blue(Squares.picture_of(squares, place)), Squares.without_blue(picture), 6))

@@ -83,4 +83,5 @@ run = [
   'git grep --untracked -nE -e "join_map\(\|([a-z_]+)\| \1\)" -e "\.map\(.*\)\.keep_oks\(\|([a-z_]+)\| \1\)" -e "fold\(0, U[0-9]+\.max\)" -- src overlay/platform && exit /b 1 || exit /b 0',
   'git grep --untracked -nE "\.map_err\([^()]*\)\?" -- src overlay/platform && exit /b 1 || exit /b 0',
   'git grep --untracked -nE -e "\|\{\}\|" -e "\{\} (=>|->)" -e "(^|[^A-Za-z0-9_])[a-z][A-Za-z0-9_]*!?\(\{\}\)" -- src overlay/platform && exit /b 1 || exit /b 0',
+  'git grep --untracked -nP "(?:Str\.(?!from_|with_capacity|join_with|inspect|decode)|List\.(?!from_|with_capacity|single|repeat|decode)|(?:[UI](?:8|16|32|64|128)|Dec|F32|F64)\.(?!from_))[a-z_]+\(" -- src overlay/platform && exit /b 1 || exit /b 0',
 ]

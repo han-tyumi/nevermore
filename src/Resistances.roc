@@ -106,14 +106,14 @@ lower_of_others : Str -> Try(I64, [NotRead])
 lower_of_others = |text| {
 	uncapped = percent_after(text, "Uncapped") ? |_| NotRead
 	most = percent_after(text, "Max") ? |_| NotRead
-	Ok(I64.min(uncapped, most))
+	Ok(uncapped.min(most))
 }
 
 ## The number under an icon, which is the first one if there are more.
 percent_under_icon : List(Tooltip.Line), { column : U64, label : Tooltip.Line } -> Try(I64, [NotRead])
 percent_under_icon = |under_icons, { column, label }| {
 	middle = center_of(label).to_i64() + (column.to_i64_wrap() * 2 - 3) * icon_spacing // 2
-	near = under_icons.find_first(|line| I64.abs_diff(center_of(line).to_i64(), middle) < 90) ? |_| NotRead
+	near = under_icons.find_first(|line| center_of(line).to_i64().abs_diff(middle) < 90) ? |_| NotRead
 	first_percent(near.text)
 }
 
