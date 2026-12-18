@@ -1,3 +1,5 @@
+import Digits
+
 ## Tells one trip out of town from another, from the game's log.
 ##
 ## Items leave the bag for good in a town or hideout, and new ones take their squares after it. So a
@@ -76,7 +78,7 @@ without_monsters : List(Str)
 without_monsters = ["g2_13", "g4_4_3", "g4_12", "g4_13", "g4_14", "g6_7"]
 
 is_numbered : Str -> Bool
-is_numbered = |name| name.starts_with("g") and name.contains("_") and name.drop_prefix("g").to_utf8().all(|byte| byte == '_' or (byte >= '0' and byte <= '9'))
+is_numbered = |name| name.starts_with("g") and name.contains("_") and name.drop_prefix("g").to_utf8().all(|byte| byte == '_' or Digits.is_digit(byte))
 
 entering : Str, Str -> Str
 entering = |time, code| "2026/12/15 ${time} 30892781 2caa05ff [DEBUG Client 18028] Generating level 4 area \"${code}\" with seed 1"

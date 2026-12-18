@@ -1,3 +1,5 @@
+import pf.Overlay
+
 import Digits
 import Fixture
 import Item
@@ -7,12 +9,11 @@ import Squares
 ## Tells what's in the stash's currency and rune tabs, where each kind has its own place. The game
 ## dims the picture of a kind that isn't there.
 Stash :: [].{
-	Area : { left : U32, top : U32, right : U32, bottom : U32 }
 
 	## A kind's square on a picture 3200 pixels tall, and the two parts of it that are compared. One is
 	## below the number, which changes with each use. The other is the top of the border, which looks
 	## different when something is over the number.
-	Slot : { name : Str, frame : Area, compared : Area, border : Area, owned : Squares.Picture, dimmed : Squares.Picture }
+	Slot : { name : Str, frame : Overlay.ScreenArea, compared : Overlay.ScreenArea, border : Overlay.ScreenArea, owned : Squares.Picture, dimmed : Squares.Picture }
 
 	## The Exalted Orb was only ever seen dimmed, and the others only owned, apart from the Regal Orb.
 	## The game dims by drawing the same picture at a fifth of its strength, so the rest follows.
@@ -109,11 +110,14 @@ Stash :: [].{
 			slots,
 			seen,
 			|known, picture|
-				match look_of(known, picture) {
-					_ if is_rune(known.name) => Err(Unsure)
-					Owned => Digits.read(picture.drop_first(compared_cells + border.len())).map_ok(|count| { orb: known.name, count })
-					Dimmed => Ok({ orb: known.name, count: 0 })
-					Unsure => Err(Unsure)
+				if is_rune(known.name) {
+					Err(Unsure)
+				} else {
+					match look_of(known, picture) {
+						Owned => Digits.read(picture.drop_first(compared_cells + border.len())).map_ok(|count| { orb: known.name, count })
+						Dimmed => Ok({ orb: known.name, count: 0 })
+						Unsure => Err(Unsure)
+					}
 				},
 		).keep_oks(|counted| counted)
 
@@ -125,10 +129,10 @@ Stash :: [].{
 			.map(|{ rune, look }| { rune, is_owned: look == Owned })
 
 	## Where an orb or rune is, if it's surely there.
-	find : List(Squares.Picture), Str -> Try(Area, [NotInSight])
+	find : List(Squares.Picture), Str -> Try(Overlay.ScreenArea, [NotInSight])
 	find = |seen, name| {
-		in_sight = List.map2(slots, seen, |known, picture| { known, picture }).keep_if(|{ known, picture }| known.name == name and Squares.is_alike(known.owned, picture.take_first(compared_cells)))
-		in_sight.first().map_ok(|{ known, .. }| known.frame).map_err(|_| NotInSight)
+		slots_holding_it = List.map2(slots, seen, |known, picture| { known, picture }).keep_if(|{ known, picture }| known.name == name and Squares.is_alike(known.owned, picture.take_first(compared_cells)))
+		slots_holding_it.first().map_ok(|{ known, .. }| known.frame).map_err(|_| NotInSight)
 	}
 }
 

@@ -582,6 +582,7 @@ expect {
 	older = text.replace_first("\"has_seen_runes\":true,", "")
 	[text, older].map(Memory.from_saved) == [memory, memory]
 }
+
 # A file from before gear pictures were kept.
 expect Memory.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":0,\"regal\":0,\"transmutation\":2},\"worn\":[\"${Fixture.copied_belt.replace_each("\n", "\\n")}\"]}") == {
 	level: 8,

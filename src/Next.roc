@@ -141,12 +141,12 @@ improvement : Next.Known, List(Item), Verdict.Profile -> List(Next.Step)
 improvement = |known, kept, profile| {
 	{ checked, level, orbs_in_sight, stashed_runes, .. } = known
 	uses = orb_uses(known, profile)
-	in_sight = uses.find_first(|{ orb, .. }| orbs_in_sight.contains(orb))
+	orb_use_in_sight = uses.find_first(|{ orb, .. }| orbs_in_sight.contains(orb))
 	best_rune = |runes| Verdict.best_rune({ runes, worn: kept, level }, profile)
 	in_bag = checked.map(|{ item, is_in_sight, .. }| { rune: item, is_in_sight })
 	runes = in_bag.concat(stashed_runes)
 	rune_place = |rune| if (in_bag.any(|other| other.rune == rune)) InBag else InStash
-	match (in_sight, best_rune(runes.keep_if(|{ is_in_sight, .. }| is_in_sight).map(|{ rune, .. }| rune)), uses.first(), best_rune(runes.map(|{ rune, .. }| rune))) {
+	match (orb_use_in_sight, best_rune(runes.keep_if(|{ is_in_sight, .. }| is_in_sight).map(|{ rune, .. }| rune)), uses.first(), best_rune(runes.map(|{ rune, .. }| rune))) {
 		(Ok({ orb, item, item_place, last_count }), _, _, _) => [UseOrb({ orb, item, item_place, last_count, is_in_sight: True })]
 		(_, Ok({ rune, item, stat }), _, _) => [UseRune({ rune, item, stat, rune_place: InSight })]
 		(_, _, Ok({ orb, item, item_place, last_count }), _) => [UseOrb({ orb, item, item_place, last_count, is_in_sight: False })]

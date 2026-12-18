@@ -1,3 +1,5 @@
+import pf.Overlay
+
 import Tooltip
 
 ## Reads the resistances on the character screen, and says what to aim for.
@@ -34,7 +36,7 @@ Resistances :: [].{
 	## The rows of the stats list whose number is missing. Read by itself, such a row gives numbers that
 	## are missed when the whole screen is read. The frame on the right of the list can stop them being
 	## read, so the area stops short of it, with the numbers that matter.
-	unclear_rows : List(Tooltip.Line) -> List(Tooltip.Area)
+	unclear_rows : List(Tooltip.Line) -> List(Overlay.ScreenArea)
 	unclear_rows = |lines|
 		match lines.find_first(is_label) {
 			Err(_) => []

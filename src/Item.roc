@@ -1,3 +1,4 @@
+import Digits
 import Kind
 
 ## An item, read from the text the game puts on the clipboard.
@@ -311,15 +312,15 @@ is_misread = |one, other| {
 	if one.len().abs_diff(other.len()) > 2 or one.len().min(other.len()) < 12 {
 		return False
 	}
-	before = count_shared(one, other)
-	after = count_shared(one.drop_first(before).rev(), other.drop_first(before).rev())
+	before = count_shared_at_start(one, other)
+	after = count_shared_at_start(one.drop_first(before).rev(), other.drop_first(before).rev())
 	changed = |text| text.sublist({ start: before, len: text.len() - before - after })
 	[changed(one), changed(other)].all(|letters| letters.len() <= 2 and !letters.any(|letter| letter == '#' or letter == '%'))
 }
 
 ## How many letters two texts have in common at the start.
-count_shared : List(U8), List(U8) -> U64
-count_shared = |one, other| {
+count_shared_at_start : List(U8), List(U8) -> U64
+count_shared_at_start = |one, other| {
 	var $count = 0
 	for same in List.map2(one, other, |first, second| first == second) {
 		if !same {
@@ -343,7 +344,7 @@ to_stat = |line| {
 	for byte in without_tag.to_utf8().append(0) {
 		if $in_range {
 			$in_range = byte != ')'
-		} else if is_digit(byte) or (byte == '.' and !$digits.is_empty()) {
+		} else if Digits.is_digit(byte) or (byte == '.' and !$digits.is_empty()) {
 			$digits = $digits.append(byte)
 		} else {
 			if !$digits.is_empty() {
@@ -370,9 +371,6 @@ to_stat = |line| {
 		},
 	}
 }
-
-is_digit : U8 -> Bool
-is_digit = |byte| byte >= '0' and byte <= '9'
 
 wand : Str
 wand =

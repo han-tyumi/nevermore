@@ -1,3 +1,5 @@
+import pf.Overlay
+
 import Color
 import Fixture
 import Item
@@ -34,7 +36,7 @@ Bag :: [].{
 	## could matter. A stack can't be better than what's worn, so it doesn't.
 	##
 	## The covered areas are where tooltips could be, which can be more than they cover.
-	sync : Remembered, { seen : Squares.Seen, covered : { areas : List(Squares.Area), panel_side : U32 }, moment : Moment, read : Try(Item, [NothingRead]) } -> Synced
+	sync : Remembered, { seen : Squares.Seen, covered : { areas : List(Overlay.ScreenArea), panel_side : U32 }, moment : Moment, read : Try(Item, [NothingRead]) } -> Synced
 	sync = |before, { seen, covered, moment, read }| {
 		{ squares, stacks, .. } = seen
 		if squares.is_empty() {
@@ -127,7 +129,7 @@ second_gem = { column: 4, row: 3, columns: 1, rows: 1 }
 empty_square : Squares.Place
 empty_square = { column: 8, row: 4, columns: 1, rows: 1 }
 
-no_tooltips : { areas : List(Squares.Area), panel_side : U32 }
+no_tooltips : { areas : List(Overlay.ScreenArea), panel_side : U32 }
 no_tooltips = { areas: [], panel_side: 5120 }
 
 in_field : Bag.Moment

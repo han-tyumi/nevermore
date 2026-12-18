@@ -1,4 +1,7 @@
+import pf.Overlay
+
 import Color
+import Digits
 import Fixture
 import Item
 import Kind
@@ -15,8 +18,6 @@ Gear :: [].{
 	## What a gear slot looked like.
 	SlotPicture : { slot : Str, picture : Picture }
 
-	Area : { left : U32, top : U32, right : U32, bottom : U32 }
-
 	## The worn items, and what each slot looked like when its item was read.
 	Remembered : { worn : List(Item), pictures : List(SlotPicture) }
 
@@ -26,7 +27,7 @@ Gear :: [].{
 
 	## The slots that can be seen when some areas are covered. Like text, they're measured on a
 	## picture 3200 pixels tall.
-	visible_slots : U32, List(Area) -> List({ slot : Str, area : Area, frame : Area })
+	visible_slots : U32, List(Overlay.ScreenArea) -> List({ slot : Str, area : Overlay.ScreenArea, frame : Overlay.ScreenArea })
 	visible_slots = |panel_side, covered| {
 		slots
 			.map(
@@ -44,7 +45,7 @@ Gear :: [].{
 
 	## Where to read the gold again when it was missed. It's always there in the inventory, and beside a
 	## window for selling, disenchanting or stashing.
-	missed_gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Try(Area, [NotMissed])
+	missed_gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Try(Overlay.ScreenArea, [NotMissed])
 	missed_gold = |lines, panel_side| {
 		is_open = Window.purpose(lines).is_ok() or Window.is_stash(lines) or lines.any(|line| line.text == "INVENTORY")
 		if (panel_side > 0 and is_open and Gear.gold(lines, panel_side).is_empty()) Ok({ left: panel_side - 1250, top: 2800, right: panel_side - 900, bottom: 2900 }) else Err(NotMissed)
@@ -108,12 +109,12 @@ is_gold = |line, panel_side| {
 }
 
 digits : Str -> Str
-digits = |text| text.to_utf8().keep_if(|byte| byte >= '0' and byte <= '9') |> Str.from_utf8_lossy
+digits = |text| text.to_utf8().keep_if(Digits.is_digit) |> Str.from_utf8_lossy
 
 ## The left and right are measured from the panel's right side. Each area leaves out the slot's
 ## border and the glow inside it when it's pointed at, and the margin reaches from there to the
 ## border.
-slots : List({ name : Str, area : Gear.Area, margin : Margin })
+slots : List({ name : Str, area : Overlay.ScreenArea, margin : Margin })
 slots = [
 	{ name: "weapon", area: { left: 1796, top: 598, right: 1551, bottom: 1064 }, margin: { across: 39, down: 74 } },
 	{ name: "off hand", area: { left: 651, top: 598, right: 404, bottom: 1064 }, margin: { across: 39, down: 74 } },
@@ -129,15 +130,15 @@ slots = [
 	{ name: "mana flask", area: { left: 703, top: 1618, right: 632, bottom: 1802 }, margin: { across: 36, down: 56 } },
 ]
 
-from_side : Gear.Area, U32 -> Gear.Area
+from_side : Overlay.ScreenArea, U32 -> Overlay.ScreenArea
 from_side = |area, panel_side| { ..area, left: panel_side.minus_saturated(area.left), right: panel_side.minus_saturated(area.right) }
 
 Margin : { across : U32, down : U32 }
 
-widen : Gear.Area, Margin -> Gear.Area
+widen : Overlay.ScreenArea, Margin -> Overlay.ScreenArea
 widen = |{ left, top, right, bottom }, { across, down }| { left: left.minus_saturated(across), top: top.minus_saturated(down), right: right + across, bottom: bottom + down }
 
-overlaps : Gear.Area, Gear.Area -> Bool
+overlaps : Overlay.ScreenArea, Overlay.ScreenArea -> Bool
 overlaps = |one, other| one.left < other.right and other.left < one.right and one.top < other.bottom and other.top < one.bottom
 
 ## Puts on the item that was read, and works out which slot it's in.

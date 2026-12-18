@@ -127,9 +127,48 @@ Cards :: [].{
 	hdr_is_on : Overlay.Card
 	hdr_is_on = message("I can't read the game with HDR on", "Turn HDR off in the game's options, or use a shortcut that copies the item.")
 
-	## A heading, and a line under it in a quieter colour.
-	message : Str, Str -> Overlay.Card
-	message = |title, detail| card([heading(title), body(detail, muted)])
+	## For copied text that isn't an item.
+	not_an_item : Overlay.Card
+	not_an_item = message("That isn't an item", "Point at an item first.")
+
+	## Why the item pointed at can't be read, and what to do about it.
+	unreadable : [ShowsRanges, Unclear] -> Overlay.Card
+	unreadable = |problem|
+		match problem {
+			ShowsRanges => message("I can't read roll ranges", "Hide those first.")
+			Unclear => message("I can't read all of it", "Move off it and back, then try again.")
+		}
+
+	## For an item in the crafting menu, while a modifier is being picked, that can't be read.
+	unreadable_to_pick : Overlay.Card
+	unreadable_to_pick = message("I can't read all of it", "Go back, then try again.")
+
+	## For an item in the bag that was last seen worn, when the gear in sight can't say if it still is.
+	last_worn : Overlay.Card
+	last_worn = message("You last had this on", "If you took it off, point at what you're wearing now.")
+
+	## For a start without what was remembered, because it couldn't be read. It's kept under the name
+	## it was given, if it could be.
+	started_afresh : Try(Str, [NotKept]) -> Overlay.Card
+	started_afresh = |kept|
+		match kept {
+			Ok(name) => message("I've started afresh", "I couldn't read what I remembered. It's kept as ${name}.")
+			Err(NotKept) => message("I've started afresh", "I couldn't read what I remembered, so I'm leaving it alone. What I learn now is forgotten when Nevermore closes.")
+		}
+
+	## How bringing the item filter up to date went. The name is the filter's.
+	FilterUpdate : [NotFound, NoMarkers, AlreadyMatched(Str), Updated, NotWritten(Str)]
+
+	## Says how bringing the item filter up to date went, and what to do next.
+	filter_update : FilterUpdate -> Overlay.Card
+	filter_update = |update|
+		match update {
+			NotFound => message("I can't find your item filter", "Pick one in the game's options that's on this computer.")
+			NoMarkers => message("I can't change this filter", "It needs lines that mark where my rules go.")
+			AlreadyMatched(name) => message("Your filter already matches your build and settings", name)
+			Updated => message("Your filter now matches your build and settings", "Reload it in the game's options.")
+			NotWritten(name) => message("I couldn't save your filter", name)
+		}
 
 	## For an item that's worn. A new one is remembered as worn from now on.
 	worn : { name : Str, is_new : Bool, orb_tip : Verdict.OrbTip } -> Overlay.Card
@@ -366,6 +405,10 @@ Cards :: [].{
 		{ ..shown, row: if (look.shows_color_key) written.concat(key).sort_by(place_in_key) else written }
 	}
 }
+
+## A heading, and a line under it in a quieter colour.
+message : Str, Str -> Overlay.Card
+message = |title, detail| card([heading(title), body(detail, muted)])
 
 advise : Str, { action : Verdict.Action, reason : Str, .. } -> Overlay.Card
 advise = |about, { action, reason, .. }|
@@ -1200,8 +1243,7 @@ expect {
 
 # Every two colours of outlines look different, also with each of the common kinds of colour
 # blindness, and they stand out from an empty square in the bag and the game's red and blue ones.
-# Distances are in the Oklab colour space, where black and white are 1 apart. Blue for using and
-# cyan for stashing were 0.17 apart, which was too close.
+# Distances are in the Oklab colour space, where black and white are 1 apart.
 expect {
 	outlines = [Look.defaults.try_color, Look.defaults.salvage_color, tip_color, save_color, disenchant_color, sell_color, point_at_color]
 	colour_blindness = [protanopia, deuteranopia, tritanopia]

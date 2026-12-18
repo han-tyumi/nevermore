@@ -1,3 +1,5 @@
+import pf.Overlay
+
 import Color
 import Fixture
 import Forgemark
@@ -20,7 +22,7 @@ Crafting :: [].{
 	is_open = |lines| lines.any(|line| line.text.starts_with("CRAFTING TARGET"))
 
 	## Where the left and right sides of the frame around a gear slot are.
-	sides_of : { area : Gear.Area, frame : Gear.Area, .. } -> List(Gear.Area)
+	sides_of : { area : Overlay.ScreenArea, frame : Overlay.ScreenArea, .. } -> List(Overlay.ScreenArea)
 	sides_of = |{ area, frame, .. }| [
 		{ ..area, left: frame.left.minus_saturated(12), right: frame.left + 18 },
 		{ ..area, left: frame.right.minus_saturated(18), right: frame.right + 12 },
@@ -31,7 +33,7 @@ Crafting :: [].{
 	side_grid = { columns: 1, rows: 4 }
 
 	## The lines between the columns of the bag and at its ends, with room for the glow.
-	lines_in_bag : U32 -> List(Gear.Area)
+	lines_in_bag : U32 -> List(Overlay.ScreenArea)
 	lines_in_bag = |panel_side| {
 		{ left, top, right, bottom } = Squares.area(panel_side)
 		width = (right - left) // Squares.bag_columns.to_u32_wrap()

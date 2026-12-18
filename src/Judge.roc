@@ -83,7 +83,7 @@ judge_shown = |before, shown, { subject, profile, trip, look }| {
 judge_copied : Memory, Str, { profile : Verdict.Profile, puts_on : Bool, look : Look.Choices } -> Judge.Judged
 judge_copied = |before, text, { profile, puts_on, look }|
 	match Item.parse(text) {
-		Err(NotAnItem) => { memory: before, card: Cards.message("That isn't an item", "Point at an item first.") }
+		Err(NotAnItem) => { memory: before, card: Cards.not_an_item }
 		Ok(item) => {
 			memory = before.after_copy(item, { profile, puts_on })
 			card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
@@ -122,10 +122,10 @@ item_card = |known| {
 	if !used.is_empty() {
 		Cards.mark_use(card, used)
 	} else if known.seen.purpose.is_err() {
-		card |> mark_bag(in_sight(known), known) |> mark_not_for_build(known)
+		card |> mark_bag(checked_in_sight(known), known) |> mark_not_for_build(known)
 	} else {
 		# Whether these go in the window isn't known.
-		mark_bag(card, in_sight(known), known)
+		mark_bag(card, checked_in_sight(known), known)
 	}
 }
 
@@ -144,14 +144,14 @@ about_item = |known| {
 	}
 	match (seen.pointed_at, seen.orb_in_use) {
 		(Err(NoTooltip), _) => Cards.nothing
-		(Err(ShowsRanges), _) => Cards.message("I can't read roll ranges", "Hide those first.")
-		(Err(Unclear), _) => Cards.message("I can't read all of it", "Move off it and back, then try again.")
+		(Err(ShowsRanges), _) => Cards.unreadable(ShowsRanges)
+		(Err(Unclear), _) => Cards.unreadable(Unclear)
 		(Ok(item), Ok(orb)) => crafting_card(memory, item, orb, profile)
 		(Ok(item), Err(NotCrafting)) if seen.price != NotForSale => sale_card(memory, item, { price: seen.price, gold: seen.gold, profile, look, can_see_worn })
 		(Ok(item), Err(NotCrafting)) if seen.place_in_bag.is_ok() and Worn.holds(memory.worn, item, profile) => {
 			fitting = Kind.slots_for(item.class)
 			is_still_worn = seen.gear.any(|entry| fitting.contains(entry.slot)) and !unsure_of.any(|slot| fitting.contains(slot))
-			if (is_still_worn) verdict_card(item, verdict_on(item, known), { look, window: seen.purpose.map_ok(window_action), can_see_worn }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
+			if (is_still_worn) verdict_card(item, verdict_on(item, known), { look, window: seen.purpose.map_ok(window_action), can_see_worn }) else Cards.last_worn
 		}
 		(Ok(item), Err(NotCrafting)) =>
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
@@ -196,7 +196,7 @@ window_card : Verdict.Action, Known -> Overlay.Card
 window_card = |action, known| {
 	{ looked: { has_unchecked, not_for_build, .. }, bag, look, .. } = known
 	with_socket = unchecked_with_socket(known)
-	for_window = in_sight(known).keep_if(|{ verdict, .. }| verdict.action == action)
+	for_window = checked_in_sight(known).keep_if(|{ verdict, .. }| verdict.action == action)
 	settled = for_window.keep_if(|{ is_settled, .. }| is_settled)
 	is_waiting = settled.len() < for_window.len()
 
@@ -271,7 +271,7 @@ skill_row_for = |item, { seen, looked: { memory, .. }, profile, .. }|
 ## Says what to do with an uncut gem in the bag that levels a skill in sight, and outlines both.
 with_gem_to_use : Overlay.Card, Known -> Overlay.Card
 with_gem_to_use = |card, known| {
-	with_row = in_sight(known).keep_oks(|{ item, area, verdict, .. }| skill_row_for(item, known).first().map_ok(|row| { item, verdict, areas: [area, row] }))
+	with_row = checked_in_sight(known).keep_oks(|{ item, area, verdict, .. }| skill_row_for(item, known).first().map_ok(|row| { item, verdict, areas: [area, row] }))
 	match with_row.first() {
 		Ok({ item, verdict, areas }) => Cards.mark_use(Cards.with_reason(card, { item: item.name, reason: verdict.reason }), areas)
 		Err(_) => card
@@ -326,7 +326,7 @@ to_use_in_steps = |steps, known, { needs_both }| {
 		|step|
 			match step {
 				UseOrb({ orb, item, item_place, .. }) => {
-					target = if (item_place == Worn) frames_of(item, known) else in_sight(known).keep_if(|entry| entry.item == item and entry.verdict.action == Upgrade).map(|{ area, .. }| area)
+					target = if (item_place == Worn) frames_of(item, known) else checked_in_sight(known).keep_if(|entry| entry.item == item and entry.verdict.action == Upgrade).map(|{ area, .. }| area)
 					with_target(Verdict.orb_name(orb), target)
 				}
 				UseRune({ rune, item, .. }) => with_target(rune.name, frames_of(item, known))
@@ -347,15 +347,15 @@ outline_steps : Overlay.Card, List(Overlay.ScreenArea), Known -> Overlay.Card
 outline_steps = |card, used, known|
 	card
 		|> Cards.mark_gear(unsure_frames(known))
-		|> mark_bag(in_sight(known).drop_if(|{ area, .. }| used.contains(area)), known)
+		|> mark_bag(checked_in_sight(known).drop_if(|{ area, .. }| used.contains(area)), known)
 		|> mark_not_for_build(known)
 		|> Cards.mark_use(used)
 
 InSight : { item : Item, area : Overlay.ScreenArea, verdict : Verdict, is_settled : Bool }
 
 ## The checked items that can be seen in the bag.
-in_sight : Known -> List(InSight)
-in_sight = |{ seen, looked, bag, .. }|
+checked_in_sight : Known -> List(InSight)
+checked_in_sight = |{ seen, looked, bag, .. }|
 	bag
 		.keep_if(|{ place, .. }| looked.in_sight.contains(place))
 		.map(|{ item, place, verdict, is_settled }| { item, area: Squares.frame(place, seen.panel_side), verdict, is_settled })
@@ -363,7 +363,7 @@ in_sight = |{ seen, looked, bag, .. }|
 ## Where an orb or rune can be seen, in the bag or the stash.
 find : Str, Known -> Try(Overlay.ScreenArea, [NotInSight])
 find = |name, known|
-	in_sight(known)
+	checked_in_sight(known)
 		.find_first(|{ item, .. }| item.name == name)
 		.map_ok(|{ area, .. }| area)
 		.on_err(|_| Stash.find(known.seen.stash, name))
@@ -473,10 +473,10 @@ forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Verdict.Action
 forgemark_card = |material, { target, action, reason }| Cards.forgemark({ material: material.name, target: target.map_ok(|item| item.name), action, reason })
 
 ## Says which modifier to pick, and asks for what's worn in the item's place if that has changed.
-picking_card : Memory, { effect : Forgemark.PickEffect, item : Try(Item, Tooltip.Problem), choices : List(Str) }, { slots : List(Gear.SlotPicture), gear_frames : List({ slot : Str, frame : Gear.Area }), profile : Verdict.Profile } -> Overlay.Card
+picking_card : Memory, { effect : Forgemark.PickEffect, item : Try(Item, Tooltip.Problem), choices : List(Str) }, { slots : List(Gear.SlotPicture), gear_frames : List({ slot : Str, frame : Overlay.ScreenArea }), profile : Verdict.Profile } -> Overlay.Card
 picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { slots, gear_frames, profile }|
 	match picked_on {
-		Err(_) => Cards.message("I can't read all of it", "Go back, then try again.")
+		Err(_) => Cards.unreadable_to_pick
 		Ok(item) => {
 			unsure_of = Gear.sync({ worn, pictures }, { read: Err(NothingRead), seen: Gear.without_empty(slots) }, profile).unsure_of
 			frames = gear_frames

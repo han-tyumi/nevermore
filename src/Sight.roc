@@ -1,3 +1,5 @@
+import pf.Overlay
+
 import Crafting
 import Forgemark
 import Gear
@@ -60,10 +62,10 @@ Sight :: [].{
 		is_gear_shown : Bool,
 
 		## Where tooltips could be over something.
-		covered : List(Tooltip.Area),
+		covered : List(Overlay.ScreenArea),
 
 		## Where the gear slots are that nothing covers, if the gear is showing.
-		gear_frames : List({ slot : Str, frame : Gear.Area }),
+		gear_frames : List({ slot : Str, frame : Overlay.ScreenArea }),
 
 		## The gear, without what something on screen makes look different.
 		gear : List(Gear.SlotPicture),

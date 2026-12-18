@@ -127,9 +127,11 @@ Upgrade :: [].{
 
 	## Whether to use an orb on an item in the crafting menu.
 	craft : MenuOrb, Item, Known, Verdict.Profile -> { action : Verdict.Action, reason : Reason }
-	craft = |in_menu, item, known, profile|
+	craft = |in_menu, item, known, profile| {
+		if !Verdict.suits(item, profile) {
+			return { action: SaveIt, reason: NotForBuild }
+		}
 		match in_menu {
-			_ if !Verdict.suits(item, profile) => { action: SaveIt, reason: NotForBuild }
 			Artificers => add_socket(item, known, profile)
 			Unknown => { action: YourCall, reason: UnknownOrb }
 			Counted(orb) => {
@@ -154,6 +156,7 @@ Upgrade :: [].{
 				}
 			}
 		}
+	}
 }
 
 ## Whether to use an Artificer's Orb on an item. How many there are is only known from a stack in the

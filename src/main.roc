@@ -405,11 +405,7 @@ start_memory! = || {
 ## A file that couldn't be read and couldn't be set aside either isn't saved over, so the next start
 ## can try again. Until then, what's learnt is only remembered while Nevermore runs.
 after_unreadable : Try(Str, [NotKept]) -> { is_saving : Bool, card : Overlay.Card }
-after_unreadable = |kept|
-	match kept {
-		Ok(name) => { is_saving: True, card: Cards.message("I've started afresh", "I couldn't read what I remembered. It's kept as ${name}.") }
-		Err(NotKept) => { is_saving: False, card: Cards.message("I've started afresh", "I couldn't read what I remembered, so I'm leaving it alone. What I learn now is forgotten when Nevermore closes.") }
-	}
+after_unreadable = |kept| { is_saving: kept.is_ok(), card: Cards.started_afresh(kept) }
 
 expect [after_unreadable(Ok("state.unreadable.json")).is_saving, after_unreadable(Err(NotKept)).is_saving] == [True, False]
 
@@ -645,15 +641,15 @@ update_filter_for! = |{ look }| {
 	path = "${game_files!()}/${name}"
 	match (read_profile!(), Overlay.read_file!(path)) {
 		(Err(failure), _) => Err(Cards.build_failure(failure))
-		(_, Err(NotFound)) => Err(Cards.message("I can't find your item filter", "Pick one in the game's options that's on this computer."))
+		(_, Err(NotFound)) => Err(Cards.filter_update(NotFound))
 		(Ok(profile), Ok(filter)) =>
 			match Filter.update(filter, profile, { look: look }) {
-				Err(NoMarkers) => Err(Cards.message("I can't change this filter", "It needs lines that mark where my rules go."))
-				Ok(updated) if updated == filter => Ok(Cards.message("Your filter already matches your build and settings", name))
+				Err(NoMarkers) => Err(Cards.filter_update(NoMarkers))
+				Ok(updated) if updated == filter => Ok(Cards.filter_update(AlreadyMatched(name)))
 				Ok(updated) =>
 					match Overlay.write_file!({ path, text: updated }) {
-						Ok({}) => Ok(Cards.message("Your filter now matches your build and settings", "Reload it in the game's options."))
-						Err(NotWritten) => Err(Cards.message("I couldn't save your filter", name))
+						Ok({}) => Ok(Cards.filter_update(Updated))
+						Err(NotWritten) => Err(Cards.filter_update(NotWritten(name)))
 					}
 			}
 	}

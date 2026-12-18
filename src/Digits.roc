@@ -1,18 +1,23 @@
+import pf.Overlay
+
 import Color
 
 ## Reads the number the game draws in the top left of a stack. It's too small and too close to the
 ## picture for Windows to read, but each digit is always drawn exactly the same.
 Digits :: [].{
-	Area : { left : U32, top : U32, right : U32, bottom : U32 }
 
 	## Where the number is in a stack's square, with room for four digits.
-	area : Area -> Area
+	area : Overlay.ScreenArea -> Overlay.ScreenArea
 	area = |{ left, top, .. }| { left: left + 12, top: top + 10, right: left + 124, bottom: top + 50 }
 
 	## One cell for each pixel of a screen 1600 pixels tall, which is the only size that the digits are
 	## known at. On another one they don't match, so nothing is read.
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 56, rows: 20 }
+
+	## Whether a byte of text is a digit from 0 to 9.
+	is_digit : U8 -> Bool
+	is_digit = |byte| byte >= '0' and byte <= '9'
 
 	## The number in that area, if every digit of it is certain.
 	read : List(U32) -> Try(U64, [Unsure])

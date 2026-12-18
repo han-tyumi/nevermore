@@ -2,6 +2,7 @@ import pf.Overlay
 
 import Build
 import Cards
+import Digits
 import Fixture
 import Gear
 import Item
@@ -163,12 +164,11 @@ time_in = |file| {
 	name = file.drop_suffix(".json").drop_suffix(card_picture_end).drop_suffix(".png")
 	bytes = name.drop_prefix(mark).to_utf8()
 	pattern = "0000-00-00_00-00-00-000".to_utf8()
-	is_digit = |byte| byte >= '0' and byte <= '9'
-	fits = List.map2(bytes, pattern, |byte, expected| if (expected == '0') is_digit(byte) else byte == expected)
+	fits = List.map2(bytes, pattern, |byte, expected| if (expected == '0') Digits.is_digit(byte) else byte == expected)
 	if name == file or bytes.len() != pattern.len() or fits.contains(False) {
 		return Err(NotARecording)
 	}
-	time = U64.from_str(bytes.keep_if(is_digit) |> Str.from_utf8_lossy) ? |_| NotARecording
+	time = U64.from_str(bytes.keep_if(Digits.is_digit) |> Str.from_utf8_lossy) ? |_| NotARecording
 	Ok({ time, is_marked: name.starts_with(mark) })
 }
 

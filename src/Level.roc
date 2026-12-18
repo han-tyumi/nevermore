@@ -1,3 +1,5 @@
+import Digits
+
 ## What the game's log says about a character's level.
 Level :: [].{
 
@@ -37,7 +39,7 @@ Level :: [].{
 }
 
 is_digits : Str -> Bool
-is_digits = |text| !text.is_empty() and text.to_utf8().all(|byte| byte >= '0' and byte <= '9')
+is_digits = |text| !text.is_empty() and text.to_utf8().all(Digits.is_digit)
 
 header : Str
 header = "2026/12/15 21:06:10 30892781 3ef23181 [INFO Client 18028]"

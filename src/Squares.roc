@@ -1,3 +1,5 @@
+import pf.Overlay
+
 import Color
 import Fixture
 
@@ -9,8 +11,6 @@ Squares :: [].{
 
 	## The squares an item covers.
 	Place : { column : U64, row : U64, columns : U64, rows : U64 }
-
-	Area : { left : U32, top : U32, right : U32, bottom : U32 }
 
 	## The whole bag, and both edges of every column, where the game draws the cursor. They're empty
 	## if the bag wasn't showing. The stacks are the squares with a number on them.
@@ -33,7 +33,7 @@ Squares :: [].{
 	cells = 8
 
 	## Where the bag is, measured on a picture 3200 pixels tall.
-	area : U32 -> Area
+	area : U32 -> Overlay.ScreenArea
 	area = |panel_side| frame({ column: 0, row: 0, columns: bag_columns, rows: bag_rows }, panel_side)
 
 	## How many cells of colour are read from the bag, across and down.
@@ -42,7 +42,7 @@ Squares :: [].{
 
 	## The left and right edge of each column. Each square is split into four from top to bottom,
 	## because the cursor fades out towards its top.
-	edge_areas : U32 -> List(Area)
+	edge_areas : U32 -> List(Overlay.ScreenArea)
 	edge_areas = |panel_side| {
 		var $areas = []
 		for column in 0..<bag_columns {
@@ -57,7 +57,7 @@ Squares :: [].{
 	edge_grid = { columns: 1, rows: 20 }
 
 	## The edges of some squares on screen.
-	frame : Place, U32 -> Area
+	frame : Place, U32 -> Overlay.ScreenArea
 	frame = |{ column, row, columns, rows }, panel_side| {
 		left = panel_side.minus_saturated(from_side) + column.to_u32_wrap() * square_size
 		top = from_top + row.to_u32_wrap() * square_size
@@ -222,7 +222,7 @@ Squares :: [].{
 	without_blue = |picture| picture.map(|color| if (color == unseen) unseen else color - Color.channels(color).blue)
 
 	## Leaves out every cell that a tooltip could be over.
-	without_covered : Picture, { areas : List(Area), panel_side : U32 } -> Picture
+	without_covered : Picture, { areas : List(Overlay.ScreenArea), panel_side : U32 } -> Picture
 	without_covered = |squares, { areas, panel_side }| {
 		{ left, top, .. } = Squares.area(panel_side)
 		size = square_size.to_u64() // cells

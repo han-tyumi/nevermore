@@ -1,6 +1,7 @@
 import pf.Overlay
 
 import Color
+import Digits
 import Fixture
 import Kind
 import Window
@@ -10,9 +11,6 @@ Tooltip :: [].{
 
 	## A line of text and where it was. Measured on a picture 3200 pixels tall.
 	Line : { text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32 }
-
-	## Part of that picture.
-	Area : { left : U32, top : U32, right : U32, bottom : U32 }
 
 	## Why no item could be read: there's no tooltip, it shows the ranges of its numbers, or it
 	## isn't clear.
@@ -87,7 +85,7 @@ Tooltip :: [].{
 	}
 
 	## Where text is missing from the tooltips, and worth reading again.
-	unclear_areas : List(Line) -> List(Area)
+	unclear_areas : List(Line) -> List(Overlay.ScreenArea)
 	unclear_areas = |lines|
 		find_tooltips(rows_in(lines)).join_map(
 			|tooltip| {
@@ -106,7 +104,7 @@ Tooltip :: [].{
 
 	## The parts of the screen hidden by tooltips and other boxes of text, with room for their
 	## edges. Very short lines are usually symbols.
-	covered_areas : List(Line) -> List(Area)
+	covered_areas : List(Line) -> List(Overlay.ScreenArea)
 	covered_areas = |lines| {
 		rows = join_rows(lines)
 		around_text = lines
@@ -117,7 +115,7 @@ Tooltip :: [].{
 	}
 
 	## Swaps the lines in an area for the ones found by reading it again.
-	replace_area : List(Line), Area, List(Line) -> List(Line)
+	replace_area : List(Line), Overlay.ScreenArea, List(Line) -> List(Line)
 	replace_area = |lines, area, found| {
 		is_replaced = |line| line.top >= area.top and line.bottom <= area.bottom and line.left >= area.left and line.right <= area.right
 		if (found.is_empty()) lines else lines.drop_if(is_replaced).concat(found)
@@ -242,11 +240,11 @@ follows_percentage = |text| ["INCREASED ", "REDUCED ", "MORE ", "LESS "].any(|wo
 
 ## Where the number missing from the start of a row is. It's only found without the row, and is
 ## surest without its own end.
-before_row : Tooltip.Line -> Tooltip.Area
+before_row : Tooltip.Line -> Overlay.ScreenArea
 before_row = |row| { left: row.left.minus_saturated(428), top: row.top.minus_saturated(14), right: row.left.minus_saturated(128), bottom: row.bottom + 18 }
 
 ## Where there's room for rows that weren't found, such as a skill the item grants that's dimmed.
-areas_between : List(Tooltip.Line), { left : U32, right : U32 }, { more_than : U32 } -> List(Tooltip.Area)
+areas_between : List(Tooltip.Line), { left : U32, right : U32 }, { more_than : U32 } -> List(Overlay.ScreenArea)
 areas_between = |rows, { left, right }, { more_than }|
 	List.map2(rows, rows.drop_first(1), |above, below| { above, below })
 		.keep_if(|{ above, below }| below.top > above.bottom + more_than)
@@ -261,7 +259,7 @@ Rows : { titles : List(Tooltip.Line), details : List(Tooltip.Line), center : U32
 
 ## Where gear has room for a row that wasn't found. Its rows are never this far apart, even with a
 ## divider between them.
-missing_rows : Found -> List(Tooltip.Area)
+missing_rows : Found -> List(Overlay.ScreenArea)
 missing_rows = |{ class, center, class_row, titles, details, next_row, .. }| {
 	reach = reach_of(titles.concat(details), center) + 60
 	rows = [class_row].concat(details).concat(next_row)
@@ -348,7 +346,7 @@ find_other_boxes = |rows|
 		)
 		.keep_if(|box| box.details.len() >= 2)
 
-covered_by : Rows, List(Tooltip.Line) -> Tooltip.Area
+covered_by : Rows, List(Tooltip.Line) -> Overlay.ScreenArea
 covered_by = |tooltip, rows| {
 	reach = (reach_of(tooltip.titles.concat(tooltip.details), tooltip.center) + 150).max(widest_plain_reach)
 	top = tooltip.titles.map(|row| row.top).min() ?? 0
@@ -471,14 +469,11 @@ is_unmet_red = |color| {
 }
 
 is_number : Str -> Bool
-is_number = |text| text.to_utf8().all(|byte| is_digit(byte) or byte == ',')
+is_number = |text| text.to_utf8().all(|byte| Digits.is_digit(byte) or byte == ',')
 
 ## Whether a line is centred under another one, which the rest of a tooltip is.
 is_below : Tooltip.Line, Tooltip.Line -> Bool
 is_below = |line, title| apart(center_of(line), center_of(title)) <= 30
-
-is_digit : U8 -> Bool
-is_digit = |byte| byte >= '0' and byte <= '9'
 
 is_letter : U8 -> Bool
 is_letter = |byte| (byte >= 'A' and byte <= 'Z') or (byte >= 'a' and byte <= 'z')
@@ -495,7 +490,7 @@ is_whole = |row, { class, center, shows_ranges, .. }|
 	} else if row.text.contains("GRANTS SKILL") {
 		True
 	} else if shows_ranges {
-		row.text.to_utf8().any(is_digit) or row.text == "UNIDENTIFIED"
+		row.text.to_utf8().any(Digits.is_digit) or row.text == "UNIDENTIFIED"
 	} else {
 		apart(center_of(row), center) <= off_center_limit
 	}
@@ -507,7 +502,7 @@ has_clear_value = |row, gear|
 		Ok({ name, value }) if gear.is_gear =>
 			match name {
 				"ENERGY SHIELD" => !value.is_empty() and is_number(value)
-				"QUALITY" => value.to_utf8().any(is_digit)
+				"QUALITY" => value.to_utf8().any(Digits.is_digit)
 				"REQUIRES" => value.split_on(",").all(is_requirement)
 				_ => True
 			}
@@ -582,11 +577,11 @@ mend_property = |row| { ..row, text: property_in(row).map_ok(|{ name, value }| "
 property_in : Tooltip.Line -> Try({ name : Str, value : Str }, [NotAProperty])
 property_in = |row| {
 	bytes = row.text.with_ascii_uppercased().to_utf8()
-	name_length = bytes.find_first_index(|byte| is_digit(byte) or byte == ':' or byte == '+') ?? bytes.len()
+	name_length = bytes.find_first_index(|byte| Digits.is_digit(byte) or byte == ':' or byte == '+') ?? bytes.len()
 	letters = bytes.take_first(name_length).keep_if(is_letter)
 	is_meant = |known| {
 		known_letters = known.to_utf8().keep_if(is_letter)
-		count_shared(letters, known_letters) * 2 > letters.len().max(known_letters.len())
+		count_shared_in_order(letters, known_letters) * 2 > letters.len().max(known_letters.len())
 	}
 	name = properties.find_first(is_meant) ? |_| NotAProperty
 	value = Str.from_utf8_lossy(bytes.drop_first(name_length)).drop_prefix(":").trim()
@@ -594,8 +589,8 @@ property_in = |row| {
 }
 
 ## How many letters two names have in common, in the same order.
-count_shared : List(U8), List(U8) -> U64
-count_shared = |one, other| {
+count_shared_in_order : List(U8), List(U8) -> U64
+count_shared_in_order = |one, other| {
 	var $counts = List.repeat(0, other.len() + 1)
 	for letter in one {
 		before = $counts
@@ -669,7 +664,7 @@ crown =
 	\\2918|698|3142|738|163|163|163|ARMOUR:
 	\\2845|765|3291|804|163|163|163|ENERGY SHIELD: 19
 
-armour_area : Tooltip.Area
+armour_area : Overlay.ScreenArea
 armour_area = { left: 2492, top: 682, right: 3646, bottom: 754 }
 
 reread_crown : List(Tooltip.Line)

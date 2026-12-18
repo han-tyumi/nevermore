@@ -1,3 +1,5 @@
+import pf.Overlay
+
 import Color
 import Skill
 import Tooltip
@@ -7,7 +9,7 @@ import Verdict
 Gems :: [].{
 
 	## A row of the skills window, such as "LVL:5 BONE CAGE". A level that gear raises is blue.
-	Row : { name : Str, level : U64, is_raised : Bool, area : Tooltip.Area }
+	Row : { name : Str, level : U64, is_raised : Bool, area : Overlay.ScreenArea }
 
 	## Each skill's level when the window was last seen.
 	Known : List({ name : Str, level : U64, is_raised : Bool })
@@ -89,7 +91,7 @@ Gems :: [].{
 	}
 
 	## Where the skill's row is.
-	row_for : Str, List(Row) -> Try(Tooltip.Area, [NotInSight])
+	row_for : Str, List(Row) -> Try(Overlay.ScreenArea, [NotInSight])
 	row_for = |skill, rows| rows.find_first(|row| Skill.is_named_in(skill, row.name)).map_ok(|row| row.area).map_err(|_| NotInSight)
 }
 

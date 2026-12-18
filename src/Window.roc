@@ -1,3 +1,5 @@
+import pf.Overlay
+
 import Panel
 import Squares
 
@@ -24,7 +26,7 @@ Window :: [].{
 		}
 
 	## All of a grid, to read as the bag is read.
-	area : Grid -> Squares.Area
+	area : Grid -> Overlay.ScreenArea
 	area = |grid| Window.frame(grid, { column: 0, row: 0, columns: Squares.bag_columns, rows: grid.rows })
 
 	## How many cells of a picture of all of a grid go across and down, as many to a square as in the bag.
@@ -32,7 +34,7 @@ Window :: [].{
 	cells = |{ rows, .. }| { columns: (Squares.bag_columns * Squares.cells).to_u32_wrap(), rows: (rows * Squares.cells).to_u32_wrap() }
 
 	## The edges of some squares of a grid on screen.
-	frame : Grid, Squares.Place -> Squares.Area
+	frame : Grid, Squares.Place -> Overlay.ScreenArea
 	frame = |{ left, top, .. }, { column, row, columns, rows }| {
 		square_left = left + column.to_u32_wrap() * square_size
 		square_top = top + row.to_u32_wrap() * square_size
@@ -40,7 +42,7 @@ Window :: [].{
 	}
 
 	## The squares of a grid that none of these areas are over.
-	uncovered : Grid, List(Squares.Area) -> List(Squares.Place)
+	uncovered : Grid, List(Overlay.ScreenArea) -> List(Squares.Place)
 	uncovered = |grid, covering| {
 		is_under = |square, cover| {
 			{ left, top, right, bottom } = Window.frame(grid, square)
