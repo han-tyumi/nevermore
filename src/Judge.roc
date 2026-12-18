@@ -215,7 +215,7 @@ random_item_card : Tooltip.Random, Known -> Overlay.Card
 random_item_card = |{ name, class, defences }, known| {
 	price = match known.seen.price {
 		Gold(amount) => Ok(amount)
-		_ => Err(Unclear)
+		NotForSale | Unclear => Err(Unclear)
 	}
 	advice = class.map_ok(|kind| Gamble.advise({ class: kind, defences }, price, { known: known_for_gamble(known), profile: known.profile })) ?? { action: YourCall, reason: UnknownKind }
 	Cards.random_item(name, advice, known.look) |> with_news(known) |> Cards.point_out(unsure_frames(known))
@@ -330,7 +330,14 @@ to_use_in_steps = |steps, known, { needs_both }| {
 					with_target(Verdict.orb_name(orb), target)
 				}
 				UseRune({ rune, item, .. }) => with_target(rune.name, frames_of(item, known))
-				_ => []
+				PointAtGear
+				| Wear(_)
+				| CheckBag(_)
+				| LevelUp(_)
+				| Died(_)
+				| CountOrbs
+				| SeeRunes
+				| LookAtSellers => []
 			},
 	)
 }
@@ -415,7 +422,15 @@ suggest_sockets = |card, steps, { options, suggested, .. }| {
 	is_left_to_you = |step|
 		match step {
 			UseRune({ item, .. }) => item.socket != Empty
-			_ => False
+			PointAtGear
+			| Wear(_)
+			| CheckBag(_)
+			| UseOrb(_)
+			| LevelUp(_)
+			| Died(_)
+			| CountOrbs
+			| SeeRunes
+			| LookAtSellers => False
 		}
 	if (steps.any(is_left_to_you) and options.sockets() == Hidden and !suggested.contains(Options.sockets_name)) { ..card, lines: card.lines.append(Cards.show_sockets) } else card
 }
@@ -448,7 +463,7 @@ sale_card : Memory, Item, { price : [NotForSale, Unclear, Gold(U64)], gold : Str
 sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 	cost = match price {
 		Gold(amount) => Ok(amount)
-		_ => Err(Unclear)
+		NotForSale | Unclear => Err(Unclear)
 	}
 	advice = Advice.on_sale(item, { price: cost, gold: U64.from_str(gold).map_err(|_| Unclear) }, memory, profile)
 	Cards.verdict(item, advice, { look, is_for_window: False, can_see_worn })

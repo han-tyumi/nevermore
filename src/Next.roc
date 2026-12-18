@@ -420,7 +420,15 @@ expect {
 						|step|
 							match step {
 								UseOrb({ orb, item, .. }) => Ok({ item, orb: Ok(orb), is_put_on_first: False })
-								_ => Err(NoOrb)
+								PointAtGear
+								| Wear(_)
+								| CheckBag(_)
+								| UseRune(_)
+								| LevelUp(_)
+								| Died(_)
+								| CountOrbs
+								| SeeRunes
+								| LookAtSellers => Err(NoOrb)
 							},
 					)
 					menu_agrees and used.all(|use| cards.contains(use)) and used.is_empty() == !cards.any(|{ orb, is_put_on_first, .. }| orb.is_ok() and !is_put_on_first)

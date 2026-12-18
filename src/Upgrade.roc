@@ -228,7 +228,7 @@ next_orb = |item, profile, orbs| {
 		Magic if good_stats >= needed(1, orbs.augmentation) and item.has_room() and orbs.augmentation > 0 => Ok(Augmentation)
 		Magic if good_stats >= needed(2, orbs.regal) and !Kind.is_flask(item.class) and orbs.regal > 0 => Ok(Regal)
 		Rare if good_stats >= needed(3, orbs.exalted) and item.has_room() and orbs.exalted > 1 => Ok(Exalted)
-		_ => Err(NoOrb)
+		Normal | Magic | Rare | Unique | Currency | Gem | Other(_) => Err(NoOrb)
 	}
 }
 
@@ -238,7 +238,7 @@ orb_after = |orb, item, profile, orbs|
 	match orb {
 		Transmutation if orbs.augmentation > 0 => Ok(Augmentation)
 		Augmentation if orbs.regal > 0 and Verdict.count_good_stats(item, profile) + 1 >= needed(2, orbs.regal) => Ok(Regal)
-		_ => Err(NoOrb)
+		Transmutation | Augmentation | Regal | Exalted => Err(NoOrb)
 	}
 
 ## What's kept for a higher level is about to be worn when it's this close.

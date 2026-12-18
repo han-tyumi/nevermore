@@ -29,7 +29,11 @@ Cards :: [].{
 					NoFile => message("I can't find your build file", file)
 					NoSection => message("I don't know your build", "Pick one in the game that has a \"nevermore\" section.")
 					NotJson => message("Your build file isn't valid JSON", "Check ${file} for a missing comma, quote or bracket.")
-					_ => message("Fix the nevermore section of ${file}", describe(problem))
+					Missing(_)
+					| WrongType(_)
+					| UnknownClass(_)
+					| UnknownField(_)
+					| UnweightedStat(_) => message("Fix the nevermore section of ${file}", describe(problem))
 				}
 		}
 
@@ -44,7 +48,15 @@ Cards :: [].{
 	settings_failure = |problem, then_do|
 		match problem {
 			NotJson => message("Your settings file isn't valid JSON", "Check settings.json for a missing comma, quote or bracket, then ${then_do}.")
-			_ => card([heading("Fix settings.json"), body(describe_setting(problem), muted), body("Then ${then_do}.", muted)])
+			Missing(_)
+			| WrongType(_)
+			| UnknownField(_)
+			| UnknownKeys(_)
+			| NeededElsewhere(_)
+			| KeysUsedTwice(_)
+			| NotAColor(_)
+			| NotAGameColor(_)
+			| OutOfRange(_) => card([heading("Fix settings.json"), body(describe_setting(problem), muted), body("Then ${then_do}.", muted)])
 		}
 
 	## For a shortcut another program has. The second text says what to do once it's changed.
@@ -406,7 +418,7 @@ describe = |problem|
 		UnknownClass({ place, class, .. }) => "${place}: \"${class}\" isn't an item class. The README lists them."
 		UnknownField(field) => "I don't know the field \"${field}\". The README lists them."
 		UnweightedStat({ place, stat }) => "${place}: \"${stat}\" isn't a stat in weights. Copy it from there."
-		_ => ""
+		NoFile | NotJson | NoSection => ""
 	}
 
 unchecked_warning : Str
@@ -606,7 +618,24 @@ action_color = |action, look|
 	match action {
 		Wear | Keep | QuestItem | Identify | Buy | BuyToUpgrade | WorthATry => look.try_color
 		Salvage => look.salvage_color
-		_ => other_action_color(action)
+		Use
+		| Upgrade
+		| Sell
+		| Disenchant
+		| Stash
+		| DontBuy
+		| DontBuyYet
+		| YourCall
+		| UseIt
+		| SaveIt
+		| CantUseIt
+		| PickThis
+		| DontPickOne
+		| NotForThisBuild
+		| WorseThanYours
+		| TryAnotherFirst
+		| LookAgain
+		| CantTellYet => other_action_color(action)
 	}
 
 other_action_color : Verdict.Action -> U32
@@ -616,7 +645,22 @@ other_action_color = |action|
 		Use | UseIt | Upgrade | PickThis => tip_color
 		Stash | SaveIt => save_color
 		Sell => sell_color
-		_ => muted
+		Wear
+		| Keep
+		| Identify
+		| Salvage
+		| QuestItem
+		| Buy
+		| BuyToUpgrade
+		| DontBuy
+		| DontBuyYet
+		| YourCall
+		| CantUseIt
+		| DontPickOne
+		| WorthATry
+		| TryAnotherFirst
+		| LookAgain
+		| CantTellYet => muted
 	}
 
 action_word : Verdict.Action -> Str
@@ -838,7 +882,7 @@ adds_words = |orb, good_stats|
 		Transmutation => "It adds a first stat."
 		Augmentation => "It adds a second stat."
 		Regal if good_stats == 2 => "Both stats are good, and it adds a third."
-		_ => "It has ${good_stats.to_str()} good ${if (good_stats == 1) "stat" else "stats"}, and this adds another."
+		Regal | Exalted => "It has ${good_stats.to_str()} good ${if (good_stats == 1) "stat" else "stats"}, and this adds another."
 	}
 
 would_beat_words : { missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) } -> Str

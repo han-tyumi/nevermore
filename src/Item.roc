@@ -75,7 +75,7 @@ Item := {
 			Normal => True
 			Magic => item.modifier_lines == 1 or (item.modifier_lines > 1 and !item.name.with_ascii_lowercased().contains(" of "))
 			Rare => item.modifier_lines > 0 and item.modifier_lines < 6
-			_ => False
+			Unique | Currency | Gem | Other(_) => False
 		}
 
 	## Whether using orbs on one item can have made it the other, going by their names. A stat adds to a

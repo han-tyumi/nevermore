@@ -41,7 +41,7 @@ Kind :: [].{
 	is_held = |class|
 		match use_of(class) {
 			Martial(_) | Caster(_) | OffHand => True
-			_ => False
+			Armour(_) | Jewellery(_) | Flask(_) | NotGear => False
 		}
 
 	## Whether it goes in the helmet, body armour, gloves or boots slot.
@@ -49,7 +49,7 @@ Kind :: [].{
 	is_armour = |class|
 		match use_of(class) {
 			Armour(_) => True
-			_ => False
+			Martial(_) | Caster(_) | OffHand | Jewellery(_) | Flask(_) | NotGear => False
 		}
 
 	## Life and mana flasks.
@@ -57,7 +57,7 @@ Kind :: [].{
 	is_flask = |class|
 		match use_of(class) {
 			Flask(_) => True
-			_ => False
+			Martial(_) | Caster(_) | OffHand | Armour(_) | Jewellery(_) | NotGear => False
 		}
 
 	## Rings, amulets and belts.
@@ -65,7 +65,7 @@ Kind :: [].{
 	is_jewellery = |class|
 		match use_of(class) {
 			Jewellery(_) => True
-			_ => False
+			Martial(_) | Caster(_) | OffHand | Armour(_) | Flask(_) | NotGear => False
 		}
 
 	## A weapon for attacks.
@@ -73,7 +73,7 @@ Kind :: [].{
 	is_martial = |class|
 		match use_of(class) {
 			Martial(_) => True
-			_ => False
+			Caster(_) | OffHand | Armour(_) | Jewellery(_) | Flask(_) | NotGear => False
 		}
 
 	## A weapon for spells: a wand or a staff.
@@ -81,7 +81,7 @@ Kind :: [].{
 	is_caster = |class|
 		match use_of(class) {
 			Caster(_) => True
-			_ => False
+			Martial(_) | OffHand | Armour(_) | Jewellery(_) | Flask(_) | NotGear => False
 		}
 
 	## Whether a rune's name for some gear, such as "Wand or Staff" or "Body Armours", is for this
@@ -177,7 +177,13 @@ needs_both_hands : Str -> Bool
 needs_both_hands = |class|
 	match use_of(class) {
 		Martial(BothHands) | Caster(BothHands) => True
-		_ => False
+		Martial(OneHand)
+		| Caster(OneHand)
+		| OffHand
+		| Armour(_)
+		| Jewellery(_)
+		| Flask(_)
+		| NotGear => False
 	}
 
 ## The classes that a rune's effect is for, going by the words of version 1.0 of the game.

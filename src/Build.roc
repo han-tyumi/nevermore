@@ -167,7 +167,7 @@ how_far = |problem|
 		NoFile => 1
 		NoSection => 2
 		NotJson => 3
-		_ => 4
+		Missing(_) | WrongType(_) | UnknownClass(_) | UnknownField(_) | UnweightedStat(_) => 4
 	}
 
 how_far_failed : Build.Failure -> U8

@@ -228,7 +228,27 @@ Verdict := {
 			Stash if Kind.is_gear(item.class) and item.rarity != Unique => { action: DontBuyYet, reason: owned.reason }
 			Stash if item.rarity != Unique => { action: DontBuy, reason: owned.reason }
 			Stash | Keep | Identify | Use => { action: YourCall, reason: CantTellWorth }
-			_ => { action: DontBuy, reason: owned.reason }
+			Upgrade
+			| Sell
+			| Disenchant
+			| Salvage
+			| QuestItem
+			| Buy
+			| BuyToUpgrade
+			| DontBuy
+			| DontBuyYet
+			| YourCall
+			| UseIt
+			| SaveIt
+			| CantUseIt
+			| PickThis
+			| DontPickOne
+			| NotForThisBuild
+			| WorseThanYours
+			| WorthATry
+			| TryAnotherFirst
+			| LookAgain
+			| CantTellYet => { action: DontBuy, reason: owned.reason }
 		}
 		{ ..owned, action, reason }
 	}
