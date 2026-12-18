@@ -465,7 +465,7 @@ fn presentSeeThrough(area: Rect) bool {
     const canvas = win32.CreateCompatibleDC(null);
     defer _ = win32.DeleteDC(canvas);
     const pixels = drawingSurface(canvas, size) orelse return false;
-    defer _ = win32.DeleteObject(win32.SelectObject(canvas, pixels.previous));
+    defer pixels.free(canvas);
 
     drawContent(canvas, .{ .left = 0, .top = 0, .right = size.cx, .bottom = size.cy });
     _ = win32.GdiFlush();
@@ -513,9 +513,20 @@ fn drawContent(canvas: ?win32.HDC, area: Rect) void {
     if (shows_sign) drawDots(canvas) else _ = layOut(canvas, .draw);
 }
 
-/// A picture to draw on, chosen into the canvas, with its pixels stored from the top as blue, green,
-/// red and how solid each one is.
-fn drawingSurface(canvas: ?win32.HDC, size: win32.SIZE) ?struct { colors: [][4]u8, previous: ?win32.HGDIOBJ } {
+/// A picture to draw on, chosen into a canvas, with its pixels stored from the top as blue, green, red
+/// and how solid each one is.
+const Surface = struct {
+    colors: [][4]u8,
+    bitmap: win32.HGDIOBJ,
+    previous: win32.HGDIOBJ,
+
+    fn free(surface: Surface, canvas: ?win32.HDC) void {
+        _ = win32.SelectObject(canvas, surface.previous);
+        _ = win32.DeleteObject(surface.bitmap);
+    }
+};
+
+fn drawingSurface(canvas: ?win32.HDC, size: win32.SIZE) ?Surface {
     var info = std.mem.zeroes(win32.BITMAPINFO);
     info.bmiHeader.biSize = @sizeOf(win32.BITMAPINFOHEADER);
     info.bmiHeader.biWidth = size.cx;
@@ -524,12 +535,15 @@ fn drawingSurface(canvas: ?win32.HDC, size: win32.SIZE) ?struct { colors: [][4]u
     info.bmiHeader.biBitCount = 32;
     var memory: ?*anyopaque = null;
     const bitmap = win32.CreateDIBSection(canvas, &info, win32.DIB_RGB_COLORS, &memory, null, 0) orelse return null;
-    const previous = win32.SelectObject(canvas, bitmap);
     const colors: [*][4]u8 = @ptrCast(memory orelse {
-        _ = win32.DeleteObject(win32.SelectObject(canvas, previous));
+        _ = win32.DeleteObject(bitmap);
         return null;
     });
-    return .{ .colors = colors[0..@intCast(size.cx * size.cy)], .previous = previous };
+    const previous = win32.SelectObject(canvas, bitmap) orelse {
+        _ = win32.DeleteObject(bitmap);
+        return null;
+    };
+    return .{ .colors = colors[0..@intCast(size.cx * size.cy)], .bitmap = bitmap, .previous = previous };
 }
 
 const Shape = struct { width: usize, background: u32, border: u32, opacity: u8, radius: f32, border_thickness: f32 };
@@ -878,4 +892,15 @@ test "closing forgets the card's window and the outlines' window" {
     close();
     try std.testing.expectEqual(null, handle);
     try std.testing.expectEqual(null, outline_handle);
+}
+
+/// How many of Windows' drawing objects this program holds.
+fn drawingObjects() u32 {
+    return win32.GetGuiResources(win32.GetCurrentProcess(), win32.GR_GDIOBJECTS);
+}
+
+test "a picture that can't be put on a canvas isn't kept" {
+    const held_before = drawingObjects();
+    try std.testing.expect(drawingSurface(null, .{ .cx = 40, .cy = 30 }) == null);
+    try std.testing.expectEqual(held_before, drawingObjects());
 }
