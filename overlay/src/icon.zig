@@ -86,19 +86,21 @@ fn writeBitmap(output: *std.Io.Writer, size: u32) !void {
     const width: i32 = @intCast(size);
     try output.writeStruct(BitmapHeader{ .width = width, .height = width * 2 }, .little);
     for (0..size) |row| {
-        for (0..size) |column| try output.writeAll(&pixel(column, size - 1 - row, size));
+        for (0..size) |column| {
+            try output.writeAll(&pixel(size, .{ .column = column, .row = size - 1 - row }));
+        }
     }
     try output.splatByteAll(0, maskLength(size));
 }
 
-/// The pixel's blue, green, red and opacity.
-fn pixel(column: usize, row: usize, size: u32) [4]u8 {
+/// A pixel's blue, green, red and opacity, in a picture of this size.
+fn pixel(size: u32, position: struct { column: usize, row: usize }) [4]u8 {
     var in_tile: f32 = 0;
     var in_letter: f32 = 0;
     for (0..samples) |sample_row| {
         for (0..samples) |sample_column| {
-            const from_left = place(column, sample_column, size);
-            const from_top = place(row, sample_row, size);
+            const from_left = place(size, .{ .pixel = position.column, .sample = sample_column });
+            const from_top = place(size, .{ .pixel = position.row, .sample = sample_row });
             if (isInTile(from_left, from_top)) in_tile += 1;
             if (isInLetter(from_left, from_top)) in_letter += 1;
         }
@@ -114,9 +116,10 @@ fn pixel(column: usize, row: usize, size: u32) [4]u8 {
     return color;
 }
 
-fn place(pixel_index: usize, sample: usize, size: u32) f32 {
-    const within_pixel = (@as(f32, @floatFromInt(sample)) + 0.5) / samples;
-    const pixels = @as(f32, @floatFromInt(pixel_index)) + within_pixel;
+/// Where a sample of a pixel is on the grid, along one side of a picture of this size.
+fn place(size: u32, indexes: struct { pixel: usize, sample: usize }) f32 {
+    const within_pixel = (@as(f32, @floatFromInt(indexes.sample)) + 0.5) / samples;
+    const pixels = @as(f32, @floatFromInt(indexes.pixel)) + within_pixel;
     return pixels * grid / @as(f32, @floatFromInt(size));
 }
 
@@ -155,4 +158,23 @@ test "each picture's entry says where its bitmap is and how long it is" {
         end = offset + std.mem.readInt(u32, entry[8..12], .little);
     }
     try std.testing.expectEqual(icon.len, end);
+}
+
+test "the letter's diagonal goes from the top left to the bottom right" {
+    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output.deinit();
+    const size = grid;
+    try writeBitmap(&output.writer, size);
+    const pixels = output.written()[@sizeOf(BitmapHeader)..];
+    const letter_pixel: [4]u8 = .{ 10, 6, 23, 255 };
+    const tile_pixel: [4]u8 = .{ 30, 165, 240, 255 };
+    const left = 6;
+    const right = 9;
+    for ([_]usize{ 3, 12 }, [_]usize{ left, right }) |row_from_top, on_letter| {
+        const row = size - 1 - row_from_top;
+        for ([_]usize{ left, right }) |column| {
+            const expected = if (column == on_letter) letter_pixel else tile_pixel;
+            try std.testing.expectEqual(expected, pixels[(row * size + column) * 4 ..][0..4].*);
+        }
+    }
 }
