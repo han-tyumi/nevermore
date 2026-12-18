@@ -34,8 +34,8 @@ fn isOn(rule: Rule) bool {
         .comment_spacing,
         .comment_ending,
         .one_letter_name,
+        .line_length,
         => true,
-        .line_length => false,
     };
 }
 
@@ -365,11 +365,14 @@ const Checker = struct {
         }
     }
 
-    /// Lines of at most 100 characters, and no one-letter names.
+    /// Lines of at most 100 characters, but for a platform's or an app's header, which `roc fmt`
+    /// lays out itself, and no one-letter names.
     fn checkLines(checker: *Checker) !void {
+        const header = headerLinesOf(checker.lines);
         for (checker.lines) |line| {
             const width = widthOf(line.text);
-            if (width > longest_line) try checker.report(.{
+            const is_in_header = line.number >= header.first and line.number <= header.last;
+            if (width > longest_line and !is_in_header) try checker.report(.{
                 .line_number = line.number,
                 .rule = .line_length,
                 .message = try checker.allocator.print(
@@ -735,6 +738,27 @@ fn isNameCharacter(character: u8) bool {
     return std.ascii.isAlphanumeric(character) or character == '_';
 }
 
+/// The numbers of a run of lines, both ends included.
+const LineRange = struct { first: usize, last: usize };
+
+/// The first and last line of a platform's or an app's header, or none.
+fn headerLinesOf(lines: []const Line) LineRange {
+    const none: LineRange = .{ .first = 0, .last = 0 };
+    for (lines, 0..) |line, index| {
+        if (line.kind != .code) continue;
+        const is_header = std.mem.startsWith(u8, line.text, "platform ") or
+            std.mem.startsWith(u8, line.text, "app ");
+        if (!is_header) return none;
+        for (lines[index + 1 ..]) |after| {
+            if (after.kind != .blank and after.depth == 0) {
+                return .{ .first = line.number, .last = after.number - 1 };
+            }
+        }
+        return .{ .first = line.number, .last = lines.len };
+    }
+    return none;
+}
+
 /// How many characters wide a line is, with a tab as four.
 fn widthOf(text: []const u8) usize {
     var width: usize = 0;
@@ -890,6 +914,18 @@ test "a line is 100 characters at most, with a tab as four" {
     try source.appendSlice(allocator, "\n    ");
     for (0..97) |_| try source.appendSlice(allocator, "é");
     try expectProblems(source.items, .{ .rule = .line_length, .lines = &.{2} });
+}
+
+test "a platform's header can be longer, because roc fmt joins its lists" {
+    const allocator = std.testing.allocator;
+    var source: std.ArrayList(u8) = .empty;
+    defer source.deinit(allocator);
+    try source.appendSlice(allocator, "platform \"\"\n    targets: { x64win: { inputs: [");
+    try source.appendNTimes(allocator, 'x', 100);
+    try source.appendSlice(allocator, "] } }\n\nimport Host\n\nlong = \"");
+    try source.appendNTimes(allocator, 'x', 100);
+    try source.appendSlice(allocator, "\"\n");
+    try expectProblems(source.items, .{ .rule = .line_length, .lines = &.{6} });
 }
 
 const well_taken =

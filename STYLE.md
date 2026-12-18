@@ -85,7 +85,13 @@ const font = win32.CreateFontW(
 );
 ```
 
-Source: Zig's langref › Style Guide › Whitespace, and Roc as `Builtin` writes it.
+Text with line breaks, such as an item's copied text or JSON, is a multiline string, each line
+starting with `\\`. A long line of text is cut between sentences, with `.concat(…)` on the next line
+and the space at the start of the piece after the cut. `roc fmt` lays out a platform's or an app's
+header by itself, so its lines can be longer.
+
+Source: Zig's langref › Style Guide › Whitespace, and Roc as `Builtin` writes it. **Checked** in
+Roc.
 
 ### A file reads from the top down
 
