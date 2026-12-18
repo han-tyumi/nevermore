@@ -110,7 +110,14 @@ Verdict := {
 	]
 
 	## Why an item is no use to this build.
-	Waste : [NotForBuild, WantsSkill(Str), Unreachable(List(Item.AttributeNeeded)), Outgrown, SkillBeaten, NoBetter]
+	Waste : [
+		NotForBuild,
+		WantsSkill(Str),
+		Unreachable(List(Item.AttributeNeeded)),
+		Outgrown,
+		SkillBeaten,
+		NoBetter,
+	]
 
 	## What the character still lacks to wear an item.
 	Missing : [Level(U64), Attribute(Item.AttributeNeeded)]
@@ -145,7 +152,8 @@ Verdict := {
 
 	## The orb the game calls this, as on its stack and in the stash.
 	orb_named : Str -> Try(Orb, [NotAnOrb])
-	orb_named = |name| Verdict.every_orb.find_first(|orb| Verdict.orb_name(orb) == name).map_err(|_| NotAnOrb)
+	orb_named = |name|
+		Verdict.every_orb.find_first(|orb| Verdict.orb_name(orb) == name).map_err(|_| NotAnOrb)
 
 	## The gear is what's worn besides an item and what that replaces.
 	Player : { level : U64, can_salvage : Bool, gear : Reach.Gear }
@@ -157,7 +165,9 @@ Verdict := {
 	## What the character lacks to use an item at a level: the level, then the attributes.
 	missing_for : Item, U64 -> List(Missing)
 	missing_for = |item, level| {
-		attributes = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet).map(|attribute| Attribute(attribute))
+		attributes = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet).map(
+			|attribute| Attribute(attribute),
+		)
 		if (item.level_needed > level) [Level(item.level_needed)].concat(attributes) else attributes
 	}
 
@@ -165,9 +175,11 @@ Verdict := {
 	score : Item, Profile -> Dec
 	score = |item, profile| {
 		# An armour piece's own energy shield already includes this modifier.
-		counted = item.stats.drop_if(|stat| item.energy_shield > 0 and Item.is_same_stat(stat.pattern, "+# to maximum Energy Shield"))
+		is_shield = |stat| Item.is_same_stat(stat.pattern, "+# to maximum Energy Shield")
+		counted = item.stats.drop_if(|stat| item.energy_shield > 0 and is_shield(stat))
 		from_stats = counted.map(|stat| stat.value * weight_of(stat.pattern, profile)).sum()
-		from_stats + item.energy_shield * profile.energy_shield_weight + item.flask_strength + skill_score(item, profile)
+		from_shield = item.energy_shield * profile.energy_shield_weight
+		from_stats + from_shield + item.flask_strength + skill_score(item, profile)
 	}
 
 	## How many there are of one orb.
@@ -192,12 +204,14 @@ Verdict := {
 
 	## One less of an orb, if there's any.
 	use_one : Orbs, Orb -> Orbs
-	use_one = |orbs, orb| Verdict.with_count(orbs, { orb, count: Verdict.count_of(orbs, orb).minus_saturated(1) })
+	use_one = |orbs, orb|
+		Verdict.with_count(orbs, { orb, count: Verdict.count_of(orbs, orb).minus_saturated(1) })
 
 	## The orb that turned one of some known items into this one, if any. The last orb of a stack
 	## leaves nothing to count, so this is the only sign that it was used.
 	spent_orb : { known : List(Item), now : Item } -> Try(Orb, [NoneSpent])
-	spent_orb = |{ known, now }| known.keep_oks(|before| orb_between(before, now)).first().map_err(|_| NoneSpent)
+	spent_orb = |{ known, now }|
+		known.keep_oks(|before| orb_between(before, now)).first().map_err(|_| NoneSpent)
 
 	## What to do with an item as it is. `Upgrade` knows whether an orb could change that.
 	decide : Item, { worn_score : Dec, profile : Profile, player : Player } -> Verdict
@@ -218,15 +232,28 @@ Verdict := {
 
 	## Whether an item for sale is worth its price. What to do with it otherwise only matters once
 	## it's owned, so this doesn't say.
-	buy : Item, { worn_score : Dec, profile : Profile, player : Player, missing_gold : U64 } -> Verdict
+	buy :
+		Item,
+		{
+			worn_score : Dec,
+			profile : Profile,
+			player : Player,
+			missing_gold : U64,
+		} -> Verdict
 	buy = |item, { worn_score, profile, player, missing_gold }| {
 		# Being able to salvage leaves what to do until then out of the reason.
 		owned = decide(item, { worn_score, profile, player: { ..player, can_salvage: True } })
 		{ action, reason } = match owned.action {
 			Wear if missing_gold > 0 => { action: DontBuyYet, reason: NeedsGold(missing_gold) }
-			Wear if player.level == unknown_level and item.level_needed > 0 => { action: Buy, reason: BetterAtLevel(item.level_needed) }
+			Wear if player.level == unknown_level and item.level_needed > 0 => {
+				action: Buy,
+				reason: BetterAtLevel(item.level_needed),
+			}
 			Wear => { action: Buy, reason: owned.reason }
-			Stash if Kind.is_gear(item.class) and item.rarity != Unique => { action: DontBuyYet, reason: owned.reason }
+			Stash if Kind.is_gear(item.class) and item.rarity != Unique => {
+				action: DontBuyYet,
+				reason: owned.reason,
+			}
 			Stash if item.rarity != Unique => { action: DontBuy, reason: owned.reason }
 			Stash | Keep | Identify | Use => { action: YourCall, reason: CantTellWorth }
 			Upgrade
@@ -257,21 +284,30 @@ Verdict := {
 	## How many of its own stats are good. Every item of its base has the rest, so those are no
 	## reason to put anything into this one.
 	count_good_stats : Item, Profile -> U64
-	count_good_stats = |item, profile| item.own_stats.count_if(|stat| worth_to(stat, { item, profile }) > 0)
+	count_good_stats = |item, profile|
+		item.own_stats.count_if(|stat| worth_to(stat, { item, profile }) > 0)
 
 	## What its own stats add to its score.
 	worth_of_own : Item, Profile -> Dec
-	worth_of_own = |item, profile| item.own_stats.map(|stat| worth_to(stat, { item, profile })).sum()
+	worth_of_own = |item, profile|
+		item.own_stats.map(|stat| worth_to(stat, { item, profile })).sum()
 
 	## Whether this build uses the item.
 	suits : Item, Profile -> Bool
-	suits = |item, profile|
-		profile.slots.any(|slot| slot.class == item.class and (!slot.needs_energy_shield or item.energy_shield > 0)) and missing_skill(item, profile).is_err()
+	suits = |item, profile| {
+		has_shield = |slot| !slot.needs_energy_shield or item.energy_shield > 0
+		fits = |slot| slot.class == item.class and has_shield(slot)
+		profile.slots.any(fits) and missing_skill(item, profile).is_err()
+	}
 
 	## Whether it's worth something that can't be undone. A blue item with two good stats lasts
 	## about as long as a yellow one.
 	is_keeper : Item, Profile -> Bool
-	is_keeper = |item, profile| (item.rarity == Magic or item.rarity == Rare) and Verdict.suits(item, profile) and Verdict.count_good_stats(item, profile) >= 2
+	is_keeper = |item, profile| {
+		is_coloured = item.rarity == Magic or item.rarity == Rare
+		good_stats = Verdict.count_good_stats(item, profile)
+		is_coloured and Verdict.suits(item, profile) and good_stats >= 2
+	}
 
 	## What one modifier adds to the item's score.
 	worth_of : Str, { item : Item, profile : Profile } -> Dec
@@ -279,16 +315,24 @@ Verdict := {
 
 	## The rune that does the most for gear that's being worn. A rune can't be taken back out, so it
 	## only goes on gear with two good stats, like the sockets from Artificer's Orbs.
-	best_rune : List(Item), { worn : List(Item), level : U64, profile : Profile } -> Try({ rune : Item, item : Item, stat : Str }, [NoneFits])
+	best_rune :
+		List(Item),
+		{ worn : List(Item), level : U64, profile : Profile } -> Try(
+			{ rune : Item, item : Item, stat : Str },
+			[NoneFits],
+		)
 	best_rune = |runes, { worn, level, profile }| {
-		keepers = worn.keep_if(|item| (item.socket == Empty or item.socket == Unsure) and !item.is_corrupted and Verdict.is_keeper(item, profile))
+		is_open = |item| (item.socket == Empty or item.socket == Unsure) and !item.is_corrupted
+		keepers = worn.keep_if(|item| is_open(item) and Verdict.is_keeper(item, profile))
 		var $best = { worth: 0, found: Err(NoneFits) }
 		for rune in runes.keep_if(|known| known.level_needed <= level) {
 			for { gear, stat } in rune.rune_effects {
 				{ pattern, value } = Item.stat_of(stat)
 
 				# A stat that's already there can be from a rune.
-				fitting = keepers.keep_if(|item| Kind.is_named(gear, item.class) and (item.socket == Empty or !item.stats.any(|known| Item.is_same_stat(known.pattern, pattern))))
+				has_stat = |item| item.stats.any(|known| Item.is_same_stat(known.pattern, pattern))
+				is_for = |item| item.socket == Empty or !has_stat(item)
+				fitting = keepers.keep_if(|item| Kind.is_named(gear, item.class) and is_for(item))
 				for item in fitting {
 					worth = worth_of_adding({ pattern, value }, { item, profile })
 					if worth > $best.worth {
@@ -320,7 +364,9 @@ worth_to = |{ pattern, value }, { item, profile }|
 worth_of_adding : Item.Stat, { item : Item, profile : Verdict.Profile } -> Dec
 worth_of_adding = |{ pattern, value }, { item, profile }|
 	if increases_energy_shield(pattern) {
-		increases = item.stats.keep_if(|stat| increases_energy_shield(stat.pattern)).map(|stat| stat.value).sum()
+		increases = item.stats.keep_if(|stat| increases_energy_shield(stat.pattern))
+			.map(|stat| stat.value)
+			.sum()
 		item.energy_shield * value / (100 + increases) * profile.energy_shield_weight
 	} else {
 		worth_to({ pattern, value }, { item, profile })
@@ -328,20 +374,30 @@ worth_of_adding = |{ pattern, value }, { item, profile }|
 
 ## Whether a stat is about the energy shield of the item it's on, which has no weight of its own.
 increases_energy_shield : Str -> Bool
-increases_energy_shield = |pattern|
-	["Energy Shield", "Armour and Energy Shield", "Evasion and Energy Shield", "Armour, Evasion and Energy Shield"].any(|defences| Item.is_same_stat(pattern, "#% increased ${defences}"))
+increases_energy_shield = |pattern| {
+	defences = [
+		"Energy Shield",
+		"Armour and Energy Shield",
+		"Evasion and Energy Shield",
+		"Armour, Evasion and Energy Shield",
+	]
+	defences.any(|defence| Item.is_same_stat(pattern, "#% increased ${defence}"))
+}
 
 ## The stat as the build spells it, because a word read off the screen can be wrong.
 shown_stat : Item.Stat, Verdict.Profile -> Str
 shown_stat = |{ pattern, value }, profile| {
-	spelled = profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.stat) ?? pattern
+	spelled = profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern))
+		.map_ok(|entry| entry.stat) ?? pattern
 	spelled.replace_first("#", value.to_str().drop_suffix(".0"))
 }
 
 ## A stat that does two things at once is worth as much as both, unless it has a weight of its own.
 weight_of : Str, Verdict.Profile -> Dec
 weight_of = |pattern, profile| {
-	own_weight = |stat| profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, stat)).map_ok(|entry| entry.weight)
+	own_weight = |stat|
+		profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, stat))
+			.map_ok(|entry| entry.weight)
 	own_weight(pattern) ?? halves_of(pattern).map(|half| own_weight(half) ?? 0).sum()
 }
 
@@ -358,10 +414,24 @@ halves_of = |pattern|
 		Err(_) => []
 	}
 
-choose : { item : Item, item_score : Dec, worn_score : Dec, profile : Verdict.Profile, player : Verdict.Player } -> { action : Verdict.Action, reason : Verdict.Reason }
+choose : {
+	item : Item,
+	item_score : Dec,
+	worn_score : Dec,
+	profile : Verdict.Profile,
+	player : Verdict.Player,
+} -> {
+	action : Verdict.Action,
+	reason : Verdict.Reason,
+}
 choose = |{ item, item_score, worn_score, profile, player }| {
 	unmet = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet)
-	wanted = Reach.attributes.keep_if(|name| weight_of("+# to ${Item.attribute_name(name)}", profile) > 0 or weight_of("+# to all Attributes", profile) > 0)
+	wanted = Reach.attributes.keep_if(
+		|name| weight_of("+# to ${Item.attribute_name(name)}", profile) > 0 or weight_of(
+			"+# to all Attributes",
+			profile,
+		) > 0,
+	)
 	reach = Reach.judge(unmet, profile.plan, { gear: player.gear, level: player.level, wanted })
 	if item.rarity == Unique {
 		unique_advice(item, profile)
@@ -379,7 +449,14 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 		# Nothing else is ever recommended for recycling, so a jewel is safe.
 		{ action: Keep, reason: UnknownKind }
 	} else if !Verdict.suits(item, profile) {
-		recycle(item, { player, waste: missing_skill(item, profile).map_ok(|skill| WantsSkill(skill)) ?? NotForBuild })
+		recycle(
+			item,
+			{
+				player,
+				waste: missing_skill(item, profile)
+					.map_ok(|skill| WantsSkill(skill)) ?? NotForBuild,
+			},
+		)
 	} else if !never_reached(reach).is_empty() {
 		recycle(item, { player, waste: Unreachable(never_reached(reach)) })
 	} else if !item.is_identified and is_outgrown(item, { profile, level: player.level }) {
@@ -391,7 +468,10 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 	} else if item_score <= worn_score {
 		recycle(item, { player, waste: NoBetter })
 	} else if !Verdict.missing_for(item, player.level).is_empty() {
-		{ action: Stash, reason: Needs({ missing: Verdict.missing_for(item, player.level), near: near(reach) }) }
+		{
+			action: Stash,
+			reason: Needs({ missing: Verdict.missing_for(item, player.level), near: near(reach) }),
+		}
 	} else {
 		{ action: Wear, reason: better_reason(item, player.gear) }
 	}
@@ -404,8 +484,20 @@ better_reason : Item, Reach.Gear -> Verdict.Reason
 better_reason = |item, { kept, replaced }| {
 	given_by_replaced = |name| replaced.map(|other| other.given(name)).sum()
 	at_risk = item.attributes_needed.keep_if(|{ name, .. }| given_by_replaced(name) > 0)
-	lost = Reach.attributes.map(|name| { name, amount: given_by_replaced(name).minus_saturated(item.given(name)), is_unmet: False }).keep_if(|{ amount, .. }| amount >= needed_by_support_gem)
-	is_needed_by_gear = kept.any(|other| other.attributes_needed.any(|{ name, .. }| lost.any(|attribute| attribute.name == name)))
+	lost = Reach.attributes
+		.map(
+			|name| {
+				name,
+				amount: given_by_replaced(name).minus_saturated(item.given(name)),
+				is_unmet: False,
+			},
+		)
+		.keep_if(|{ amount, .. }| amount >= needed_by_support_gem)
+	is_needed_by_gear = kept.any(
+		|other| other.attributes_needed.any(
+			|{ name, .. }| lost.any(|attribute| attribute.name == name),
+		),
+	)
 	if !at_risk.is_empty() {
 		BetterIfYouKeep(at_risk)
 	} else if !lost.is_empty() {
@@ -428,7 +520,12 @@ never_reached = |reach|
 	}
 
 ## The attributes that a passive or two more would give enough of, or nothing.
-near : [Near(List({ name : Item.Attribute, passives : U64 })), ..] -> List({ name : Item.Attribute, passives : U64 })
+near : [Near(List({ name : Item.Attribute, passives : U64 })), ..] -> List(
+	{
+		name : Item.Attribute,
+		passives : U64,
+	},
+)
 near = |reach|
 	match reach {
 		Near(ways) => ways
@@ -439,7 +536,10 @@ near = |reach|
 uses_skill : Str, Verdict.Profile -> Bool
 uses_skill = |name, profile| {
 	has_gem = profile.skills.any(|skill| Skill.is_same(skill.name, name))
-	has_gem or profile.granted_skills.any(|wanted| contains_name(name, wanted.skill)) or weight_of("Level # ${name}", profile) > 0
+	has_gem or profile.granted_skills.any(|wanted| contains_name(name, wanted.skill)) or weight_of(
+		"Level # ${name}",
+		profile,
+	) > 0
 }
 
 ## A unique's special effects can't be scored, so this never says to wear or recycle one.
@@ -455,8 +555,16 @@ unique_advice = |item, profile|
 
 currency_advice : Item, Verdict.Profile -> { action : Verdict.Action, reason : Verdict.Reason }
 currency_advice = |item, profile| {
-	is_wanted = |pattern| weight_of(pattern, profile) > 0 or (profile.energy_shield_weight > 0 and increases_energy_shield(pattern))
-	useful = item.rune_effects.keep_if(|effect| profile.slots.any(|slot| Kind.is_named(effect.gear, slot.class)) and is_wanted(Item.stat_of(effect.stat).pattern))
+	is_wanted = |pattern|
+		weight_of(
+			pattern,
+			profile,
+		) > 0 or (profile.energy_shield_weight > 0 and increases_energy_shield(pattern))
+	useful = item.rune_effects.keep_if(
+		|effect| profile.slots.any(|slot| Kind.is_named(effect.gear, slot.class)) and is_wanted(
+			Item.stat_of(effect.stat).pattern,
+		),
+	)
 	if contains_name(item.name, "Uncut Support Gem") {
 		{ action: Use, reason: UncutSupport }
 	} else if item.class == "Uncut Gems" {
@@ -477,7 +585,9 @@ currency_advice = |item, profile| {
 is_outgrown : Item, { profile : Verdict.Profile, level : U64 } -> Bool
 is_outgrown = |item, { profile, level }| {
 	is_pure = item.energy_shield > 0 and !item.has_armour_or_evasion
-	Kind.is_armour(item.class) and !is_pure and profile.pure_energy_shield_after_level.map_ok(|last_level| level > last_level and level != Verdict.unknown_level) ?? False
+	Kind.is_armour(item.class) and !is_pure and profile.pure_energy_shield_after_level.map_ok(
+		|last_level| level > last_level and level != Verdict.unknown_level,
+	) ?? False
 }
 
 ## Whether an unidentified blue item grants a skill that's worth nothing to this build, and two
@@ -485,9 +595,16 @@ is_outgrown = |item, { profile, level }| {
 ## look.
 is_beaten_for_its_skill : Item, { worn_score : Dec, profile : Verdict.Profile } -> Bool
 is_beaten_for_its_skill = |item, { worn_score, profile }| {
-	level_weights = profile.weights.keep_if(|entry| entry.stat.starts_with("+# to Level of ")).map(|entry| entry.weight)
+	level_weights = profile.weights.keep_if(|entry| entry.stat.starts_with("+# to Level of "))
+		.map(|entry| entry.weight)
 	great_stat = 2 * (level_weights.max() ?? 0)
-	item.rarity == Magic and item.granted_skill.is_ok() and skill_score(item, profile) == 0 and great_stat > 0 and Verdict.score(item, profile) + 2 * great_stat <= worn_score
+	item.rarity == Magic and item.granted_skill.is_ok() and skill_score(
+		item,
+		profile,
+	) == 0 and great_stat > 0 and Verdict.score(
+		item,
+		profile,
+	) + 2 * great_stat <= worn_score
 }
 
 ## What the level of a granted skill is worth. Without a weight, each level of a skill this build
@@ -498,8 +615,16 @@ skill_score = |item, profile|
 		Ok(skill) => {
 			{ pattern, value } = Item.stat_of(skill)
 			granted = skill.with_ascii_lowercased()
-			is_wanted = profile.granted_skills.any(|wanted| wanted.class == item.class and granted.contains(wanted.skill.with_ascii_lowercased()))
-			value * (profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.weight) ?? (if (is_wanted) 1 else 0))
+			is_wanted = profile.granted_skills.any(
+				|wanted| wanted.class == item.class and granted.contains(
+					wanted.skill.with_ascii_lowercased(),
+				),
+			)
+			value * (
+				profile.weights.find_first(
+					|entry| Item.is_same_stat(entry.stat, pattern),
+				).map_ok(|entry| entry.weight) ?? (if (is_wanted) 1 else 0)
+			)
 		}
 		Err(NoSkill) => 0
 	}
@@ -508,13 +633,19 @@ skill_score = |item, profile|
 missing_skill : Item, Verdict.Profile -> Try(Str, [NoneMissing])
 missing_skill = |item, profile| {
 	granted = item.granted_skill.map_ok(|skill| skill.with_ascii_lowercased()) ? |_| NoneMissing
+	is_missing = |wanted| !granted.contains(wanted.skill.with_ascii_lowercased())
 	profile.granted_skills
-		.find_first(|wanted| wanted.class == item.class and !granted.contains(wanted.skill.with_ascii_lowercased()))
+		.find_first(|wanted| wanted.class == item.class and is_missing(wanted))
 		.map_ok(|wanted| wanted.skill)
 		.map_err(|_| NoneMissing)
 }
 
-recycle : Item, { player : Verdict.Player, waste : Verdict.Waste } -> { action : Verdict.Action, reason : Verdict.Reason }
+recycle :
+	Item,
+	{ player : Verdict.Player, waste : Verdict.Waste } -> {
+		action : Verdict.Action,
+		reason : Verdict.Reason,
+	}
 recycle = |item, { player, waste }|
 	if item.socket != NoSocket or item.quality > 0 {
 		if player.can_salvage {
@@ -533,7 +664,9 @@ recycle = |item, { player, waste }|
 orb_between : Item, Item -> Try(Verdict.Orb, [NoOrb])
 orb_between = |before, now| {
 	has_more = now.stats.len() > before.stats.len() and before.socket == NoSocket
-	if !before.can_become(now) or !before.keeps_stats(now) or !(before.is_identified and now.is_identified) {
+	if !before.can_become(now) or !before.keeps_stats(now) or !(
+		before.is_identified and now.is_identified,
+	) {
 		return Err(NoOrb)
 	}
 	match (before.rarity, now.rarity) {
@@ -550,13 +683,22 @@ contains_name = |longer, name| longer.with_ascii_lowercased().contains(name.with
 
 test_profile : Verdict.Profile
 test_profile = {
-	slots: [{ class: "Wands", needs_energy_shield: False }, { class: "Gloves", needs_energy_shield: True }, { class: "Sceptres", needs_energy_shield: False }],
+	slots: [
+		{ class: "Wands", needs_energy_shield: False },
+		{ class: "Gloves", needs_energy_shield: True },
+		{ class: "Sceptres", needs_energy_shield: False },
+	],
 	granted_skills: [{ class: "Sceptres", skill: "Skeletal Warrior", bases: ["Rattling Sceptre"] }],
 	energy_shield_weight: 0.5,
 	pure_energy_shield_after_level: Ok(16),
-	weights: [{ stat: "#% increased Spell Damage", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
+	weights: [
+		{ stat: "#% increased Spell Damage", weight: 1 },
+		{ stat: "+#% to Fire Resistance", weight: 1 },
+	],
 	search: Err(NotSet),
-	skills: ["Contagion", "BoneCage", "AlchemistsBoon"].map(|name| { name, note: "", from_level: 1, is_cut: True }),
+	skills: ["Contagion", "BoneCage", "AlchemistsBoon"].map(
+		|name| { name, note: "", from_level: 1, is_cut: True },
+	),
 	plan: Reach.no_plan,
 	play: { sources: [], stages: [] },
 }
@@ -572,32 +714,96 @@ test_item = |text|
 	}
 
 verdict_for : Str -> Verdict
-verdict_for = |text| Verdict.decide(test_item(text), { worn_score: 0, profile: test_profile, player: test_player })
+verdict_for = |text|
+	Verdict.decide(test_item(text), { worn_score: 0, profile: test_profile, player: test_player })
 
-expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Spell Damage").action == Wear
-expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% Increased Spell Damage").action == Wear
-expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% Increased {ell Damage").good_stats == ["20% increased Spell Damage"]
-expect verdict_for("Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified").action == Identify
+expect {
+	verdict = verdict_for(
+		\\Item Class: Wands
+		\\Rarity: Magic
+		\\Bone Wand
+		\\--------
+		\\20% increased Spell Damage
+	)
+	verdict.action == Wear
+}
+expect {
+	verdict = verdict_for(
+		\\Item Class: Wands
+		\\Rarity: Magic
+		\\Bone Wand
+		\\--------
+		\\20% Increased Spell Damage
+	)
+	verdict.action == Wear
+}
+expect {
+	verdict = verdict_for(
+		\\Item Class: Wands
+		\\Rarity: Magic
+		\\Bone Wand
+		\\--------
+		\\20% Increased {ell Damage
+	)
+	verdict.good_stats == ["20% increased Spell Damage"]
+}
+expect verdict_for("Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified")
+	.action == Identify
 
-expect halves_of("#% increased Life and Mana Recovery from Flasks") == ["#% increased Life Recovery from Flasks", "#% increased Mana Recovery from Flasks"]
+expect halves_of("#% increased Life and Mana Recovery from Flasks") == [
+	"#% increased Life Recovery from Flasks",
+	"#% increased Mana Recovery from Flasks",
+]
 expect halves_of("+# to Strength and Dexterity") == ["+# to Strength", "+# to Dexterity"]
 
 # A ring can have two resistances in one stat. A weight for the whole stat comes before those for
 # its halves.
 expect {
-	ring = Item.parse("Item Class: Rings\nRarity: Normal\nTwo-Stone Ring\n--------\n+12% to Fire and Cold Resistances")
+	ring = Item.parse(
+		\\Item Class: Rings
+		\\Rarity: Normal
+		\\Two-Stone Ring
+		\\--------
+		\\+12% to Fire and Cold Resistances
+	)
 	score_with = |weights| ring.map_ok(|item| Verdict.score(item, { ..test_profile, weights }))
 	fire = { stat: "+#% to Fire Resistance", weight: 1 }
 	cold = { stat: "+#% to Cold Resistance", weight: 0.5 }
 	both = { stat: "+#% to Fire and Cold Resistances", weight: 2 }
-	[score_with([fire]), score_with([fire, cold]), score_with([fire, cold, both])] == [Ok(12), Ok(18), Ok(24)]
+	[score_with([fire]), score_with([fire, cold]), score_with([fire, cold, both])] == [
+		Ok(12),
+		Ok(18),
+		Ok(24),
+	]
 }
-expect verdict_for("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: Level 20, 30 Int\n--------\n20% increased Spell Damage").action == Stash
+expect {
+	verdict = verdict_for(
+		\\Item Class: Wands
+		\\Rarity: Magic
+		\\Bone Wand
+		\\--------
+		\\Requires: Level 20, 30 Int
+		\\--------
+		\\20% increased Spell Damage
+	)
+	verdict.action == Stash
+}
 
 ## What a wand's card says when it needs this.
 wand_needing : Str, Dec -> (Verdict.Action, Verdict.Reason)
 wand_needing = |requirements, worn_score| {
-	{ action, reason, .. } = Verdict.decide(test_item("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: ${requirements}\n--------\n20% increased Spell Damage"), { worn_score, profile: test_profile, player: test_player })
+	{ action, reason, .. } = Verdict.decide(
+		test_item(
+			\\Item Class: Wands
+			\\Rarity: Magic
+			\\Bone Wand
+			\\--------
+			\\Requires: ${requirements}
+			\\--------
+			\\20% increased Spell Damage
+		),
+		{ worn_score, profile: test_profile, player: test_player },
+	)
 	(action, reason)
 }
 
@@ -605,10 +811,24 @@ wand_needing = |requirements, worn_score| {
 expect {
 	strength = |amount| Attribute({ name: Strength, amount, is_unmet: True })
 	one_passive = { name: Strength, passives: 1 }
-	[wand_needing("Level 8, 9 Str, 30 Int", 0), wand_needing("Level 8, 9 (unmet) Str, 30 Int", 0), wand_needing("9 (unmet) Strength, 8 (unmet) Dex", 0), wand_needing("Level 20, 9 (unmet) Str, 30 Int", 0), wand_needing("16 (unmet) Str", 0), wand_needing("30 (unmet) Str", 0), wand_needing("Level 8, 9 (unmet) Str", 20)] == [
+	[
+		wand_needing("Level 8, 9 Str, 30 Int", 0),
+		wand_needing("Level 8, 9 (unmet) Str, 30 Int", 0),
+		wand_needing("9 (unmet) Strength, 8 (unmet) Dex", 0),
+		wand_needing("Level 20, 9 (unmet) Str, 30 Int", 0),
+		wand_needing("16 (unmet) Str", 0),
+		wand_needing("30 (unmet) Str", 0),
+		wand_needing("Level 8, 9 (unmet) Str", 20),
+	] == [
 		(Wear, Better),
 		(Stash, Needs({ missing: [strength(9)], near: [one_passive] })),
-		(Stash, Needs({ missing: [strength(9), Attribute({ name: Dexterity, amount: 8, is_unmet: True })], near: [one_passive, { name: Dexterity, passives: 1 }] })),
+		(
+			Stash,
+			Needs({
+				missing: [strength(9), Attribute({ name: Dexterity, amount: 8, is_unmet: True })],
+				near: [one_passive, { name: Dexterity, passives: 1 }],
+			}),
+		),
 		(Stash, Needs({ missing: [Level(20), strength(9)], near: [one_passive] })),
 		(Stash, Needs({ missing: [strength(16)], near: [{ name: Strength, passives: 2 }] })),
 		(Stash, Needs({ missing: [strength(30)], near: [] })),
@@ -618,12 +838,33 @@ expect {
 
 # An item that gives some of the attribute back loses less of it, and other gear can need it too.
 expect {
-	gloves = |requirements, stats| test_item("Item Class: Gloves\nRarity: Rare\nThing\n--------\nRequires: ${requirements}\n--------\n${stats}")
-	reason = |stats, kept| better_reason(gloves("Level 5", stats), { kept, replaced: [gloves("Level 5", "+12 to all Attributes")] })
+	gloves = |requirements, stats| test_item(
+		\\Item Class: Gloves
+		\\Rarity: Rare
+		\\Thing
+		\\--------
+		\\Requires: ${requirements}
+		\\--------
+		\\${stats}
+	)
+	reason = |stats, kept|
+		better_reason(
+			gloves("Level 5", stats),
+			{ kept, replaced: [gloves("Level 5", "+12 to all Attributes")] },
+		)
 	intelligence = { name: Intelligence, amount: 12, is_unmet: False }
-	[reason("+9 to Strength\n+12 to Dexterity", []), reason("+9 to Strength\n+7 to Dexterity", []), reason("+12 to all Attributes", []), reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Int", "")]), reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Str", "")])] == [
+	[
+		reason("+9 to Strength\n+12 to Dexterity", []),
+		reason("+9 to Strength\n+7 to Dexterity", []),
+		reason("+12 to all Attributes", []),
+		reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Int", "")]),
+		reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Str", "")]),
+	] == [
 		BetterButLoses({ attributes: [intelligence], is_needed_by_gear: False }),
-		BetterButLoses({ attributes: [{ name: Dexterity, amount: 5, is_unmet: False }, intelligence], is_needed_by_gear: False }),
+		BetterButLoses({
+			attributes: [{ name: Dexterity, amount: 5, is_unmet: False }, intelligence],
+			is_needed_by_gear: False,
+		}),
 		Better,
 		BetterButLoses({ attributes: [intelligence], is_needed_by_gear: True }),
 		BetterButLoses({ attributes: [intelligence], is_needed_by_gear: False }),
@@ -633,14 +874,40 @@ expect {
 # One that's out of reach goes, whether it's identified, for sale or only dropped, unless the build
 # wants the attribute.
 expect {
-	planned = { ..test_profile, plan: { ascendancy: "", attribute_passives: ["intelligence15"], length: 60 } }
+	planned = {
+		..test_profile,
+		plan: { ascendancy: "", attribute_passives: ["intelligence15"], length: 60 },
+	}
 	wanting = { ..planned, weights: planned.weights.append({ stat: "+# to Strength", weight: 1 }) }
-	wand = |last_line| Item.parse("Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: 60 (unmet) Str\n--------\n${last_line}")
-	owned = |last_line, profile| wand(last_line).map_ok(|item| Verdict.decide(item, { worn_score: 0, profile, player: test_player })).map_ok(|{ action, reason, .. }| (action, reason))
-	for_sale = wand("20% increased Spell Damage").map_ok(|item| Verdict.buy(item, { worn_score: 0, profile: planned, player: test_player, missing_gold: 0 })).map_ok(|{ action, reason, .. }| (action, reason))
+	wand = |last_line| Item.parse(
+		\\Item Class: Wands
+		\\Rarity: Magic
+		\\Bone Wand
+		\\--------
+		\\Requires: 60 (unmet) Str
+		\\--------
+		\\${last_line}
+	)
+	owned = |last_line, profile|
+		wand(last_line)
+			.map_ok(|item| Verdict.decide(item, { worn_score: 0, profile, player: test_player }))
+			.map_ok(|{ action, reason, .. }| (action, reason))
+	for_sale = wand("20% increased Spell Damage")
+		.map_ok(
+			|item| Verdict.buy(
+				item,
+				{ worn_score: 0, profile: planned, player: test_player, missing_gold: 0 },
+			),
+		)
+		.map_ok(|{ action, reason, .. }| (action, reason))
 	strength = { name: Strength, amount: 60, is_unmet: True }
 	gone = Recycle(Unreachable([strength]))
-	[owned("20% increased Spell Damage", planned), owned("Unidentified", planned), for_sale, owned("20% increased Spell Damage", wanting)] == [
+	[
+		owned("20% increased Spell Damage", planned),
+		owned("Unidentified", planned),
+		for_sale,
+		owned("20% increased Spell Damage", wanting),
+	] == [
 		Ok((Disenchant, gone)),
 		Ok((Disenchant, gone)),
 		Ok((DontBuy, gone)),
@@ -648,59 +915,220 @@ expect {
 	]
 }
 
-expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArmour: 20").action == Disenchant
-expect verdict_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nSockets: S").action == Stash
+expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArmour: 20")
+	.action == Disenchant
+expect verdict_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nSockets: S")
+	.action == Stash
 expect verdict_for("Item Class: Bows\nRarity: Normal\nCrude Bow").action == Sell
 
-buying : Str, { worn_score : Dec, missing_gold : U64, level : U64 } -> { action : Verdict.Action, reason : Verdict.Reason }
+buying :
+	Str,
+	{ worn_score : Dec, missing_gold : U64, level : U64 } -> {
+		action : Verdict.Action,
+		reason : Verdict.Reason,
+	}
 buying = |text, { worn_score, missing_gold, level }| {
-	{ action, reason, .. } = Verdict.buy(test_item(text), { worn_score, profile: test_profile, player: { ..test_player, level }, missing_gold })
+	{ action, reason, .. } = Verdict.buy(
+		test_item(text),
+		{ worn_score, profile: test_profile, player: { ..test_player, level }, missing_gold },
+	)
 	{ action, reason }
 }
 
 wand_for_sale : Str
-wand_for_sale = "Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: Level 8\n20% increased Spell Damage\nSockets: S"
+wand_for_sale =
+	\\Item Class: Wands
+	\\Rarity: Magic
+	\\Bone Wand
+	\\--------
+	\\Requires: Level 8
+	\\20% increased Spell Damage
+	\\Sockets: S
 
-expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: 8 }) == { action: Buy, reason: Better }
-expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: Verdict.unknown_level }) == { action: Buy, reason: BetterAtLevel(8) }
-expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 8 }) == { action: DontBuyYet, reason: NeedsGold(340) }
-expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 7 }) == { action: DontBuyYet, reason: Needs({ missing: [Level(8)], near: [] }) }
-expect buying(wand_for_sale.replace_first("Level 8", "Level 8, 9 (unmet) Str"), { worn_score: 0, missing_gold: 0, level: 8 }) == { action: DontBuyYet, reason: Needs({ missing: [Attribute({ name: Strength, amount: 9, is_unmet: True })], near: [{ name: Strength, passives: 1 }] }) }
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: 8 }) == {
+	action: Buy,
+	reason: Better,
+}
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: Verdict.unknown_level }) == {
+	action: Buy,
+	reason: BetterAtLevel(8),
+}
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 8 }) == {
+	action: DontBuyYet,
+	reason: NeedsGold(340),
+}
+expect buying(wand_for_sale, { worn_score: 0, missing_gold: 340, level: 7 }) == {
+	action: DontBuyYet,
+	reason: Needs({ missing: [Level(8)], near: [] }),
+}
+expect buying(
+	wand_for_sale.replace_first("Level 8", "Level 8, 9 (unmet) Str"),
+	{ worn_score: 0, missing_gold: 0, level: 8 },
+) == {
+	action: DontBuyYet,
+	reason: Needs({
+		missing: [Attribute({ name: Strength, amount: 9, is_unmet: True })],
+		near: [{ name: Strength, passives: 1 }],
+	}),
+}
 
 # It never says to salvage something that isn't owned.
-expect buying(wand_for_sale, { worn_score: 20, missing_gold: 340, level: 8 }) == { action: DontBuy, reason: Recycle(NoBetter) }
-expect ["Bows\nRarity: Normal\nCrude Bow", "Skill Gems\nRarity: Gem\nSkeletal Sniper", "Stackable Currency\nRarity: Currency\nRegal Orb", "Belts\nRarity: Unique\nThing\nBelt"].map(|text| buying("Item Class: ${text}", { worn_score: 0, missing_gold: 0, level: 8 }).action) == [DontBuy, DontBuy, YourCall, YourCall]
+expect buying(wand_for_sale, { worn_score: 20, missing_gold: 340, level: 8 }) == {
+	action: DontBuy,
+	reason: Recycle(NoBetter),
+}
+expect {
+	texts = [
+		"Bows\nRarity: Normal\nCrude Bow",
+		"Skill Gems\nRarity: Gem\nSkeletal Sniper",
+		"Stackable Currency\nRarity: Currency\nRegal Orb",
+		"Belts\nRarity: Unique\nThing\nBelt",
+	]
+	action_of = |text| {
+		bought = buying("Item Class: ${text}", { worn_score: 0, missing_gold: 0, level: 8 })
+		bought.action
+	}
+	texts.map(action_of) == [DontBuy, DontBuy, YourCall, YourCall]
+}
 
 action_at_level : U64, Str -> Verdict.Action
-action_at_level = |level, text| Verdict.decide(test_item(text), { worn_score: 0, profile: test_profile, player: { ..test_player, level } }).action
+action_at_level = |level, text| {
+	player = { ..test_player, level }
+	Verdict.decide(test_item(text), { worn_score: 0, profile: test_profile, player }).action
+}
 
 # Mixed armour is worth a look until the build outgrows it, unless it's known to be better. It isn't
 # thrown away when the level isn't known.
-expect [16, 17, Verdict.unknown_level].map(|level| action_at_level(level, "Item Class: Gloves\nRarity: Rare\nThing\n--------\nEvasion Rating: 20\nEnergy Shield: 9\nUnidentified")) == [Identify, Disenchant, Identify]
-expect action_at_level(17, "Item Class: Gloves\nRarity: Rare\nThing\n--------\nArmour: 20\nEnergy Shield: 9\nUnidentified") == Disenchant
-expect action_at_level(17, "Item Class: Gloves\nRarity: Rare\nThing\n--------\nArmour: 20\nEnergy Shield: 9\n+10% to Fire Resistance") == Wear
-expect action_at_level(17, "Item Class: Gloves\nRarity: Rare\nThing\n--------\nEnergy Shield: 18\nUnidentified") == Identify
-expect action_at_level(17, "Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified") == Identify
-
-expect verdict_for("Item Class: Sceptres\nRarity: Magic\nSuperior Stoic Sceptre\n--------\nQuality: +5%\nSpirit: 100\n[O Grants Skill: Level 3 Discipline\nUnidentified").reason == SalvageLater(WantsSkill("Skeletal Warrior"))
-expect verdict_for("Item Class: Sceptres\nRarity: Magic\nRattling Sceptre\n--------\nGrants Skill: Level 2 Skeletal Warrior Minion\nUnidentified").action == Identify
-expect verdict_for("Item Class: Sceptres\nRarity: Normal\nRattling Sceptre\n--------\nGrants Skill: Level 3 Skeletal Warrior Minion").score == 3
-expect verdict_for("Item Class: Sceptres\nRarity: Normal\nStoic Sceptre\n--------\nGrants Skill: Level 3 Discipline").score == 0
 expect {
-	weighted = { ..test_profile, weights: [{ stat: "Level # Skeletal Warrior Minion", weight: 20 }] }
-	sceptre = Item.parse("Item Class: Sceptres\nRarity: Normal\nRattling Sceptre\n--------\nGrants Skill: LEVEL 3 SKELETAL WARRIOR MINION")
+	gloves =
+		\\Item Class: Gloves
+		\\Rarity: Rare
+		\\Thing
+		\\--------
+		\\Evasion Rating: 20
+		\\Energy Shield: 9
+		\\Unidentified
+	levels = [16, 17, Verdict.unknown_level]
+	levels.map(|level| action_at_level(level, gloves)) == [Identify, Disenchant, Identify]
+}
+expect action_at_level(
+	17,
+	"Item Class: Gloves\nRarity: Rare\nThing\n--------\nArmour: 20\nEnergy Shield: 9\nUnidentified",
+) == Disenchant
+expect {
+	gloves =
+		\\Item Class: Gloves
+		\\Rarity: Rare
+		\\Thing
+		\\--------
+		\\Armour: 20
+		\\Energy Shield: 9
+		\\+10% to Fire Resistance
+	action_at_level(17, gloves) == Wear
+}
+expect action_at_level(
+	17,
+	"Item Class: Gloves\nRarity: Rare\nThing\n--------\nEnergy Shield: 18\nUnidentified",
+) == Identify
+expect action_at_level(
+	17,
+	"Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified",
+) == Identify
+
+expect {
+	verdict = verdict_for(
+		\\Item Class: Sceptres
+		\\Rarity: Magic
+		\\Superior Stoic Sceptre
+		\\--------
+		\\Quality: +5%
+		\\Spirit: 100
+		\\[O Grants Skill: Level 3 Discipline
+		\\Unidentified
+	)
+	verdict.reason == SalvageLater(
+		WantsSkill("Skeletal Warrior"),
+	)
+}
+expect {
+	verdict = verdict_for(
+		\\Item Class: Sceptres
+		\\Rarity: Magic
+		\\Rattling Sceptre
+		\\--------
+		\\Grants Skill: Level 2 Skeletal Warrior Minion
+		\\Unidentified
+	)
+	verdict.action == Identify
+}
+expect {
+	verdict = verdict_for(
+		\\Item Class: Sceptres
+		\\Rarity: Normal
+		\\Rattling Sceptre
+		\\--------
+		\\Grants Skill: Level 3 Skeletal Warrior Minion
+	)
+	verdict.score == 3
+}
+expect {
+	verdict = verdict_for(
+		\\Item Class: Sceptres
+		\\Rarity: Normal
+		\\Stoic Sceptre
+		\\--------
+		\\Grants Skill: Level 3 Discipline
+	)
+	verdict.score == 0
+}
+expect {
+	weighted = {
+		..test_profile,
+		weights: [{ stat: "Level # Skeletal Warrior Minion", weight: 20 }],
+	}
+	sceptre = Item.parse(
+		\\Item Class: Sceptres
+		\\Rarity: Normal
+		\\Rattling Sceptre
+		\\--------
+		\\Grants Skill: LEVEL 3 SKELETAL WARRIOR MINION
+	)
 	sceptre.map_ok(|item| Verdict.score(item, weighted)) == Ok(60)
 }
-expect verdict_for("Item Class: Sceptres\nRarity: Magic\nRattling Sceptre\n--------\nUnidentified").action == Identify
+expect verdict_for("Item Class: Sceptres\nRarity: Magic\nRattling Sceptre\n--------\nUnidentified")
+	.action == Identify
 
 # A wand with another skill is only worth a scroll while its stats could still beat what's worn.
 # Without a weight for the levels of skills, there's no telling how good those can be.
 expect {
 	levels = { stat: "+# to Level of all Spell Skills", weight: 20 }
-	weights = [{ stat: "Level # Bone Blast", weight: 15 }, levels, { stat: "#% increased Spell Damage", weight: 0.5 }]
+	weights = [
+		{ stat: "Level # Bone Blast", weight: 15 },
+		levels,
+		{ stat: "#% increased Spell Damage", weight: 0.5 },
+	]
 	action_for = |{ rarity, skill, worn_score, known_weights }|
-		Verdict.decide(test_item("Item Class: Wands\nRarity: ${rarity}\nWand\n--------\n${skill}\nUnidentified"), { worn_score, profile: { ..test_profile, weights: known_weights }, player: test_player }).action
-	other = { rarity: "Magic", skill: "Grants Skill: Level 3 Mana Drain", worn_score: 80, known_weights: weights }
+		Verdict.decide(
+			test_item(
+				\\Item Class: Wands
+				\\Rarity: ${rarity}
+				\\Wand
+				\\--------
+				\\${skill}
+				\\Unidentified
+			),
+			{
+				worn_score,
+				profile: { ..test_profile, weights: known_weights },
+				player: test_player,
+			},
+		).action
+	other = {
+		rarity: "Magic",
+		skill: "Grants Skill: Level 3 Mana Drain",
+		worn_score: 80,
+		known_weights: weights,
+	}
 	wands = [
 		other,
 		{ ..other, worn_score: 79 },
@@ -713,24 +1141,68 @@ expect {
 }
 
 # Each orb's count is its own.
-expect Verdict.every_orb.map(|orb| Verdict.every_orb.map(|other| Verdict.count_of(Verdict.with_count(Verdict.no_orbs, { orb, count: 3 }), other))) == [[3, 0, 0, 0], [0, 3, 0, 0], [0, 0, 3, 0], [0, 0, 0, 3]]
+expect Verdict.every_orb.map(
+	|orb| Verdict.every_orb.map(
+		|other| Verdict.count_of(Verdict.with_count(Verdict.no_orbs, { orb, count: 3 }), other),
+	),
+) == [[3, 0, 0, 0], [0, 3, 0, 0], [0, 0, 3, 0], [0, 0, 0, 3]]
 
 # Only the orbs that are counted are known by name.
-expect ["Regal Orb", "Orb of Transmutation", "Chaos Orb"].map(Verdict.orb_named) == [Ok(Regal), Ok(Transmutation), Err(NotAnOrb)]
+expect ["Regal Orb", "Orb of Transmutation", "Chaos Orb"].map(Verdict.orb_named) == [
+	Ok(Regal),
+	Ok(Transmutation),
+	Err(NotAnOrb),
+]
 
 expect {
-	robe = Item.parse("Item Class: Body Armours\nRarity: Magic\nRobe\n--------\nEnergy Shield: 26\n--------\n+5 to maximum Energy Shield")
+	robe = Item.parse(
+		\\Item Class: Body Armours
+		\\Rarity: Magic
+		\\Robe
+		\\--------
+		\\Energy Shield: 26
+		\\--------
+		\\+5 to maximum Energy Shield
+	)
 	profile = { ..test_profile, weights: [{ stat: "+# to maximum Energy Shield", weight: 1 }] }
 	robe.map_ok(|item| Verdict.score(item, profile)) == Ok(13)
 }
 
 # Energy shield has no weight of its own on armour, where it's part of the item's.
 expect {
-	gloves = verdict_for("Item Class: Gloves\nRarity: Magic\nThing\n--------\nEnergy Shield: 30\n50% increased Energy Shield\n+5 to Strength")
+	gloves = verdict_for(
+		\\Item Class: Gloves
+		\\Rarity: Magic
+		\\Thing
+		\\--------
+		\\Energy Shield: 30
+		\\50% increased Energy Shield
+		\\+5 to Strength
+	)
 	gloves.good_stats == ["50% increased Energy Shield"]
 }
-expect verdict_for("Item Class: Gloves\nRarity: Unique\nFacebreaker\nStocky Mitts\n--------\n50% increased Stun Buildup").action == Stash
-expect verdict_for("Item Class: Wands\nRarity: Unique\nThing\nBone Wand\n--------\n20% increased Spell Damage").action == Keep
+expect {
+	verdict = verdict_for(
+		\\Item Class: Gloves
+		\\Rarity: Unique
+		\\Facebreaker
+		\\Stocky Mitts
+		\\--------
+		\\50% increased Stun Buildup
+	)
+	verdict.action == Stash
+}
+expect {
+	verdict = verdict_for(
+		\\Item Class: Wands
+		\\Rarity: Unique
+		\\Thing
+		\\Bone Wand
+		\\--------
+		\\20% increased Spell Damage
+	)
+	verdict.action == Keep
+}
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nContagion").action == Keep
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nBone Cage").action == Keep
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper").action == Stash
@@ -740,73 +1212,280 @@ expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nAlchemist's Boon").acti
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Warrior Minion").action == Keep
 expect {
 	weighted = { ..test_profile, weights: [{ stat: "Level # Bone Blast", weight: 15 }] }
-	skills = ["Bone Blast", "Bone Storm"].map(|name| test_item("Item Class: Skill Gems\nRarity: Gem\n${name}"))
-	skills.map(|skill| Verdict.decide(skill, { worn_score: 0, profile: weighted, player: test_player }).action) == [Keep, Stash]
+	skills = ["Bone Blast", "Bone Storm"].map(
+		|name| test_item(
+			\\Item Class: Skill Gems
+			\\Rarity: Gem
+			\\${name}
+		),
+	)
+	skills.map(
+		|skill| Verdict.decide(skill, { worn_score: 0, profile: weighted, player: test_player })
+			.action,
+	) == [Keep, Stash]
 }
-expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)").action == Use
-expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUNCUT SUPPORT GEM (LEVEL 1)").reason == UncutSupport
-expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 10/40").reason == Stack({ name: "Orb of Transmutation", count: 10 })
-expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Desert Rune\n--------\nMartial Weapon: Adds 4 to 6 Fire Damage\nArmour: +10% to Fire Resistance").reason == Rune([{ gear: "Armour", stat: "+10% to Fire Resistance" }])
-expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Robust Rune\n--------\nAll Equipment: +6 to Strength").action == Stash
-expect ["Jewels", "Quest Items"].map(|class| verdict_for("Item Class: ${class}\nRarity: Magic\nEmerald").action) == [Keep, QuestItem]
+expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)")
+	.action == Use
+expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUNCUT SUPPORT GEM (LEVEL 1)")
+	.reason == UncutSupport
+expect {
+	verdict = verdict_for(
+		\\Item Class: Stackable Currency
+		\\Rarity: Currency
+		\\Orb of Transmutation
+		\\--------
+		\\Stack Size: 10/40
+	)
+	verdict.reason == Stack({
+		name: "Orb of Transmutation",
+		count: 10,
+	})
+}
+expect {
+	verdict = verdict_for(
+		\\Item Class: Stackable Currency
+		\\Rarity: Currency
+		\\Lesser Desert Rune
+		\\--------
+		\\Martial Weapon: Adds 4 to 6 Fire Damage
+		\\Armour: +10% to Fire Resistance
+	)
+	verdict.reason == Rune([
+		{ gear: "Armour", stat: "+10% to Fire Resistance" },
+	])
+}
+expect {
+	verdict = verdict_for(
+		\\Item Class: Stackable Currency
+		\\Rarity: Currency
+		\\Lesser Robust Rune
+		\\--------
+		\\All Equipment: +6 to Strength
+	)
+	verdict.action == Stash
+}
+expect ["Jewels", "Quest Items"].map(
+	|class| verdict_for("Item Class: ${class}\nRarity: Magic\nEmerald").action,
+) == [Keep, QuestItem]
 
 storm_rune : Str
-storm_rune = "Item Class: Stackable Currency\nRarity: Currency\nStorm Rune\n--------\nMartial Weapon: Adds 1 to 10 Lightning Damage\nWand or Staff: 25% increased Spell Damage\nArmour: +10% to Fire Resistance"
+storm_rune =
+	\\Item Class: Stackable Currency
+	\\Rarity: Currency
+	\\Storm Rune
+	\\--------
+	\\Martial Weapon: Adds 1 to 10 Lightning Damage
+	\\Wand or Staff: 25% increased Spell Damage
+	\\Armour: +10% to Fire Resistance
 
 rare_wand : Str
-rare_wand = "Item Class: Wands\nRarity: Rare\nThing\nBone Wand\n--------\nSockets: S\n30% increased Spell Damage\n+10% to Fire Resistance"
+rare_wand =
+	\\Item Class: Wands
+	\\Rarity: Rare
+	\\Thing
+	\\Bone Wand
+	\\--------
+	\\Sockets: S
+	\\30% increased Spell Damage
+	\\+10% to Fire Resistance
 
 rare_gloves : Str
-rare_gloves = "Item Class: Gloves\nRarity: Rare\nThing\nGloves\n--------\nEnergy Shield: 9\nSockets: S\n5% increased Spell Damage\n6% increased Spell Damage"
+rare_gloves =
+	\\Item Class: Gloves
+	\\Rarity: Rare
+	\\Thing
+	\\Gloves
+	\\--------
+	\\Energy Shield: 9
+	\\Sockets: S
+	\\5% increased Spell Damage
+	\\6% increased Spell Damage
 
 rune_for : List(Str) -> Try(Str, [NoneFits])
-rune_for = |worn| Verdict.best_rune([test_item(storm_rune)], { worn: worn.map(test_item), level: 8, profile: test_profile }).map_ok(|{ item, stat, .. }| "${item.class}: ${stat}")
+rune_for = |worn| {
+	found = Verdict.best_rune(
+		[test_item(storm_rune)],
+		{ worn: worn.map(test_item), level: 8, profile: test_profile },
+	)
+	found.map_ok(|{ item, stat, .. }| "${item.class}: ${stat}")
+}
 
 # A wand gets more out of it than gloves, but only copied text says that its socket is empty. Read
 # off the screen, the stat it has already could be from the same rune.
-expect rune_for([rare_gloves, "${rare_wand}\nItem Level: 5"]) == Ok("Wands: 25% increased Spell Damage")
+expect rune_for([rare_gloves, "${rare_wand}\nItem Level: 5"]) == Ok(
+	"Wands: 25% increased Spell Damage",
+)
 expect rune_for([rare_gloves, rare_wand]) == Ok("Gloves: +10% to Fire Resistance")
 expect rune_for([rare_gloves.replace_first("\nSockets: S", "")]) == Err(NoneFits)
 expect rune_for(["${rare_gloves}\n+10% to Cold Resistance (rune)"]) == Err(NoneFits)
-expect rune_for([rare_gloves.replace_first("Rare", "Magic")]) == Ok("Gloves: +10% to Fire Resistance")
-expect rune_for([rare_gloves.replace_first("6% increased Spell Damage", "6% increased Spell Damage (implicit)")]) == Err(NoneFits)
+expect rune_for([rare_gloves.replace_first("Rare", "Magic")]) == Ok(
+	"Gloves: +10% to Fire Resistance",
+)
+expect rune_for([
+	rare_gloves.replace_first("6% increased Spell Damage", "6% increased Spell Damage (implicit)"),
+]) == Err(NoneFits)
 expect rune_for([rare_gloves.replace_first("\n6% increased Spell Damage", "")]) == Err(NoneFits)
 
 iron_rune : Str
-iron_rune = "Item Class: Stackable Currency\nRarity: Currency\nLesser Iron Rune\n--------\nMartial Weapon: 14% Increased Physical Damage\nWand or Staff: 25% Increased Spell Damage\nArmour: 14% Increased Armour, Evasion and Energy Shield"
+iron_rune =
+	\\Item Class: Stackable Currency
+	\\Rarity: Currency
+	\\Lesser Iron Rune
+	\\--------
+	\\Martial Weapon: 14% Increased Physical Damage
+	\\Wand or Staff: 25% Increased Spell Damage
+	\\Armour: 14% Increased Armour, Evasion and Energy Shield
 
 # More of all three defences is only worth something to a build that wants energy shield.
 expect {
-	reason = |energy_shield_weight| Item.parse(iron_rune).map_ok(|item| Verdict.decide(item, { worn_score: 0, profile: { ..test_profile, energy_shield_weight }, player: test_player }).reason)
+	reason = |energy_shield_weight| {
+		about = {
+			worn_score: 0,
+			profile: { ..test_profile, energy_shield_weight },
+			player: test_player,
+		}
+		Item.parse(iron_rune).map_ok(|item| Verdict.decide(item, about).reason)
+	}
 	spell = { gear: "Wand or Staff", stat: "25% Increased Spell Damage" }
-	[0.5, 0].map(reason) == [Ok(Rune([spell, { gear: "Armour", stat: "14% Increased Armour, Evasion and Energy Shield" }])), Ok(Rune([spell]))]
+	[0.5, 0].map(reason) == [
+		Ok(
+			Rune([
+				spell,
+				{ gear: "Armour", stat: "14% Increased Armour, Evasion and Energy Shield" },
+			]),
+		),
+		Ok(Rune([spell])),
+	]
 }
 
 # A rune can be for one kind of armour, or for something that this build doesn't use.
-expect ["Gloves", "Body Armours", "Weapon", "Shields"].map(|gear| verdict_for("Item Class: Stackable Currency\nRarity: Currency\nRune of Testing\n--------\n${gear}: +10% to Fire Resistance").action) == [Keep, Stash, Keep, Stash]
+expect {
+	action_for = |gear| {
+		rune = verdict_for(
+			\\Item Class: Stackable Currency
+			\\Rarity: Currency
+			\\Rune of Testing
+			\\--------
+			\\${gear}: +10% to Fire Resistance
+		)
+		rune.action
+	}
+	["Gloves", "Body Armours", "Weapon", "Shields"].map(action_for) == [Keep, Stash, Keep, Stash]
+}
 
 # What it adds goes by the energy shield from before any increases: 10.5 to the plain gloves, and
 # half of 10.15 to the others. The other rune adds 10.
 expect {
-	gloves = |name, stats| "Item Class: Gloves\nRarity: Rare\n${name}\nGloves\n--------\nSockets: S\n${stats}\n5% increased Spell Damage\n6% increased Spell Damage"
-	increased = gloves("Increased", "Energy Shield: 145\n60% increased Evasion and Energy Shield\n40% increased Energy Shield")
+	gloves = |name, stats|
+		\\Item Class: Gloves
+		\\Rarity: Rare
+		\\${name}
+		\\Gloves
+		\\--------
+		\\Sockets: S
+		\\${stats}
+		\\5% increased Spell Damage
+		\\6% increased Spell Damage
+	increased = gloves(
+		"Increased",
+		"Energy Shield: 145\n60% increased Evasion and Energy Shield\n40% increased Energy Shield",
+	)
 	plain = gloves("Plain", "Energy Shield: 150")
-	best = |worn| Verdict.best_rune([storm_rune, iron_rune].map(test_item), { worn: worn.map(test_item), level: 8, profile: test_profile }).map_ok(|{ rune, item, .. }| "${rune.name} in ${item.name}")
-	[best([increased, plain]), best([increased])] == [Ok("Lesser Iron Rune in Plain"), Ok("Storm Rune in Increased")]
+	best = |worn| {
+		found = Verdict.best_rune(
+			[storm_rune, iron_rune].map(test_item),
+			{ worn: worn.map(test_item), level: 8, profile: test_profile },
+		)
+		found.map_ok(|{ rune, item, .. }| "${rune.name} in ${item.name}")
+	}
+	[best([increased, plain]), best([increased])] == [
+		Ok("Lesser Iron Rune in Plain"),
+		Ok("Storm Rune in Increased"),
+	]
 }
 
+## A blue wand with one stat.
+skilled_wand : Str
+skilled_wand = "Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed"
+
 spent_between : Str, Str -> Try(Verdict.Orb, [NoOrb])
-spent_between = |before, now| orb_between(test_item("Item Class: ${before}"), test_item("Item Class: ${now}"))
+spent_between = |before, now|
+	orb_between(test_item("Item Class: ${before}"), test_item("Item Class: ${now}"))
 
 # Each orb leaves its own mark. The name changes with the rarity, and can be read in other capitals.
-expect spent_between("Belts\nRarity: Normal\nSuperior Rawhide Belt\n--------\n+5 to Life", "Belts\nRarity: Magic\nStout Rawhide Belt\n--------\n+5 to Life\n+3 to Strength") == Ok(Transmutation)
-expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Magic\nHexing Bone Wand of Skill\n--------\n20% Increased Spell Damage\n9% Increased Cast Speed") == Ok(Augmentation)
-expect spent_between("Wands\nRarity: Magic\nHexing Bone Wand of Skill\n--------\n20% increased Spell Damage", "Wands\nRarity: Rare\nDoom Song\nBONE WAND\n--------\n20% increased Spell Damage\n+9 to maximum Mana") == Ok(Regal)
-expect spent_between("Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana", "Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana\n+5 to Strength") == Ok(Exalted)
-expect spent_between("Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nConsumes 10 of 65 Charges on Use", "Life Flasks\nRarity: Magic\nMedium Life Flask of the Wide\n--------\nConsumes 10 of 81 Charges on Use\n25% increased Maximum Charges") == Ok(Transmutation)
+expect spent_between(
+	"Belts\nRarity: Normal\nSuperior Rawhide Belt\n--------\n+5 to Life",
+	"Belts\nRarity: Magic\nStout Rawhide Belt\n--------\n+5 to Life\n+3 to Strength",
+) == Ok(Transmutation)
+expect {
+	augmented =
+		\\Wands
+		\\Rarity: Magic
+		\\Hexing Bone Wand of Skill
+		\\--------
+		\\20% Increased Spell Damage
+		\\9% Increased Cast Speed
+	spent_between(skilled_wand, augmented) == Ok(Augmentation)
+}
+expect {
+	before = "Wands\nRarity: Magic\nHexing Bone Wand of Skill\n--------\n20% increased Spell Damage"
+	now =
+		\\Wands
+		\\Rarity: Rare
+		\\Doom Song
+		\\BONE WAND
+		\\--------
+		\\20% increased Spell Damage
+		\\+9 to maximum Mana
+	spent_between(before, now) == Ok(Regal)
+}
+expect spent_between(
+	"Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana",
+	"Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana\n+5 to Strength",
+) == Ok(Exalted)
+expect {
+	before =
+		\\Life Flasks
+		\\Rarity: Normal
+		\\Medium Life Flask
+		\\--------
+		\\Consumes 10 of 65 Charges on Use
+	now =
+		\\Life Flasks
+		\\Rarity: Magic
+		\\Medium Life Flask of the Wide
+		\\--------
+		\\Consumes 10 of 81 Charges on Use
+		\\25% increased Maximum Charges
+	spent_between(before, now) == Ok(Transmutation)
+}
 
 # Another item, the same one again, or one that may have had a rune put in, says nothing.
-expect spent_between("Wands\nRarity: Normal\nBone Wand", "Wands\nRarity: Magic\nAshen Wand of Skill\n--------\n9% increased Cast Speed") == Err(NoOrb)
-expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n8% increased Cast Speed\n+9 to maximum Mana") == Err(NoOrb)
-expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed") == Err(NoOrb)
-expect spent_between("Boots\nRarity: Rare\nDoom Pace\nBoots\n--------\nSockets: S\n--------\n+9 to maximum Life", "Boots\nRarity: Rare\nDoom Pace\nBoots\n--------\nSockets: S\n--------\n+9 to maximum Life\n+6 to Strength") == Err(NoOrb)
+expect spent_between(
+	"Wands\nRarity: Normal\nBone Wand",
+	"Wands\nRarity: Magic\nAshen Wand of Skill\n--------\n9% increased Cast Speed",
+) == Err(NoOrb)
+expect {
+	now =
+		\\Wands
+		\\Rarity: Rare
+		\\Doom Song
+		\\Bone Wand
+		\\--------
+		\\8% increased Cast Speed
+		\\+9 to maximum Mana
+	spent_between(skilled_wand, now) == Err(NoOrb)
+}
+expect spent_between(skilled_wand, skilled_wand) == Err(NoOrb)
+expect {
+	before =
+		\\Boots
+		\\Rarity: Rare
+		\\Doom Pace
+		\\Boots
+		\\--------
+		\\Sockets: S
+		\\--------
+		\\+9 to maximum Life
+	spent_between(before, "${before}\n+6 to Strength") == Err(NoOrb)
+}
