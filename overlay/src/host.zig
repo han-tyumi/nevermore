@@ -27,14 +27,25 @@ var roc_host: abi.RocHost = undefined;
 var last_original: ?screen.Picture = null;
 var last_picture: ?screen.Picture = null;
 
-fn currentIo() std.Io {
-    return std.Io.Threaded.global_single_threaded.io();
-}
+fn main(argument_count: c_int, arguments: [*][*:0]u8) callconv(.c) c_int {
+    roc_env = .{ .allocator = allocator, .roc_io = abi.RocIo.default() };
+    roc_host = abi.makeRocHost(&roc_env);
 
-/// Gives Roc its own copy of some text, and frees the original.
-fn handOver(text: []u8) abi.RocStr {
-    defer allocator.free(text);
-    return abi.RocStr.fromSlice(text, &roc_host);
+    const count: usize = @intCast(argument_count);
+    const roc_arguments = abi.RocList(abi.RocStr).allocate(count, &roc_host);
+    if (roc_arguments.elements_ptr) |elements| {
+        for (elements[0..count], arguments[0..count]) |*element, argument| {
+            element.* = abi.RocStr.fromSlice(std.mem.span(argument), &roc_host);
+        }
+    }
+
+    const exit_code = abi.roc_main(roc_arguments);
+    window.close();
+    finishSaving();
+    forgetPicture();
+    screen.stopReading();
+    if (checks_for_leaks and safe_allocator.deinit() > 0) return leaked_exit_code;
+    return exit_code;
 }
 
 fn log(message: abi.RocStr) callconv(.c) void {
@@ -181,13 +192,6 @@ fn readEnlarged(original: screen.Picture) !Reading {
     return .{ .lines = try picture.read(allocator), .width = picture.width };
 }
 
-fn forgetPicture() void {
-    for ([_]*?screen.Picture{ &last_original, &last_picture }) |last| {
-        if (last.*) |picture| picture.free();
-        last.* = null;
-    }
-}
-
 var last_save: ?std.Thread = null;
 
 /// Only used by the thread whose turn it is to save.
@@ -233,11 +237,6 @@ fn saveInTurn(save: Save) void {
 
     // A picture that can't be saved is only missing beside its recording, which keeps the rest.
     save.picture.save(allocator, saving_io.io(), save.path) catch return;
-}
-
-fn finishSaving() void {
-    if (last_save) |thread| thread.join();
-    last_save = null;
 }
 
 fn programFolder(title: abi.RocStr) callconv(.c) abi.HostProgram_folderResult {
@@ -316,6 +315,11 @@ fn renameFile(names: abi.HostRename_fileArgs) callconv(.c) bool {
     return true;
 }
 
+fn finishSaving() void {
+    if (last_save) |thread| thread.join();
+    last_save = null;
+}
+
 fn deleteFile(path: abi.RocStr) callconv(.c) void {
     defer path.decref(&roc_host);
 
@@ -335,6 +339,12 @@ fn filesIn(folder: abi.RocStr) callconv(.c) abi.RocList(abi.HostFiles_in) {
         }
     }
     return roc_files;
+}
+
+/// Gives Roc its own copy of some text, and frees the original.
+fn handOver(text: []u8) abi.RocStr {
+    defer allocator.free(text);
+    return abi.RocStr.fromSlice(text, &roc_host);
 }
 
 fn localTime() callconv(.c) abi.RocStr {
@@ -429,9 +439,20 @@ fn nextChoice(shortcuts: abi.HostNext_choiceArgs) callconv(.c) abi.HostNext_choi
     }
 }
 
+fn forgetPicture() void {
+    for ([_]*?screen.Picture{ &last_original, &last_picture }) |last| {
+        if (last.*) |picture| picture.free();
+        last.* = null;
+    }
+}
+
 fn watchFile(path: abi.RocStr) callconv(.c) void {
     defer path.decref(&roc_host);
     window.watchFile(allocator, currentIo(), path.asSlice());
+}
+
+fn currentIo() std.Io {
+    return std.Io.Threaded.global_single_threaded.io();
 }
 
 fn isPressedTwice() callconv(.c) bool {
@@ -558,25 +579,4 @@ comptime {
         .{ &rocExpectFailed, "roc_expect_failed" },
         .{ &rocCrashed, "roc_crashed" },
     }) |entry| @export(entry[0], .{ .name = entry[1], .visibility = .hidden });
-}
-
-fn main(argument_count: c_int, arguments: [*][*:0]u8) callconv(.c) c_int {
-    roc_env = .{ .allocator = allocator, .roc_io = abi.RocIo.default() };
-    roc_host = abi.makeRocHost(&roc_env);
-
-    const count: usize = @intCast(argument_count);
-    const roc_arguments = abi.RocList(abi.RocStr).allocate(count, &roc_host);
-    if (roc_arguments.elements_ptr) |elements| {
-        for (elements[0..count], arguments[0..count]) |*element, argument| {
-            element.* = abi.RocStr.fromSlice(std.mem.span(argument), &roc_host);
-        }
-    }
-
-    const exit_code = abi.roc_main(roc_arguments);
-    window.close();
-    finishSaving();
-    forgetPicture();
-    screen.stopReading();
-    if (checks_for_leaks and safe_allocator.deinit() > 0) return leaked_exit_code;
-    return exit_code;
 }
