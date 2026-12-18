@@ -285,7 +285,12 @@ pub fn nextChoice(can_double: []const Shortcut) ?Choice {
             const shortcut = shortcutOf(message.wParam);
             const pressed_at = timeOf(message);
             const before = if (double_watcher != null) &double else null;
-            switch (held_shortcuts.kindOf(&holds, before, shortcut, pressed_at)) {
+            const kind = held_shortcuts.kindOf(
+                &holds,
+                shortcut,
+                .{ .pressed_at = pressed_at, .before = before },
+            );
+            switch (kind) {
                 .repeated => continue,
                 .second => return secondPress(),
                 .new => {},
@@ -362,7 +367,7 @@ fn watchDouble() void {
         const asked_at = clock.now();
         if (double.isTooLate(asked_at)) return;
         const is_down = keys.isDown(double.shortcut.key);
-        double.check(is_down, asked_at, clock.now());
+        double.check(is_down, .{ .asked_at = asked_at, .answered_at = clock.now() });
         ticker.wait();
     }
 }
