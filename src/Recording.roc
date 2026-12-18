@@ -62,7 +62,9 @@ Recording :: [].{
 	judge_again = |{ subject, state, level, area, trip, options, builds, settings, .. }, reading| {
 		look = Settings.read(settings).map_ok(|chosen| chosen.look) ?? Look.defaults
 		build = Build.profile_of(builds).map_ok(|picked| picked.profile)
-		Judge.press({ ..Memory.from_saved(state), level, area, options: Options.from_lines(options) }, reading, { subject, build, trip, look }).card
+		known = { ..Memory.from_saved(state), level, area, options: Options.from_lines(options) }
+		judged = Judge.press(known, reading, { subject, build, trip, look })
+		judged.card
 	}
 
 	## Says how the card that was shown differs from this one, or nothing if it doesn't.
@@ -94,11 +96,18 @@ Recording :: [].{
 	## once there's nothing else left, and any file that isn't a recording is left alone.
 	to_delete : List({ name : Str, bytes : U64 }), { limit : U64 } -> List(Str)
 	to_delete = |files, { limit }| {
-		recorded = files.keep_oks(|{ name, bytes }| time_in(name).map_ok(|{ time, is_marked }| { name, bytes, time, is_marked })).sort_by(|file| file.time)
+		recorded = files.keep_oks(
+			|{ name, bytes }| time_in(name).map_ok(
+				|{ time, is_marked }| { name, bytes, time, is_marked },
+			),
+		)
+			.sort_by(|file| file.time)
 		var $bytes_left = recorded.map(|file| file.bytes).sum()
 		var $deleted = []
 		var $last_time = 0
-		for { name, bytes, time, .. } in recorded.drop_if(|file| file.is_marked).concat(recorded.keep_if(|file| file.is_marked)) {
+		for { name, bytes, time, .. } in recorded.drop_if(|file| file.is_marked).concat(
+			recorded.keep_if(|file| file.is_marked),
+		) {
 			# All files of a press go together.
 			if $bytes_left > limit or time == $last_time {
 				$bytes_left = $bytes_left - bytes
@@ -130,11 +139,22 @@ Saved := {
 	parser_for : _
 }
 
-SavedScreen := { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : SavedBag, stash : List(Squares.Picture), window_squares : Squares.Picture ?? [] }.{
+SavedScreen := {
+	width : U32,
+	lines : List(Tooltip.Line),
+	slots : List(Gear.SlotPicture),
+	bag : SavedBag,
+	stash : List(Squares.Picture),
+	window_squares : Squares.Picture ?? [],
+}.{
 	parser_for : _
 }
 
-SavedBag := { squares : Squares.Picture, edges : Squares.Picture, stacks : List(Squares.Place) ?? [] }.{
+SavedBag := {
+	squares : Squares.Picture,
+	edges : Squares.Picture,
+	stacks : List(Squares.Place) ?? [],
+}.{
 	parser_for : _
 }
 
@@ -142,19 +162,46 @@ SavedArea := { level : U64, is_there : Bool, deaths : U64 ?? 0 }.{
 	parser_for : _
 }
 
-SavedCard := { lines : List(Overlay.Line), row : List(Overlay.Line) ?? [], outlines : List(Overlay.Outline), background : U32, border : U32, seconds : U32 }.{
+SavedCard := {
+	lines : List(Overlay.Line),
+	row : List(Overlay.Line) ?? [],
+	outlines : List(Overlay.Outline),
+	background : U32,
+	border : U32,
+	seconds : U32,
+}.{
 	parser_for : _
 }
 
 press_from : Saved -> Recording.Press
-press_from = |{ subject, reading, state, level, area, trip, options, builds, settings, card, milliseconds }| {
+press_from = |saved| {
+	{ subject, reading, state, level, area, trip, .. } = saved
+	{ options, builds, settings, card, milliseconds, .. } = saved
 	{ lines, row, outlines, background, border, seconds } = card
 	read = match reading {
-		Showed({ width, lines: texts, slots, bag: { squares, edges, stacks }, stash, window_squares }) => Showed({ width, lines: texts, slots, bag: { squares, edges, stacks }, stash, window_squares })
+		Showed({ width, lines: texts, slots, bag, stash, window_squares }) => {
+			{ squares, edges, stacks } = bag
+			bag_seen = { squares, edges, stacks }
+			Showed({ width, lines: texts, slots, bag: bag_seen, stash, window_squares })
+		}
 		Copied({ text: "", puts_on }) => NothingCopied({ puts_on: puts_on })
 		Copied(copied) => Copied(copied)
 	}
-	{ subject, reading: read, state, level, area: area.map_ok(|{ level: area_level, is_there, deaths }| { level: area_level, is_there, deaths }), trip, options, builds, settings, card: { lines, row, outlines, background, border, seconds }, milliseconds }
+	{
+		subject,
+		reading: read,
+		state,
+		level,
+		area: area.map_ok(
+			|{ level: area_level, is_there, deaths }| { level: area_level, is_there, deaths },
+		),
+		trip,
+		options,
+		builds,
+		settings,
+		card: { lines, row, outlines, background, border, seconds },
+		milliseconds,
+	}
 }
 
 no_area_known : Try(Ready.Area, [Unsure])
@@ -173,7 +220,11 @@ time_in = |file| {
 	name = file.drop_suffix(".json").drop_suffix(card_picture_end).drop_suffix(".png")
 	bytes = name.drop_prefix(mark).to_utf8()
 	pattern = "0000-00-00_00-00-00-000".to_utf8()
-	fits = List.map2(bytes, pattern, |byte, expected| if (expected == '0') Digits.is_digit(byte) else byte == expected)
+	fits = List.map2(
+		bytes,
+		pattern,
+		|byte, expected| if (expected == '0') Digits.is_digit(byte) else byte == expected,
+	)
 	if name == file or bytes.len() != pattern.len() or fits.contains(False) {
 		return Err(NotARecording)
 	}
@@ -184,19 +235,32 @@ time_in = |file| {
 expect Recording.name_at("2026-12-15 21:06:10.042") == "2026-12-15_21-06-10-042"
 expect Recording.marked_name("2026-12-15_21-06-10-042") == "marked_2026-12-15_21-06-10-042"
 expect Recording.marked_name("marked_2026-12-15_21-06-10-042") == "marked_2026-12-15_21-06-10-042"
-expect time_in("${Recording.marked_name(Recording.name_at("2026-12-15 21:06:10.042"))}.png") == Ok({ time: 20261215210610042, is_marked: True })
+expect time_in("${Recording.marked_name(Recording.name_at("2026-12-15 21:06:10.042"))}.png") == Ok({
+	time: 20261215210610042,
+	is_marked: True,
+})
 
 first_press : List({ name : Str, bytes : U64 })
-first_press = [{ name: "2026-12-15_21-06-10-042.json", bytes: 1 }, { name: "2026-12-15_21-06-10-042.png", bytes: 50 }]
+first_press = [
+	{ name: "2026-12-15_21-06-10-042.json", bytes: 1 },
+	{ name: "2026-12-15_21-06-10-042.png", bytes: 50 },
+]
 
 copied_press : List({ name : Str, bytes : U64 })
 copied_press = [{ name: "2026-12-15_21-07-00-000.json", bytes: 1 }]
 
 last_press : List({ name : Str, bytes : U64 })
-last_press = [{ name: "2026-12-16_09-00-00-000.json", bytes: 1 }, { name: "2026-12-16_09-00-00-000.png", bytes: 50 }]
+last_press = [
+	{ name: "2026-12-16_09-00-00-000.json", bytes: 1 },
+	{ name: "2026-12-16_09-00-00-000.png", bytes: 50 },
+]
 
 marked_press : List({ name : Str, bytes : U64 })
-marked_press = [{ name: "marked_2026-12-14_09-00-00-000.json", bytes: 1 }, { name: "marked_2026-12-14_09-00-00-000.png", bytes: 50 }, { name: Recording.card_picture("marked_2026-12-14_09-00-00-000"), bytes: 50 }]
+marked_press = [
+	{ name: "marked_2026-12-14_09-00-00-000.json", bytes: 1 },
+	{ name: "marked_2026-12-14_09-00-00-000.png", bytes: 50 },
+	{ name: Recording.card_picture("marked_2026-12-14_09-00-00-000"), bytes: 50 },
+]
 
 names : List({ name : Str, bytes : U64 }) -> List(Str)
 names = |files| files.map(|file| file.name)
@@ -227,21 +291,58 @@ expect {
 }
 expect {
 	files = marked_press.concat(first_press).concat(last_press)
-	Recording.to_delete(files, { limit: 0 }) == names(first_press.concat(last_press).concat(marked_press))
+	Recording.to_delete(files, { limit: 0 }) == names(
+		first_press.concat(last_press).concat(marked_press),
+	)
 }
 
 # Files that someone else put there are neither deleted nor counted.
 expect {
-	others = ["settings.json", "2026-12-15_21-06-10-042 - Copy.png", "2026-12-15_21-06-10-042.jpg", "2026-12-15_21-06-10-042", "2026-12-15 21-06-10-042.png", "2026-1x-15_21-06-10-042.png", "my_2026-12-15_21-06-10-042.json", "2694490_20261215210610_1.png", "marked_.png", "marked_2026-12-15_21-06-10-042_card.jpg", "_card.png", ".json"]
-	Recording.to_delete(others.map(|name| { name, bytes: 1000 }).concat(last_press), { limit: 51 }) == []
+	others = [
+		"settings.json",
+		"2026-12-15_21-06-10-042 - Copy.png",
+		"2026-12-15_21-06-10-042.jpg",
+		"2026-12-15_21-06-10-042",
+		"2026-12-15 21-06-10-042.png",
+		"2026-1x-15_21-06-10-042.png",
+		"my_2026-12-15_21-06-10-042.json",
+		"2694490_20261215210610_1.png",
+		"marked_.png",
+		"marked_2026-12-15_21-06-10-042_card.jpg",
+		"_card.png",
+		".json",
+	]
+	Recording.to_delete(
+		others.map(|name| { name, bytes: 1000 }).concat(last_press),
+		{ limit: 51 },
+	) == []
 }
 expect {
-	others = ["settings.json", "2026-12-15_21-06-10-042 - Copy.png", "2026-12-15_21-06-10-042.jpg", "2026-12-15_21-06-10-042", "2026-12-15 21-06-10-042.png", "2026-1x-15_21-06-10-042.png", "my_2026-12-15_21-06-10-042.json", "2694490_20261215210610_1.png", "marked_.png", "marked_2026-12-15_21-06-10-042_card.jpg", "_card.png", ".json"]
+	others = [
+		"settings.json",
+		"2026-12-15_21-06-10-042 - Copy.png",
+		"2026-12-15_21-06-10-042.jpg",
+		"2026-12-15_21-06-10-042",
+		"2026-12-15 21-06-10-042.png",
+		"2026-1x-15_21-06-10-042.png",
+		"my_2026-12-15_21-06-10-042.json",
+		"2694490_20261215210610_1.png",
+		"marked_.png",
+		"marked_2026-12-15_21-06-10-042_card.jpg",
+		"_card.png",
+		".json",
+	]
 	Recording.to_delete(others.map(|name| { name, bytes: 1000 }), { limit: 0 }) == []
 }
 
 test_build : Str
-test_build = "{ \"nevermore\": { \"slots\": [{ \"class\": \"Belts\", \"needs_energy_shield\": false }], \"granted_skills\": [], \"energy_shield_weight\": 0, \"weights\": [{ \"stat\": \"#% increased Mana Recovery from Flasks\", \"weight\": 0.1 }] } }"
+test_build =
+	\\{ "nevermore": {
+	\\  "slots": [{ "class": "Belts", "needs_energy_shield": false }],
+	\\  "granted_skills": [],
+	\\  "energy_shield_weight": 0,
+	\\  "weights": [{ "stat": "#% increased Mana Recovery from Flasks", "weight": 0.1 }]
+	\\} }
 
 belt_screen : Judge.Reading
 belt_screen = Showed(Fixture.read(Fixture.linen_belt))
@@ -260,7 +361,10 @@ recorded_with = |{ worn_belt, build, settings }| {
 		area: Err(Unsure),
 		trip: "2026/12/15 21:06:10 30892781 2caa05ff [DEBUG",
 		options: [],
-		builds: [{ path: "gone.build", character: Err(Unnamed), text: Err(NotFound) }, { path: "one.build", character: Ok("Ann"), text: build }],
+		builds: [
+			{ path: "gone.build", character: Err(Unnamed), text: Err(NotFound) },
+			{ path: "one.build", character: Ok("Ann"), text: build },
+		],
 		settings,
 		card: Cards.nothing,
 		milliseconds: { reading: 700, judging: 30 },
@@ -269,42 +373,76 @@ recorded_with = |{ worn_belt, build, settings }| {
 }
 
 worse_belt : Str
-worse_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n20% increased Mana Recovery from Flasks"
+worse_belt =
+	\\Item Class: Belts
+	\\Rarity: Normal
+	\\Linen Belt
+	\\--------
+	\\20% increased Mana Recovery from Flasks
 
 better_belt : Str
-better_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased Mana Recovery from Flasks"
+better_belt =
+	\\Item Class: Belts
+	\\Rarity: Magic
+	\\Thing
+	\\--------
+	\\40% increased Mana Recovery from Flasks
 
 recorded : Recording.Press
-recorded = recorded_with({ worn_belt: worse_belt, build: Ok(test_build), settings: "{ \"filter\": { \"try_color\": \"#FF8800\" } }" })
+recorded = recorded_with({
+	worn_belt: worse_belt,
+	build: Ok(test_build),
+	settings: "{ \"filter\": { \"try_color\": \"#FF8800\" } }",
+})
 
 without_field : Str, Str -> Str
-without_field = |text, field| text.replace_first(field, "").replace_first(",,", ",").replace_first("{,", "{")
+without_field = |text, field|
+	text.replace_first(field, "").replace_first(",,", ",").replace_first("{,", "{")
 
 read_back : Recording.Press -> Try(Recording.Press, [NotARecording])
 read_back = |press| Recording.from_text(Recording.to_text(press))
 
 # It's judged by the state, build and settings it was saved with.
 expect recorded.card.lines.first().map_ok(|line| (line.text, line.color)) == Ok(("Wear", 0xff8800))
-expect recorded_with({ worn_belt: better_belt, build: Ok(test_build), settings: "{}" }).card.lines.first().map_ok(|line| line.text) == Ok("Sell")
-expect recorded_with({ worn_belt: better_belt, build: Err(NotFound), settings: "{}" }).card == Cards.build_failure(Unusable({ file: "gone.build", problem: NoFile }))
+expect recorded_with({ worn_belt: better_belt, build: Ok(test_build), settings: "{}" })
+	.card.lines.first()
+	.map_ok(|line| line.text) == Ok("Sell")
+expect recorded_with({ worn_belt: better_belt, build: Err(NotFound), settings: "{}" })
+	.card == Cards.build_failure(
+	Unusable({ file: "gone.build", problem: NoFile }),
+)
 
 # Everything is there after saving it, and gives the same card.
 expect read_back(recorded) == Ok(recorded)
-expect read_back(recorded).map_ok(|press| Recording.compare(press, Recording.judge_again(press, press.reading))) == Ok([])
+expect read_back(recorded).map_ok(
+	|press| Recording.compare(press, Recording.judge_again(press, press.reading)),
+) == Ok([])
 expect {
-	copied = { ..recorded, reading: Copied({ text: "\"Quoted\"\r\nSmørrebrød", puts_on: True }), builds: [] }
+	copied = {
+		..recorded,
+		reading: Copied({ text: "\"Quoted\"\r\nSmørrebrød", puts_on: True }),
+		builds: [],
+	}
 	read_back(copied) == Ok(copied)
 }
 
 # What the character lacked is in what was read, so the card is the same without the picture.
 expect {
-	lines = |screen| screen.lines.map(|line| if (line.text == "HAS 1 CHARM SLOT") { ..line, text: "REQUIRES: 9 (UNMET) STRENGTH" } else line)
+	lines = |screen| screen.lines.map(
+		|line| if (line.text == "HAS 1 CHARM SLOT") {
+			..line,
+			text: "REQUIRES: 9 (UNMET) STRENGTH",
+		} else line,
+	)
 	reading = match belt_screen {
 		Showed(screen) => Showed({ ..screen, lines: lines(screen) })
 		Copied(_) | NothingCopied(_) => belt_screen
 	}
 	press = { ..recorded, reading }
-	read_back(press).map_ok(|known| Recording.judge_again(known, known.reading).lines.map(|line| line.text).get(2)) == Ok(Ok("It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough."))
+	judged = read_back(press).map_ok(|known| Recording.judge_again(known, known.reading))
+	advice = "It's better, but needs 9 Strength."
+		.concat(" Picking Strength on one more Attribute passive is enough.")
+	judged.map_ok(|card| card.lines.map(|line| line.text).get(2)) == Ok(Ok(advice))
 }
 
 # It keeps which of the two was asked for, and one from before there were two is about what's in
@@ -337,39 +475,83 @@ expect {
 
 # The area's level is kept, and a recording from before it was still says what it was about.
 expect {
-	behind = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 14, is_there: True, deaths: 0 }) }
+	behind = {
+		..recorded,
+		subject: Status,
+		reading: Showed(Sight.unreadable),
+		area: Ok({ level: 14, is_there: True, deaths: 0 }),
+	}
 	read_back(behind) == Ok(behind)
 }
 expect {
-	behind = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 14, is_there: True, deaths: 0 }) }
-	says_so = |press| Recording.judge_again(press, press.reading).lines.any(|line| line.text.starts_with("You're level 8 and this area is level 14."))
+	behind = {
+		..recorded,
+		subject: Status,
+		reading: Showed(Sight.unreadable),
+		area: Ok({ level: 14, is_there: True, deaths: 0 }),
+	}
+	says_so = |press|
+		Recording.judge_again(press, press.reading).lines.any(
+			|line| line.text.starts_with("You're level 8 and this area is level 14."),
+		)
 	says_so(behind)
 }
 expect {
-	behind = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 14, is_there: True, deaths: 0 }) }
-	older = without_field(Recording.to_text({ ..behind, area: Err(Unsure) }), "\"area\":${Json.to_str(no_area_known)}")
+	behind = {
+		..recorded,
+		subject: Status,
+		reading: Showed(Sight.unreadable),
+		area: Ok({ level: 14, is_there: True, deaths: 0 }),
+	}
+	older = without_field(
+		Recording.to_text({ ..behind, area: Err(Unsure) }),
+		"\"area\":${Json.to_str(no_area_known)}",
+	)
 	Recording.from_text(older) == Ok({ ..behind, area: Err(Unsure) })
 }
 
 # The deaths read from the log are kept, so the card is the same, and a recording from before they
 # were had none.
 expect {
-	died = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 8, is_there: True, deaths: 2 }) }
+	died = {
+		..recorded,
+		subject: Status,
+		reading: Showed(Sight.unreadable),
+		area: Ok({ level: 8, is_there: True, deaths: 2 }),
+	}
 	read_back(died) == Ok(died)
 }
 expect {
-	died = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 8, is_there: True, deaths: 2 }) }
-	says_so = |press| Recording.judge_again(press, press.reading).lines.any(|line| line.text == "You've died 2 times in this area.")
+	died = {
+		..recorded,
+		subject: Status,
+		reading: Showed(Sight.unreadable),
+		area: Ok({ level: 8, is_there: True, deaths: 2 }),
+	}
+	says_so = |press|
+		Recording.judge_again(press, press.reading).lines.any(
+			|line| line.text == "You've died 2 times in this area.",
+		)
 	says_so(died)
 }
 expect {
-	died = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 8, is_there: True, deaths: 2 }) }
+	died = {
+		..recorded,
+		subject: Status,
+		reading: Showed(Sight.unreadable),
+		area: Ok({ level: 8, is_there: True, deaths: 2 }),
+	}
 	text = Recording.to_text({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
 	older = text.replace_first("\"deaths\":0,", "")
 	older != text
 }
 expect {
-	died = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 8, is_there: True, deaths: 2 }) }
+	died = {
+		..recorded,
+		subject: Status,
+		reading: Showed(Sight.unreadable),
+		area: Ok({ level: 8, is_there: True, deaths: 2 }),
+	}
 	text = Recording.to_text({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
 	older = text.replace_first("\"deaths\":0,", "")
 	Recording.from_text(older) == Ok({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
@@ -405,21 +587,60 @@ expect {
 
 # A card is judged again with the game's options it had.
 expect {
-	wand = "Item Class: Wands\nRarity: Rare\nFoe Song\nBone Wand\n--------\nSockets: S\n--------\n15% increased Mana Regeneration Rate\n20% increased Mana Recovery from Flasks"
-	weights = ["#% increased Mana Regeneration Rate", "#% increased Mana Recovery from Flasks", "Gain #% of Damage as Extra Fire Damage"].map(|stat| "{ \"stat\": \"${stat}\", \"weight\": 1 }")
-	build = "{ \"nevermore\": { \"slots\": [{ \"class\": \"Wands\", \"needs_energy_shield\": false }], \"granted_skills\": [], \"energy_shield_weight\": 0, \"weights\": [${Str.join_with(weights, ", ")}] } }"
-	memory = { ..new_memory, worn: [Fixture.item(wand)], in_stash: { ..new_memory.in_stash, runes: ["Lesser Desert Rune"], has_seen_runes: True } }
-	press = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), state: memory.to_saved(), builds: [{ path: "one.build", character: Ok("Ann"), text: Ok(build) }] }
-	suggests = |options| Recording.judge_again({ ..press, options }, press.reading).lines.contains(Cards.show_sockets)
+	wand =
+		\\Item Class: Wands
+		\\Rarity: Rare
+		\\Foe Song
+		\\Bone Wand
+		\\--------
+		\\Sockets: S
+		\\--------
+		\\15% increased Mana Regeneration Rate
+		\\20% increased Mana Recovery from Flasks
+	stats = [
+		"#% increased Mana Regeneration Rate",
+		"#% increased Mana Recovery from Flasks",
+		"Gain #% of Damage as Extra Fire Damage",
+	]
+	weights = stats.map(|stat| "{ \"stat\": \"${stat}\", \"weight\": 1 }")
+	build =
+		\\{ "nevermore": {
+		\\  "slots": [{ "class": "Wands", "needs_energy_shield": false }],
+		\\  "granted_skills": [],
+		\\  "energy_shield_weight": 0,
+		\\  "weights": [${Str.join_with(weights, ", ")}]
+		\\} }
+	memory = {
+		..new_memory,
+		worn: [Fixture.item(wand)],
+		in_stash: { ..new_memory.in_stash, runes: ["Lesser Desert Rune"], has_seen_runes: True },
+	}
+	press = {
+		..recorded,
+		subject: Status,
+		reading: Showed(Sight.unreadable),
+		state: memory.to_saved(),
+		builds: [{ path: "one.build", character: Ok("Ann"), text: Ok(build) }],
+	}
+	suggests = |options|
+		Recording.judge_again({ ..press, options }, press.reading)
+			.lines.contains(Cards.show_sockets)
 	[suggests(["always_show_sockets=false"]), suggests([])] == [True, False]
 }
 
 # Resistances read on the character screen are in what was read, and the one from before is in the
 # state, so the card is the same.
 expect {
-	press = { ..recorded, reading: Showed(Fixture.read(Fixture.character)), state: { ..new_memory, resistances: [{ damage: Cold, percent: 18 }] }.to_saved() }
-	last_line = |known| Recording.judge_again(known, known.reading).lines.last().map_ok(|line| line.text)
-	read_back(press).map_ok(last_line) == Ok(Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning."))
+	press = {
+		..recorded,
+		reading: Showed(Fixture.read(Fixture.character)),
+		state: { ..new_memory, resistances: [{ damage: Cold, percent: 18 }] }.to_saved(),
+	}
+	last_line = |known|
+		Recording.judge_again(known, known.reading).lines.last().map_ok(|line| line.text)
+	read_back(press).map_ok(last_line) == Ok(
+		Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning."),
+	)
 }
 
 # A card from before cards had a row has none.
@@ -441,13 +662,26 @@ expect Recording.from_text(Recording.to_text(recorded).drop_suffix("}")) == Err(
 expect Recording.from_text(Fixture.linen_belt) == Err(NotARecording)
 expect Recording.from_text("") == Err(NotARecording)
 
-expect Recording.compare(recorded, Cards.nothing).first() == Ok("The card that was shown was different:")
+expect Recording.compare(recorded, Cards.nothing).first() == Ok(
+	"The card that was shown was different:",
+)
 expect Recording.compare(recorded, Cards.nothing).get(1) == Ok("  Wear")
-expect Recording.compare(recorded, { ..recorded.card, outlines: [] }) == ["The card that was shown had the same text, but other outlines or colours."]
+expect Recording.compare(recorded, { ..recorded.card, outlines: [] }) == [
+	"The card that was shown had the same text, but other outlines or colours.",
+]
 
 ## A press that had nothing to copy, as a recording saves it.
 nothing_copied_text : Str
-nothing_copied_text = Recording.to_text({ ..recorded, reading: Copied({ text: "x", puts_on: True }), builds: [] }).replace_first("\"text\":\"x\"", "\"text\":\"\"")
+nothing_copied_text = {
+	copied = Recording.to_text({
+		..recorded,
+		reading: Copied({ text: "x", puts_on: True }),
+		builds: [],
+	})
+	copied.replace_first("\"text\":\"x\"", "\"text\":\"\"")
+}
 
-expect Recording.from_text(nothing_copied_text).map_ok(|press| press.reading) == Ok(NothingCopied({ puts_on: True }))
+expect Recording.from_text(nothing_copied_text).map_ok(|press| press.reading) == Ok(
+	NothingCopied({ puts_on: True }),
+)
 expect Recording.from_text(nothing_copied_text).map_ok(Recording.to_text) == Ok(nothing_copied_text)
