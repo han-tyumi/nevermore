@@ -16,7 +16,7 @@ Window :: [].{
 
 	## The squares of gear in a seller's window or the stash, if one is open. Their places are only
 	## known at 16:10. A seller of random items doesn't show what they are.
-	gear_grid : List({ text : Str, .. }), U32 -> Try(Grid, [NoGrid])
+	gear_grid : List({ text : Str, .. }), Panel.Width -> Try(Grid, [NoGrid])
 	gear_grid = |lines, screen_width|
 		match Window.purpose(lines) {
 			_ if Panel.shape(screen_width) != SixteenByTen or Window.sells_random(lines) =>
@@ -175,7 +175,7 @@ expect [["INVENTORY", "Enter keywords here..."], ["INVENTORY"]]
 # show it. Where they are is only known at 16:10.
 expect {
 	grid_of = |texts, screen_width|
-		Window.gear_grid(texts.map(|text| { text, left: 0 }), screen_width).map_ok(
+		Window.gear_grid(texts.map(|text| { text, left: 0 }), Ok(screen_width)).map_ok(
 			|{ top, rows, .. }| { top, rows },
 		)
 	seller = ["BUY OR SELL", "Enter keywords here..."]

@@ -919,7 +919,7 @@ expect {
 		play: test_play,
 	}
 	shown = |shown_lines| {
-		screen = { ..Sight.unreadable, width: 5120, lines: shown_lines }
+		screen = { ..Sight.unreadable, width: Ok(5120), lines: shown_lines }
 		texts(judge_shown({ ..new_memory, level: Ok(12) }, screen, { ..usual_press, profile }))
 	}
 	gem = lines.drop_first(1)
@@ -956,7 +956,7 @@ skills_window = {
 # With the skills window open, looking says which skills to use. The status shortcut still says what
 # to do next, and so does a look when the build doesn't say, or the level isn't known yet.
 expect {
-	window = { ..Sight.unreadable, width: 5120, lines: [skills_window] }
+	window = { ..Sight.unreadable, width: Ok(5120), lines: [skills_window] }
 	shown = |memory, { subject, profile }|
 		texts(judge_shown(memory, window, { ..usual_press, subject, profile }))
 	at_twelve = { ..new_memory, level: Ok(12) }
@@ -1015,7 +1015,7 @@ look_at_gem : List(Tooltip.Line) -> Judge.Judged
 look_at_gem = |lines|
 	judge_shown(
 		{ ..new_memory, level: Ok(8) },
-		{ ..Sight.unreadable, width: 5120, lines },
+		{ ..Sight.unreadable, width: Ok(5120), lines },
 		{ ..usual_press, profile: bone_cage_profile },
 	)
 
@@ -1042,7 +1042,7 @@ expect look_at_gem(gem_lines).card.outlines == []
 skills_in_sight : Sight.Seen
 skills_in_sight = Sight.of({
 	..Sight.unreadable,
-	width: 5120,
+	width: Ok(5120),
 	lines: [skills_window, bone_cage_row],
 })
 
@@ -1183,7 +1183,7 @@ expect {
 expect {
 	screen = screen_from(Fixture.linen_belt)
 	further_right = |area| { ..area, left: area.left + 348, right: area.right + 348 }
-	wide_screen = { ..screen, width: 5688, lines: screen.lines.map(further_right) }
+	wide_screen = { ..screen, width: Ok(5688), lines: screen.lines.map(further_right) }
 	outlines = |shown| judge_shown(after_wand, shown, usual_press).card.outlines
 	moved = |outline| { ..outline, area: further_right(outline.area) }
 	outlines(wide_screen) == outlines(screen).map(moved)
@@ -2063,7 +2063,7 @@ expect {
 orb_for_belt : Judge.Judged
 orb_for_belt = {
 	dressed = { ..after_orb, worn: [Fixture.item(Fixture.worn_linen_belt)] }
-	ask_status(dressed, { ..Sight.unreadable, width: 5120 })
+	ask_status(dressed, { ..Sight.unreadable, width: Ok(5120) })
 }
 
 expect {
@@ -2168,7 +2168,7 @@ look_at_unknown_shape : Memory, Str -> Judge.Judged
 look_at_unknown_shape = |memory, text|
 	judge_shown(
 		memory,
-		{ ..Sight.unreadable, width: 7644, lines: screen_from(text).lines },
+		{ ..Sight.unreadable, width: Ok(7644), lines: screen_from(text).lines },
 		usual_press,
 	)
 
@@ -2455,7 +2455,7 @@ expect {
 ## What the card says about a screen with these lines on it.
 shown_lines : Str -> List(Str)
 shown_lines = |lines| {
-	screen = { ..Sight.unreadable, width: 5120, lines: Fixture.lines(lines) }
+	screen = { ..Sight.unreadable, width: Ok(5120), lines: Fixture.lines(lines) }
 	texts(judge_shown(new_memory, screen, usual_press))
 }
 
@@ -2478,7 +2478,7 @@ expect {
 
 # The game's own reason an orb can't be used is the card's.
 expect {
-	screen = { ..Sight.unreadable, width: 5120, lines: Fixture.lines(Fixture.augmenting_lines) }
+	screen = { ..Sight.unreadable, width: Ok(5120), lines: Fixture.lines(Fixture.augmenting_lines) }
 	texts(judge_shown(after_wand, screen, usual_press)) == [
 		"Can't use it",
 		"Orb of Augmentation on Apprentice's Bone Wand of Excitement",

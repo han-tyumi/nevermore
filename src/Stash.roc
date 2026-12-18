@@ -303,7 +303,7 @@ Stash :: [].{
 		.keep_oks(|text| Item.parse("Item Class: Stackable Currency\nRarity: Currency\n${text}"))
 
 	## The slots that can be found on a screen this wide. Their places are only known at 16:10.
-	slots_on : U32 -> List(Slot)
+	slots_on : Panel.Width -> List(Slot)
 	slots_on = |screen_width| if (Panel.shape(screen_width) == SixteenByTen) slots else []
 
 	## How many cells of colour are read from the part of a slot below the number, across and down.
@@ -511,7 +511,7 @@ expect {
 		}
 	Stash.slots.keep_oks(rune_of) == Stash.runes.map(|rune| rune.name)
 }
-expect [5120, 5688].map(|screen_width| Stash.slots_on(screen_width).len()) == [8, 0]
+expect [5120, 5688].map(|screen_width| Stash.slots_on(Ok(screen_width)).len()) == [8, 0]
 
 # A rune isn't counted as an orb, even when a number shows on its square.
 expect {

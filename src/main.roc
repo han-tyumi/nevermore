@@ -345,7 +345,7 @@ replay! = |paths, { subject, save_to }| {
 					$all_read = False
 				}
 				Ok(read) => {
-					screen = look_closer!(read, $memory)
+					screen = look_closer!(read.lines, { width: Ok(read.width), memory: $memory })
 					$all_read = save_screen!(screen, path, { save_to: save_to }) and $all_read
 					judged = Judge.press(
 						$memory,
@@ -405,7 +405,7 @@ read_again! = |path, recorded_screen, { memory }|
 			recorded_screen
 		}
 		Ok(read) => {
-			screen = look_closer!({ ..read, width: recorded_screen.width }, memory)
+			screen = look_closer!(read.lines, { width: recorded_screen.width, memory })
 			if screen != recorded_screen {
 				Overlay.log!("  Its picture is read differently now")
 			}
@@ -572,8 +572,8 @@ read_game! = |memory, options| {
 		}
 		Err(Unreadable) => Sight.unreadable
 		Ok(read) => {
-			width = if (options.can_use_controller()) read.width else Panel.unknown_width
-			look_closer!({ ..read, width }, memory)
+			width = if (options.can_use_controller()) Ok(read.width) else Err(UnknownLayout)
+			look_closer!(read.lines, { width, memory })
 		}
 	}
 	Ok({ screen, started, read_at: Overlay.milliseconds!() })
@@ -827,11 +827,10 @@ use_copy! = |running, { puts_on }| {
 
 ## Looks again at what the first read can miss, and at the gear, bag, stash and seller if they're
 ## showing. In the crafting menu, it only looks for the frame around the item.
-look_closer! : Overlay.ScreenText, Memory => Sight.Screen
-look_closer! = |read, memory| {
-	width = read.width
+look_closer! : List(Overlay.ScreenLine), { width : Panel.Width, memory : Memory } => Sight.Screen
+look_closer! = |first_read, { width, memory }| {
 	panel = Panel.side(width)
-	lines = find_gold!(clear_up!(read.lines.map(Tooltip.mark_unmet)), panel)
+	lines = find_gold!(clear_up!(first_read.map(Tooltip.mark_unmet)), panel)
 	match panel {
 		Ok(panel_side) if Gear.is_shown(lines, panel_side) => {
 			var $slots = []

@@ -11,6 +11,7 @@ import Level
 import Look
 import Memory
 import Options
+import Panel
 import Ready
 import Settings
 import Sight
@@ -142,7 +143,7 @@ Saved := {
 }
 
 SavedScreen := {
-	width : U32,
+	width : Panel.Width,
 	lines : List(Tooltip.Line),
 	slots : List(Gear.SlotPicture),
 	bag : SavedBag,

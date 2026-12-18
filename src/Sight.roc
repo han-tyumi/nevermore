@@ -22,7 +22,7 @@ Sight :: [].{
 	## rest is empty. The squares of a seller's window or a stash tab are read like the bag's, where
 	## [Window.gear_grid] says they are.
 	Screen : {
-		width : U32,
+		width : Panel.Width,
 		lines : List(Tooltip.Line),
 		slots : List(Gear.SlotPicture),
 		bag : Squares.Seen,
@@ -33,7 +33,7 @@ Sight :: [].{
 	## What's read from a screen that has no text, or can't be read.
 	unreadable : Screen
 	unreadable = {
-		width: 0,
+		width: Err(UnknownLayout),
 		lines: [],
 		slots: [],
 		bag: Squares.hidden,
@@ -199,4 +199,4 @@ is_salvage_bench : Tooltip.Line -> Bool
 is_salvage_bench = |line| line.text.caseless_ascii_equals("Salvage Bench")
 
 # The gear's slots are only framed while the gear can be seen.
-expect Sight.of({ ..Sight.unreadable, width: 5120 }).gear_frames == []
+expect Sight.of({ ..Sight.unreadable, width: Ok(5120) }).gear_frames == []
