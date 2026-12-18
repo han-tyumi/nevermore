@@ -29,10 +29,11 @@ fn isOn(rule: Rule) bool {
         .doc_comment,
         .annotation,
         .argument_count,
+        .options_last,
         .comment_spacing,
         .comment_ending,
         => true,
-        .line_length, .options_last, .tests_last, .one_letter_name => false,
+        .line_length, .tests_last, .one_letter_name => false,
     };
 }
 
@@ -496,7 +497,7 @@ const Definition = struct {
 
 /// What a function's annotation says it takes.
 const Arguments = struct {
-    /// Every argument but a record at the end, which holds the options.
+    /// Every argument but a closed record at the end, which holds the options.
     before_options: usize,
     has_record_before_last: bool,
 
@@ -511,9 +512,7 @@ const Arguments = struct {
                 ')', ']', '}' => depth -|= 1,
                 ',' => if (depth == 0) {
                     const argument = std.mem.trim(u8, type_text[argument_start..index], " ");
-                    if (std.mem.startsWith(u8, argument, "{")) {
-                        arguments.has_record_before_last = true;
-                    }
+                    if (isOptions(argument)) arguments.has_record_before_last = true;
                     arguments.before_options += 1;
                     argument_start = index + 1;
                 },
@@ -521,8 +520,7 @@ const Arguments = struct {
                     type_text[index + 1] == '>')
                 {
                     const last = std.mem.trim(u8, type_text[argument_start..index], " ");
-                    const is_counted = !std.mem.startsWith(u8, last, "{") and
-                        !std.mem.eql(u8, last, "()");
+                    const is_counted = !isOptions(last) and !std.mem.eql(u8, last, "()");
                     if (is_counted) arguments.before_options += 1;
                     return arguments;
                 },
@@ -530,6 +528,24 @@ const Arguments = struct {
             }
         }
         return null;
+    }
+
+    /// Whether an argument's type is a record of options, which is a closed one. An open record,
+    /// with `..`, is a value that has at least its fields.
+    fn isOptions(argument: []const u8) bool {
+        if (!std.mem.startsWith(u8, argument, "{")) return false;
+        var depth: usize = 0;
+        for (argument, 0..) |character, index| {
+            switch (character) {
+                '(', '[', '{' => depth += 1,
+                ')', ']', '}' => depth -|= 1,
+                else => {},
+            }
+            const starts_field = depth == 1 and (character == '{' or character == ',');
+            const rest = std.mem.trimStart(u8, argument[index + 1 ..], " ");
+            if (starts_field and std.mem.startsWith(u8, rest, "..")) return false;
+        }
+        return true;
     }
 };
 
@@ -883,6 +899,9 @@ const well_taken =
     \\none : () -> U64
     \\none = || 0
     \\
+    \\is_gold : { text : Str, left : U32, .. }, U32 -> Bool
+    \\is_gold = |line, side| line.left > side
+    \\
     \\Module :: [].{
     \\    ## A record that's the value.
     \\    show! : { lines : List(Str), seconds : U32 } => {}
@@ -896,7 +915,9 @@ test "a function takes at most two arguments before its options record" {
         \\decide = |item, profile, worn, level| verdict
         \\
         \\bought : Item, { price : U64 }, Profile, Player -> Verdict
-    , .{ .rule = .argument_count, .lines = &.{ 1, 4 } });
+        \\
+        \\is_far : Item, Profile, { left : U32, .. } -> Bool
+    , .{ .rule = .argument_count, .lines = &.{ 1, 4, 6 } });
 }
 
 test "a function's options record is its last argument" {

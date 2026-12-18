@@ -42,7 +42,8 @@ one-letter names at all is **Ours**, to keep the rule simple.
 ### Two arguments, then an options record
 
 A function takes at most two arguments, then a record of options, last. A record that isn't
-options, such as a `Point`, counts as an argument.
+options, such as a `Point`, counts as an argument. Options are a closed record, so a record with `..`
+is always a value.
 
 ```roc
 decide = |item, { profile, worn, level }|   # This
@@ -51,7 +52,8 @@ decide = |item, profile, worn, level|   # Not this
 
 Source: options last as `Builtin` and `std` take them. The limit is **Ours**: a record names each
 value where the function is called.
-**Checked** in Roc for how many arguments come before the record, in each annotation.
+**Checked** in Roc for how many arguments come before the record, and that no closed record comes
+before the last argument, in each annotation.
 
 ### Comments say what the code can't
 
