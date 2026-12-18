@@ -201,10 +201,7 @@ worn_with = |class, good_stats| {
 	stats = ["+5 to maximum Life", "+6 to maximum Mana"]
 		.take_first(good_stats)
 		.append("5% increased Light Radius")
-		|> Str.join_with(
-			\\
-			\\
-		)
+		|> Str.join_with("\n")
 	"Item Class: ${class}\nRarity: Magic\nThing\n--------\n${stats}"
 }
 
