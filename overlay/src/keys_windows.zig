@@ -9,10 +9,6 @@ const check_milliseconds = 2;
 /// A tick that Windows misses doesn't stop a wait for long.
 const longest_tick_milliseconds = 10 * check_milliseconds;
 
-pub fn isDown(key: u32) bool {
-    return win32.GetAsyncKeyState(@intCast(key)) < 0;
-}
-
 /// Goes off often enough to see a key that's only up for a few milliseconds. Sleeping can take 16.
 pub const Ticker = struct {
     timer: win32.HANDLE,
@@ -83,4 +79,8 @@ pub fn waitFor(key: u32, is_down: bool) !void {
     const ticker: Ticker = try .start();
     defer ticker.stop();
     while (isDown(key) != is_down) ticker.wait();
+}
+
+pub fn isDown(key: u32) bool {
+    return win32.GetAsyncKeyState(@intCast(key)) < 0;
 }
