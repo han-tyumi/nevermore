@@ -1,3 +1,4 @@
+import Color
 import Item
 import Trip
 import "screens/boots_in_bag.json" as boots_in_bag_text : Str
@@ -211,7 +212,7 @@ Bag := [].{
 	## How green each colour is. The blue or red background that shows around an item doesn't differ in
 	## that, so an item looks the same on either.
 	without_background : Picture -> Picture
-	without_background = |picture| picture.map(|color| if (color == unseen) unseen else color // 0x100 % 0x100)
+	without_background = |picture| picture.map(|color| if (color == unseen) unseen else Color.channels(color).green)
 
 	## Leaves out the middle of an item's picture, where a single socket is drawn over it. Only weapons and
 	## armour can have one, and those take up at least three squares.
@@ -326,7 +327,7 @@ is_filled = |squares, { column, row, .. }| {
 
 ## An item glows blue for a while after an orb was used on it. Another item differs in red or green too.
 without_blue : Bag.Picture -> Bag.Picture
-without_blue = |picture| picture.map(|color| if (color == unseen) unseen else color - color % 0x100)
+without_blue = |picture| picture.map(|color| if (color == unseen) unseen else color - Color.channels(color).blue)
 
 ## Leaves out every cell that a tooltip could be over.
 without_covered : Bag.Picture, { areas : List(Bag.Area), panel_side : U32 } -> Bag.Picture
@@ -365,22 +366,23 @@ count_alike = |squares, { place, picture, .. }|
 
 ## The difference in whichever of red, green and blue differs most.
 color_apart : U32, U32 -> U32
-color_apart = |one, other| brightness(U32.abs_diff(one // 0x10000, other // 0x10000) * 0x10000 + U32.abs_diff(one // 0x100 % 0x100, other // 0x100 % 0x100) * 0x100 + U32.abs_diff(one % 0x100, other % 0x100))
+color_apart = |one, other| {
+	first = Color.channels(one)
+	second = Color.channels(other)
+	U32.max(U32.abs_diff(first.red, second.red), U32.max(U32.abs_diff(first.green, second.green), U32.abs_diff(first.blue, second.blue)))
+}
 
 ## The background of an item is never this dark, unless something is over it.
 is_dark : U32 -> Bool
-is_dark = |color| brightness(color) < 24
+is_dark = |color| Color.brightness(color) < 24
 
 ## Whether a colour could be grey over the blue or red background of an item. Either background is
 ## the same in two of red, green and blue.
 is_colorless : U32 -> Bool
 is_colorless = |color| {
-	green = color // 0x100 % 0x100
-	U32.min(U32.abs_diff(color // 0x10000, green), U32.abs_diff(green, color % 0x100)) <= 2
+	{ red, green, blue } = Color.channels(color)
+	U32.min(U32.abs_diff(red, green), U32.abs_diff(green, blue)) <= 2
 }
-
-brightness : U32 -> U32
-brightness = |color| U32.max(color // 0x10000, U32.max(color // 0x100 % 0x100, color % 0x100))
 
 seen_in : Str -> Bag.Seen
 seen_in = |text| {
@@ -526,7 +528,7 @@ expect {
 
 # The glow of an orb that was just used fades after the item was checked.
 expect {
-	glowing = after_belt.remembered.checked.map(|entry| { ..entry, picture: entry.picture.map(|color| if (color % 0x100 < 0x80) color + 0x40 else color) })
+	glowing = after_belt.remembered.checked.map(|entry| { ..entry, picture: entry.picture.map(|color| if (Color.channels(color).blue < 0x80) color + 0x40 else color) })
 	{ in_sight, gone, .. } = Bag.sync({ ..after_belt.remembered, checked: glowing }, { seen: full_bag, covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
 	in_sight.len() == 1 and gone.is_empty()
 }
@@ -595,7 +597,7 @@ expect {
 		squares = full_bag.squares.map_with_index(
 			|color, index| {
 				is_inside = index % 96 // cells == place.column and index // 96 // cells == place.row
-				grey = brightness(color) // 3
+				grey = Color.brightness(color) // 3
 				if (is_inside) grey * 0x10101 + 0x1a else color
 			},
 		)

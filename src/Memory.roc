@@ -1,4 +1,5 @@
 import Bag
+import Color
 import Digits
 import Gems
 import Gear
@@ -528,7 +529,7 @@ expect Memory.from_saved("{\"level\":8,\"orbs\":{\"augmentation\":1,\"exalted\":
 # A seller greys out what can't be sold, such as a quest item, so that doesn't need checking there.
 expect {
 	screen = screen_from(full_bag_text)
-	grey = { ..screen.bag, squares: screen.bag.squares.map(|color| if (color // 0x10000 > 10 or color // 0x100 % 0x100 > 10 or color % 0x100 > 10) 0x1e1e3c else color) }
+	grey = { ..screen.bag, squares: screen.bag.squares.map(|color| if (Color.brightness(color) > 10) 0x1e1e3c else color) }
 	has_unchecked_with = |lines| {
 		texts = lines.map(|text| { text, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })
 		Memory.after_look(new_memory, Sight.of({ ..screen, lines: screen.lines.concat(texts), bag: grey }), { profile: test_profile, trip: "" }).has_unchecked

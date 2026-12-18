@@ -1,5 +1,6 @@
 import pf.Overlay
 import Build
+import Color
 import Item
 import Kind
 import Look
@@ -631,7 +632,8 @@ expect {
 ## Where a colour is in the Oklab colour space, as someone with a kind of colour blindness sees it.
 oklab : U32, List(F64) -> List(F64)
 oklab = |color, vision| {
-	linear = [color // 0x10000, color // 0x100 % 0x100, color % 0x100].map(
+	{ red, green, blue } = Color.channels(color)
+	linear = [red, green, blue].map(
 		|channel| {
 			value = channel.to_f64() / 255
 			if (value <= 0.04045) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)

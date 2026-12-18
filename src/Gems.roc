@@ -1,3 +1,4 @@
+import Color
 import Skill
 import Tooltip
 import Verdict
@@ -100,7 +101,10 @@ name_beside = |line, lines| {
 }
 
 is_blue : U32 -> Bool
-is_blue = |color| color % 0x100 > color // 0x10000 + 0x20
+is_blue = |color| {
+	{ red, blue, .. } = Color.channels(color)
+	blue > red + 0x20
+}
 
 own_level : { level : U64, is_raised : Bool, ..others } -> U64
 own_level = |{ level, is_raised, .. }| if (is_raised and level > 1) level - 1 else level

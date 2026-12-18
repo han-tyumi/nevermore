@@ -1,4 +1,5 @@
 import Bag
+import Color
 import Gear
 
 ## Finds the item that the crafting menu is working on. The game draws a bright blue frame around its
@@ -78,9 +79,8 @@ framed_place = |colors| {
 ## blue behind an item in the bag isn't, and neither are the orbs in the menu.
 is_frame : U32 -> Bool
 is_frame = |color| {
-	red = color // 0x10000
-	green = color // 0x100 % 0x100
-	green > red + 25 and color % 0x100 > green
+	{ red, green, blue } = Color.channels(color)
+	green > red + 25 and blue > green
 }
 
 ## The sides of the gloves and the weapon, where only the gloves were framed, and the lines in a bag where

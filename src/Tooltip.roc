@@ -1,3 +1,4 @@
+import Color
 import Kind
 import Window
 
@@ -54,7 +55,7 @@ Tooltip := [].{
 		Ok({
 			effect: if (after.contains("upgrade")) Upgrades else if (after.contains("replace")) Swaps else Unknown,
 			item: first_item_text(tooltips, []),
-			choices: details.keep_if(|row| is_modifier(row) and row.color % 0x100 > 160).map(|row| tidy(row.text)),
+			choices: details.keep_if(|row| is_modifier(row) and Color.channels(row.color).blue > 160).map(|row| tidy(row.text)),
 		})
 	}
 
@@ -159,7 +160,10 @@ Tooltip := [].{
 
 ## Whether something is named in the colour the game has for orbs and other currency.
 is_currency_name : U32 -> Bool
-is_currency_name = |color| [(color // 0x10000, 172), (color // 0x100 % 0x100, 160), (color % 0x100, 130)].all(|(part, expected)| apart(part, expected) < 10)
+is_currency_name = |color| {
+	{ red, green, blue } = Color.channels(color)
+	[(red, 172), (green, 160), (blue, 130)].all(|(part, expected)| apart(part, expected) < 10)
+}
 
 text_margin : U32
 text_margin = 120
@@ -225,10 +229,7 @@ is_modifier = |row| !(row.text.contains(":")) and (rarity_of(row.color) == "Magi
 
 ## A reforged modifier is gold instead of blue.
 is_fractured : Tooltip.Line -> Bool
-is_fractured = |row| {
-	green = row.color // 0x100 % 0x100
-	rarity_of(row.color) == "Rare" and green > 100
-}
+is_fractured = |row| rarity_of(row.color) == "Rare" and Color.channels(row.color).green > 100
 
 find_tooltips = |rows| rows.map(|row| tooltip_at(row, rows)).concat(rows.map(|row| gem_at(row, rows))).keep_oks(|tooltip| tooltip)
 
@@ -431,7 +432,10 @@ is_attribute = |word| ["STR", "DEX", "INT", "STRENGTH", "DEXTERITY", "INTELLIGEN
 ## Whether a word is surely in the red of a requirement that isn't met. Anything dimmed, or with
 ## something else showing through, isn't.
 is_unmet_red : U32 -> Bool
-is_unmet_red = |color| color // 0x10000 > 200 and color // 0x100 % 0x100 < 30 and color % 0x100 < 30
+is_unmet_red = |color| {
+	{ red, green, blue } = Color.channels(color)
+	red > 200 and green < 30 and blue < 30
+}
 
 is_number : Str -> Bool
 is_number = |text| text.to_utf8().all(|byte| is_digit(byte) or byte == ',')
@@ -517,9 +521,7 @@ is_button_hint = |text| {
 
 rarity_of : U32 -> Str
 rarity_of = |color| {
-	red = color // 0x10000
-	green = color // 0x100 % 0x100
-	blue = color % 0x100
+	{ red, green, blue } = Color.channels(color)
 	if blue > red + 40 and green > red + 60 {
 		"Gem"
 	} else if blue > red + 40 {

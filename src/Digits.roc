@@ -1,3 +1,5 @@
+import Color
+
 ## Reads the number the game draws in the top left of a stack. It's too small and too close to the
 ## picture for Windows to read, but each digit is always drawn exactly the same.
 Digits := [].{
@@ -119,10 +121,13 @@ fits = |colors, { column, row, is_white }, left| {
 }
 
 is_bright : U32 -> Bool
-is_bright = |color| color // 0x10000 >= 140 and color // 0x100 % 0x100 >= 140 and color % 0x100 >= 140
+is_bright = |color| {
+	{ red, green, blue } = Color.channels(color)
+	[red, green, blue].all(|channel| channel >= 140)
+}
 
 is_dark : U32 -> Bool
-is_dark = |color| color // 0x10000 <= 110 and color // 0x100 % 0x100 <= 110 and color % 0x100 <= 110
+is_dark = |color| Color.brightness(color) <= 110
 
 ## A number as the game draws it, over something grey.
 drawing : Str -> List(U32)

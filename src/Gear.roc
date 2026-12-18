@@ -1,3 +1,4 @@
+import Color
 import Item
 import Kind
 import Reach
@@ -55,7 +56,7 @@ Gear := [].{
 	is_shown = |lines, panel_side| {
 		is_on_gear = lines.any(|line| line.text.ends_with("Equip") or line.text.ends_with("Unequip") or line.text.starts_with("EQUIPPED"))
 		is_other_view = |line| line.text.starts_with("INSPECT MODE") or line.text.starts_with("CRAFTING TARGET") or (!(is_on_gear) and line.top < 400 and line.text.caseless_ascii_equals("Skills"))
-		is_lit = |line| brightness(line.color) > 170
+		is_lit = |line| Color.brightness(line.color) > 170
 		lines.any(|line| is_gold(line, panel_side) and is_lit(line)) and !(lines.any(is_other_view))
 	}
 
@@ -179,11 +180,8 @@ shades = |picture| {
 		column = index % Gear.grid.columns.to_u64()
 		column == 0 or column == 5 or row == 5 or (column == 1 and row < 2)
 	}
-	picture.map_with_index(|color, index| if (can_change(index)) 0 else brightness(color))
+	picture.map_with_index(|color, index| if (can_change(index)) 0 else Color.brightness(color))
 }
-
-brightness : U32 -> U32
-brightness = |color| U32.max(color // 0x10000, U32.max(color // 0x100 % 0x100, color % 0x100))
 
 test_profile : Verdict.Profile
 test_profile = { slots: [], granted_skills: [], energy_shield_weight: 0, pure_energy_shield_after_level: Err(NotSet), weights: [{ stat: "+# to maximum Life", weight: 1 }], skills: [], plan: Reach.no_plan, play: { sources: [], stages: [] } }

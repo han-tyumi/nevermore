@@ -1,3 +1,5 @@
+import Color
+
 ## How the item filter and the cards look, as far as someone can change it in settings.json.
 Look := [].{
 
@@ -102,7 +104,10 @@ Look := [].{
 
 	## A colour the way the filter writes it, as red, green and blue from 0 to 255.
 	in_filter : U32 -> Str
-	in_filter = |color| "${(color // 0x10000).to_str()} ${(color // 0x100 % 0x100).to_str()} ${(color % 0x100).to_str()}"
+	in_filter = |color| {
+		{ red, green, blue } = Color.channels(color)
+		"${red.to_str()} ${green.to_str()} ${blue.to_str()}"
+	}
 }
 
 hex_digits : List(Str)
