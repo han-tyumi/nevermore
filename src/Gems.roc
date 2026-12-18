@@ -65,9 +65,9 @@ Gems := [].{
 	Use : [Cut(Str), Level({ skill : Str, to : U64 })]
 
 	## Which of the build's skills an uncut gem goes to, in the build's order: a new one the gem can cut
-	## that the build uses by the character's level, or else one below the gem's level. Only a skill with
-	## a level to start from counts as new, since one used from the start can come with the character. A
-	## raised level is taken to be one above the gem's own.
+	## that the build uses by the character's level, or else one below the gem's level. A skill used from
+	## level 1 doesn't count as new, since it can come with the character. A raised level is taken to be
+	## one above the gem's own.
 	use_on : Uncut, { known : Known, level : U64, skills : List({ name : Str, from_level : U64, is_cut : Bool, ..others }) } -> Try(Use, [NotSeen, NoneBelow])
 	use_on = |{ gem, level: gem_level }, { known, level, skills }| {
 		if known.is_empty() {
@@ -76,7 +76,7 @@ Gems := [].{
 		row_of = |skill| known.find_first(|row| Skill.is_named_in(skill.name, row.name))
 		fitting = skills.keep_if(|skill| skill.is_cut and Skill.cut_from(skill.name).map_ok(|cut| cut.gem == gem).ok_or(False))
 		can_cut = |skill| Skill.cut_from(skill.name).map_ok(|cut| cut.level <= gem_level).ok_or(False)
-		is_due = |skill| level != Verdict.unknown_level and skill.from_level > 0 and skill.from_level <= level and can_cut(skill)
+		is_due = |skill| level != Verdict.unknown_level and skill.from_level > 1 and skill.from_level <= level and can_cut(skill)
 		match fitting.find_first(|skill| is_due(skill) and row_of(skill).is_err()) {
 			Ok(skill) => Ok(Cut(skill.name))
 			Err(NotFound) => {
@@ -140,11 +140,11 @@ expect ["Uncut Skill Gem (level 2)", "UNCUT SPIRIT GEM (LEVEL 10)", "Uncut Suppo
 
 test_skills : List({ name : Str, from_level : U64, is_cut : Bool })
 test_skills = [
-	{ name: "Unearth", from_level: 0, is_cut: True },
-	{ name: "Skeletal Warrior", from_level: 0, is_cut: False },
-	{ name: "BoneCage", from_level: 5, is_cut: True },
-	{ name: "RavenousSwarm", from_level: 9, is_cut: True },
-	{ name: "Exsanguinate", from_level: 0, is_cut: True },
+	{ name: "Unearth", from_level: 1, is_cut: True },
+	{ name: "Skeletal Warrior", from_level: 1, is_cut: False },
+	{ name: "BoneCage", from_level: 6, is_cut: True },
+	{ name: "RavenousSwarm", from_level: 10, is_cut: True },
+	{ name: "Exsanguinate", from_level: 1, is_cut: True },
 ]
 
 # A skill that isn't cut from a gem can't be levelled with one either.
@@ -162,9 +162,12 @@ expect use_at("Uncut Skill Gem (level 3)", { level: 8, rows: [] }) == Err(NotSee
 
 # A new skill comes first once the build uses it and the gem can cut it, and a skill gem can't make a
 # spirit one.
-expect [4, 5].map(|level| use_at("Uncut Skill Gem (level 3)", { level, rows: ["LVL:2 UNEARTH"] })) == [Ok(Level({ skill: "Unearth", to: 3 })), Ok(Cut("BoneCage"))]
-expect use_at("Uncut Skill Gem (level 2)", { level: 5, rows: ["LVL:I UNEARTH"] }) == Ok(Level({ skill: "Unearth", to: 2 }))
-expect use_at("Uncut Spirit Gem (level 4)", { level: 9, rows: ["LVL:2 UNEARTH", "LVL:3 BONE CAGE"] }) == Ok(Cut("RavenousSwarm"))
+expect [5, 6].map(|level| use_at("Uncut Skill Gem (level 3)", { level, rows: ["LVL:2 UNEARTH"] })) == [Ok(Level({ skill: "Unearth", to: 3 })), Ok(Cut("BoneCage"))]
+expect use_at("Uncut Skill Gem (level 2)", { level: 6, rows: ["LVL:I UNEARTH"] }) == Ok(Level({ skill: "Unearth", to: 2 }))
+
+# A skill used from the start isn't new, even when it isn't in the window.
+expect use_at("Uncut Skill Gem (level 2)", { level: 3, rows: ["LVL:I BONE CAGE"] }) == Ok(Level({ skill: "BoneCage", to: 2 }))
+expect use_at("Uncut Spirit Gem (level 4)", { level: 10, rows: ["LVL:2 UNEARTH", "LVL:3 BONE CAGE"] }) == Ok(Cut("RavenousSwarm"))
 
 # A skill at the gem's level or above it, or that comes with gear, is skipped. Gear raises Bone Cage
 # to 5 here, from 4.

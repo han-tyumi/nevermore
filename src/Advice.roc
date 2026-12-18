@@ -174,7 +174,7 @@ expect {
 # An uncut gem says which skill to level, once the skills window has been seen.
 expect {
 	gem = Item.parse("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 3)")
-	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 0, is_cut: True }] }
+	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 1, is_cut: True }] }
 	advice_with = |skill_levels| gem.map_ok(|item| Advice.on_item(item, { ..remember({ worn: [], in_bag: [] }), skill_levels }, { unsure_of: [], profile })).map_ok(|{ action, reason, .. }| "${action}: ${reason}")
 	[[], [{ name: "BONE CAGE", level: 2, is_raised: False }], [{ name: "BONE CAGE", level: 3, is_raised: False }]].map(advice_with) == [
 		Ok("Use: Look once with the skills window open, so I can say which skill to level."),

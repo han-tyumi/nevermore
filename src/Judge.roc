@@ -557,7 +557,7 @@ expect {
 		at("RESERVATION:", (1417, 1297, 1747, 1337), 0x719e9b),
 		at("30 SPIRIT", (1769, 1296, 1988, 1342), 0xdedad0),
 	]
-	profile = { ..test_profile, skills: [{ name: "RavenousSwarm", note: "Your first Spirit gem.", from_level: 9, is_cut: True }], play: test_play }
+	profile = { ..test_profile, skills: [{ name: "RavenousSwarm", note: "Your first Spirit gem.", from_level: 10, is_cut: True }], play: test_play }
 	shown = |shown_lines| texts(Judge.screen({ ..new_memory, level: 12 }, { ..Sight.unreadable, width: 5120, lines: shown_lines }, { subject: InFocus, profile, trip: "", look: Look.defaults }))
 	gem = lines.drop_first(1)
 
@@ -599,7 +599,7 @@ expect {
 		at("UNCUT SKILL GEM (LEVEL 2)", (1306, 798, 2090, 862), 0xada083),
 		at("CREATES A SKILL GEM OR LEVEL AN EXISTING GEM TO LEVEL 2", (968, 910, 2424, 952), 0xa3a3f2),
 	]
-	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 0, is_cut: True }] }
+	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 1, is_cut: True }] }
 	judged = |lines| Judge.screen({ ..new_memory, level: 8 }, { ..Sight.unreadable, width: 5120, lines }, { subject: InFocus, profile, trip: "", look: Look.defaults })
 	in_window = judged(gem.concat([skills_window, bone_cage]))
 	elsewhere = judged(gem)
@@ -613,7 +613,7 @@ expect {
 # its row.
 expect {
 	row = { text: "LVL:I BONE CAGE", left: 558, top: 1841, right: 981, bottom: 1880, color: 0xd9d4c0 }
-	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 0, is_cut: True }] }
+	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 1, is_cut: True }] }
 	seen = Sight.of({ ..Sight.unreadable, width: 5120, lines: [skills_window, row] })
 	looked = Memory.after_look({ ..new_memory, level: 8 }, seen, { profile, trip: "" })
 	place = { column: 0, row: 0, columns: 1, rows: 1 }
@@ -680,6 +680,21 @@ expect [8, 9, Verdict.unknown_level].map(|level| said(look_at_bag({ ..high_belt,
 # The orb to use is outlined instead, once its stack has been read in the bag.
 after_orb : Memory
 after_orb = { ..after_stack("Orb of Transmutation\n--------\nStack Size: 1/40"), orbs: { ..after_belt.orbs, transmutation: 1 } }
+
+# With the skills window open and nothing pointed at, the uncut gem in the bag and the row of the skill
+# it levels are outlined.
+expect {
+	gem = Item.parse("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)").map_err(|_| NothingRead)
+	bag = screen_from(full_bag_text).bag
+	edges = bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
+	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: gem })
+	memory = { ..after_belt, level: 8, bag: checked.remembered, worn: [worn_linen_belt].keep_oks(Item.parse), pictures: screen_from(full_bag_text).slots }
+	row = { text: "LVL:I BONE CAGE", left: 558, top: 1841, right: 981, bottom: 1880, color: 0xd9d4c0 }
+	screen = screen_from(full_bag_text)
+	profile = { ..test_profile, skills: [{ name: "BoneCage", note: "", from_level: 1, is_cut: True }] }
+	judged = Judge.screen(memory, { ..screen, lines: screen.lines.concat([skills_window, row]) }, { subject: InFocus, profile, trip: "", look: Look.defaults })
+	texts(judged).contains("Uncut Skill Gem (level 2): Level Bone Cage to 2.") and [orb_area, { left: 558, top: 1841, right: 981, bottom: 1880 }].all(|area| judged.card.outlines.any(|outline| outline.area == area))
+}
 
 ## What's remembered once a stack in the bag has been checked too.
 after_stack : Str -> Memory

@@ -226,8 +226,8 @@ read_weight = |weighted, place|
 	})
 
 ## A skill can be an object or only an id, such as "Metadata/Items/Gem/SkillGemBoneCage", so this
-## looks for the ids themselves. Only an object can have a note, or the levels it's used at, which
-## start from 0.
+## looks for the ids themselves. Only an object can have a note, or the levels it's used at. Those
+## count from 0, as in [5, 100] for a skill used from level 6, so 0 is from the start.
 skills_in : Str -> List({ name : Str, note : Str, from_level : U64, is_cut : Bool })
 skills_in = |text| {
 	noted : Try({ skills : List(Lenient({ id : Str, additional_text : Str })) }, [InvalidJson(Str)])
@@ -244,7 +244,7 @@ skills_in = |text| {
 			|{ id, short_id }| {
 				name: Skill.name_of(short_id),
 				note: notes.find_first(|skill| skill.id == id).map_ok(|skill| skill.additional_text).ok_or(""),
-				from_level: times.find_first(|skill| skill.id == id).map_ok(|skill| skill.level_interval.first().ok_or(0)).ok_or(0),
+				from_level: times.find_first(|skill| skill.id == id).map_ok(|skill| skill.level_interval.first().ok_or(0) + 1).ok_or(1),
 
 				# One id is spelled "Ascendany".
 				is_cut: !(short_id.starts_with("Ascendan")),
@@ -308,7 +308,7 @@ expect Build.profile_in(test_build) == Ok({
 	energy_shield_weight: 0.3,
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 0.3 }],
-	skills: [{ name: "Contagion", note: "", from_level: 0, is_cut: True }, { name: "Shockburst Shards", note: "", from_level: 0, is_cut: True }, { name: "BoneCage", note: "Hits around you.", from_level: 0, is_cut: True }],
+	skills: [{ name: "Contagion", note: "", from_level: 1, is_cut: True }, { name: "Shockburst Shards", note: "", from_level: 1, is_cut: True }, { name: "BoneCage", note: "Hits around you.", from_level: 1, is_cut: True }],
 	plan: { ascendancy: "Witch2", attribute_passives: ["strength89", "attributes33"], length: 3 },
 	play: { sources: [], stages: [] },
 })
@@ -407,11 +407,11 @@ expect {
 		\\  }
 		\\}
 	Build.profile_in(build).map_ok(|profile| profile.skills.map(|{ name, from_level, is_cut, .. }| { name, from_level, is_cut })) == Ok([
-		{ name: "Contagion", from_level: 0, is_cut: True },
-		{ name: "BoneCage", from_level: 5, is_cut: True },
-		{ name: "Skeletal Warrior", from_level: 0, is_cut: False },
-		{ name: "Exsanguinate", from_level: 0, is_cut: False },
-		{ name: "LifeRemnants", from_level: 0, is_cut: False },
+		{ name: "Contagion", from_level: 1, is_cut: True },
+		{ name: "BoneCage", from_level: 6, is_cut: True },
+		{ name: "Skeletal Warrior", from_level: 1, is_cut: False },
+		{ name: "Exsanguinate", from_level: 1, is_cut: False },
+		{ name: "LifeRemnants", from_level: 1, is_cut: False },
 	])
 }
 
