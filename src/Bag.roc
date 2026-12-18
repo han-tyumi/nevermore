@@ -16,16 +16,15 @@ Bag :: [].{
 	## An item that was read, and the most items that were seen to look like it, counting itself.
 	Checked : { item : Item, place : Squares.Place, picture : Squares.Picture, lookalikes : U64 }
 
-	## When the bag was seen: how much gold there was, and which trip it was, which is empty if
-	## there's no telling.
-	Moment : { gold : Str, trip : Str }
+	## When the bag was seen: how much gold there was, and which trip it was.
+	Moment : { gold : Try(U64, [Unclear]), trip : Trip.Known }
 
 	## The checked items, and when they were last seen.
-	Remembered : { gold : Str, trip : Str, checked : List(Checked) }
+	Remembered : { gold : Try(U64, [Unclear]), trip : Trip.Known, checked : List(Checked) }
 
 	## Before anything in the bag was checked.
 	nothing : Remembered
-	nothing = { gold: "", trip: "", checked: [] }
+	nothing = { gold: Err(Unclear), trip: Err(Untold), checked: [] }
 
 	## What [Bag.sync] gives.
 	Synced : {
@@ -130,11 +129,11 @@ Bag :: [].{
 ## from a sale. Without knowing the trip, any change in gold could mean another one.
 is_same_trip : Bag.Remembered, Bag.Moment -> Bool
 is_same_trip = |before, now| {
-	has_more = match (U64.from_str(before.gold), U64.from_str(now.gold)) {
+	has_more = match (before.gold, now.gold) {
 		(Ok(old), Ok(new)) => new > old
 		_ => False
 	}
-	now.trip == before.trip and (now.gold == before.gold or (has_more and !now.trip.is_empty()))
+	now.trip == before.trip and (now.gold == before.gold or (has_more and now.trip.is_ok()))
 }
 
 ## Whether everything that looks like a checked item is checked too. Otherwise an unchecked one
@@ -172,7 +171,7 @@ no_tooltips : { areas : List(Overlay.ScreenArea), panel_side : Try(U32, [Unknown
 no_tooltips = { areas: [], panel_side: Ok(5120) }
 
 in_field : Bag.Moment
-in_field = { gold: "523", trip: "" }
+in_field = { gold: Ok(523), trip: Err(Untold) }
 
 test_item : Str -> Item
 test_item = |name| Fixture.item("Item Class: Belts\nRarity: Normal\n${name}")
@@ -384,7 +383,7 @@ expect {
 			},
 		)
 		later = |remembered, seen| {
-			moment = { gold: "900", trip: "later" }
+			moment = { gold: Ok(900), trip: Ok("later") }
 			Bag.sync(remembered, { seen, covered: no_tooltips, moment, read: Err(NothingRead) })
 		}
 		without = later({ ..after_belt.remembered, checked }, nothing_left).remembered
@@ -445,16 +444,16 @@ expect {
 			{
 				seen: Squares.hidden,
 				covered: no_tooltips,
-				moment: { gold: "", trip },
+				moment: { gold: Err(Unclear), trip },
 				read: Err(NothingRead),
 			},
 		)
 		synced.still_there.map(|entry| entry.item.name)
 	}
 	[
-		still_there(after_gems, ""),
-		still_there(after_gems, "second"),
-		still_there(after_first_gem, ""),
+		still_there(after_gems, Err(Untold)),
+		still_there(after_gems, Ok("second")),
+		still_there(after_first_gem, Err(Untold)),
 	] == [["belt", "first gem", "second gem"], [], ["belt"]]
 }
 
@@ -466,11 +465,11 @@ expect {
 		{
 			seen: full_bag,
 			covered: no_tooltips,
-			moment: { ..in_field, gold: "530" },
+			moment: { ..in_field, gold: Ok(530) },
 			read: Err(NothingRead),
 		},
 	)
-	remembered == { gold: "530", trip: "", checked: [] }
+	remembered == { gold: Ok(530), trip: Err(Untold), checked: [] }
 }
 expect {
 	{ remembered, .. } = Bag.sync(
@@ -478,7 +477,7 @@ expect {
 		{
 			seen: Squares.hidden,
 			covered: no_tooltips,
-			moment: { ..in_field, gold: "" },
+			moment: { ..in_field, gold: Err(Unclear) },
 			read: Err(NothingRead),
 		},
 	)
@@ -661,15 +660,15 @@ marked_later = |moment, later| {
 # They outlast finding and selling things, but not buying, or going out again even if the gold is
 # the same. Without knowing the trip, any change in gold could mean another one.
 expect {
-	on_trip = { gold: "523", trip: "first" }
+	on_trip = { gold: Ok(523), trip: Ok("first") }
 	all = ["belt", "first gem", "second gem"]
 	[
-		marked_later(on_trip, { ..on_trip, gold: "1030" }),
-		marked_later(on_trip, { ..on_trip, gold: "99" }),
-		marked_later(on_trip, { ..on_trip, trip: "second" }),
-		marked_later(on_trip, { gold: "1030", trip: "second" }),
-		marked_later(on_trip, { ..on_trip, trip: "" }),
-		marked_later(in_field, { ..in_field, gold: "1030" }),
+		marked_later(on_trip, { ..on_trip, gold: Ok(1030) }),
+		marked_later(on_trip, { ..on_trip, gold: Ok(99) }),
+		marked_later(on_trip, { ..on_trip, trip: Ok("second") }),
+		marked_later(on_trip, { gold: Ok(1030), trip: Ok("second") }),
+		marked_later(on_trip, { ..on_trip, trip: Err(Untold) }),
+		marked_later(in_field, { ..in_field, gold: Ok(1030) }),
 		marked_later(in_field, in_field),
 	] == [all, [], [], [], [], [], all]
 }
@@ -679,7 +678,7 @@ expect {
 	entering = |code|
 		"2026/12/15 21:06:10 ${code} 2caa05ff [DEBUG Client 18028]"
 			.concat(" Generating level 4 area \"${code}\" with seed 1")
-	trip_after = |codes| Trip.current(codes.map(entering)) ?? ""
+	trip_after = |codes| Trip.current(codes.map(entering))
 	without = |sold| {
 		is_sold = |index| {
 			{ column, row } = square_of(index)
@@ -699,17 +698,17 @@ expect {
 		trip: trip_after(["G9_town", "G9_4"]),
 	}
 	presses = [
-		{ codes: ["G9_town", "G9_4"], gold: "2000", sold: [] },
-		{ codes: ["G9_town", "G9_4", "G9_5", "G9_town"], gold: "2600", sold: [] },
-		{ codes: ["G9_town", "G9_4", "G9_5", "G9_town"], gold: "2700", sold: [belt_place] },
+		{ codes: ["G9_town", "G9_4"], gold: Ok(2000), sold: [] },
+		{ codes: ["G9_town", "G9_4", "G9_5", "G9_town"], gold: Ok(2600), sold: [] },
+		{ codes: ["G9_town", "G9_4", "G9_5", "G9_town"], gold: Ok(2700), sold: [belt_place] },
 		{
 			codes: ["G9_town", "G9_4", "G9_5", "G9_town"],
-			gold: "2900",
+			gold: Ok(2900),
 			sold: [belt_place, other_place],
 		},
 		{
 			codes: ["G9_town", "G9_4", "G9_5", "G9_town", "G9_5"],
-			gold: "2900",
+			gold: Ok(2900),
 			sold: [belt_place, other_place],
 		},
 	]

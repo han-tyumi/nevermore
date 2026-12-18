@@ -350,7 +350,7 @@ replay! = |paths, { subject, save_to }| {
 					judged = Judge.press(
 						$memory,
 						Showed(screen),
-						{ subject, build: read_profile!(), trip: "", look },
+						{ subject, build: read_profile!(), trip: Err(Untold), look },
 					)
 					$memory = judged.memory
 					print_judged!(judged.card)
@@ -606,8 +606,8 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 		_ => { level: memory.level, area: Err(Unsure) }
 	}
 	trip = match reading {
-		Showed(_) => Trip.current(log) ?? ""
-		Copied(_) | NothingCopied(_) => ""
+		Showed(_) => Trip.current(log)
+		Copied(_) | NothingCopied(_) => Err(Untold)
 	}
 	judged = Judge.press(
 		{ ..memory, level, area, options },

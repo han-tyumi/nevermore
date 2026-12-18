@@ -24,6 +24,7 @@ import Skill
 import Squares
 import Stash
 import Tooltip
+import Trip
 import Upgrade
 import Verdict
 import Window
@@ -53,7 +54,7 @@ Judge :: [].{
 		{
 			subject : Subject,
 			build : Try(Verdict.Profile, Build.Failure),
-			trip : Str,
+			trip : Trip.Known,
 			look : Look.Choices,
 		} -> Judged
 	press = |before, reading, { subject, build, trip, look }|
@@ -75,7 +76,7 @@ judge_shown :
 	{
 		subject : Judge.Subject,
 		profile : Verdict.Profile,
-		trip : Str,
+		trip : Trip.Known,
 		look : Look.Choices,
 	} -> Judge.Judged
 judge_shown = |before, shown, { subject, profile, trip, look }| {
@@ -348,7 +349,7 @@ random_items_card = |known| {
 known_for_gamble : Known -> Gamble.Known
 known_for_gamble = |{ seen, looked: { memory, unsure_of, .. }, profile, .. }| {
 	gear: Advice.known_to(memory, profile),
-	gold: U64.from_str(seen.gold).map_err(|_| Unclear),
+	gold: seen.gold,
 	unsure_of,
 	seen_slots: seen.gear.map(|{ slot, .. }| slot),
 }
@@ -703,7 +704,7 @@ sale_card :
 	Item,
 	{
 		price : [NotForSale, Unclear, Gold(U64)],
-		gold : Str,
+		gold : Try(U64, [Unclear]),
 		profile : Verdict.Profile,
 		look : Look.Choices,
 		can_see_worn : Bool,
@@ -713,8 +714,7 @@ sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 		Gold(amount) => Ok(amount)
 		NotForSale | Unclear => Err(Unclear)
 	}
-	read_gold = U64.from_str(gold).map_err(|_| Unclear)
-	advice = Advice.on_sale(item, memory, { price: cost, gold: read_gold, profile })
+	advice = Advice.on_sale(item, memory, { price: cost, gold, profile })
 	Cards.verdict(item, advice, { look, is_for_window: False, can_see_worn })
 }
 
@@ -781,13 +781,13 @@ screen_from = Fixture.read
 usual_press : {
 	subject : Judge.Subject,
 	profile : Verdict.Profile,
-	trip : Str,
+	trip : Trip.Known,
 	look : Look.Choices,
 }
 usual_press = {
 	subject: InFocus,
 	profile: Fixture.wand_and_belt_profile,
-	trip: "",
+	trip: Err(Untold),
 	look: Look.defaults,
 }
 
@@ -956,7 +956,7 @@ skills_window = {
 expect {
 	window = { ..Sight.unreadable, width: 5120, lines: [skills_window] }
 	shown = |memory, { subject, profile }|
-		texts(judge_shown(memory, window, { subject, profile, trip: "", look: Look.defaults }))
+		texts(judge_shown(memory, window, { ..usual_press, subject, profile }))
 	at_twelve = { ..new_memory, level: Ok(12) }
 	nothing_known = [
 		"Nothing to do that I know of",
@@ -1052,7 +1052,7 @@ gem_place = { column: 0, row: 0, columns: 1, rows: 1 }
 card_with_gem : Str -> Overlay.Card
 card_with_gem = |name| {
 	at_eight = { ..new_memory, level: Ok(8) }
-	looked = at_eight.after_look(skills_in_sight, { profile: bone_cage_profile, trip: "" })
+	looked = at_eight.after_look(skills_in_sight, { profile: bone_cage_profile, trip: Err(Untold) })
 	item = Fixture.item("Item Class: Uncut Gems\nRarity: Currency\n${name}")
 	verdict = Advice.on_item(item, looked.memory, { unsure_of: [], profile: bone_cage_profile })
 	known = {
@@ -1214,7 +1214,7 @@ high_belt = {
 	looked = {
 		seen: screen_from(Fixture.linen_belt).bag,
 		covered: { areas: [], panel_side: Ok(5120) },
-		moment: { gold: "523", trip: "" },
+		moment: { gold: Ok(523), trip: Err(Untold) },
 		read: belt,
 	}
 	{ ..after_wand, bag: Bag.sync(Bag.nothing, looked).remembered }
@@ -1275,7 +1275,7 @@ after_reading = |text| {
 	looked = {
 		seen: { ..bag, edges },
 		covered: { areas: [], panel_side: Ok(5120) },
-		moment: { gold: "523", trip: "" },
+		moment: { gold: Ok(523), trip: Err(Untold) },
 		read: Ok(Fixture.item(text)),
 	}
 	{ ..after_belt, bag: Bag.sync(after_belt.bag, looked).remembered }
@@ -1696,7 +1696,7 @@ look_at_unused_belt = |squares, { lines, subject }| {
 	judge_shown(
 		before,
 		with_text({ ..screen, bag: { ..screen.bag, squares } }, lines),
-		{ subject, profile: unused_belt_profile, trip: "next", look: Look.defaults },
+		{ subject, profile: unused_belt_profile, trip: Ok("next"), look: Look.defaults },
 	)
 }
 
@@ -1923,7 +1923,7 @@ superior_colors = |can_salvage| {
 	looked = {
 		seen: screen_from(Fixture.linen_belt).bag,
 		covered: { areas: [], panel_side: Ok(5120) },
-		moment: { gold: "523", trip: "" },
+		moment: { gold: Ok(523), trip: Err(Untold) },
 		read: Ok(belt),
 	}
 	checked = Bag.sync(Bag.nothing, looked).remembered
@@ -2045,7 +2045,12 @@ expect {
 	}
 	card_on = |trip, subject|
 		judge_shown(dressed, Sight.unreadable, { ..usual_press, subject, trip })
-	[card_on("", Status), card_on("", InFocus), card_on("next", Status)].map(said) == [
+	cards = [
+		card_on(Err(Untold), Status),
+		card_on(Err(Untold), InFocus),
+		card_on(Ok("next"), Status),
+	]
+	cards.map(said) == [
 		["What to do next, from memory", "1 to sell"],
 		["What to do next, from memory", "1 to sell"],
 		["Nothing to do that I know of", "Look again with just your inventory open to be sure."],
@@ -2395,7 +2400,8 @@ look_at_armour = |middle, { memory, shown, lines, unknown }| {
 		options: Options.from_lines(["always_show_sockets=${shown}"]),
 	}
 	shown_bag = with_text({ ..screen, bag: { ..screen.bag, squares } }, lines)
-	judge_shown(before, shown_bag, { ..usual_press, profile: unused_belt_profile, trip: "next" })
+	press = { ..usual_press, profile: unused_belt_profile, trip: Ok("next") }
+	judge_shown(before, shown_bag, press)
 }
 
 armour_area : Overlay.ScreenArea
@@ -2463,7 +2469,7 @@ expect {
 	pressed = Judge.press(
 		worn,
 		NothingCopied({ puts_on: True }),
-		{ subject: InFocus, build: Ok(Fixture.profile), trip: "", look: Look.defaults },
+		{ subject: InFocus, build: Ok(Fixture.profile), trip: Err(Untold), look: Look.defaults },
 	)
 	pressed == { memory: worn, card: Cards.nothing }
 }

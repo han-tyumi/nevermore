@@ -16,6 +16,7 @@ import Settings
 import Sight
 import Squares
 import Tooltip
+import Trip
 
 ## Keeps what a press read, knew and showed, to find out later whether its card was right, and why.
 Recording :: [].{
@@ -30,7 +31,7 @@ Recording :: [].{
 		state : Str,
 		level : Level.Known,
 		area : Try(Ready.Area, [Unsure]),
-		trip : Str,
+		trip : Trip.Known,
 		options : List(Str),
 		builds : List(Build.File),
 		settings : Str,
@@ -130,7 +131,7 @@ Saved := {
 	state : Str,
 	level : Level.Known,
 	area : Try(SavedArea, [Unsure]) ?? Err(Unsure),
-	trip : Str,
+	trip : Trip.Known,
 	options : List(Str) ?? [],
 	builds : List(Build.File),
 	settings : Str,
@@ -360,7 +361,7 @@ recorded_with = |{ worn_belt, build, settings }| {
 		state: { ..new_memory, worn: [Fixture.item(worn_belt)] }.to_saved(),
 		level: Ok(8),
 		area: Err(Unsure),
-		trip: "2026/12/15 21:06:10 30892781 2caa05ff [DEBUG",
+		trip: Ok("2026/12/15 21:06:10 30892781 2caa05ff [DEBUG"),
 		options: [],
 		builds: [
 			{ path: "gone.build", character: Err(Unnamed), text: Err(NotFound) },

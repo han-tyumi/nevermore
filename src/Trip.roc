@@ -6,14 +6,17 @@ import Digits
 ## trip runs from leaving one, through going back, until leaving again.
 Trip :: [].{
 
+	## What's different about the line in the log that started a trip, if one did.
+	Known : Try(Str, [Untold])
+
 	## What the log lines have to contain to be worth reading.
 	line_parts : List(Str)
 	line_parts = ["] Generating level ", "] Connected to "]
 
-	## What's different about the line that started this trip, from the log lines in order. The game
+	## Which trip it is now, from the log lines in order. The game
 	## writes one for each area entered, even when going back to one. Logging in also starts a trip,
 	## because it can be as someone else, with another bag.
-	current : List(Str) -> Try(Str, [Untold])
+	current : List(Str) -> Known
 	current = |lines| {
 		start = { left: Wild, trip: Err(Untold) }
 		lines.fold(

@@ -47,10 +47,10 @@ Gear :: [].{
 			.drop_if(|{ area, .. }| covered.any(|cover| overlaps(area, cover)))
 	}
 
-	## The gold shown under the bag, without the commas, or nothing if it isn't showing.
-	gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Str
+	## The gold shown under the bag, unless it isn't showing.
+	gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Try(U64, [Unclear])
 	gold = |lines, panel_side|
-		lines.find_first(|line| is_gold(line, panel_side)).map_ok(|line| digits(line.text)) ?? ""
+		lines.keep_oks(|line| gold_in(line, panel_side)).first().map_err(|_| Unclear)
 
 	## Where to read the gold again when it was missed. It's always there in the inventory, and
 	## beside a window for selling, disenchanting or stashing.
@@ -64,7 +64,7 @@ Gear :: [].{
 		panel_side = panel ? |_| NotMissed
 		is_inventory = lines.any(|line| line.text == "INVENTORY")
 		is_open = Window.purpose(lines).is_ok() or Window.is_stash(lines) or is_inventory
-		if is_open and Gear.gold(lines, panel_side).is_empty() {
+		if is_open and Gear.gold(lines, panel_side).is_err() {
 			Ok({ left: panel_side - 1250, top: 2800, right: panel_side - 900, bottom: 2900 })
 		} else {
 			Err(NotMissed)
@@ -85,8 +85,9 @@ Gear :: [].{
 		is_other_title = |{ text, .. }|
 			text.starts_with("INSPECT MODE") or text.starts_with("CRAFTING TARGET")
 		is_other_view = |line| is_other_title(line) or is_skills_title(line)
-		is_lit = |line| Color.brightness(line.color) > 170
-		lines.any(|line| is_gold(line, panel_side) and is_lit(line)) and !lines.any(is_other_view)
+		is_lit_gold = |line|
+			gold_in(line, panel_side).is_ok() and Color.brightness(line.color) > 170
+		lines.any(is_lit_gold) and !lines.any(is_other_view)
 	}
 
 	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
@@ -148,15 +149,14 @@ Gear :: [].{
 	}
 }
 
-is_gold : { text : Str, left : U32, top : U32, .. }, U32 -> Bool
-is_gold = |line, panel_side| {
+## The amount of gold in a line, if it's where the gold is. The game writes it with commas.
+gold_in : { text : Str, left : U32, top : U32, .. }, U32 -> Try(U64, [NotGold])
+gold_in = |line, panel_side| {
 	from_right = panel_side.minus_saturated(line.left)
 	is_under_bag = from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880
-	is_under_bag and !digits(line.text).is_empty()
+	digits = line.text.to_utf8().keep_if(Digits.is_digit) |> Str.from_utf8_lossy
+	if (is_under_bag) U64.from_str(digits).map_err(|_| NotGold) else Err(NotGold)
 }
-
-digits : Str -> Str
-digits = |text| text.to_utf8().keep_if(Digits.is_digit) |> Str.from_utf8_lossy
 
 ## The left and right are measured from the panel's right side. Each area leaves out the slot's
 ## border and the glow inside it when it's pointed at, and the margin reaches from there to the
@@ -466,13 +466,14 @@ expect !Gear.is_shown([{ ..gold_line, color: 0x8e7b3c }], 5120)
 expect Gear.gold(
 	[{ text: "414", left: 4872, top: 1010 }, { text: "1,087", left: 3987, top: 2827 }],
 	5120,
-) == "1087"
+) == Ok(1087)
 expect [5468, 0].map(
 	|panel_side| Gear.gold([{ text: "5,066", left: 4328, top: 2829 }], panel_side),
 ) == [
-	"5066",
-	"",
+	Ok(5066),
+	Err(Unclear),
 ]
+expect Gear.gold([{ text: "Gold", left: 3987, top: 2827 }], 5120) == Err(Unclear)
 expect !Gear.is_shown(
 	[gold_line, { ..gold_line, text: "INSPECT MODE", left: 2322, top: 2906 }],
 	5120,

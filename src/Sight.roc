@@ -53,7 +53,7 @@ Sight :: [].{
 		## The item that's pointed at, unless it's for sale.
 		owned : Try(Item, Tooltip.Problem),
 		price : [NotForSale, Unclear, Gold(U64)],
-		gold : Str,
+		gold : Try(U64, [Unclear]),
 
 		## The random item that's pointed at, which is for sale without showing its stats.
 		random_item : Try(Tooltip.Random, [NotRandom]),
@@ -150,7 +150,7 @@ Sight :: [].{
 			worn,
 			owned: if (price == NotForSale) pointed_at else Err(NoTooltip),
 			price,
-			gold: panel_side.map_ok(|side| Gear.gold(lines, side)) ?? "",
+			gold: panel_side.map_ok(|side| Gear.gold(lines, side)) ?? Err(Unclear),
 			random_item: Tooltip.random_item(lines),
 			orb_in_use: Crafting.picked_orb(lines),
 			crafting_on,

@@ -16,6 +16,7 @@ import Sight
 import Squares
 import Stash
 import Tooltip
+import Trip
 import Verdict
 import Worn
 
@@ -58,7 +59,7 @@ Memory := {
 	}
 
 	## Brings everything up to date with the screen.
-	after_look : Memory, Sight.Seen, { profile : Verdict.Profile, trip : Str } -> Looked
+	after_look : Memory, Sight.Seen, { profile : Verdict.Profile, trip : Trip.Known } -> Looked
 	after_look = |before, shown, { profile, trip }| {
 		crafted = crafted_item(before, { seen: shown, profile })
 		seen = if (crafted == Ok(Worn)) { ..shown, worn: shown.owned } else shown
@@ -244,8 +245,8 @@ Saved := {
 	worn : List(Str) ?? [],
 	pictures : List(Gear.SlotPicture) ?? [],
 	bag ?: {
-		gold : Str,
-		trip ?: Str,
+		gold : Try(U64, [Unclear]),
+		trip ?: Trip.Known,
 		checked :
 			List(
 				{
@@ -481,8 +482,10 @@ screen_from : Str -> Sight.Screen
 screen_from = Fixture.read
 
 look_at : Memory, Sight.Screen -> Memory
-look_at = |memory, screen|
-	memory.after_look(Sight.of(screen), { profile: Fixture.wand_and_belt_profile, trip: "" }).memory
+look_at = |memory, screen| {
+	profile = Fixture.wand_and_belt_profile
+	memory.after_look(Sight.of(screen), { profile, trip: Err(Untold) }).memory
+}
 
 look : Memory, Str -> Memory
 look = |memory, text| look_at(memory, screen_from(text))
@@ -538,7 +541,7 @@ after_orb = {
 		{
 			seen: { ..bag, edges },
 			covered: { areas: [], panel_side: Ok(5120) },
-			moment: { gold: "523", trip: "" },
+			moment: { gold: Ok(523), trip: Err(Untold) },
 			read: stack,
 		},
 	)
@@ -574,7 +577,7 @@ worn_after_belt_left = |pictures| {
 		{
 			seen: screen_from(Fixture.linen_belt).bag,
 			covered: { areas: [], panel_side: Ok(5120) },
-			moment: { gold: "523", trip: "" },
+			moment: { gold: Ok(523), trip: Err(Untold) },
 			read: Ok(belt),
 		},
 	)
@@ -952,9 +955,9 @@ expect {
 			"${_},\"level\":${after_bag}" => "{\"level\":${after_bag}"
 			_ => text
 		}
-	without_visit = text.replace_first(",\"trip\":\"\"", "")
+	without_visit = text.replace_first(",\"trip\":{\"Err\":\"Untold\"}", "")
 	without_trip = text.replace_first(
-		"\"trip\":\"\"",
+		"\"trip\":{\"Err\":\"Untold\"}",
 		"\"town_visit\":\"2026/12/15 21:06:10 30892781 2caa05ff\"",
 	)
 	[without_bag, without_visit, without_trip].all(
@@ -1039,7 +1042,7 @@ next_trip : Memory
 next_trip = {
 	looked = after_belt.after_look(
 		Sight.of(screen_from(Fixture.full_bag)),
-		{ profile: Fixture.wand_and_belt_profile, trip: "next" },
+		{ profile: Fixture.wand_and_belt_profile, trip: Ok("next") },
 	)
 	looked.memory
 }
@@ -1066,7 +1069,7 @@ expect {
 	}
 	{ not_for_build, .. } = after_belt.after_look(
 		Sight.of(screen_from(Fixture.full_bag)),
-		{ profile, trip: "next" },
+		{ profile, trip: Ok("next") },
 	)
 	not_for_build == [{ column: 0, row: 3, columns: 2, rows: 1 }]
 }
@@ -1077,7 +1080,7 @@ expect {
 	}
 	{ has_unchecked, .. } = after_belt.after_look(
 		Sight.of(screen_from(Fixture.full_bag)),
-		{ profile, trip: "next" },
+		{ profile, trip: Ok("next") },
 	)
 	has_unchecked
 }
@@ -1165,7 +1168,7 @@ expect {
 		)
 		looked = new_memory.after_look(
 			Sight.of({ ..screen, lines: screen.lines.concat(texts), bag: grey }),
-			{ profile: Fixture.wand_and_belt_profile, trip: "" },
+			{ profile: Fixture.wand_and_belt_profile, trip: Err(Untold) },
 		)
 		looked.has_unchecked
 	}
