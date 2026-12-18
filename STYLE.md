@@ -100,8 +100,8 @@ starting with `\\`. A long line of text is cut between sentences, with `.concat(
 and the space at the start of the piece after the cut. `roc fmt` lays out a platform's or an app's
 header by itself, so its lines can be longer.
 
-Source: Zig's langref › Style Guide › Whitespace, and Roc as `Builtin` writes it. **Checked** in
-Roc.
+Source: Zig's langref › Style Guide › Whitespace. The same limit in Roc is **Ours**: `Builtin`
+keeps to none. **Checked** in Roc.
 
 ### A file reads from the top down
 
@@ -202,8 +202,9 @@ List.len(items)   # Not this
 Verdict.decide(item, profile)   # This: `decide` belongs to Verdict, and `item` is an Item
 ```
 
-Source: langref `static-dispatch.md` › Calling Methods allows both. One form is **Ours**, as one
-reads more easily than a mix.
+Source: langref `static-dispatch.md` › Calling Methods allows both. Its examples and `Builtin`'s
+doc comments mostly call on the value, and `Builtin`'s own code mostly doesn't. One form is
+**Ours**, as one reads more easily than a mix.
 **Checked** for the number types, `Str` and `List`.
 
 ### A module of functions is `Name :: [].{`
@@ -234,14 +235,16 @@ Source: langref `operators.md` › `?` with a Handler.
 ### A default with `??`
 
 `??` gives the `Ok` value or the default, and only works out the default on `Err`. `ok_or` always
-works it out, and hides that an error happened. Mind the precedence: write `(count ?? 0) + 1`.
+works it out. Both hide that an error happened, so use `?` or `match` where the error matters.
+Mind the precedence: write `(count ?? 0) + 1`.
 
 ```roc
 first = items.first() ?? 0   # This
 first = items.first().ok_or(0)   # Not this
 ```
 
-Source: langref `operators.md` › `??`, and `Builtin`'s doc comment on `ok_or`.
+Source: langref `operators.md` › `??`, and `Builtin`'s doc comment on `ok_or`, which says to use
+it sparingly. `??` over `ok_or` is **Ours**.
 **Checked** for any `.ok_or(`.
 
 ### Something missing is a `Try` or a tag
