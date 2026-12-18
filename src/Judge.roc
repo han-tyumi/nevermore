@@ -494,7 +494,7 @@ crafting_card = |memory, item, orb, profile| {
 }
 
 new_memory : Memory
-new_memory = Memory.from_saved("")
+new_memory = Memory.fresh
 
 screen_from : Str -> Sight.Screen
 screen_from = Fixture.read

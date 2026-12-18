@@ -375,7 +375,7 @@ expect file_name("shots/one") == "one"
 
 ## What was saved, which a replay never changes.
 load_memory! : () => Memory
-load_memory! = || Memory.from_saved(Overlay.load!({ app_name: app_name }).ok_or(""))
+load_memory! = || Overlay.load!({ app_name: app_name }).map_ok(Memory.from_saved) ?? Memory.fresh
 
 ## What was saved, or nothing at first. A file that can't be read is set aside, so that saving
 ## doesn't replace it, and a card says so.
@@ -383,7 +383,7 @@ start_memory! : () => { memory : Memory, is_saving : Bool }
 start_memory! = || {
 	why = match Overlay.load!({ app_name: app_name }) {
 		Err(NothingSaved) => {
-			return { memory: Memory.from_saved(""), is_saving: True }
+			return { memory: Memory.fresh, is_saving: True }
 		}
 		Err(Unreadable) => "it can't be opened"
 		Ok(text) =>
@@ -399,7 +399,7 @@ start_memory! = || {
 	Overlay.log!("What I remembered couldn't be read, because ${why}. ${kept.map_ok(|name| "It's kept as ${name}.") ?? "It couldn't be set aside, so nothing is saved until the next start."}")
 	{ is_saving, card } = after_unreadable(kept)
 	Overlay.show!({ ..card, seconds: 15 })
-	{ memory: Memory.from_saved(""), is_saving }
+	{ memory: Memory.fresh, is_saving }
 }
 
 ## A file that couldn't be read and couldn't be set aside either isn't saved over, so the next start

@@ -91,9 +91,13 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		Json.to_str(saved)
 	}
 
+	## What a first start remembers: nothing.
+	fresh : Memory
+	fresh = remembered(Saved.{})
+
 	## Reads what was saved, or starts afresh.
 	from_saved : Str -> Memory
-	from_saved = |text| Memory.read_saved(text) ?? remembered(Saved.{})
+	from_saved = |text| Memory.read_saved(text) ?? Memory.fresh
 
 	## Reads what was saved, or says why it can't.
 	read_saved : Str -> Try(Memory, [NotUnderstood(Str), Newer(U64)])
@@ -231,7 +235,7 @@ swapped_in = |worn, { gone, pointed_at, place, unsure_of }, profile| {
 }
 
 new_memory : Memory
-new_memory = Memory.from_saved("")
+new_memory = Memory.fresh
 
 screen_from : Str -> Sight.Screen
 screen_from = Fixture.read

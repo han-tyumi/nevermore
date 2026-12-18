@@ -106,7 +106,7 @@ test_profile = {
 ## What's remembered after these were worn and checked, along with some orbs.
 remember : { worn : List(Str), in_bag : List(Str) } -> Memory
 remember = |{ worn, in_bag }| {
-	before = Memory.from_saved("")
+	before = Memory.fresh
 	checked = in_bag.map(Fixture.item).map_with_index(|item, column| { item, place: { column, row: 0, columns: 1, rows: 1 }, picture: [], lookalikes: 1 })
 	{ ..before, level: 20, orbs: { ..Verdict.no_orbs, transmutation: 1 }, worn: worn.map(Fixture.item), bag: { ..before.bag, checked } }
 }

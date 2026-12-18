@@ -246,7 +246,7 @@ belt_screen : Judge.Reading
 belt_screen = Showed(Fixture.read(Fixture.linen_belt))
 
 new_memory : Memory
-new_memory = Memory.from_saved("")
+new_memory = Memory.fresh
 
 ## A look at a belt, while remembering another one.
 recorded_with : { worn_belt : Str, build : Try(Str, [NotFound]), settings : Str } -> Recording.Press
