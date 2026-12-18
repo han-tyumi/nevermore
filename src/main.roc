@@ -753,7 +753,7 @@ read_profile! = || Build.profile_of(read_builds!()).map_ok(|picked| picked.profi
 read_builds! : () => List(Build.File)
 read_builds! = || {
 	var $builds = []
-	for build in Build.active_builds(read_setting!("active_builds") ?? "") {
+	for build in read_setting!("active_builds").map_ok(Build.active_builds) ?? [] {
 		$builds = $builds.append({
 			path: build.path,
 			character: build.character,
@@ -792,20 +792,17 @@ update_filter! = ||
 ## Brings the filter up to date with the build and how the settings say it should look.
 update_filter_for! : { look : Look.Choices } => Try(Overlay.Card, Overlay.Card)
 update_filter_for! = |{ look }| {
-	name = read_setting!("item_filter") ?? ""
+	profile = read_profile!() ? |failure| Cards.build_failure(failure)
+	name = read_setting!("item_filter") ? |_| Cards.filter_update(NotFound)
 	path = "${game_files!()}/${name}"
-	match (read_profile!(), Overlay.read_file!(path)) {
-		(Err(failure), _) => Err(Cards.build_failure(failure))
-		(_, Err(NotFound)) => Err(Cards.filter_update(NotFound))
-		(Ok(profile), Ok(filter)) =>
-			match Filter.update(filter, profile, { look: look }) {
-				Err(NoMarkers) => Err(Cards.filter_update(NoMarkers))
-				Ok(updated) if updated == filter => Ok(Cards.filter_update(AlreadyMatched(name)))
-				Ok(updated) =>
-					match Overlay.write_file!({ path, text: updated }) {
-						Ok({}) => Ok(Cards.filter_update(Updated))
-						Err(NotWritten) => Err(Cards.filter_update(NotWritten(name)))
-					}
+	filter = Overlay.read_file!(path) ? |_| Cards.filter_update(NotFound)
+	match Filter.update(filter, profile, { look: look }) {
+		Err(NoMarkers) => Err(Cards.filter_update(NoMarkers))
+		Ok(updated) if updated == filter => Ok(Cards.filter_update(AlreadyMatched(name)))
+		Ok(updated) =>
+			match Overlay.write_file!({ path, text: updated }) {
+				Ok({}) => Ok(Cards.filter_update(Updated))
+				Err(NotWritten) => Err(Cards.filter_update(NotWritten(name)))
 			}
 	}
 }

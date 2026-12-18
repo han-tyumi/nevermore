@@ -207,12 +207,14 @@ about_item = |known| {
 	match seen.planned_gem {
 		Ok({ name, level, reserves_spirit: is_spirit }) => {
 			planned = profile.skills.find_first(|skill| Skill.is_same(skill.name, name))
-			note = planned.map_ok(|skill| skill.note) ?? ""
 			return Cards.planned_gem({
 				name,
 				uncut_gem: Skill.uncut_gem(name, { reserves_spirit: is_spirit }),
 				level,
-				note,
+				note: match planned {
+					Ok({ note, .. }) => note
+					Err(_) => Err(NoNote)
+				},
 			})
 		}
 		Err(NoGem) => {}
@@ -909,7 +911,7 @@ expect {
 		skills: [
 			{
 				name: "RavenousSwarm",
-				note: "Your first Spirit gem.",
+				note: Ok("Your first Spirit gem."),
 				from_level: 10,
 				is_cut: True,
 			},
@@ -938,7 +940,7 @@ expect {
 test_play : Play.Plan
 test_play = {
 	sources: [],
-	stages: [{ from_level: 1, pack: [{ skill: "Contagion", how: "First" }], boss: [] }],
+	stages: [{ from_level: 1, pack: [{ skill: "Contagion", how: Ok("First") }], boss: [] }],
 }
 
 skills_window : Tooltip.Line
@@ -1005,7 +1007,7 @@ bone_cage_row = {
 bone_cage_profile : Verdict.Profile
 bone_cage_profile = {
 	..Fixture.wand_and_belt_profile,
-	skills: [{ name: "BoneCage", note: "", from_level: 1, is_cut: True }],
+	skills: [{ name: "BoneCage", note: Err(NoNote), from_level: 1, is_cut: True }],
 }
 
 ## A look at these lines at level 8.

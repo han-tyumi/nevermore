@@ -8,8 +8,8 @@ Play :: [].{
 	## Where a skill comes from. One that isn't said is cut from a gem.
 	Source : [Cut, Passive, Gear(Str)]
 
-	## A skill, and how to use it.
-	Step : { skill : Str, how : Str }
+	## A skill, and how to use it if the build says.
+	Step : { skill : Str, how : Try(Str, [Unsaid]) }
 
 	## From its level until the next stage's.
 	Stage : { from_level : U64, pack : List(Step), boss : List(Step) }
@@ -77,15 +77,21 @@ test_plan = {
 	stages: [
 		{
 			from_level: 6,
-			pack: [{ skill: "Bone Cage", how: "" }, { skill: "Bone Blast", how: "" }],
+			pack: [
+				{ skill: "Bone Cage", how: Err(Unsaid) },
+				{ skill: "Bone Blast", how: Err(Unsaid) },
+			],
 			boss: [],
 		},
 		{
 			from_level: 1,
-			pack: [{ skill: "Contagion", how: "First" }, { skill: "Unearth", how: "Then this" }],
-			boss: [{ skill: "Bone Blast", how: "" }],
+			pack: [
+				{ skill: "Contagion", how: Ok("First") },
+				{ skill: "Unearth", how: Ok("Then this") },
+			],
+			boss: [{ skill: "Bone Blast", how: Err(Unsaid) }],
 		},
-		{ from_level: 20, pack: [{ skill: "Exsanguinate", how: "" }], boss: [] },
+		{ from_level: 20, pack: [{ skill: "Exsanguinate", how: Err(Unsaid) }], boss: [] },
 	],
 }
 
@@ -113,7 +119,7 @@ expect skills_at(6, [{ ..staff, granted_skill: Err(NoSkill) }]) == Ok({
 })
 expect skills_at(1, []) == Ok({ pack: ["Contagion", "Unearth"], boss: ["Bone Blast"] })
 expect {
-	stages = [{ from_level: 1, pack: [], boss: [{ skill: "Bone Blast", how: "" }] }]
+	stages = [{ from_level: 1, pack: [], boss: [{ skill: "Bone Blast", how: Err(Unsaid) }] }]
 	Play.now({ ..test_plan, stages }, { level: 1, worn: [staff] }) == Err(NothingPlanned)
 }
 

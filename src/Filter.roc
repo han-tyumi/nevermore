@@ -172,10 +172,11 @@ finds = |look| [
 	},
 ]
 
-## A sound of 0 is none at all.
 sound : Look.Choices -> List(Str)
 sound = |look|
-	if (look.sound == 0) [] else ["PlayAlertSound ${look.sound.to_str()} ${look.volume.to_str()}"]
+	look.sound.map_ok(
+		|number| ["PlayAlertSound ${number.to_str()} ${look.volume.to_str()}"],
+	) ?? []
 
 beam : Look.Choices, [Steady, Temporary] -> List(Str)
 beam = |look, lasts|
@@ -440,7 +441,7 @@ expect {
 		high_tier_size: 30,
 		yellow_size: 25,
 		blue_size: 18,
-		sound: 9,
+		sound: Ok(9),
 		volume: 120,
 	}
 	high_tier = lines_of(rule_named(look, "Try: jewellery, yellow, high tier"))
@@ -452,7 +453,7 @@ expect {
 		high_tier_size: 30,
 		yellow_size: 25,
 		blue_size: 18,
-		sound: 9,
+		sound: Ok(9),
 		volume: 120,
 	}
 	high_tier = lines_of(rule_named(look, "Try: jewellery, yellow, high tier"))
@@ -464,7 +465,7 @@ expect {
 		high_tier_size: 30,
 		yellow_size: 25,
 		blue_size: 18,
-		sound: 9,
+		sound: Ok(9),
 		volume: 120,
 	}
 	lines_of(rule_named(look, "Try: jewellery, yellow")).contains("SetFontSize 25")
@@ -475,7 +476,7 @@ expect {
 		high_tier_size: 30,
 		yellow_size: 25,
 		blue_size: 18,
-		sound: 9,
+		sound: Ok(9),
 		volume: 120,
 	}
 	lines_of(rule_named(look, "Try: jewellery, blue")).contains("SetFontSize 18")
@@ -500,7 +501,7 @@ expect {
 			|line| line.starts_with("Play") or line.starts_with("Minimap"),
 		)
 	high_tier = "Try: jewellery, yellow, high tier"
-	signal_lines({ ..Look.defaults, sound: 0 }, high_tier) == [
+	signal_lines({ ..Look.defaults, sound: Err(Silent) }, high_tier) == [
 		"PlayEffect Purple",
 		"MinimapIcon 0 Purple Diamond",
 	]

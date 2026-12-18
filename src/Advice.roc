@@ -334,7 +334,7 @@ expect {
 	gem = Item.parse("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 3)")
 	profile = {
 		..test_profile,
-		skills: [{ name: "BoneCage", note: "", from_level: 1, is_cut: True }],
+		skills: [{ name: "BoneCage", note: Err(NoNote), from_level: 1, is_cut: True }],
 	}
 	advice_with = |skill_levels| {
 		memory = { ..remember({ worn: [], in_bag: [] }), skill_levels }

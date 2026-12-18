@@ -366,7 +366,7 @@ Cards :: [].{
 	skills_to_use : Planned, U64 -> Overlay.Card
 	skills_to_use = |{ pack, boss }, level| {
 		numbered_step = |{ skill, how }, index| {
-			said = if (how.is_empty()) "" else ": ${how}"
+			said = how.map_ok(|words| ": ${words}") ?? ""
 			body("${(index + 1).to_str()}. ${skill}${said}", plain)
 		}
 		numbered = |title, steps| {
@@ -394,23 +394,29 @@ Cards :: [].{
 		unless_empty = |list, otherwise| if (list.is_empty()) otherwise else list
 		{ title, detail } = match found {
 			Orbs(orbs) => {
-				title: "I've counted your orbs",
+				title: Ok("I've counted your orbs"),
 				detail: unless_empty(counted(orbs), "You have none that I use."),
 			}
 			Runes(runes) => {
-				title: "I've seen your runes",
+				title: Ok("I've seen your runes"),
 				detail: unless_empty(
 					joined(runes.map(|rune| rune.drop_suffix(" Rune"))),
 					"You have none that I know.",
 				),
 			}
 			NothingKnown => {
-				title: "",
+				title: Err(NothingFound),
 				detail: "Point at an item in it, or in your bag, to check it.",
 			}
 		}
-		said = [heading(if (is_new) title else "Nothing new in this tab"), body(detail, muted)]
-		card(said.concat(steps.map(|step| step_line(step, look))))
+		headings = match title {
+			_ if !is_new => [heading("Nothing new in this tab")]
+			Ok(found_title) => [heading(found_title)]
+			Err(NothingFound) => []
+		}
+		card(
+			headings.append(body(detail, muted)).concat(steps.map(|step| step_line(step, look))),
+		)
 	}
 
 	## Says how many checked items are for the window that's open, or which other one to go to. The
@@ -478,7 +484,7 @@ Cards :: [].{
 		name : Str,
 		uncut_gem : [SkillGem, SpiritGem],
 		level : U64,
-		note : Str,
+		note : Try(Str, [NoNote]),
 	} -> Overlay.Card
 	planned_gem = |{ name, uncut_gem, level, note }| {
 		{ title, warning } = match uncut_gem {
@@ -488,12 +494,13 @@ Cards :: [].{
 				warning: " An Uncut Skill Gem lists it too, but can't make it.",
 			}
 		}
-		card([
-			headline(title, other_action_color(Use)),
-			body(name, muted),
-			body("Cut it from one of level ${level.to_str()} or higher.${warning}", plain),
-			body(note, plain),
-		])
+		card(
+			[
+				headline(title, other_action_color(Use)),
+				body(name, muted),
+				body("Cut it from one of level ${level.to_str()} or higher.${warning}", plain),
+			].concat(note.map_ok(|said| [body(said, plain)]) ?? []),
+		)
 	}
 
 	## Whether to use the orb picked in the crafting menu on the item in it.
@@ -1771,7 +1778,7 @@ expect {
 	shown = |uncut_gem, note|
 		texts_of(Cards.planned_gem({ name: "Ravenous Swarm", uncut_gem, level: 4, note }))
 	how = "Cut it from one of level 4 or higher."
-	[shown(SpiritGem, "Your first Spirit gem."), shown(SkillGem, "")] == [
+	[shown(SpiritGem, Ok("Your first Spirit gem.")), shown(SkillGem, Err(NoNote))] == [
 		[
 			"Uncut Spirit Gem",
 			"Ravenous Swarm",
@@ -2208,7 +2215,7 @@ expect [Everything({ free_squares: 27 }), Part, Nothing].map(
 # With nothing to do, it says which skills to use, but not when something else comes first.
 expect {
 	play = Ok({
-		pack: [{ skill: "Contagion", how: "First" }, { skill: "Unearth", how: "" }],
+		pack: [{ skill: "Contagion", how: Ok("First") }, { skill: "Unearth", how: Err(Unsaid) }],
 		boss: [],
 	})
 	shown = |steps|
@@ -2236,8 +2243,11 @@ expect {
 
 expect {
 	skills = {
-		pack: [{ skill: "Contagion", how: "First, on the pack" }, { skill: "Unearth", how: "" }],
-		boss: [{ skill: "Bonestorm", how: "Keep casting it" }],
+		pack: [
+			{ skill: "Contagion", how: Ok("First, on the pack") },
+			{ skill: "Unearth", how: Err(Unsaid) },
+		],
+		boss: [{ skill: "Bonestorm", how: Ok("Keep casting it") }],
 	}
 	texts_of(Cards.skills_to_use(skills, 12)) == [
 		"Skills to use at level 12",

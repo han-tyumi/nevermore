@@ -8,11 +8,11 @@ Reach :: [].{
 
 	## What the build file says about attributes. Its passives are the ones that add to them, and
 	## its length is how many it plans in all.
-	Plan : { ascendancy : Str, attribute_passives : List(Str), length : U64 }
+	Plan : { ascendancy : Try(Str, [NoAscendancy]), attribute_passives : List(Str), length : U64 }
 
 	## For a build file without a plan for attributes.
 	no_plan : Plan
-	no_plan = { ascendancy: "", attribute_passives: [], length: 0 }
+	no_plan = { ascendancy: Err(NoAscendancy), attribute_passives: [], length: 0 }
 
 	## The gear that stays on next to an item, and what the item replaces.
 	Gear : { kept : List(Item), replaced : List(Item) }
@@ -114,9 +114,10 @@ least_owned = |name, { gear: { kept, replaced }, plan: { ascendancy, .. } }| {
 
 ## The classes start with 15 of their own attribute or 11 of each of two, and 7 of the others. An
 ## ascendancy is named after its class, such as "Witch2".
-start_with : Item.Attribute, Str -> U64
+start_with : Item.Attribute, Try(Str, [NoAscendancy]) -> U64
 start_with = |name, ascendancy| {
-	own = class_attributes.find_first(|{ class, .. }| ascendancy.starts_with(class)).map_ok(
+	is_named_after = |class| ascendancy.map_ok(|planned| planned.starts_with(class)) ?? False
+	own = class_attributes.find_first(|{ class, .. }| is_named_after(class)).map_ok(
 		|{ attributes, .. }| attributes,
 	) ?? []
 	if (!own.contains(name)) 7 else if (own.len() == 1) 15 else 11
@@ -268,7 +269,7 @@ expect [Strength, Dexterity, Intelligence].map(|attribute| leans_to("armour32", 
 ## A plan of 90 passives for a class that starts with 7 Strength, with two that can go either way.
 caster : Reach.Plan
 caster = {
-	ascendancy: "Witch2",
+	ascendancy: Ok("Witch2"),
 	attribute_passives: ["intelligence15", "attributes33", "intelligence16", "attributes78"],
 	length: 90,
 }
@@ -334,7 +335,7 @@ expect {
 # It's the same for another class, which starts with more of its own attributes.
 expect {
 	fighter = {
-		ascendancy: "Mercenary1",
+		ascendancy: Ok("Mercenary1"),
 		attribute_passives: ["strength89", "dexterity3"],
 		length: 90,
 	}
@@ -354,11 +355,11 @@ expect {
 
 expect {
 	starts = [
-		(Strength, "Warrior2"),
-		(Strength, "Druid1"),
-		(Strength, "Witch2"),
-		(Strength, ""),
-		(Intelligence, "Witch2"),
+		(Strength, Ok("Warrior2")),
+		(Strength, Ok("Druid1")),
+		(Strength, Ok("Witch2")),
+		(Strength, Err(NoAscendancy)),
+		(Intelligence, Ok("Witch2")),
 	]
 	starts.map(|(name, ascendancy)| start_with(name, ascendancy)) == [15, 11, 7, 7, 15]
 }

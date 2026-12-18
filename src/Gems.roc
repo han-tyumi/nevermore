@@ -18,7 +18,7 @@ Gems :: [].{
 	## digit 1 as "I".
 	rows_in : List(Tooltip.Line) -> List(Row)
 	rows_in = |lines| {
-		rows = lines.keep_oks(
+		lines.keep_oks(
 			|line| {
 				after_label = line.text.drop_prefix("LVL")
 					.trim_start()
@@ -27,31 +27,36 @@ Gems :: [].{
 				if after_label == line.text {
 					return Err(NotARow)
 				}
-				{ number, name } = match after_label {
+				{ number, name } = match after_label.trim_end() {
 					"${number_text} ${name_text}" => {
 						number: number_text,
-						name: name_text.trim(),
+						name: Ok(name_text.trim()),
 					}
-					_ => { number: after_label, name: "" }
+					alone => { number: alone, name: Err(ReadApart) }
 				}
 				level = U64.from_str(
 					number.replace_each("I", "1").replace_each("l", "1").replace_each("O", "0"),
 				) ? |_| NotARow
-				beside = if (name.is_empty()) name_beside(line, lines) else Err(NotFound)
+				{ whole_name, right } = match name {
+					Ok(read) => { whole_name: read, right: line.right }
+					Err(ReadApart) => {
+						beside = name_beside(line, lines) ? |_| NotARow
+						{ whole_name: beside.text, right: beside.right }
+					}
+				}
 				Ok({
-					name: beside.map_ok(|other| other.text) ?? name,
+					name: whole_name,
 					level,
 					is_raised: is_blue(line.color),
 					area: {
 						left: line.left,
 						top: line.top,
-						right: beside.map_ok(|other| other.right) ?? line.right,
+						right,
 						bottom: line.bottom,
 					},
 				})
 			},
 		)
-		rows.drop_if(|row| row.name.is_empty())
 	}
 
 	## Keeps the level of a skill that wasn't read this time, which can be scrolled out of sight.
@@ -193,6 +198,18 @@ expect Gems.rows_in(window) == [
 		is_raised: True,
 		area: { left: 558, top: 1841, right: 976, bottom: 1886 },
 	},
+]
+
+# A space after a level that was read apart from its name isn't the name.
+expect {
+	spaced = window.map(|line| if (line.text == "LVL: 4") { ..line, text: "LVL: 4 " } else line)
+	Gems.rows_in(spaced) == Gems.rows_in(window)
+}
+
+# A level whose name wasn't read anywhere says nothing.
+expect Gems.rows_in(window.drop_if(|line| line.text == "BONE CAGE")).map(|row| row.name) == [
+	"BONE BLAST",
+	"SKELETAL WARRIOR MINION",
 ]
 
 # Another look can miss a row, or show it with a new level.

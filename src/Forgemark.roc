@@ -216,10 +216,9 @@ safest_to_lose :
 	)
 safest_to_lose = |modifiers, { item, profile }| {
 	is_wanted = |modifier| Verdict.worth_of(modifier, { item, profile }) > 0
-	before = [""].concat(modifiers)
-	after = modifiers.drop_first(1).append("")
+	is_wanted_at = |index| modifiers.get(index).map_ok(is_wanted) ?? False
 	is_beside_wanted = |index|
-		[before, after].any(|others| others.get(index).map_ok(is_wanted) ?? False)
+		is_wanted_at(index + 1) or (index > 0 and is_wanted_at(index - 1))
 	useless = modifiers
 		.map_with_index(|modifier, index| { modifier, may_take_another: is_beside_wanted(index) })
 		.drop_if(|{ modifier, .. }| is_wanted(modifier))

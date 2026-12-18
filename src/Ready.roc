@@ -27,13 +27,13 @@ Ready :: [].{
 			area : Try({ level : U64, is_there : Bool }, [Unsure]),
 			player : [Unnamed, Named, SomeoneElse],
 			has_level : Bool,
-			visit : { code : Str, deaths : U64 },
+			visit : { code : Try(Str, [NoneEntered]), deaths : U64 },
 		}
 		start = {
 			area: Err(Unsure),
 			player: Unnamed,
 			has_level: False,
-			visit: { code: "", deaths: 0 },
+			visit: { code: Err(NoneEntered), deaths: 0 },
 		}
 		{ area, player, has_level, visit } = lines.fold(
 			start,
@@ -49,8 +49,8 @@ Ready :: [].{
 							Wild => {
 								..known,
 								area: Ok({ level, is_there: True }),
-								visit: if (code == known.visit.code) known.visit else {
-									code,
+								visit: if (known.visit.code == Ok(code)) known.visit else {
+									code: Ok(code),
 									deaths: 0,
 								},
 							}

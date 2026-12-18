@@ -291,11 +291,11 @@ read_stage = |stage, place|
 	})
 
 read_step : RawStep, Str -> Try(Play.Step, Build.Problem)
-read_step = |step, place|
-	Ok({
-		skill: Lenient.usable(step.skill, { place: "${place}: skill", should_be: "text" })?,
-		how: Lenient.usable(step.how, { place: "${place}: how", should_be: "text" })?,
-	})
+read_step = |step, place| {
+	skill = Lenient.usable(step.skill, { place: "${place}: skill", should_be: "text" })?
+	how = Lenient.usable(step.how, { place: "${place}: how", should_be: "text" })?
+	Ok({ skill, how: if (how.is_empty()) Err(Unsaid) else Ok(how) })
+}
 
 read_slot : RawSlot, Str -> Try({ class : Str, needs_energy_shield : Bool }, Build.Problem)
 read_slot = |slot, place|
@@ -340,7 +340,8 @@ weighted_stat = |stat, { place, weights }|
 ## A skill can be an object or only an id, such as "Metadata/Items/Gem/SkillGemBoneCage", so this
 ## looks for the ids themselves. Only an object can have a note, or the levels it's used at. Those
 ## count from 0, as in [5, 100] for a skill used from level 6, so 0 is from the start.
-skills_in : Str -> List({ name : Str, note : Str, from_level : U64, is_cut : Bool })
+skills_in :
+	Str -> List({ name : Str, note : Try(Str, [NoNote]), from_level : U64, is_cut : Bool })
 skills_in = |text| {
 	noted : Try({ skills : List(Lenient({ id : Str, additional_text : Str })) }, [InvalidJson(Str)])
 	noted = Json.parse(text)
@@ -361,7 +362,11 @@ skills_in = |text| {
 				timed_skill = times.find_first(|skill| skill.id == id)
 				{
 					name: Skill.name_of(short_id),
-					note: noted_skill.map_ok(|skill| skill.additional_text) ?? "",
+					note: match noted_skill {
+						Ok({ additional_text, .. }) if !additional_text.is_empty() =>
+							Ok(additional_text)
+						_ => Err(NoNote)
+					},
 					from_level: timed_skill.map_ok(
 						|skill| (skill.level_interval.first() ?? 0) + 1,
 					) ?? 1,
@@ -404,7 +409,7 @@ plan_in = |text| {
 	planned : Try({ passives : List(Anything) }, [InvalidJson(Str)])
 	planned = Json.parse(text)
 	{
-		ascendancy: named.map_ok(|build| build.ascendancy) ?? "",
+		ascendancy: named.map_ok(|build| build.ascendancy).map_err(|_| NoAscendancy),
 		attribute_passives: text.split_on("\"").keep_if(Reach.is_attribute_passive),
 		length: planned.map_ok(|build| build.passives.len()) ?? 0,
 	}
@@ -451,11 +456,15 @@ expect profile_in(test_build) == Ok({
 	weights: [{ stat: "+# to maximum Life", weight: 0.3 }],
 	search: Err(NotSet),
 	skills: [
-		{ name: "Contagion", note: "", from_level: 1, is_cut: True },
-		{ name: "Shockburst Shards", note: "", from_level: 1, is_cut: True },
-		{ name: "BoneCage", note: "Hits around you.", from_level: 1, is_cut: True },
+		{ name: "Contagion", note: Err(NoNote), from_level: 1, is_cut: True },
+		{ name: "Shockburst Shards", note: Err(NoNote), from_level: 1, is_cut: True },
+		{ name: "BoneCage", note: Ok("Hits around you."), from_level: 1, is_cut: True },
 	],
-	plan: { ascendancy: "Witch2", attribute_passives: ["strength89", "attributes33"], length: 3 },
+	plan: {
+		ascendancy: Ok("Witch2"),
+		attribute_passives: ["strength89", "attributes33"],
+		length: 3,
+	},
 	play: { sources: [], stages: [] },
 })
 
@@ -524,8 +533,18 @@ expect profile_in(with_optional(play_section)).map_ok(|profile| profile.play) ==
 		{ skill: "Exsanguinate", from: Passive },
 		{ skill: "Bone Cage", from: Cut },
 	],
-	stages: [{ from_level: 1, pack: [{ skill: "Contagion", how: "First" }], boss: [] }],
+	stages: [{ from_level: 1, pack: [{ skill: "Contagion", how: Ok("First") }], boss: [] }],
 })
+expect profile_in(test_build.replace_each("Hits around you.", ""))
+	.map_ok(|profile| profile.skills.map(|skill| skill.note)) == Ok([
+	Err(NoNote),
+	Err(NoNote),
+	Err(NoNote),
+])
+expect profile_in(with_optional(play_section.replace_each("First", "")))
+	.map_ok(|profile| profile.play.stages.map(|stage| stage.pack)) == Ok([
+	[{ skill: "Contagion", how: Err(Unsaid) }],
+])
 expect profile_in(with_optional(play_section.replace_each("\"Wands\"", "\"wand\""))) == Err(
 	UnknownClass({ place: "play: sources entry 1: from", class: "wand", meant: Ok("Wands") }),
 )

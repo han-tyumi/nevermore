@@ -57,10 +57,10 @@ is_flask_or_charm_stat = |stat| {
 	match words.find_first_index(|word| about_the_item.contains(word)) {
 		Err(NotFound) => False
 		Ok(0) => True
-		Ok(index) => {
-			before = words.get(index - 1) ?? ""
-			before.contains("#") or how_much.contains(before)
-		}
+		Ok(index) =>
+			words.get(index - 1).map_ok(
+				|before| before.contains("#") or how_much.contains(before),
+			) ?? False
 	}
 }
 

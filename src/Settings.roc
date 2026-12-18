@@ -176,7 +176,7 @@ default_look = {
 		{ name: "marker_color", value: quoted(look.marker_color) },
 		{ name: "beams", value: on_or_off(look.shows_beams) },
 		{ name: "map_icons", value: on_or_off(look.shows_map_icons) },
-		{ name: "sound", value: look.sound.to_str() },
+		{ name: "sound", value: (look.sound ?? no_sound).to_str() },
 		{ name: "volume", value: look.volume.to_str() },
 		{ name: "high_tier_size", value: look.high_tier_size.to_str() },
 		{ name: "yellow_size", value: look.yellow_size.to_str() },
@@ -185,6 +185,10 @@ default_look = {
 		{ name: "color_key", value: on_or_off(look.shows_color_key) },
 	]
 }
+
+## What the file says for no sound at all.
+no_sound : U64
+no_sound = 0
 
 quoted : Str -> Str
 quoted = |text| "\"${text}\""
@@ -286,6 +290,7 @@ read_look = |text| {
 			true_or_false,
 			{ name, should_be: "true or false", default, check: |flag, _| Ok(flag) },
 		)
+	sound = between("sound", defaults.sound ?? no_sound, Look.sound_limit)?
 	Ok({
 		try_color: color("try_color", defaults.try_color)?,
 		salvage_color: color("salvage_color", defaults.salvage_color)?,
@@ -302,7 +307,7 @@ read_look = |text| {
 		)?,
 		shows_beams: on_or_off("beams", defaults.shows_beams)?,
 		shows_map_icons: on_or_off("map_icons", defaults.shows_map_icons)?,
-		sound: between("sound", defaults.sound, Look.sound_limit)?,
+		sound: if (sound == no_sound) Err(Silent) else Ok(sound),
 		volume: between("volume", defaults.volume, Look.volume_limit)?,
 		high_tier_size: between("high_tier_size", defaults.high_tier_size, Look.size_limit)?,
 		yellow_size: between("yellow_size", defaults.yellow_size, Look.size_limit)?,
@@ -478,7 +483,7 @@ expect {
 		try_color: 0xff8800,
 		marker_color: "Orange",
 		shows_beams: False,
-		sound: 0,
+		sound: Err(Silent),
 		yellow_size: 30,
 		last_area_level: 45,
 	})
@@ -491,7 +496,7 @@ expect {
 		\\"last_area_level": 100
 	look_in(filter_with(limits)) == Ok({
 		..Look.defaults,
-		sound: 16,
+		sound: Ok(16),
 		volume: 1,
 		blue_size: 18,
 		high_tier_size: 45,

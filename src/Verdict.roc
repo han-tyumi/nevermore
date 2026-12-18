@@ -33,7 +33,7 @@ Verdict := {
 		## By name, which can be without spaces and punctuation, such as "BoneCage", with the
 		## build's note on each, in the order to level them, and the character's level it's used
 		## from. A skill that comes from gear, a passive or an ascendancy isn't cut from a gem.
-		skills : List({ name : Str, note : Str, from_level : U64, is_cut : Bool }),
+		skills : List({ name : Str, note : Try(Str, [NoNote]), from_level : U64, is_cut : Bool }),
 		plan : Reach.Plan,
 		play : Play.Plan,
 	}
@@ -698,7 +698,7 @@ test_profile = {
 	],
 	search: Err(NotSet),
 	skills: ["Contagion", "BoneCage", "AlchemistsBoon"].map(
-		|name| { name, note: "", from_level: 1, is_cut: True },
+		|name| { name, note: Err(NoNote), from_level: 1, is_cut: True },
 	),
 	plan: Reach.no_plan,
 	play: { sources: [], stages: [] },
@@ -877,7 +877,7 @@ expect {
 expect {
 	planned = {
 		..test_profile,
-		plan: { ascendancy: "", attribute_passives: ["intelligence15"], length: 60 },
+		plan: { ascendancy: Err(NoAscendancy), attribute_passives: ["intelligence15"], length: 60 },
 	}
 	wanting = { ..planned, weights: planned.weights.append({ stat: "+# to Strength", weight: 1 }) }
 	wand = |last_line| Item.parse(

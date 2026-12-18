@@ -24,8 +24,8 @@ Look :: [].{
 		shows_beams : Bool,
 		shows_map_icons : Bool,
 
-		## The game's number for the sound of the best finds, or 0 for none.
-		sound : U64,
+		## The game's number for the sound of the best finds.
+		sound : Try(U64, [Silent]),
 		volume : U64,
 
 		## The sizes of the labels of yellow gear with a high tier, other yellow gear, and blue
@@ -54,7 +54,7 @@ Look :: [].{
 		marker_color: "Purple",
 		shows_beams: True,
 		shows_map_icons: True,
-		sound: 3,
+		sound: Ok(3),
 		volume: 300,
 		high_tier_size: 45,
 		yellow_size: 43,
@@ -67,7 +67,7 @@ Look :: [].{
 	size_limit : Limit
 	size_limit = { least: 18, most: 45 }
 
-	## The game's sounds settings.json may choose, by number.
+	## The game's sounds settings.json may choose, by number, and 0 for none.
 	sound_limit : Limit
 	sound_limit = { least: 0, most: 16 }
 
