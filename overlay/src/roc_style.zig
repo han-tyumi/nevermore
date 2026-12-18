@@ -1,45 +1,13 @@
-//! Checks the Roc files for what STYLE.md asks and neither `roc fmt` nor `roc check` holds, and
+//! Checks the Roc files for what STYLE.md asks and `roc fmt`, `roc check` and preen don't hold, and
 //! prints `file:line: what's wrong` for each problem. It reads lines, not Roc: the formatter puts
 //! one definition on a line, with a tab for each level of depth.
 //!
-//! `zig build style -- [--all] <folder or file>...` checks the `.roc` files in each folder. `--all`
-//! also shows the rules the code doesn't meet yet.
+//! `zig build style -- <folder or file>...` checks the `.roc` files in each folder.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-pub const Rule = enum {
-    import_order,
-    doc_comment,
-    annotation,
-    line_length,
-    argument_count,
-    options_last,
-    tests_last,
-    callers_first,
-    comment_spacing,
-    comment_ending,
-    one_letter_name,
-};
-
-/// Whether `mise run check` fails on a rule. A rule that's off is tested all the same, but the
-/// code doesn't meet it yet.
-fn isOn(rule: Rule) bool {
-    return switch (rule) {
-        .import_order,
-        .doc_comment,
-        .annotation,
-        .argument_count,
-        .options_last,
-        .tests_last,
-        .callers_first,
-        .comment_spacing,
-        .comment_ending,
-        .one_letter_name,
-        .line_length,
-        => true,
-    };
-}
+pub const Rule = enum { argument_count, callers_first, comment_ending, one_letter_name };
 
 pub const Problem = struct { line_number: usize, rule: Rule, message: []const u8 };
 
@@ -48,35 +16,15 @@ pub const CheckOptions = struct {
     module_name: []const u8,
 };
 
-const longest_line = 100;
-const tab_width = 4;
-
 /// How many strings' `${…}` a name in a line of code can be inside at once.
 const deepest_nesting = 16;
-
-/// The methods the language or the builtins call, from langref `static-dispatch.md` › Well-Known
-/// Methods and `parsers.md`.
-const well_known_methods = [_][]const u8{
-    "to_inspect",           "is_eq",                "to_hash",
-    "plus",                 "minus",                "times",
-    "div_by",               "div_trunc_by",         "rem_by",
-    "is_lt",                "is_lte",               "is_gt",
-    "is_gte",               "range_exclusive_to",   "range_inclusive_to",
-    "range_exclusive_from", "range_inclusive_from", "range_iter",
-    "range_len_if_known",   "negate",               "from_numeral",
-    "from_quote",           "from_interpolation",   "parser_for",
-    "encoder_for",
-};
 
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const io = init.io;
-    var shows_every_rule = false;
     var paths: std.ArrayList([]const u8) = .empty;
     for ((try init.minimal.args.toSlice(arena))[1..]) |argument| {
-        if (std.mem.eql(u8, argument, "--all")) {
-            shows_every_rule = true;
-        } else if (std.mem.endsWith(u8, argument, ".roc")) {
+        if (std.mem.endsWith(u8, argument, ".roc")) {
             try paths.append(arena, argument);
         } else {
             var folder = try std.Io.Dir.cwd().openDir(io, argument, .{ .iterate = true });
@@ -102,7 +50,6 @@ pub fn main(init: std.process.Init) !void {
         const source = try std.Io.Dir.cwd().readFileAlloc(io, path, arena, .unlimited);
         const module_name = std.Io.Dir.path.stem(path);
         for (try check(arena, source, .{ .module_name = module_name })) |problem| {
-            if (!shows_every_rule and !isOn(problem.rule)) continue;
             try output.print("{s}:{d}: {s}\n", .{ path, problem.line_number, problem.message });
             problem_count += 1;
         }
@@ -118,18 +65,16 @@ pub fn check(allocator: Allocator, source: []const u8, options: CheckOptions) ![
         .lines = try linesOf(allocator, source),
         .module_name = options.module_name,
     };
-    try checker.checkImports();
-    try checker.checkDefinitions();
+    try checker.checkArguments(checker.lines, 0);
     try checker.checkOrder();
     try checker.checkComments();
-    try checker.checkLines();
+    try checker.checkNames();
     std.mem.sort(Problem, checker.problems.items, {}, isEarlier);
     return checker.problems.items;
 }
 
 const Line = struct {
     number: usize,
-    text: []const u8,
     depth: usize,
 
     /// The line after its tabs.
@@ -157,7 +102,6 @@ fn linesOf(allocator: Allocator, source: []const u8) ![]Line {
             .code;
         try lines.append(allocator, .{
             .number = lines.items.len + 1,
-            .text = text,
             .depth = text.len - body.len,
             .body = body,
             .kind = kind,
@@ -172,160 +116,50 @@ const Checker = struct {
     module_name: []const u8,
     problems: std.ArrayList(Problem) = .empty,
 
-    /// The platform's imports first, a blank line, then this project's, each group sorted.
-    fn checkImports(checker: *Checker) !void {
-        var earlier: ?Import = null;
-        var is_after_blank = false;
-        for (checker.lines) |line| {
-            if (line.kind == .blank) {
-                is_after_blank = true;
-                continue;
-            }
-            if (line.kind != .code or line.depth != 0) continue;
-            if (!std.mem.startsWith(u8, line.body, "import ")) {
-                earlier = null;
-                continue;
-            }
-            const current: Import = .of(line.body);
-            if (earlier) |previous| {
-                const is_separate_group = previous.group.isSeparateFrom(current.group);
-                const is_same_group = previous.group == current.group;
-                const message: ?[]const u8 = if (current.isBefore(previous))
-                    try checker.allocator.print(
-                        "`import {s}` is out of order: the platform's imports first, then this " ++
-                            "project's, each group sorted",
-                        .{current.key},
-                    )
-                else if (is_separate_group and !is_after_blank)
-                    "a blank line goes between the platform's imports and this project's"
-                else if (is_same_group and is_after_blank)
-                    "a blank line splits a group of imports"
-                else
-                    null;
-                if (message) |text| try checker.report(.{
-                    .line_number = line.number,
-                    .rule = .import_order,
-                    .message = text,
-                });
-            }
-            earlier = current;
-            is_after_blank = false;
-        }
-    }
-
-    /// Every definition at the top or in a type's block has an annotation, what a module's type
-    /// exposes has a `##` comment, and a function takes at most two arguments, then options.
-    fn checkDefinitions(checker: *Checker) !void {
-        var statements: Statements = .{ .lines = checker.lines, .depth = 0 };
-        var earlier: ?Definition = null;
+    /// A function takes at most two arguments before its options record. preen counts them too, but
+    /// leaves out a last one whose type has a name that could stand for that record.
+    fn checkArguments(checker: *Checker, lines: []const Line, depth: usize) !void {
+        var statements: Statements = .{ .lines = lines, .depth = depth };
         while (statements.next()) |index| {
-            const definition = Definition.of(checker.lines[index].body) orelse {
-                earlier = null;
+            const definition = Definition.of(lines[index].body) orelse continue;
+            if (blockOf(lines, index)) |members| try checker.checkArguments(members, depth + 1);
+            if (definition.kind != .annotation or std.ascii.isUpper(definition.name[0])) continue;
+            const annotation = try statementText(checker.allocator, lines[index..]);
+            const arguments = Arguments.of(annotation[definition.name.len + " :".len ..]) orelse
                 continue;
-            };
-            const place: Place = .{ .lines = checker.lines, .index = index, .earlier = earlier };
-            try checker.checkDefinition(place);
-            earlier = definition;
-            const members = blockOf(checker.lines, index) orelse continue;
-            const is_module = std.mem.eql(u8, definition.name, checker.module_name) and
-                definition.kind != .annotation;
-            try checker.checkMembers(members, .{
-                .needs_doc_comments = is_module and !definition.isHosted(),
-            });
-        }
-    }
-
-    const MemberOptions = struct { needs_doc_comments: bool };
-
-    fn checkMembers(checker: *Checker, members: []const Line, options: MemberOptions) !void {
-        var statements: Statements = .{ .lines = members, .depth = 1 };
-        var earlier: ?Definition = null;
-        while (statements.next()) |index| {
-            const member = Definition.of(members[index].body) orelse {
-                earlier = null;
-                continue;
-            };
-            try checker.checkDefinition(.{ .lines = members, .index = index, .earlier = earlier });
-            const is_annotated = if (earlier) |previous| member.isDefinedBy(previous) else false;
-            const is_documented = index > 0 and members[index - 1].kind == .doc_comment;
-            const needs_doc_comment = !is_annotated and !member.isWellKnown();
-            if (options.needs_doc_comments and needs_doc_comment and !is_documented) {
-                try checker.report(.{
-                    .line_number = members[index].number,
-                    .rule = .doc_comment,
-                    .message = try checker.allocator.print(
-                        "`{s}` is in the module's block without a `##` comment above it",
-                        .{member.name},
-                    ),
-                });
-            }
-            earlier = member;
-        }
-    }
-
-    fn checkDefinition(checker: *Checker, place: Place) !void {
-        const line = place.lines[place.index];
-        const definition = Definition.of(line.body) orelse return;
-        const is_annotated = if (place.earlier) |previous|
-            definition.isDefinedBy(previous)
-        else
-            false;
-        if (definition.kind == .value and !is_annotated and std.ascii.isLower(definition.name[0])) {
+            if (arguments.count != 3 or !checker.couldBeRecord(arguments.last)) continue;
             try checker.report(.{
-                .line_number = line.number,
-                .rule = .annotation,
+                .line_number = lines[index].number,
+                .rule = .argument_count,
                 .message = try checker.allocator.print(
-                    "`{s}` has no type annotation",
-                    .{definition.name},
+                    "`{s}` takes 3 arguments, and `{s}` isn't an options record written out",
+                    .{ definition.name, arguments.last },
                 ),
             });
         }
-        if (definition.kind != .annotation or !std.ascii.isLower(definition.name[0])) return;
-        const annotation = try statementText(checker.allocator, place);
-        const arguments = Arguments.of(annotation[definition.name.len + " :".len ..]) orelse return;
-        if (arguments.before_options > 2) try checker.report(.{
-            .line_number = line.number,
-            .rule = .argument_count,
-            .message = try checker.allocator.print(
-                "`{s}` takes {d} arguments before its options record, and two at most",
-                .{ definition.name, arguments.before_options },
-            ),
-        });
-        if (arguments.has_record_before_last) try checker.report(.{
-            .line_number = line.number,
-            .rule = .options_last,
-            .message = try checker.allocator.print(
-                "`{s}` takes a record before its last argument, where options go",
-                .{definition.name},
-            ),
-        });
     }
 
-    /// Tests come after the code, and a definition after what uses it, at the top and in a block.
+    /// Whether a type comes from inside another module, or is an alias here of a record or of
+    /// another name.
+    fn couldBeRecord(checker: *Checker, type_text: []const u8) bool {
+        if (!std.ascii.isUpper(type_text[0])) return false;
+        const name = type_text[0 .. std.mem.findScalar(u8, type_text, '(') orelse type_text.len];
+        if (std.mem.findScalar(u8, name, '.') != null) return true;
+        for (checker.lines) |line| {
+            if (line.kind != .code) continue;
+            const alias = Definition.of(line.body) orelse continue;
+            if (alias.kind != .annotation or !std.mem.eql(u8, alias.name, name)) continue;
+            return alias.type_text.len == 0 or alias.type_text[0] == '{' or
+                std.ascii.isUpper(alias.type_text[0]);
+        }
+        return false;
+    }
+
+    /// A definition comes after what uses it, at the top and in a block.
     fn checkOrder(checker: *Checker) !void {
         const units = try checker.unitsOf(checker.lines, 0);
-        try checker.checkTestsLast(units);
         try checker.checkCallersFirst(units);
         for (units) |unit| try checker.checkCallersFirst(unit.members);
-    }
-
-    /// No definition that the code above the first test uses comes after it.
-    fn checkTestsLast(checker: *Checker, units: []const Unit) !void {
-        for (units, 0..) |unit, index| {
-            if (unit.tests_above == 0) continue;
-            for (units[0..index]) |earlier| {
-                if (earlier.tests_above > 0 or !earlier.uses(unit)) continue;
-                try checker.report(.{
-                    .line_number = unit.line_number,
-                    .rule = .tests_last,
-                    .message = try checker.allocator.print(
-                        "`{s}` comes after the tests, but the code above them uses it",
-                        .{unit.name},
-                    ),
-                });
-                break;
-            }
-        }
     }
 
     /// No definition comes before one that uses it, unless they use each other. What only tests use
@@ -425,27 +259,16 @@ const Checker = struct {
         }
     }
 
-    /// A comment has a blank line above it, unless it's the first line of a block, and ends with a
-    /// full stop.
+    /// A comment ends with a full stop. preen's rule isn't turned on, as it also takes a `?`, a `:`
+    /// or what could be code for an end.
     fn checkComments(checker: *Checker) !void {
         for (checker.lines, 0..) |line, index| {
-            if (!isComment(line)) continue;
-            const above: ?Line = if (index > 0) checker.lines[index - 1] else null;
+            if (line.kind != .comment and line.kind != .doc_comment) continue;
             const is_last_line = index + 1 == checker.lines.len;
-            const below: ?Line = if (is_last_line) null else checker.lines[index + 1];
-            const is_last_of_run = if (below) |next| next.kind != line.kind else true;
-            const needs_blank_above = if (above) |previous|
-                !isComment(previous) and previous.kind != .blank and previous.depth >= line.depth
-            else
-                false;
-            if (needs_blank_above) try checker.report(.{
-                .line_number = line.number,
-                .rule = .comment_spacing,
-                .message = "a blank line goes above a comment, unless it starts a block",
-            });
+            if (!is_last_line and checker.lines[index + 1].kind == line.kind) continue;
             const words = std.mem.trim(u8, std.mem.trimStart(u8, line.body, "#"), " ");
-            const is_ended = std.mem.endsWith(u8, std.mem.trimEnd(u8, words, "\")`"), ".");
-            if (is_last_of_run and !is_ended) try checker.report(.{
+            if (std.mem.endsWith(u8, std.mem.trimEnd(u8, words, "\")`"), ".")) continue;
+            try checker.report(.{
                 .line_number = line.number,
                 .rule = .comment_ending,
                 .message = "a comment ends with a full stop",
@@ -453,26 +276,20 @@ const Checker = struct {
         }
     }
 
-    /// Lines of at most 100 characters, but for a platform's or an app's header, which `roc fmt`
-    /// lays out itself, and no one-letter names.
-    fn checkLines(checker: *Checker) !void {
-        const header = headerLinesOf(checker.lines);
+    /// No field or tag has a one-letter name. preen finds every other name, where it's bound.
+    fn checkNames(checker: *Checker) !void {
         for (checker.lines) |line| {
-            const width = widthOf(line.text);
-            const is_in_header = line.number >= header.first and line.number <= header.last;
-            if (width > longest_line and !is_in_header) try checker.report(.{
-                .line_number = line.number,
-                .rule = .line_length,
-                .message = try checker.allocator.print(
-                    "the line is {d} characters long, with a tab as four, and 100 at most",
-                    .{width},
-                ),
-            });
-            if (line.kind != .code) continue;
+            if (line.kind != .code or std.mem.startsWith(u8, line.body, "import ")) continue;
+            const is_field = std.mem.endsWith(u8, line.body, ",");
+            const is_definition = !is_field and Definition.of(line.body) != null;
             var names: Names = .{ .code = line.body };
             while (names.next()) |name| {
                 const letters = std.mem.trim(u8, name.text, "$!");
-                if (letters.len == 1 and std.ascii.isAlphabetic(letters[0])) try checker.report(.{
+                if (letters.len != 1 or !std.ascii.isAlphabetic(letters[0])) continue;
+                if (is_definition and name.start == 0) continue;
+                const is_tag = std.ascii.isUpper(letters[0]);
+                if (!is_tag and isUse(.{ .code = line.body, .name = name })) continue;
+                try checker.report(.{
                     .line_number = line.number,
                     .rule = .one_letter_name,
                     .message = try checker.allocator.print(
@@ -519,46 +336,6 @@ const Unit = struct {
     }
 };
 
-const Import = struct {
-    group: Group,
-
-    /// What's imported: a module's name, with its package's shorthand, or a file's path.
-    key: []const u8,
-
-    /// In the order the groups come in. A file is one of this project's, like a module.
-    const Group = enum {
-        platform,
-        package,
-        module,
-        file,
-
-        fn isSeparateFrom(group: Group, other: Group) bool {
-            return group != other and !(group == .module and other == .file);
-        }
-    };
-
-    fn of(body: []const u8) Import {
-        const imported = body["import ".len..];
-        const key = imported[0 .. std.mem.findScalar(u8, imported, ' ') orelse imported.len];
-        const group: Group = if (std.mem.startsWith(u8, key, "\""))
-            .file
-        else if (std.mem.startsWith(u8, key, "pf."))
-            .platform
-        else if (std.ascii.isLower(key[0]))
-            .package
-        else
-            .module;
-        return .{ .group = group, .key = key };
-    }
-
-    fn isBefore(import: Import, other: Import) bool {
-        if (import.group != other.group) {
-            return @backingInt(import.group) < @backingInt(other.group);
-        }
-        return std.mem.lessThan(u8, import.key, other.key);
-    }
-};
-
 /// The start of a definition: `name : Type`, `name = value`, or `Name :: Type` or `Name := Type`.
 const Definition = struct {
     name: []const u8,
@@ -567,7 +344,7 @@ const Definition = struct {
     /// What comes after the `:`, `::` or `:=` on the line.
     type_text: []const u8,
 
-    const Kind = enum { annotation, value, nominal, opaque_type };
+    const Kind = enum { annotation, value, nominal };
 
     fn of(body: []const u8) ?Definition {
         var end: usize = 0;
@@ -581,7 +358,7 @@ const Definition = struct {
             rest = rest[(std.mem.findScalar(u8, rest, ')') orelse return null) + 1 ..];
         }
         const operators = [_]struct { []const u8, Kind }{
-            .{ " ::", .opaque_type },
+            .{ " ::", .nominal },
             .{ " :=", .nominal },
             .{ " :", .annotation },
             .{ " =", .value },
@@ -601,74 +378,36 @@ const Definition = struct {
         return definition.kind == .value and annotation.kind == .annotation and
             std.mem.eql(u8, definition.name, annotation.name);
     }
-
-    /// One of the methods the language or the builtins call, such as `is_eq` for `==`, which the
-    /// language documents.
-    fn isWellKnown(definition: Definition) bool {
-        for (well_known_methods) |method| {
-            if (std.mem.eql(u8, definition.name, method)) return true;
-        }
-        return false;
-    }
-
-    /// A platform's hosted module, whose functions the host provides, and whose platform documents
-    /// them where it exposes them.
-    fn isHosted(definition: Definition) bool {
-        return definition.kind == .nominal and std.mem.startsWith(u8, definition.type_text, "[].{");
-    }
 };
 
 /// What a function's annotation says it takes.
 const Arguments = struct {
-    /// Every argument but a closed record at the end, which holds the options.
-    before_options: usize,
-    has_record_before_last: bool,
+    count: usize,
+
+    /// The last one's type.
+    last: []const u8,
 
     /// What a type takes, if it's a function's.
     fn of(type_text: []const u8) ?Arguments {
         var depth: usize = 0;
-        var arguments: Arguments = .{ .before_options = 0, .has_record_before_last = false };
-        var argument_start: usize = 0;
+        var count: usize = 1;
+        var last_start: usize = 0;
         for (type_text, 0..) |character, index| {
             switch (character) {
                 '(', '[', '{' => depth += 1,
                 ')', ']', '}' => depth -|= 1,
                 ',' => if (depth == 0) {
-                    const argument = std.mem.trim(u8, type_text[argument_start..index], " ");
-                    if (isOptions(argument)) arguments.has_record_before_last = true;
-                    arguments.before_options += 1;
-                    argument_start = index + 1;
+                    count += 1;
+                    last_start = index + 1;
                 },
-                '-', '=' => if (depth == 0 and index + 1 < type_text.len and
-                    type_text[index + 1] == '>')
-                {
-                    const last = std.mem.trim(u8, type_text[argument_start..index], " ");
-                    const is_counted = !isOptions(last) and !std.mem.eql(u8, last, "()");
-                    if (is_counted) arguments.before_options += 1;
-                    return arguments;
+                '>' => if (depth == 0) {
+                    const last = type_text[last_start .. index - 1];
+                    return .{ .count = count, .last = std.mem.trim(u8, last, " ") };
                 },
                 else => {},
             }
         }
         return null;
-    }
-
-    /// Whether an argument's type is a record of options, which is a closed one. An open record,
-    /// with `..`, is a value that has at least its fields.
-    fn isOptions(argument: []const u8) bool {
-        if (!std.mem.startsWith(u8, argument, "{")) return false;
-        var depth: usize = 0;
-        for (argument, 0..) |character, index| {
-            switch (character) {
-                '(', '[', '{' => depth += 1,
-                ')', ']', '}' => depth -|= 1,
-                else => {},
-            }
-            const starts_field = depth == 1 and (character == '{' or character == ',');
-            const rest = std.mem.trimStart(u8, argument[index + 1 ..], " ");
-            if (starts_field and std.mem.startsWith(u8, rest, "..")) return false;
-        }
-        return true;
     }
 };
 
@@ -686,13 +425,6 @@ const Statements = struct {
         }
         return null;
     }
-};
-
-/// A statement among the others at its depth, and the definition before it, if there was one.
-const Place = struct {
-    lines: []const Line,
-    index: usize,
-    earlier: ?Definition,
 };
 
 fn startsStatement(line: Line, depth: usize) bool {
@@ -723,16 +455,12 @@ fn statementEnd(lines: []const Line, statement: usize) usize {
     return lines.len;
 }
 
-/// A statement's code lines, joined by spaces.
-fn statementText(allocator: Allocator, place: Place) ![]const u8 {
-    const first = place.lines[place.index];
+/// The code lines of the statement some lines start with, joined by spaces.
+fn statementText(allocator: Allocator, lines: []const Line) ![]const u8 {
     var text: std.ArrayList(u8) = .empty;
-    try text.appendSlice(allocator, first.body);
-    for (place.lines[place.index + 1 ..]) |line| {
-        if (startsStatement(line, first.depth)) break;
+    for (lines[0..statementEnd(lines, 0)]) |line| {
         if (line.kind != .code) continue;
-        if (line.depth < first.depth) break;
-        try text.append(allocator, ' ');
+        if (text.items.len > 0) try text.append(allocator, ' ');
         try text.appendSlice(allocator, line.body);
     }
     return text.items;
@@ -868,46 +596,8 @@ fn isUse(found: struct { code: []const u8, name: Name }) bool {
     return !is_field and !is_label;
 }
 
-fn isComment(line: Line) bool {
-    return line.kind == .comment or line.kind == .doc_comment;
-}
-
 fn isNameCharacter(character: u8) bool {
     return std.ascii.isAlphanumeric(character) or character == '_';
-}
-
-/// The numbers of a run of lines, both ends included.
-const LineRange = struct { first: usize, last: usize };
-
-/// The first and last line of a platform's or an app's header, or none.
-fn headerLinesOf(lines: []const Line) LineRange {
-    const none: LineRange = .{ .first = 0, .last = 0 };
-    for (lines, 0..) |line, index| {
-        if (line.kind != .code) continue;
-        const is_header = std.mem.startsWith(u8, line.text, "platform ") or
-            std.mem.startsWith(u8, line.text, "app ");
-        if (!is_header) return none;
-        for (lines[index + 1 ..]) |after| {
-            if (after.kind != .blank and after.depth == 0) {
-                return .{ .first = line.number, .last = after.number - 1 };
-            }
-        }
-        return .{ .first = line.number, .last = lines.len };
-    }
-    return none;
-}
-
-/// How many characters wide a line is, with a tab as four.
-fn widthOf(text: []const u8) usize {
-    var width: usize = 0;
-    for (text) |byte| {
-        if (byte == '\t') {
-            width += tab_width;
-        } else if (byte & 0b1100_0000 != 0b1000_0000) {
-            width += 1;
-        }
-    }
-    return width;
 }
 
 fn isBefore(_: void, name: []const u8, other: []const u8) bool {
@@ -940,255 +630,45 @@ fn expectProblems(source: []const u8, expected: Expected) !void {
     try std.testing.expectEqualSlices(usize, expected.lines, found.items);
 }
 
-test "imports come in groups, the platform's first, each sorted" {
+test "a third argument is options only when its record is written out" {
     try expectProblems(
-        \\import pf.Overlay
-        \\
-        \\import Color
-        \\import Item
-        \\import "screens/bag.json" as bag_text : Str
-        \\import "screens/belt.json" as belt_text : Str
-    , .{ .rule = .import_order, .lines = &.{} });
-    try expectProblems(
-        \\import pf.Overlay
-        \\import Item
-        \\import Color
-        \\
         \\import Kind
-        \\import pf.Host
-    , .{ .rule = .import_order, .lines = &.{ 2, 3, 5, 6 } });
-}
-
-test "what a module's type exposes has a doc comment" {
-    try expectProblems(
-        \\## A module.
-        \\Module :: [].{
         \\
-        \\    ## Says so.
-        \\    is_level : Str -> Bool
-        \\    is_level = |text| text == "level"
+        \\Shape : { level : U64 }
         \\
-        \\    ## A shape.
-        \\    Shape : { level : U64 }
-        \\    is_eq : _
-        \\    parser_for : encoding -> Str
-        \\    parser_for = |encoding| "parsed"
-        \\}
+        \\Choice : [Left, Right]
         \\
-        \\helper : Str
-        \\helper = "helper"
+        \\decide : Item, Profile, { worn : List(Item), level : U64 } -> Verdict
         \\
-        \\Saved := { level : U64 }.{
-        \\    parser_for : Str
-        \\}
-    , .{ .rule = .doc_comment, .lines = &.{} });
-    try expectProblems(
-        \\Module :: {
-        \\    ## A field.
-        \\    level : U64,
-        \\}.{
-        \\    is_level : Str -> Bool
-        \\    is_level = |text| text == "level"
+        \\two : Item, (Item, Item, Kind.Class -> Bool) -> Verdict
         \\
-        \\    # Not a doc comment.
-        \\    Shape : { level : U64 }
-        \\    unannotated = 8
-        \\}
-    , .{ .rule = .doc_comment, .lines = &.{ 5, 9, 10 } });
-    try expectProblems(
-        \\Lenient(a) := [Fine(a), Broken(Str)].{
-        \\    is_fine : Lenient(a) -> Bool
-        \\}
-    , .{ .rule = .doc_comment, .lines = &.{2}, .module_name = "Lenient" });
-}
-
-test "a platform's hosted functions are documented where the platform exposes them" {
-    try expectProblems(
-        \\## The host's calls.
-        \\Host := [].{
-        \\    log! : Str => {}
-        \\}
-    , .{ .rule = .doc_comment, .lines = &.{}, .module_name = "Host" });
-}
-
-test "every definition at the top or in a block has an annotation" {
+        \\# preen counts these.
+        \\number : Item, Profile, U64 -> Verdict
+        \\
+        \\tag : Item, Profile, Choice -> Verdict
+        \\
+        \\four : Item, Profile, U64, Shape -> Verdict
+    , .{ .rule = .argument_count, .lines = &.{} });
     try expectProblems(
         \\Module :: [].{
-        \\    ## Says so.
-        \\    is_level : Str -> Bool
-        \\    is_level = |text|
-        \\        inner = text
-        \\        inner == "level"
+        \\    ## From inside another module.
+        \\    is_worn : Item, Profile, Kind.Class -> Bool
         \\}
         \\
         \\Shape : {
         \\    level : U64,
         \\}
         \\
-        \\multiline : { level : U64 }
-        \\    -> Bool
-        \\multiline = |shape| shape.level > 0
+        \\Sized(item) : { level : item }
         \\
-        \\expect is_level("level")
-    , .{ .rule = .annotation, .lines = &.{} });
-    try expectProblems(
-        \\Module :: [].{
-        \\    ## Says so.
-        \\    is_level = |text| text == "level"
-        \\}
+        \\draw! :
+        \\    Item,
+        \\    Profile,
+        \\    Shape
+        \\        => {}
         \\
-        \\helper : Str
-        \\other = "other"
-        \\main! = |_| {}
-    , .{ .rule = .annotation, .lines = &.{ 3, 7, 8 } });
-}
-
-test "a line is 100 characters at most, with a tab as four" {
-    const allocator = std.testing.allocator;
-    var source: std.ArrayList(u8) = .empty;
-    defer source.deinit(allocator);
-    try source.appendSlice(allocator, "    ");
-    try source.appendNTimes(allocator, 'x', 96);
-    try source.appendSlice(allocator, "\n    ");
-    for (0..97) |_| try source.appendSlice(allocator, "é");
-    try expectProblems(source.items, .{ .rule = .line_length, .lines = &.{2} });
-}
-
-test "a platform's header can be longer, because roc fmt joins its lists" {
-    const allocator = std.testing.allocator;
-    var source: std.ArrayList(u8) = .empty;
-    defer source.deinit(allocator);
-    try source.appendSlice(allocator, "platform \"\"\n    targets: { x64win: { inputs: [");
-    try source.appendNTimes(allocator, 'x', 100);
-    try source.appendSlice(allocator, "] } }\n\nimport Host\n\nlong = \"");
-    try source.appendNTimes(allocator, 'x', 100);
-    try source.appendSlice(allocator, "\"\n");
-    try expectProblems(source.items, .{ .rule = .line_length, .lines = &.{6} });
-}
-
-const well_taken =
-    \\decide : Item, Profile, { worn : List(Item), level : U64 } -> Verdict
-    \\decide = |item, profile, { worn, level }| verdict
-    \\
-    \\apply : List(item), (item -> Bool), { from : U64 } -> List(item)
-    \\apply = |items, keep, { from }| items
-    \\
-    \\none : () -> U64
-    \\none = || 0
-    \\
-    \\is_gold : { text : Str, left : U32, .. }, U32 -> Bool
-    \\is_gold = |line, side| line.left > side
-    \\
-    \\Module :: [].{
-    \\    ## A record that's the value.
-    \\    show! : { lines : List(Str), seconds : U32 } => {}
-    \\}
-;
-
-test "a function takes at most two arguments before its options record" {
-    try expectProblems(well_taken, .{ .rule = .argument_count, .lines = &.{} });
-    try expectProblems(
-        \\decide : Item, Profile, List(Item), U64 -> Verdict
-        \\decide = |item, profile, worn, level| verdict
-        \\
-        \\bought : Item, { price : U64 }, Profile, Player -> Verdict
-        \\
-        \\is_far : Item, Profile, { left : U32, .. } -> Bool
-    , .{ .rule = .argument_count, .lines = &.{ 1, 4, 6 } });
-}
-
-test "a function's options record is its last argument" {
-    try expectProblems(well_taken, .{ .rule = .options_last, .lines = &.{} });
-    try expectProblems(
-        \\Module :: [].{
-        \\    ## Options first.
-        \\    placed! : { left : U32 }, Str => {}
-        \\}
-    , .{ .rule = .options_last, .lines = &.{3} });
-}
-
-test "tests come after the code they test" {
-    try expectProblems(
-        \\Module :: [].{
-        \\    ## Says so.
-        \\    is_level : Str -> Bool
-        \\    is_level = |text| text == item.header or { header: text }.header == ""
-        \\}
-        \\
-        \\expect Module.is_level(header)
-        \\
-        \\header : Str
-        \\header = "level"
-    , .{ .rule = .tests_last, .lines = &.{} });
-    try expectProblems(
-        \\Module :: [].{
-        \\    ## Each binds the names for itself.
-        \\    count : List(U64), Try(U64, [No]) -> U64
-        \\    count = |items, first| {
-        \\        helper = items.len()
-        \\        other = items.map(|argument| argument + helper).sum()
-        \\        for pattern in items {}
-        \\        match first {
-        \\            Ok(taken) => taken + other + pattern
-        \\            Err(No) => 0
-        \\        }
-        \\    }
-        \\}
-        \\
-        \\expect Module.count([], Err(No)) == 0
-        \\
-        \\helper : U64
-        \\helper = 3
-        \\
-        \\argument : U64
-        \\argument = 3
-        \\
-        \\taken : U64
-        \\taken = 3
-        \\
-        \\pattern : U64
-        \\pattern = 3
-    , .{ .rule = .tests_last, .lines = &.{} });
-    try expectProblems(
-        \\Module :: [].{
-        \\    ## Says so.
-        \\    is_level : Str -> Bool
-        \\    is_level = |text| text == "${helper}" or { ..defaults }.level
-        \\}
-        \\
-        \\expect Module.is_level("level")
-        \\
-        \\helper : Str
-        \\helper = "level"
-        \\
-        \\defaults : { level : Str }
-        \\defaults = { level: "level" }
-    , .{ .rule = .tests_last, .lines = &.{ 9, 12 } });
-    try expectProblems(
-        \\Module :: [].{
-        \\    ## Says so.
-        \\    is_level : Str -> Bool
-        \\    is_level = |text| (text |> Str.trim()) == level
-        \\}
-        \\
-        \\expect Module.is_level("level")
-        \\
-        \\level : Str
-        \\level = "level"
-    , .{ .rule = .tests_last, .lines = &.{9} });
-}
-
-test "a function with an effect comes before the tests too" {
-    try expectProblems(
-        \\main! = |_| {
-        \\    log!("text")
-        \\}
-        \\
-        \\expect is_level("level")
-        \\
-        \\log! : Str => {}
-        \\log! = |_| {}
-    , .{ .rule = .tests_last, .lines = &.{7} });
+        \\size : Item, Profile, Sized(U64) -> U64
+    , .{ .rule = .argument_count, .lines = &.{ 3, 12, 18 } });
 }
 
 test "a definition comes after what uses it" {
@@ -1267,34 +747,6 @@ test "a definition comes after what uses it" {
     , .{ .rule = .callers_first, .lines = &.{ 3, 11, 14, 20 }, .module_name = "Level" });
 }
 
-test "a comment has a blank line above it, unless it starts a block" {
-    try expectProblems(
-        \\# The first line.
-        \\Module :: [].{
-        \\    # The block's first line.
-        \\    ## Says so.
-        \\    is_level : Str -> Bool
-        \\    is_level = |text|
-        \\        # The body's first line.
-        \\        text == "level"
-        \\}
-        \\
-        \\# After a blank line,
-        \\# and the next line of it.
-        \\expect Module.is_level("level")
-    , .{ .rule = .comment_spacing, .lines = &.{} });
-    try expectProblems(
-        \\Module :: [].{
-        \\    is_level = |text|
-        \\        text == "level"
-        \\    # Right under the code.
-        \\}
-        \\expect Module.is_level("level")
-        \\## Right under a test.
-        \\helper = 8
-    , .{ .rule = .comment_spacing, .lines = &.{ 4, 7 } });
-}
-
 test "a comment ends with a full stop" {
     try expectProblems(
         \\# A first line,
@@ -1307,20 +759,34 @@ test "a comment ends with a full stop" {
         \\
         \\## A doc comment, then a list:
         \\## - which ends without one
-    , .{ .rule = .comment_ending, .lines = &.{ 1, 4 } });
+        \\
+        \\# Is it a question?
+        \\
+        \\# for each item
+    , .{ .rule = .comment_ending, .lines = &.{ 1, 4, 6, 8 } });
 }
 
-test "no name is one letter" {
+test "no field or tag is one letter" {
     try expectProblems(
         \\total = stashes.map(|stash| stash.gold).sum()
         \\text = "a ${name} x ${"y"} b"   # z
         \\digit = 'a' + 0x1f + 1e3
-        \\\\ a
+        \\
+        \\# preen finds these where they're bound.
+        \\count = |x| x + 1
+        \\y : U64
+        \\T : U64
+        \\import Item as I
     , .{ .rule = .one_letter_name, .lines = &.{} });
     try expectProblems(
-        \\total = stashes.map(|s| s.gold).sum()
-        \\text = "${x}"
-        \\first : List(a) -> a
-        \\$i = 0
-    , .{ .rule = .one_letter_name, .lines = &.{ 1, 1, 2, 3, 3, 4 } });
+        \\Point : { x : U64 }
+        \\
+        \\Size : {
+        \\    y : U64,
+        \\}
+        \\
+        \\Side : [A, Left]
+        \\
+        \\left = point.x
+    , .{ .rule = .one_letter_name, .lines = &.{ 1, 4, 7, 9 } });
 }

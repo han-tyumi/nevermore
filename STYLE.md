@@ -136,8 +136,8 @@ module uses.
 Source: langref `modules.md` › Hiding implementation details, and fields and tests as `std` orders
 them. Callers first is **Ours**: the authors' code goes both ways, and it's the order the type and
 its helpers already have.
-**Checked** in Roc for tests last and callers first, but not for types or a method called on a
-value.
+**Checked** in Roc for tests last, and for callers first apart from types. Neither check knows which
+type a method called on a value is from.
 
 ### Imports in groups
 
@@ -177,6 +177,11 @@ Source: zigwin32, and `std`'s `writeStruct`. **Ours** in Roc, where a top-level 
 nothing (langref `naming.md` › Constants).
 
 ## Roc
+
+[preen](https://github.com/han-tyumi/preen) runs in `mise run check` with the rules `check:preen`
+turns on in `mise.toml`. `preen explain import-order` says what a rule wants. What preen doesn't
+hold, `overlay/src/roc_style.zig` does: callers first, the full stop, a third argument whose type is
+only a name, and a field or tag of one letter. A `git grep` finds `{} ->` inside another type.
 
 ### Formatted, and no warnings
 
@@ -241,7 +246,7 @@ level = U64.from_str(text).map_err(|_| NotLevelUp)?   # Not this
 ```
 
 Source: langref `operators.md` › `?` with a Handler.
-**Checked** for `.map_err(…)?` on one line.
+**Checked** for any `.map_err(…)?` with a lambda or a function's name in it.
 
 ### A default with `??`
 
@@ -316,8 +321,7 @@ items.sort_by_reversed(score)   # Not items.sort_by(|item| 20 - score(item))
 ```
 
 Source: `Builtin`.
-**Checked** for `map(…).keep_oks` and `join_map` with a lambda that returns its argument, and
-for `fold(0, U64.max)`.
+**Checked** for each of these, and for `keep_errs` and `first` in the same places.
 
 ### No arguments is `||` and `()`
 
@@ -330,7 +334,7 @@ new = |{}| { value: 0 }
 ```
 
 Source: langref `static-dispatch.md` › Methods.
-**Checked**.
+**Checked**, apart from a `|{}|` that's given to another function, which can have to take one.
 
 ### `!` without parentheses
 
@@ -344,7 +348,7 @@ an operator in it.
 ```
 
 Source: langref `operators.md` › Precedence, as `Builtin` writes it.
-**Checked** for a name or one call.
+**Checked** for a name, a field, a call or a method chain.
 
 ### A short `if` on one line, a longer one in blocks
 
