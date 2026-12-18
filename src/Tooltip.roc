@@ -225,12 +225,20 @@ rows_in = |lines|
 mend_number : Tooltip.Line, List(Tooltip.Line) -> Tooltip.Line
 mend_number = |row, rows| {
 	is_before = |other| apart(other.top, row.top) < 16 and other.right <= row.left and row.left - other.right < 200
-	leading_digits = |text| text.drop_prefix("+").split_first("(").map_ok(|parts| parts.before).ok_or("")
-	match rows.find_first(|other| is_before(other) and U64.from_str(leading_digits(other.text)).is_ok()) {
-		Ok(number) if follows_percentage(row.text) => { ..row, left: number.left, text: "${leading_digits(number.text)}% ${row.text}" }
+	number_before = rows.keep_oks(|other| if (is_before(other)) number_with_range(other) else Err(NotANumber)).first()
+	match number_before {
+		Ok({ left, digits }) if follows_percentage(row.text) => { ..row, left, text: "${digits}% ${row.text}" }
 		_ => row
 	}
 }
+
+## Finds "17" in a row such as "+17(10-19)".
+number_with_range : Tooltip.Line -> Try({ left : U32, digits : Str }, [NotANumber])
+number_with_range = |row|
+	match row.text.drop_prefix("+") {
+		"${digits}(${_}" if U64.from_str(digits).is_ok() => Ok({ left: row.left, digits })
+		_ => Err(NotANumber)
+	}
 
 has_letters : Tooltip.Line -> Bool
 has_letters = |row| row.text.to_utf8().any(is_letter)
@@ -552,18 +560,22 @@ is_button_hint = |text| {
 ## are sometimes read as lowercase letters.
 class_named : Tooltip.Line, Str -> Try(Str, [NotFound])
 class_named = |row, name| {
-	class = (row.text.split_first(":").map_ok(|parts| parts.before) ?? row.text).with_ascii_uppercased()
-	if class == "STACK SIZE" {
-		Ok("Stackable Currency")
-	} else if class == "QUEST ITEM" {
-		Ok("Quest Items")
-	} else if class == "FLASK" {
-		Ok(if (name.contains("MANA")) "Mana Flasks" else "Life Flasks")
-	} else {
-		# Some gear names its makers too, as in "Ezomyte Gloves". Item names end the same way, but
-		# only a plain one is grey, and that has no other name above it.
-		is_class = |shown| shown == class or (class.ends_with(" ${shown}") and !is_button_hint(row.text) and Tooltip.rarity_of(row.color) == "Normal")
-		Kind.find_shown(is_class)
+	shown_class =
+		match row.text {
+			"${label}:${_}" => label
+			_ => row.text
+		}
+	class = shown_class.with_ascii_uppercased()
+	match class {
+		"STACK SIZE" => Ok("Stackable Currency")
+		"QUEST ITEM" => Ok("Quest Items")
+		"FLASK" => Ok(if (name.contains("MANA")) "Mana Flasks" else "Life Flasks")
+		_ => {
+			# Some gear names its makers too, as in "Ezomyte Gloves". Item names end the same way, but
+			# only a plain one is grey, and that has no other name above it.
+			is_class = |shown| shown == class or (class.ends_with(" ${shown}") and !is_button_hint(row.text) and Tooltip.rarity_of(row.color) == "Normal")
+			Kind.find_shown(is_class)
+		}
 	}
 }
 
@@ -983,3 +995,17 @@ expect Tooltip.price(random_tooltip("RANDOM AMULET")) == Gold(3914)
 
 # Anything else that starts this way isn't for sale.
 expect Tooltip.random_item(random_tooltip("RANDOM SCEPTRE").drop_last(1)) == Err(NotRandom)
+
+## The rows of the screen for picking a modifier, where a number was read apart from the rest.
+picked_rows : Str -> List({ text : Str, left : U32 })
+picked_rows = |number| {
+	lines = Fixture.lines("2660|1330|3622|1389|236|221|149|Select the modifier you wish to upgrade\n2480|2020|2600|2074|163|163|242|${number}\n2720|2020|3779|2074|163|163|242|INCREASED SPELL DAMAGE")
+	rows_in(lines).map(|row| { text: row.text, left: row.left })
+}
+
+picking_title_row : { text : Str, left : U32 }
+picking_title_row = { text: "Select the modifier you wish to upgrade", left: 2660 }
+
+expect picked_rows("+17(10-19)") == [picking_title_row, { text: "17% INCREASED SPELL DAMAGE", left: 2480 }]
+expect picked_rows("17") == [picking_title_row, { text: "INCREASED SPELL DAMAGE", left: 2720 }]
+expect picked_rows("1.5(1-2)") == [picking_title_row, { text: "INCREASED SPELL DAMAGE", left: 2720 }]
