@@ -36,7 +36,7 @@ Bag :: [].{
 	## could matter. A stack can't be better than what's worn, so it doesn't.
 	##
 	## The covered areas are where tooltips could be, which can be more than they cover.
-	sync : Remembered, { seen : Squares.Seen, covered : { areas : List(Overlay.ScreenArea), panel_side : U32 }, moment : Moment, read : Try(Item, [NothingRead]) } -> Synced
+	sync : Remembered, { seen : Squares.Seen, covered : { areas : List(Overlay.ScreenArea), panel_side : Try(U32, [UnknownShape]) }, moment : Moment, read : Try(Item, [NothingRead]) } -> Synced
 	sync = |before, { seen, covered, moment, read }| {
 		{ squares, stacks, .. } = seen
 		if squares.is_empty() {
@@ -129,8 +129,8 @@ second_gem = { column: 4, row: 3, columns: 1, rows: 1 }
 empty_square : Squares.Place
 empty_square = { column: 8, row: 4, columns: 1, rows: 1 }
 
-no_tooltips : { areas : List(Overlay.ScreenArea), panel_side : U32 }
-no_tooltips = { areas: [], panel_side: 5120 }
+no_tooltips : { areas : List(Overlay.ScreenArea), panel_side : Try(U32, [UnknownShape]) }
+no_tooltips = { areas: [], panel_side: Ok(5120) }
 
 in_field : Bag.Moment
 in_field = { gold: "523", trip: "" }
@@ -238,7 +238,7 @@ expect {
 	over_left_square = |{ across, down }| across < 8 and down >= 24 and down < 32
 	over_top = |{ across, down }| across < 16 and down >= 24 and down < 26
 	over_belt = |{ across, down }| across < 16 and down >= 24 and down < 32
-	cells_at = |{ right, bottom }| { areas: [{ left: 2900, top: 2000, right: 3070 + right * 20, bottom: 1956 + bottom * 20 }], panel_side: 5120 }
+	cells_at = |{ right, bottom }| { areas: [{ left: 2900, top: 2000, right: 3070 + right * 20, bottom: 1956 + bottom * 20 }], panel_side: Ok(5120) }
 	look = |seen, covered| {
 		{ remembered, still_there, unchecked, .. } = Bag.sync(after_belt.remembered, { seen: { ..seen, stacks: Squares.all_squares.drop_if(|square| Squares.overlap(square, belt_place)) }, covered, moment: in_field, read: Err(NothingRead) })
 		(remembered.checked.len(), still_there.len(), !unchecked.is_empty())

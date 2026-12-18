@@ -268,7 +268,7 @@ after_orb = {
 	stack = Ok(Fixture.item("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 1/40"))
 	bag = screen_from(Fixture.full_bag).bag
 	edges = bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
-	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: stack })
+	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: Ok(5120) }, moment: { gold: "523", trip: "" }, read: stack })
 	{ ..after_belt, bag: checked.remembered, orbs: { ..after_belt.orbs, transmutation: 1 } }
 }
 
@@ -280,7 +280,7 @@ expect look(after_belt, Fixture.character).bag.checked == []
 # With nothing pointed at, a checked belt that left the bag is the one in the slot that changed.
 expect {
 	belt = Ok(Item.parse("Item Class: Belts\nRarity: Magic\nGood Belt\n--------\nRequires: Level 9\n40% increased Mana Recovery from Flasks")?)
-	checked = Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: belt }).remembered
+	checked = Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: Ok(5120) }, moment: { gold: "523", trip: "" }, read: belt }).remembered
 	left_the_bag = { ..checked, checked: checked.checked.map(|entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }) }
 	screen = screen_from(Fixture.full_bag)
 	looked_different = screen.slots.map(|entry| if (entry.slot == "belt") { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry)
@@ -289,7 +289,7 @@ expect {
 }
 expect {
 	belt = Ok(Item.parse("Item Class: Belts\nRarity: Magic\nGood Belt\n--------\nRequires: Level 9\n40% increased Mana Recovery from Flasks")?)
-	checked = Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: belt }).remembered
+	checked = Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: Ok(5120) }, moment: { gold: "523", trip: "" }, read: belt }).remembered
 	left_the_bag = { ..checked, checked: checked.checked.map(|entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }) }
 	screen = screen_from(Fixture.full_bag)
 	worn_after = |pictures| look_at({ ..after_wand, worn: [Fixture.item(Fixture.worn_linen_belt)], pictures, bag: left_the_bag }, screen).worn.map(|item| item.name)

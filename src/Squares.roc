@@ -222,8 +222,12 @@ Squares :: [].{
 	without_blue = |picture| picture.map(|color| if (color == unseen) unseen else color - Color.channels(color).blue)
 
 	## Leaves out every cell that a tooltip could be over.
-	without_covered : Picture, { areas : List(Overlay.ScreenArea), panel_side : U32 } -> Picture
-	without_covered = |squares, { areas, panel_side }| {
+	without_covered : Picture, { areas : List(Overlay.ScreenArea), panel_side : Try(U32, [UnknownShape]) } -> Picture
+	without_covered = |squares, { areas, panel_side: panel }| {
+		panel_side = match panel {
+			Ok(side) => side
+			Err(UnknownShape) => return squares
+		}
 		{ left, top, .. } = Squares.area(panel_side)
 		size = square_size.to_u64() // cells
 		squares.map_with_index(

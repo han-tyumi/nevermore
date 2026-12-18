@@ -134,7 +134,7 @@ about_item = |known| {
 	{ before, seen, looked: { memory, unsure_of, .. }, profile, look, .. } = known
 
 	# On a screen of an unknown shape, worn gear is only seen when it's shown next to the item.
-	can_see_worn = seen.panel_side > 0 or seen.worn.is_ok()
+	can_see_worn = seen.panel_side.is_ok() or seen.worn.is_ok()
 	match seen.planned_gem {
 		Ok({ name, level, reserves_spirit: is_spirit }) => {
 			note = profile.skills.find_first(|skill| Skill.is_same(skill.name, name)).map_ok(|skill| skill.note) ?? ""
@@ -356,9 +356,13 @@ InSight : { item : Item, area : Overlay.ScreenArea, verdict : Verdict, is_settle
 ## The checked items that can be seen in the bag.
 checked_in_sight : Known -> List(InSight)
 checked_in_sight = |{ seen, looked, bag, .. }|
-	bag
-		.keep_if(|{ place, .. }| looked.in_sight.contains(place))
-		.map(|{ item, place, verdict, is_settled }| { item, area: Squares.frame(place, seen.panel_side), verdict, is_settled })
+	match seen.panel_side {
+		Ok(panel_side) =>
+			bag
+				.keep_if(|{ place, .. }| looked.in_sight.contains(place))
+				.map(|{ item, place, verdict, is_settled }| { item, area: Squares.frame(place, panel_side), verdict, is_settled })
+		Err(UnknownShape) => []
+	}
 
 ## Where an orb or rune can be seen, in the bag or the stash.
 find : Str, Known -> Try(Overlay.ScreenArea, [NotInSight])
@@ -381,7 +385,7 @@ mark_bag = |card, items, { look, .. }| Cards.mark_checked(card, items.map(|{ are
 mark_not_for_build : Overlay.Card, Known -> Overlay.Card
 mark_not_for_build = |card, known| {
 	{ seen, looked, look, .. } = known
-	Cards.mark_not_for_build(card, looked.not_for_build.map(|place| Squares.frame(place, seen.panel_side)))
+	Cards.mark_not_for_build(card, frames_in_bag(looked.not_for_build, seen))
 		|> Cards.mark_checked(unchecked_with_socket(known), { look: look })
 }
 
@@ -390,8 +394,17 @@ mark_not_for_build = |card, known| {
 unchecked_with_socket : Known -> List({ area : Overlay.ScreenArea, action : Verdict.Action })
 unchecked_with_socket = |{ seen, looked, .. }| {
 	action = if (looked.memory.can_salvage) Salvage else Stash
-	looked.with_empty_socket.map(|place| { area: Squares.frame(place, seen.panel_side), action })
+	frames_in_bag(looked.with_empty_socket, seen).map(|area| { area, action })
 }
+
+## Where these places in the bag are on screen. The bag isn't looked at on a screen of an unknown
+## shape, so nothing is found in it.
+frames_in_bag : List(Squares.Place), Sight.Seen -> List(Overlay.ScreenArea)
+frames_in_bag = |places, seen|
+	match seen.panel_side {
+		Ok(panel_side) => places.map(|place| Squares.frame(place, panel_side))
+		Err(UnknownShape) => []
+	}
 
 ## Outlines the gear in a seller's window or a stash tab that this build never uses, as far as it's
 ## known without pointing at it.
@@ -667,7 +680,10 @@ card_with_gem = |name| {
 # With the skills window open, an uncut gem in the bag that levels a skill in sight is outlined, with
 # its row.
 expect card_with_gem("Uncut Skill Gem (level 2)").lines.last().map_ok(|line| line.text) == Ok("Uncut Skill Gem (level 2): Level Bone Cage to 2.")
-expect card_with_gem("Uncut Skill Gem (level 2)").outlines.map(|outline| outline.area) == [Squares.frame(gem_place, skills_in_sight.panel_side), { left: 558, top: 1841, right: 981, bottom: 1880 }]
+expect {
+	panel_side = skills_in_sight.panel_side?
+	card_with_gem("Uncut Skill Gem (level 2)").outlines.map(|outline| outline.area) == [Squares.frame(gem_place, panel_side), { left: 558, top: 1841, right: 981, bottom: 1880 }]
+}
 expect card_with_gem("Uncut Skill Gem (level 1)") == Cards.nothing
 
 ## The outlines in the bag, which are all below the gear.
@@ -755,7 +771,7 @@ unchecked_reminder = "Point at the bag items without an outline to check them."
 high_belt : Memory
 high_belt = {
 	belt = Ok(Fixture.item("Item Class: Belts\nRarity: Magic\nGood Belt\n--------\nRequires: Level 9\n40% increased Mana Recovery from Flasks"))
-	{ ..after_wand, bag: Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: belt }).remembered }
+	{ ..after_wand, bag: Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: Ok(5120) }, moment: { gold: "523", trip: "" }, read: belt }).remembered }
 }
 
 expect [8, 9, Verdict.unknown_level].map(|level| said(look_at_bag({ ..high_belt, level }, { worn: [Fixture.worn_linen_belt] })).drop_first(1)) == [
@@ -773,7 +789,7 @@ expect {
 	gem = Ok(Item.parse("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)")?)
 	bag = screen_from(Fixture.full_bag).bag
 	edges = bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
-	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: gem })
+	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: Ok(5120) }, moment: { gold: "523", trip: "" }, read: gem })
 	memory = { ..after_belt, level: 8, bag: checked.remembered, worn: [Fixture.item(Fixture.worn_linen_belt)], pictures: screen_from(Fixture.full_bag).slots }
 	row = { text: "LVL:I BONE CAGE", left: 558, top: 1841, right: 981, bottom: 1880, color: 0xd9d4c0 }
 	screen = screen_from(Fixture.full_bag)
@@ -785,7 +801,7 @@ expect {
 	gem = Ok(Item.parse("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)")?)
 	bag = screen_from(Fixture.full_bag).bag
 	edges = bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
-	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: gem })
+	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: Ok(5120) }, moment: { gold: "523", trip: "" }, read: gem })
 	memory = { ..after_belt, level: 8, bag: checked.remembered, worn: [Fixture.item(Fixture.worn_linen_belt)], pictures: screen_from(Fixture.full_bag).slots }
 	row = { text: "LVL:I BONE CAGE", left: 558, top: 1841, right: 981, bottom: 1880, color: 0xd9d4c0 }
 	screen = screen_from(Fixture.full_bag)
@@ -800,7 +816,7 @@ after_stack = |text| {
 	stack = Ok(Fixture.item("Item Class: Stackable Currency\nRarity: Currency\n${text}"))
 	bag = screen_from(Fixture.full_bag).bag
 	edges = bag.edges.map_with_index(|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color)
-	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: stack })
+	checked = Bag.sync(after_belt.bag, { seen: { ..bag, edges }, covered: { areas: [], panel_side: Ok(5120) }, moment: { gold: "523", trip: "" }, read: stack })
 	{ ..after_belt, bag: checked.remembered }
 }
 
@@ -1218,13 +1234,13 @@ expect [after_belt, after_bench].map(|memory| texts(look_with(memory, Fixture.fu
 # A checked item's outline follows, as well as the card.
 expect {
 	superior_belt = Ok(Item.parse("Item Class: Belts\nRarity: Normal\nSuperior Belt\n--------\nQuality: +5%")?)
-	checked = Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: superior_belt }).remembered
+	checked = Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: Ok(5120) }, moment: { gold: "523", trip: "" }, read: superior_belt }).remembered
 	colors = |can_salvage| bag_outlines(look({ ..after_wand, bag: checked, can_salvage }, Fixture.full_bag)).map(|outline| outline.color)
 	colors(False) == [0xff3344]
 }
 expect {
 	superior_belt = Ok(Item.parse("Item Class: Belts\nRarity: Normal\nSuperior Belt\n--------\nQuality: +5%")?)
-	checked = Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: 5120 }, moment: { gold: "523", trip: "" }, read: superior_belt }).remembered
+	checked = Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: Ok(5120) }, moment: { gold: "523", trip: "" }, read: superior_belt }).remembered
 	colors = |can_salvage| bag_outlines(look({ ..after_wand, bag: checked, can_salvage }, Fixture.full_bag)).map(|outline| outline.color)
 	colors(True) == [0x46dc5f]
 }

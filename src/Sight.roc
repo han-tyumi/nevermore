@@ -74,7 +74,7 @@ Sight :: [].{
 		bag : Squares.Seen,
 		free_squares : U64,
 		place_in_bag : Try(Squares.Place, [NotInBag]),
-		panel_side : U32,
+		panel_side : Try(U32, [UnknownShape]),
 		stash : List(Squares.Picture),
 
 		## The squares of a seller's window or a stash tab, and the ones nothing could be over.
@@ -92,7 +92,7 @@ Sight :: [].{
 		pointed_at = item_in(tooltips.pointed_at)
 		worn = item_in(tooltips.worn)
 		purpose = Window.purpose(lines)
-		is_gear_shown = Gear.is_shown(lines, panel_side)
+		is_gear_shown = panel_side.map_ok(|side| Gear.is_shown(lines, side)) ?? False
 		covered = Tooltip.covered_areas(lines)
 		crafting_on = if (Crafting.is_open(lines)) Ok(Crafting.target({ sides: slots, lines_in_bag: bag.edges })) else Err(NotCrafting)
 
@@ -104,7 +104,7 @@ Sight :: [].{
 			worn,
 			owned: if (price == NotForSale) pointed_at else Err(NoTooltip),
 			price,
-			gold: Gear.gold(lines, panel_side),
+			gold: panel_side.map_ok(|side| Gear.gold(lines, side)) ?? "",
 			random_item: Tooltip.random_item(lines),
 			orb_in_use: Crafting.picked_orb(lines),
 			crafting_on,
@@ -117,11 +117,14 @@ Sight :: [].{
 			is_salvage_bench_near: lines.any(is_salvage_bench),
 			is_gear_shown,
 			covered,
-			gear_frames: if (!is_gear_shown) [] else Gear.visible_slots(panel_side, covered).map(|{ slot, frame, .. }| { slot, frame }),
+			gear_frames: match panel_side {
+				Ok(side) if is_gear_shown => Gear.visible_slots(side, covered).map(|{ slot, frame, .. }| { slot, frame })
+				_ => []
+			},
 
 			# Disenchanting greys the gear out, which hides what's worn.
 			gear: if (purpose == Ok(Disenchant) or crafting_on.is_ok()) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots),
-			bag: Squares.without_text(bag, lines, panel_side),
+			bag: panel_side.map_ok(|side| Squares.without_text(bag, lines, side)) ?? bag,
 			free_squares: Squares.count_free(bag),
 			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Squares.pointed_at(bag),
 			panel_side,
@@ -142,3 +145,6 @@ item_in = |tooltip|
 ## The name over the bench. It's taken to show only once the bench can be used.
 is_salvage_bench : Tooltip.Line -> Bool
 is_salvage_bench = |line| line.text.caseless_ascii_equals("Salvage Bench")
+
+# The gear's slots are only framed while the gear can be seen.
+expect Sight.of({ ..Sight.unreadable, width: 5120 }).gear_frames == []

@@ -677,55 +677,57 @@ use_copy! = |running, { puts_on }| {
 look_closer! : { width : U32, lines : List(Overlay.ScreenLine) }, Memory => Sight.Screen
 look_closer! = |read, memory| {
 	width = read.width
-	panel_side = Panel.side(width)
-	lines = find_gold!(clear_up!(read.lines.map(Tooltip.mark_unmet)), panel_side)
-	if Gear.is_shown(lines, panel_side) {
-		var $slots = []
-		for { slot, area, .. } in Gear.visible_slots(panel_side, Tooltip.covered_areas(lines)) {
-			$slots = $slots.append({ slot, picture: Overlay.colors_in!(area, Gear.grid) })
-		}
-		var $edges = []
-		for edge in Squares.edge_areas(panel_side) {
-			$edges = $edges.concat(Overlay.colors_in!(edge, Squares.edge_grid))
-		}
-		var $stash = []
-		for slot in Stash.slots_on(width) {
-			picture = Overlay.colors_in!(slot.compared, Stash.grid).concat(Overlay.colors_in!(slot.border, Stash.border_grid))
-			number = if (Stash.has_number(slot, picture)) Overlay.colors_in!(Digits.area(slot.frame), Digits.grid) else []
-			$stash = $stash.append(picture.concat(number))
-		}
-		if !Stash.count_orbs($stash).is_empty() {
-			for place in memory.orb_places() {
-				$stash = $stash.append(Overlay.colors_in!(Digits.area(Squares.frame(place, panel_side)), Digits.grid))
+	panel = Panel.side(width)
+	lines = find_gold!(clear_up!(read.lines.map(Tooltip.mark_unmet)), panel)
+	match panel {
+		Ok(panel_side) if Gear.is_shown(lines, panel_side) => {
+			var $slots = []
+			for { slot, area, .. } in Gear.visible_slots(panel_side, Tooltip.covered_areas(lines)) {
+				$slots = $slots.append({ slot, picture: Overlay.colors_in!(area, Gear.grid) })
 			}
-		}
-		var $stacks = []
-		for square in Squares.all_squares {
-			if Digits.read(Overlay.colors_in!(Digits.area(Squares.frame(square, panel_side)), Digits.grid)).is_ok() {
-				$stacks = $stacks.append(square)
+			var $edges = []
+			for edge in Squares.edge_areas(panel_side) {
+				$edges = $edges.concat(Overlay.colors_in!(edge, Squares.edge_grid))
 			}
-		}
-		window_squares = match Window.gear_grid(lines, width) {
-			Ok(grid) => Overlay.colors_in!(Window.area(grid), Window.cells(grid))
-			Err(NoGrid) => []
-		}
-		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Squares.area(panel_side), Squares.grid), edges: $edges, stacks: $stacks }, stash: $stash, window_squares }
-	} else if Crafting.is_open(lines) and panel_side > 0 {
-		var $slots = []
-		for visible in Gear.visible_slots(panel_side, []) {
-			var $picture = []
-			for side in Crafting.sides_of(visible) {
-				$picture = $picture.concat(Overlay.colors_in!(side, Crafting.side_grid))
+			var $stash = []
+			for slot in Stash.slots_on(width) {
+				picture = Overlay.colors_in!(slot.compared, Stash.grid).concat(Overlay.colors_in!(slot.border, Stash.border_grid))
+				number = if (Stash.has_number(slot, picture)) Overlay.colors_in!(Digits.area(slot.frame), Digits.grid) else []
+				$stash = $stash.append(picture.concat(number))
 			}
-			$slots = $slots.append({ slot: visible.slot, picture: $picture })
+			if !Stash.count_orbs($stash).is_empty() {
+				for place in memory.orb_places() {
+					$stash = $stash.append(Overlay.colors_in!(Digits.area(Squares.frame(place, panel_side)), Digits.grid))
+				}
+			}
+			var $stacks = []
+			for square in Squares.all_squares {
+				if Digits.read(Overlay.colors_in!(Digits.area(Squares.frame(square, panel_side)), Digits.grid)).is_ok() {
+					$stacks = $stacks.append(square)
+				}
+			}
+			window_squares = match Window.gear_grid(lines, width) {
+				Ok(grid) => Overlay.colors_in!(Window.area(grid), Window.cells(grid))
+				Err(NoGrid) => []
+			}
+			{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Squares.area(panel_side), Squares.grid), edges: $edges, stacks: $stacks }, stash: $stash, window_squares }
 		}
-		var $edges = []
-		for line in Crafting.lines_in_bag(panel_side) {
-			$edges = $edges.concat(Overlay.colors_in!(line, Crafting.line_grid))
+		Ok(panel_side) if Crafting.is_open(lines) => {
+			var $slots = []
+			for visible in Gear.visible_slots(panel_side, []) {
+				var $picture = []
+				for side in Crafting.sides_of(visible) {
+					$picture = $picture.concat(Overlay.colors_in!(side, Crafting.side_grid))
+				}
+				$slots = $slots.append({ slot: visible.slot, picture: $picture })
+			}
+			var $edges = []
+			for line in Crafting.lines_in_bag(panel_side) {
+				$edges = $edges.concat(Overlay.colors_in!(line, Crafting.line_grid))
+			}
+			{ width, lines, slots: $slots, bag: { squares: [], edges: $edges, stacks: [] }, stash: [], window_squares: [] }
 		}
-		{ width, lines, slots: $slots, bag: { squares: [], edges: $edges, stacks: [] }, stash: [], window_squares: [] }
-	} else {
-		{ width, lines, slots: [], bag: Squares.hidden, stash: [], window_squares: [] }
+		_ => { width, lines, slots: [], bag: Squares.hidden, stash: [], window_squares: [] }
 	}
 }
 
@@ -740,9 +742,9 @@ clear_up! = |lines| {
 }
 
 ## Reads the gold again if the first read missed it, because that tells whether the bag is showing.
-find_gold! : List(Tooltip.Line), U32 => List(Tooltip.Line)
-find_gold! = |lines, panel_side|
-	match Gear.missed_gold(lines, panel_side) {
+find_gold! : List(Tooltip.Line), Try(U32, [UnknownShape]) => List(Tooltip.Line)
+find_gold! = |lines, panel|
+	match Gear.missed_gold(lines, panel) {
 		Ok(area) => Tooltip.replace_area(lines, area, Overlay.read_area!(area).map(Tooltip.mark_unmet))
 		Err(NotMissed) => lines
 	}

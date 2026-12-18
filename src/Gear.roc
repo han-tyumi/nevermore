@@ -45,10 +45,11 @@ Gear :: [].{
 
 	## Where to read the gold again when it was missed. It's always there in the inventory, and beside a
 	## window for selling, disenchanting or stashing.
-	missed_gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Try(Overlay.ScreenArea, [NotMissed])
-	missed_gold = |lines, panel_side| {
+	missed_gold : List({ text : Str, left : U32, top : U32, .. }), Try(U32, [UnknownShape]) -> Try(Overlay.ScreenArea, [NotMissed])
+	missed_gold = |lines, panel| {
+		panel_side = panel ? |_| NotMissed
 		is_open = Window.purpose(lines).is_ok() or Window.is_stash(lines) or lines.any(|line| line.text == "INVENTORY")
-		if (panel_side > 0 and is_open and Gear.gold(lines, panel_side).is_empty()) Ok({ left: panel_side - 1250, top: 2800, right: panel_side - 900, bottom: 2900 }) else Err(NotMissed)
+		if (is_open and Gear.gold(lines, panel_side).is_empty()) Ok({ left: panel_side - 1250, top: 2800, right: panel_side - 900, bottom: 2900 }) else Err(NotMissed)
 	}
 
 	## Whether the gear panel is open, going by the gold under the bag. Inspecting an item and the
@@ -247,7 +248,7 @@ gold_line = { text: "1,087", left: 3987, top: 2827, color: 0xcaaf59 }
 expect Gear.is_shown([gold_line], 5120)
 expect {
 	title = { ..gold_line, text: "BUY OR SELL", left: 922, top: 592 }
-	missed = [([title], 5120), ([{ ..title, text: "INVENTORY" }], 5120), ([{ ..title, text: "Enter keywords here..." }], 5468), ([title, gold_line], 5120), ([{ ..title, text: "LIFE" }], 5120), ([title], 0)]
+	missed = [([title], Ok(5120)), ([{ ..title, text: "INVENTORY" }], Ok(5120)), ([{ ..title, text: "Enter keywords here..." }], Ok(5468)), ([title, gold_line], Ok(5120)), ([{ ..title, text: "LIFE" }], Ok(5120)), ([title], Err(UnknownShape))]
 	missed.map(|(lines, panel_side)| Gear.missed_gold(lines, panel_side).map_ok(|area| area.left)) == [Ok(3870), Ok(3870), Ok(4218), Err(NotMissed), Err(NotMissed), Err(NotMissed)]
 }
 
