@@ -158,7 +158,7 @@ Cards :: [].{
 	status : { steps : List(Next.Step), to_do : List({ action : Verdict.Action, count : U64 }), not_for_build : U64, seen_now : SeenNow, level : U64, orbs : Verdict.Orbs, play : Try(Planned, [NothingPlanned]), look : Look.Choices } -> Overlay.Card
 	status = |{ steps, to_do, not_for_build, seen_now, level, orbs, play, look }| {
 		in_bag = you_have(to_do)
-		if !(steps.is_empty()) or !(in_bag.is_empty()) or not_for_build > 0 {
+		if !steps.is_empty() or !in_bag.is_empty() or not_for_build > 0 {
 			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
 			shown = card([heading(title)].concat(steps.map(|step| step_line(step, look))).append(body(if (look.color_key) "" else in_bag, plain)).append(body(outlined_to_point_at(not_for_build), point_at_color)))
 
@@ -742,7 +742,7 @@ use_of = |name|
 joined : List(Str) -> Str
 joined = |names|
 	match names {
-		[.. as others, last] if !(others.is_empty()) => "${others |> Str.join_with(", ")} and ${last}"
+		[.. as others, last] if !others.is_empty() => "${others |> Str.join_with(", ")} and ${last}"
 		_ => names |> Str.join_with(", ")
 	}
 
@@ -842,7 +842,7 @@ would_beat_words = |{ missing_stats, level_to_check }| {
 needs : { name : Str, class : Str, is_worn : Bool } -> Str
 needs = |{ name, class, is_worn }| {
 	called = Kind.called(class)
-	if !(is_worn) or Kind.slots_for(class).len() != 1 {
+	if !is_worn or Kind.slots_for(class).len() != 1 {
 		"${name} needs"
 	} else {
 		"Your ${called} ${if (class.caseless_ascii_equals(called)) "need" else "needs"}"

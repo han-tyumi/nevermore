@@ -32,7 +32,7 @@ Worn :: [].{
 
 	## Whether it's clear which item has changed, once another one is seen in one of its slots.
 	is_place_clear : List(Item), Item, Verdict.Profile -> Bool
-	is_place_clear = |worn, item, profile| Kind.slots_for(item.class).len() == 1 or Worn.holds(worn, item, profile) or Worn.before_orbs(worn, item).is_ok() or !(worn.any(|other| other.class == item.class))
+	is_place_clear = |worn, item, profile| Kind.slots_for(item.class).len() == 1 or Worn.holds(worn, item, profile) or Worn.before_orbs(worn, item).is_ok() or !worn.any(|other| other.class == item.class)
 
 	## Puts the latest reading of a worn item in place of one that didn't tell which of its stats can't
 	## be changed.
@@ -120,8 +120,8 @@ expect Worn.wear([wand, focus], test_item("Targes", "2"), test_profile) == [wand
 expect Worn.wear([ring("5"), wand], item_from("Item Class: Rings\nRarity: Magic\nTHING\n--------\n5 to Maximum Life"), test_profile).len() == 2
 expect Worn.wear([sceptre("2", "32")], sceptre("3", "33"), test_profile) == [sceptre("3", "33")]
 expect Worn.holds([sceptre("3", "33")], sceptre("3", "33"), test_profile)
-expect !(Worn.holds([sceptre("3", "33")], sceptre("2", "33"), test_profile))
-expect !(Worn.holds([sceptre("3", "33")], sceptre("3", "32"), test_profile))
+expect !Worn.holds([sceptre("3", "33")], sceptre("2", "33"), test_profile)
+expect !Worn.holds([sceptre("3", "33")], sceptre("3", "32"), test_profile)
 expect Worn.holds([sceptre("3", "33")], item_from("Item Class: Sceptres\nRarity: Magic\nCOERCIVE RATTLING SCEPTRE\n--------\n[O Grants Skill: Level 3 Skeletal Warrior Minion\nA1lies in your Presence deal 33% increased Damage"), test_profile)
 expect {
 	flask = |charges| item_from("Item Class: Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nRecovers 90 Life over 5 Seconds\nCurrently has ${charges} Charges")

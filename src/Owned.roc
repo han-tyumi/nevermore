@@ -39,7 +39,7 @@ Owned :: [].{
 		# A count from this look already leaves out the orb that was used.
 		missed : Try(Verdict.Orb, [Counted])
 		missed = match spent {
-			Ok(orb) if !(news.contains(orb)) => Ok(orb)
+			Ok(orb) if !news.contains(orb) => Ok(orb)
 			_ => Err(Counted)
 		}
 		runes_in_tab = Stash.find_runes(tab)
@@ -59,7 +59,7 @@ Owned :: [].{
 				},
 				runes,
 				is_counted: before.in_stash.is_counted or in_tab.len() == Verdict.every_orb.len(),
-				has_seen_runes: before.in_stash.has_seen_runes or !(runes_in_tab.is_empty()),
+				has_seen_runes: before.in_stash.has_seen_runes or !runes_in_tab.is_empty(),
 			},
 		}
 	}

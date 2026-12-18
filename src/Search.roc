@@ -102,7 +102,7 @@ short_class = |class| {
 unique_start : Str, { others : List(Str), length : U64 } -> Str
 unique_start = |name, { others, length }| {
 	start = Str.from_utf8(name.to_utf8().take_first(length)) ?? name
-	if start == name or !(others.any(|other| other.starts_with(start))) {
+	if start == name or !others.any(|other| other.starts_with(start)) {
 		start
 	} else {
 		unique_start(name, { others, length: length + 1 })

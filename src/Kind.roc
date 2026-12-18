@@ -107,7 +107,7 @@ Kind :: [].{
 		shares_slot = slots_for(one).any(|slot| slots_for(other).contains(slot))
 		fills_hands = (needs_both_hands(one) and is_held(other)) or (needs_both_hands(other) and is_held(one))
 		is_bow_and_quiver = (one == "Bows" and other == "Quivers") or (one == "Quivers" and other == "Bows")
-		shares_slot or (fills_hands and !(is_bow_and_quiver))
+		shares_slot or (fills_hands and !is_bow_and_quiver)
 	}
 
 	all_slots : List(Str)
@@ -181,22 +181,22 @@ expect classes_named("Shields") == ["Bucklers", "Crest Shields", "Targes", "Towe
 expect classes_named("Crossbow, Bow or Spear") == ["Bows", "Crossbows", "Spears"]
 expect classes_named("One Hand Mace, Two Hand Mace or Talisman") == ["One Hand Maces", "Talismans", "Two Hand Maces"]
 expect ["Sceptres", "Body Armours", "Foci", "Staves", "Quarterstaves"].all(|gear| classes_named(gear) == [gear])
-expect Kind.is_named("Weapon", "Bows") and Kind.is_named("Weapon", "Wands") and !(Kind.is_named("Weapon", "Sceptres"))
-expect ["Stack Size", "Requires", "Limited to", "Bonded"].all(|name| !(Kind.is_gear_name(name)))
+expect Kind.is_named("Weapon", "Bows") and Kind.is_named("Weapon", "Wands") and !Kind.is_named("Weapon", "Sceptres")
+expect ["Stack Size", "Requires", "Limited to", "Bonded"].all(|name| !Kind.is_gear_name(name))
 
 expect ["Wands", "Sceptres", "Rings"].map(Kind.is_held) == [True, True, False]
 expect Kind.compete("Staves", "Bucklers")
 expect ["Tower Shields", "Crest Shields", "Targes"].all(|class| Kind.compete(class, "Two Hand Maces") and Kind.compete(class, "Bucklers"))
 expect Kind.compete("Foci", "Sceptres")
-expect !(Kind.compete("Wands", "Sceptres"))
-expect !(Kind.compete("Bows", "Quivers"))
+expect !Kind.compete("Wands", "Sceptres")
+expect !Kind.compete("Bows", "Quivers")
 expect Kind.compete("Quarterstaves", "Quivers")
-expect !(Kind.compete("Staves", "Rings"))
-expect !(Kind.compete("Jewels", "Jewels"))
+expect !Kind.compete("Staves", "Rings")
+expect !Kind.compete("Jewels", "Jewels")
 expect Kind.is_class("Body Armours")
-expect !(Kind.is_class("Body Armour"))
+expect !Kind.is_class("Body Armour")
 
 # The game has no class for every shield, so a filter can't use one.
-expect !(Kind.is_class("Shields"))
+expect !Kind.is_class("Shields")
 expect ["Helmet", "wands", "BODY ARMOUR", "Quarterstaff", "One Hand Sword"].map(Kind.find_meant) == [Ok("Helmets"), Ok("Wands"), Ok("Body Armours"), Ok("Quarterstaves"), Ok("One Hand Swords")]
 expect Kind.find_meant("Hat") == Err(NotFound)

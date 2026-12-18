@@ -90,7 +90,7 @@ Upgrade :: [].{
 	without_socket = |known, profile| {
 		gear = gear_to_keep(known, next_worn(known, judge_each(known, profile), profile), profile)
 			.map(|{ item, .. }| item)
-			.keep_if(|item| item.socket == NoSocket and !(item.is_corrupted) and Verdict.is_keeper(item, profile))
+			.keep_if(|item| item.socket == NoSocket and !item.is_corrupted and Verdict.is_keeper(item, profile))
 		weapons = gear.keep_if(|item| Kind.is_martial(item.class) or Kind.is_caster(item.class))
 		weapons.concat(gear.keep_if(|item| Kind.is_armour(item.class)))
 	}
@@ -128,7 +128,7 @@ Upgrade :: [].{
 	craft : MenuOrb, Item, Known, Verdict.Profile -> { action : Verdict.Action, reason : Reason }
 	craft = |in_menu, item, known, profile|
 		match in_menu {
-			_ if !(Verdict.suits(item, profile)) => { action: SaveIt, reason: NotForBuild }
+			_ if !Verdict.suits(item, profile) => { action: SaveIt, reason: NotForBuild }
 			Artificers => add_socket(item, known, profile)
 			Unknown => { action: YourCall, reason: UnknownOrb }
 			Counted(orb) => {
@@ -164,9 +164,9 @@ add_socket = |item, known, profile| {
 	waiting = Upgrade.without_socket(about, profile)
 	count = U64.max(1, known.found.keep_if(|other| other.name == "Artificer's Orb").map(|stack| stack.stack_size).sum())
 	is_kept = gear_to_keep(about, next_worn(about, judge_each(about, profile), profile), profile).any(|gear| is_same(gear.item))
-	if !(Verdict.is_keeper(item, profile)) {
+	if !Verdict.is_keeper(item, profile) {
 		{ action: SaveIt, reason: NeedsTwoGoodStats }
-	} else if !(is_kept) {
+	} else if !is_kept {
 		{ action: SaveIt, reason: if (known.worn.any(is_same)) BetterInBag else AsItIs(judge_alone(item, known, profile).reason) }
 	} else {
 		match waiting.first() {
@@ -183,7 +183,7 @@ why_not = |item, known, { all_uses, orb }, profile| {
 	verdict = judge_alone(item, known, profile)
 	gap = verdict.worn_score - verdict.score
 	in_bag = next_worn(known, judge_each(known, profile), profile).map(|other| other.item).concat(all_uses.keep_if(|use| use.place != Worn).map(|use| use.item))
-	has_better = if (is_worn) !(Upgrade.staying(known, profile).contains(item)) else in_bag.any(|other| other != item and Kind.compete(other.class, item.class))
+	has_better = if (is_worn) !Upgrade.staying(known, profile).contains(item) else in_bag.any(|other| other != item and Kind.compete(other.class, item.class))
 	could_use_it = is_worn or verdict.action == Wear or use_on_find({ item, gap }, known, profile).is_ok()
 	match all_uses.find_first(|use| use.orb == orb) {
 		_ if has_better => BetterInBag
@@ -219,13 +219,13 @@ needed = |usually, count| if (count >= several) usually - 1 else usually
 next_orb : Item, Verdict.Profile, Verdict.Orbs -> Try(Verdict.Orb, [NoOrb])
 next_orb = |item, profile, orbs| {
 	good_stats = Verdict.count_good_stats(item, profile)
-	if item.is_corrupted or !(item.is_identified) or !(Verdict.suits(item, profile)) {
+	if item.is_corrupted or !item.is_identified or !Verdict.suits(item, profile) {
 		return Err(NoOrb)
 	}
 	match item.rarity {
 		Normal if orbs.transmutation > 0 => Ok(Transmutation)
 		Magic if good_stats >= needed(1, orbs.augmentation) and Item.has_room(item) and orbs.augmentation > 0 => Ok(Augmentation)
-		Magic if good_stats >= needed(2, orbs.regal) and !(Kind.is_flask(item.class)) and orbs.regal > 0 => Ok(Regal)
+		Magic if good_stats >= needed(2, orbs.regal) and !Kind.is_flask(item.class) and orbs.regal > 0 => Ok(Regal)
 		Rare if good_stats >= needed(3, orbs.exalted) and Item.has_room(item) and orbs.exalted > 1 => Ok(Exalted)
 		_ => Err(NoOrb)
 	}
@@ -289,7 +289,7 @@ share_out = |known, judged, profile| {
 			{ chosen: on_gear.chosen, spare: on_gear.spare, served: replacements.map(|{ item, .. }| item) },
 			|before, { item, place, gap }|
 				match use_on_find({ item, gap }, { ..known, orbs: before.spare }, profile) {
-					Ok({ orb, then, missing_stats }) if !(before.served.any(|other| Kind.compete(item.class, other.class))) => {
+					Ok({ orb, then, missing_stats }) if !before.served.any(|other| Kind.compete(item.class, other.class)) => {
 						spare = Verdict.use_one(before.spare, orb)
 						{
 							chosen: before.chosen.append({ orb, item, place: Found(place), missing_stats }),
@@ -313,7 +313,7 @@ use_on_find = |{ item, gap }, { worn, level, orbs, .. }, profile| {
 	then = orb_after(orb, item, profile, orbs)
 
 	# A flask is mostly worth what it recovers, which says nothing about its stats.
-	if !(has_good_stat) or !(Verdict.missing_for(item, level).is_empty()) or Kind.is_flask(item.class) {
+	if !has_good_stat or !Verdict.missing_for(item, level).is_empty() or Kind.is_flask(item.class) {
 		Err(NotWorthIt)
 	} else if worth > gap {
 		Ok({ orb, then: Err(NoOrb), missing_stats: 1 })

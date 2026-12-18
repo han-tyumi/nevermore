@@ -113,7 +113,7 @@ Sight :: [].{
 			is_salvage_bench_near: lines.any(is_salvage_bench),
 			is_gear_shown,
 			covered,
-			gear_frames: if (!(is_gear_shown)) [] else Gear.visible_slots(panel_side, covered).map(|{ slot, frame, .. }| { slot, frame }),
+			gear_frames: if (!is_gear_shown) [] else Gear.visible_slots(panel_side, covered).map(|{ slot, frame, .. }| { slot, frame }),
 
 			# Disenchanting greys the gear out, which hides what's worn.
 			gear: if (purpose == Ok(Disenchant) or crafting_on.is_ok()) [] else if (pointed_at == Err(NoTooltip)) slots else Gear.without_empty(slots),

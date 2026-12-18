@@ -55,9 +55,9 @@ Gear :: [].{
 	is_shown : List({ text : Str, left : U32, top : U32, color : U32, .. }), U32 -> Bool
 	is_shown = |lines, panel_side| {
 		is_on_gear = lines.any(|line| line.text.ends_with("Equip") or line.text.ends_with("Unequip") or line.text.starts_with("EQUIPPED"))
-		is_other_view = |line| line.text.starts_with("INSPECT MODE") or line.text.starts_with("CRAFTING TARGET") or (!(is_on_gear) and line.top < 400 and line.text.caseless_ascii_equals("Skills"))
+		is_other_view = |line| line.text.starts_with("INSPECT MODE") or line.text.starts_with("CRAFTING TARGET") or (!is_on_gear and line.top < 400 and line.text.caseless_ascii_equals("Skills"))
 		is_lit = |line| Color.brightness(line.color) > 170
-		lines.any(|line| is_gold(line, panel_side) and is_lit(line)) and !(lines.any(is_other_view))
+		lines.any(|line| is_gold(line, panel_side) and is_lit(line)) and !lines.any(is_other_view)
 	}
 
 	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
@@ -80,7 +80,7 @@ Gear :: [].{
 		came_off = |class| {
 			possible = Kind.slots_for(class)
 			left = possible.drop_if(|name| empty.any(|entry| entry.slot == name))
-			!(possible.is_empty()) and after_reading.worn.count_if(|item| item.class == class) > left.len()
+			!possible.is_empty() and after_reading.worn.count_if(|item| item.class == class) > left.len()
 		}
 		missing = after_reading.worn.map(|item| item.class).keep_if(came_off)
 		worn = after_reading.worn.drop_if(|item| missing.contains(item.class))
@@ -89,7 +89,7 @@ Gear :: [].{
 		# A slot seen for the first time is taken to hold the item remembered for it.
 		pictures = filled.fold(
 			kept,
-			|known, entry| if (!(known.any(|other| other.slot == entry.slot)) and has_spare_item(entry.slot, worn, known)) known.append(entry) else known,
+			|known, entry| if (!known.any(|other| other.slot == entry.slot) and has_spare_item(entry.slot, worn, known)) known.append(entry) else known,
 		)
 		is_settled = |entry| pictures.any(|known| known.slot == entry.slot and looks_same(known.picture, entry.picture))
 		{
@@ -102,7 +102,7 @@ Gear :: [].{
 is_gold : { text : Str, left : U32, top : U32, .. }, U32 -> Bool
 is_gold = |line, panel_side| {
 	from_right = panel_side.minus_saturated(line.left)
-	from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880 and !(digits(line.text).is_empty())
+	from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880 and !digits(line.text).is_empty()
 }
 
 digits : Str -> Str
@@ -144,12 +144,12 @@ remember = |before, item, seen, profile| {
 	worn = if (Worn.holds(before.worn, item, profile)) Worn.read_again(before.worn, item, profile) else Worn.wear(before.worn, item, profile)
 	possible = Kind.slots_for(item.class)
 	is_settled = |entry| before.pictures.any(|known| known.slot == entry.slot and looks_same(known.picture, entry.picture))
-	found = seen.find_first(|entry| possible.contains(entry.slot) and !(is_empty(entry.picture)) and !(is_settled(entry)))
+	found = seen.find_first(|entry| possible.contains(entry.slot) and !is_empty(entry.picture) and !is_settled(entry))
 	pictures = match found {
 		Ok(entry) => before.pictures.drop_if(|known| known.slot == entry.slot).append(entry)
 
 		# If its slot can't be seen now, the next look at it counts.
-		Err(_) => before.pictures.drop_if(|known| possible.contains(known.slot) and !(seen.any(|entry| entry.slot == known.slot)))
+		Err(_) => before.pictures.drop_if(|known| possible.contains(known.slot) and !seen.any(|entry| entry.slot == known.slot))
 	}
 	{ worn, pictures }
 }
@@ -245,11 +245,11 @@ expect {
 }
 
 # An explanation over the game dims everything behind it, so nothing can be told from the gear.
-expect !(Gear.is_shown([{ ..gold_line, color: 0x8e7b3c }], 5120))
+expect !Gear.is_shown([{ ..gold_line, color: 0x8e7b3c }], 5120)
 expect Gear.gold([{ text: "414", left: 4872, top: 1010 }, { text: "1,087", left: 3987, top: 2827 }], 5120) == "1087"
 expect [5468, 0].map(|panel_side| Gear.gold([{ text: "5,066", left: 4328, top: 2829 }], panel_side)) == ["5066", ""]
-expect !(Gear.is_shown([gold_line, { ..gold_line, text: "INSPECT MODE", left: 2322, top: 2906 }], 5120))
-expect !(Gear.is_shown([{ ..gold_line, left: 4872, top: 1010 }], 5120))
-expect !(Gear.is_shown([gold_line, { ..gold_line, text: "SKILLS", left: 2470, top: 265 }], 5120))
+expect !Gear.is_shown([gold_line, { ..gold_line, text: "INSPECT MODE", left: 2322, top: 2906 }], 5120)
+expect !Gear.is_shown([{ ..gold_line, left: 4872, top: 1010 }], 5120)
+expect !Gear.is_shown([gold_line, { ..gold_line, text: "SKILLS", left: 2470, top: 265 }], 5120)
 expect Gear.is_shown([gold_line, { ..gold_line, text: "SKILLS", left: 2470, top: 265 }, { ..gold_line, text: "X Equip", left: 3440, top: 1860 }], 5120)
 expect Gear.without_empty([shown("boots", 90), shown("belt", 20)]) == [shown("boots", 90)]

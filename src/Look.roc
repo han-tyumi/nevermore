@@ -85,7 +85,7 @@ Look :: [].{
 	color_from : Str -> Try(U32, [NotAColor])
 	color_from = |text| {
 		digits = text.drop_prefix("#").to_utf8()
-		if !(text.starts_with("#")) or digits.len() != 6 {
+		if !text.starts_with("#") or digits.len() != 6 {
 			return Err(NotAColor)
 		}
 		var $color = 0.U32

@@ -69,7 +69,7 @@ Squares :: [].{
 	pointed_at : Seen -> Try(Place, [NotInBag])
 	pointed_at = |{ edges, .. }| {
 		gold_rows = |edge| (0..<bag_rows).iter().keep_if(|row| edges.get((edge * bag_rows + row) * 4 + 3).map_ok(is_cursor).ok_or(False)) |> List.from_iter
-		gold_columns = |side| (0..<bag_columns).iter().keep_if(|column| !(gold_rows(column * 2 + side).is_empty())) |> List.from_iter
+		gold_columns = |side| (0..<bag_columns).iter().keep_if(|column| !gold_rows(column * 2 + side).is_empty()) |> List.from_iter
 		match (gold_columns(0), gold_columns(1)) {
 			([first], [last]) if first <= last => {
 				rows = gold_rows(first * 2)
@@ -90,7 +90,7 @@ Squares :: [].{
 		is_grey = |place| Squares.picture_of(squares, place).all(is_colorless)
 		under_cursor = Squares.pointed_at(seen).map_ok(|place| [place]).ok_or([])
 		in_color = checked.keep_if(|entry| is_in_place(squares, entry)).map(|entry| entry.place).concat(under_cursor.drop_if(is_grey))
-		greyed_out = Squares.all_squares.keep_if(|square| Squares.is_filled(squares, square) and is_grey(square) and !(in_color.any(|place| Squares.overlap(place, square))))
+		greyed_out = Squares.all_squares.keep_if(|square| Squares.is_filled(squares, square) and is_grey(square) and !in_color.any(|place| Squares.overlap(place, square)))
 		{
 			..seen,
 			squares: cover(squares, greyed_out),
@@ -111,7 +111,7 @@ Squares :: [].{
 			{ left, top, right, bottom } = frame(place, panel_side)
 			texts.any(|line| line.left + margin < right and left + margin < line.right and line.top + margin < bottom and top + margin < line.bottom)
 		}
-		covered = Squares.all_squares.keep_if(|square| is_under_text(square) and !(under_cursor.any(|place| Squares.overlap(place, square))))
+		covered = Squares.all_squares.keep_if(|square| is_under_text(square) and !under_cursor.any(|place| Squares.overlap(place, square)))
 		{ ..seen, squares: cover(seen.squares, covered) }
 	}
 
@@ -234,7 +234,7 @@ Squares :: [].{
 	is_filled = |squares, { column, row, .. }| {
 		var $bright = 0
 		for down in 0..<cells {
-			$bright = $bright + squares.sublist({ start: ((row * cells + down) * bag_columns + column) * cells, len: cells }).count_if(|color| !(is_dark(color)))
+			$bright = $bright + squares.sublist({ start: ((row * cells + down) * bag_columns + column) * cells, len: cells }).count_if(|color| !is_dark(color))
 		}
 		$bright >= 52
 	}
@@ -244,7 +244,7 @@ Squares :: [].{
 	has_left : { squares : Picture, uncovered : Picture }, { place : Place, picture : Picture, .. } -> Bool
 	has_left = |{ squares, uncovered }, { place, picture, .. }| {
 		under = Squares.all_squares.keep_if(|square| Squares.overlap(square, place))
-		under.any(|square| is_empty(squares, square)) or (under.all(|square| Squares.is_filled(uncovered, square)) and !(agree(Squares.without_blue(Squares.picture_of(uncovered, place)), Squares.without_blue(picture), 6)))
+		under.any(|square| is_empty(squares, square)) or (under.all(|square| Squares.is_filled(uncovered, square)) and !agree(Squares.without_blue(Squares.picture_of(uncovered, place)), Squares.without_blue(picture), 6))
 	}
 
 	## Generous, because mistaking two items for one is worse than the other way around.
@@ -334,7 +334,7 @@ expect Squares.count_free(full_bag) == 27
 expect {
 	grey = 0x808080
 	whole = [grey, grey, grey, grey]
-	Squares.matches([grey, grey, grey, unseen], whole, 0) and !(Squares.matches([grey, grey, unseen, unseen], whole, 0))
+	Squares.matches([grey, grey, grey, unseen], whole, 0) and !Squares.matches([grey, grey, unseen, unseen], whole, 0)
 }
 
 ## A bag with one item in it, and what's drawn over the cells around its middle.
@@ -365,7 +365,7 @@ expect {
 	sword = { column: 6, row: 0, columns: 2, rows: 3 }
 	with_rune = Squares.empty_socket.map_with_index(|color, index| if (index == 5 or index == 6 or index == 9 or index == 10) 0x6a4a9c else color)
 	covered = Squares.empty_socket.map_with_index(|color, index| if (index == 0) unseen else color)
-	!(Squares.has_empty_socket(bag_with_middle(sword, with_rune), sword))
-		and !(Squares.has_empty_socket(bag_with_middle(sword, covered), sword))
-		and !(Squares.has_empty_socket(bag_with_middle(sword, Squares.empty_socket), { ..sword, rows: 2 }))
+	!Squares.has_empty_socket(bag_with_middle(sword, with_rune), sword)
+		and !Squares.has_empty_socket(bag_with_middle(sword, covered), sword)
+		and !Squares.has_empty_socket(bag_with_middle(sword, Squares.empty_socket), { ..sword, rows: 2 })
 }

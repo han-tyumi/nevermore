@@ -21,10 +21,10 @@ Reach :: [].{
 	## be undone, so anything that isn't clear is Unsure.
 	judge : List(Item.AttributeNeeded), { gear : Gear, level : U64, wanted : List(Str) }, Plan -> [Near(List({ name : Str, passives : U64 })), Never(List(Item.AttributeNeeded)), Unsure]
 	judge = |unmet, { gear, level, wanted }, plan| {
-		out_of_reach = unmet.keep_if(|{ name, amount, .. }| !(wanted.contains(name)) and is_out_of_reach(amount, { name, owned: least_owned(name, gear, plan), level }, plan))
+		out_of_reach = unmet.keep_if(|{ name, amount, .. }| !wanted.contains(name) and is_out_of_reach(amount, { name, owned: least_owned(name, gear, plan), level }, plan))
 		gaps = unmet.map(|{ name, amount, .. }| { name, gap: amount.minus_saturated(least_owned(name, gear, plan)) })
 		passives = gaps.map(|{ name, gap }| { name, passives: (gap + per_passive - 1) // per_passive })
-		if !(out_of_reach.is_empty()) {
+		if !out_of_reach.is_empty() {
 			Never(out_of_reach)
 		} else if passives.all(|needed| needed.passives > 0) and passives.map(|needed| needed.passives).sum() <= few_passives {
 			Near(passives)
@@ -59,7 +59,7 @@ from_quests = 24
 is_out_of_reach : U64, { name : Str, owned : U64, level : U64 }, Reach.Plan -> Bool
 is_out_of_reach = |amount, { name, owned, level }, { attribute_passives, length, .. }| {
 	free_choices = attribute_passives.count_if(is_free_choice)
-	is_telling = !(attribute_passives.is_empty()) and length >= level + from_quests and !(attribute_passives.any(|id| leans_to(id, name)))
+	is_telling = !attribute_passives.is_empty() and length >= level + from_quests and !attribute_passives.any(|id| leans_to(id, name))
 	is_telling and amount > owned + (free_choices + few_passives) * per_passive
 }
 
@@ -68,7 +68,7 @@ is_out_of_reach = |amount, { name, owned, level }, { attribute_passives, length,
 least_owned : Str, Reach.Gear, Reach.Plan -> U64
 least_owned = |name, { kept, replaced }, { ascendancy, .. }| {
 	given_by = |items| items.map(|item| Item.given(item, name)).sum()
-	met = kept.concat(replaced).join_map(|item| item.attributes_needed).keep_if(|needed| needed.name == name and !(needed.is_unmet)).map(|needed| needed.amount)
+	met = kept.concat(replaced).join_map(|item| item.attributes_needed).keep_if(|needed| needed.name == name and !needed.is_unmet).map(|needed| needed.amount)
 	met.fold(0, U64.max).minus_saturated(given_by(replaced)).max(start_with(name, ascendancy) + given_by(kept))
 }
 
@@ -77,7 +77,7 @@ least_owned = |name, { kept, replaced }, { ascendancy, .. }| {
 start_with : Str, Str -> U64
 start_with = |name, ascendancy| {
 	own = class_attributes.find_first(|{ class, .. }| ascendancy.starts_with(class)).map_ok(|{ attributes, .. }| attributes).ok_or([])
-	if (!(own.contains(name))) 7 else if (own.len() == 1) 15 else 11
+	if (!own.contains(name)) 7 else if (own.len() == 1) 15 else 11
 }
 
 class_attributes : List({ class : Str, attributes : List(Str) })
@@ -174,8 +174,8 @@ intelligence_passives =
 
 # The ids are from the published tree.
 expect ["attributes33", "intelligence35_", "intelligence41__", "strength78_", "fire_penetration23_", "AscendancyMonk1Small7", "all_attributes6"].all(Reach.is_attribute_passive)
-expect !(["spells18", "cast_speed28__", "energy_shield9", "AscendancyWitch2Notable3", "intelligence", "attributes", ""].any(Reach.is_attribute_passive))
-expect ["intelligence35_", "witch_sorceress_notable1", "attributes33", "azmerianimals16"].all(|id| !(leans_to(id, "Strength")))
+expect !["spells18", "cast_speed28__", "energy_shield9", "AscendancyWitch2Notable3", "intelligence", "attributes", ""].any(Reach.is_attribute_passive)
+expect ["intelligence35_", "witch_sorceress_notable1", "attributes33", "azmerianimals16"].all(|id| !leans_to(id, "Strength"))
 
 ## A plan of 90 passives for a class that starts with 7 Strength, with two that can go either way.
 caster : Reach.Plan

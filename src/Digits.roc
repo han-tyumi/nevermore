@@ -103,7 +103,7 @@ next_digit = |colors, left| {
 	for start in left..<(left + 5) {
 		for { value, width, marks } in digits {
 			if start + width <= columns {
-				misfits = marks.count_if(|mark| !(fits(colors, mark, start)))
+				misfits = marks.count_if(|mark| !fits(colors, mark, start))
 				least = $best.map_ok(|best| best.misfits).ok_or(marks.len() // 4)
 				if misfits < least {
 					$best = Ok({ value, misfits, after: start + width - 1 })

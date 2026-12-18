@@ -23,7 +23,7 @@ Advice :: [].{
 		judge_bag(memory, profile).map(
 			|{ item, place, verdict: as_gear }| {
 				verdict = Forgemark.material(item).map_ok(|material| { ..as_gear, action: Forgemark.advise(material, { worn, level: memory.level }, profile).action }).ok_or(with_place_for(as_gear, item, memory, { unsure_of, profile }))
-				is_settled = !(Next.is_unsure(item, unsure_of)) or Verdict.decide(item, 0, profile, { level: memory.level, can_salvage: memory.can_salvage, gear: Worn.beside(memory.worn, item, profile) }).action == verdict.action
+				is_settled = !Next.is_unsure(item, unsure_of) or Verdict.decide(item, 0, profile, { level: memory.level, can_salvage: memory.can_salvage, gear: Worn.beside(memory.worn, item, profile) }).action == verdict.action
 				{ item, place, verdict, is_settled }
 			},
 		)
@@ -72,7 +72,7 @@ with_place_for = |verdict, item, memory, { unsure_of, profile }|
 				Err(NoneBelow) => { ..verdict, action: Keep, reason: NoneBelow(uncut.level) }
 			}
 		Err(NotUncut) =>
-			match Upgrade.without_socket(Advice.known_to(memory, profile), profile).find_first(|gear| !(Next.is_unsure(gear, unsure_of))) {
+			match Upgrade.without_socket(Advice.known_to(memory, profile), profile).find_first(|gear| !Next.is_unsure(gear, unsure_of)) {
 				Ok(gear) if item.name == "Artificer's Orb" => { ..verdict, reason: ArtificerFor({ count: item.stack_size, gear, is_worn: memory.worn.contains(gear) }) }
 				_ => verdict
 			}

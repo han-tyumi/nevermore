@@ -131,5 +131,5 @@ expect {
 	grid = { left: 130, top: 770, rows: 11 }
 	tooltip = { left: 0, top: 0, right: 300, bottom: 931 }
 	uncovered = Window.uncovered(grid, [tooltip])
-	uncovered.len() == 11 * 12 - 2 * 2 and !(uncovered.contains({ column: 1, row: 1, columns: 1, rows: 1 })) and uncovered.contains({ column: 2, row: 0, columns: 1, rows: 1 })
+	uncovered.len() == 11 * 12 - 2 * 2 and !uncovered.contains({ column: 1, row: 1, columns: 1, rows: 1 }) and uncovered.contains({ column: 2, row: 0, columns: 1, rows: 1 })
 }

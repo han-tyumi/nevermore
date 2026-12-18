@@ -28,7 +28,7 @@ Overlay :: [].{
 		is_double = lowercase.ends_with(" twice")
 		parts = lowercase.drop_suffix(" twice").split_on("+").map(|part| part.trim())
 		held = parts.drop_last(1)
-		if held.any(|part| !(["alt", "ctrl", "shift"].contains(part))) {
+		if held.any(|part| !["alt", "ctrl", "shift"].contains(part)) {
 			return Err(UnknownKeys)
 		}
 		{ key, types } = key_named(parts.last().ok_or("")).map_err(|_| UnknownKeys)?
@@ -53,7 +53,7 @@ Overlay :: [].{
 	## closed, or right away if one with this title is open.
 	run! : { title : Str, menu : List({ label : Str, message : message }), watched : { path : Str, message : message }, shortcuts : model -> List({ keys : Keys, message : message }), init! : {} => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
 	run! = |{ title, menu, watched, shortcuts, init!, update! }| {
-		if !(Host.open!(title)) {
+		if !Host.open!(title) {
 			return Err(AlreadyRunning)
 		}
 

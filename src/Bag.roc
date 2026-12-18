@@ -52,7 +52,7 @@ Bag :: [].{
 			_ => []
 		}
 		is_replaced = |old| now_read.any(|new| Squares.overlap(old.place, new.place) and (old.place != new.place or old.item != new.item))
-		gone = known.keep_if(|old| is_replaced(old) or (!(Item.is_for_quest(old.item)) and Squares.has_left(in_view, old)))
+		gone = known.keep_if(|old| is_replaced(old) or (!Item.is_for_quest(old.item) and Squares.has_left(in_view, old)))
 
 		# When one of two items that look the same is gone, there's no telling which is left.
 		checked = known
@@ -60,14 +60,14 @@ Bag :: [].{
 			.concat(now_read)
 			.map(|entry| { ..entry, lookalikes: U64.max(entry.lookalikes, count_alike(squares, entry)) })
 
-		still_there = checked.keep_if(|entry| is_sure(checked, entry) and !(Squares.has_left(in_view, entry)))
+		still_there = checked.keep_if(|entry| is_sure(checked, entry) and !Squares.has_left(in_view, entry))
 		in_sight = still_there.keep_if(|{ place, picture, .. }| Squares.matches(Squares.without_blue(Squares.picture_of(squares, place)), Squares.without_blue(picture), 6))
 		{
 			remembered: { gold: moment.gold, trip: moment.trip, checked },
 			still_there,
 			in_sight,
 			gone,
-			unchecked: Squares.all_squares.keep_if(|place| Squares.is_filled(squares, place) and !(stacks.contains(place)) and !(still_there.any(|entry| Squares.overlap(entry.place, place)))),
+			unchecked: Squares.all_squares.keep_if(|place| Squares.is_filled(squares, place) and !stacks.contains(place) and !still_there.any(|entry| Squares.overlap(entry.place, place))),
 		}
 	}
 
@@ -92,7 +92,7 @@ is_same_trip = |before, now| {
 		(Ok(old), Ok(new)) => new > old
 		_ => False
 	}
-	now.trip == before.trip and (now.gold == before.gold or (has_more and !(now.trip.is_empty())))
+	now.trip == before.trip and (now.gold == before.gold or (has_more and !now.trip.is_empty()))
 }
 
 ## Whether everything that looks like a checked item is checked too. Otherwise an unchecked one could
@@ -170,7 +170,7 @@ after_gems = read_each(after_first_gem, [{ name: "second gem", place: second_gem
 # The cursor glowed on the belt when it was read, and doesn't later.
 expect after_belt.in_sight.map(|entry| entry.place) == [belt_place]
 expect marked(after_belt.remembered, full_bag) == ["belt"]
-expect !(after_belt.unchecked.is_empty())
+expect !after_belt.unchecked.is_empty()
 expect Bag.sync(Bag.nothing, { seen: { ..full_bag, squares: full_bag.squares.map(|_| 0x050505) }, covered: no_tooltips, moment: in_field, read: Err(NothingRead) }).unchecked == []
 
 # Neither gem is marked until both are checked, because either could be in the other's square.
@@ -219,7 +219,7 @@ expect {
 	cells_at = |{ right, bottom }| { areas: [{ left: 2900, top: 2000, right: 3070 + right * 20, bottom: 1956 + bottom * 20 }], panel_side: 5120 }
 	look = |seen, covered| {
 		{ remembered, still_there, unchecked, .. } = Bag.sync(after_belt.remembered, { seen: { ..seen, stacks: Squares.all_squares.drop_if(|square| Squares.overlap(square, belt_place)) }, covered, moment: in_field, read: Err(NothingRead) })
-		(remembered.checked.len(), still_there.len(), !(unchecked.is_empty()))
+		(remembered.checked.len(), still_there.len(), !unchecked.is_empty())
 	}
 	dark = drawn_over({ color: 0x050001, is_under: over_left_square })
 	empty = drawn_over({ color: 0x050505, is_under: over_left_square })
@@ -252,7 +252,7 @@ expect {
 		checked = after_belt.remembered.checked.map(|entry| { ..entry, item: Item.parse("Item Class: ${class}\nRarity: Normal\nOld Key").ok_or(entry.item) })
 		later = |remembered, seen| Bag.sync(remembered, { seen, covered: no_tooltips, moment: { gold: "900", trip: "later" }, read: Err(NothingRead) })
 		without = later({ ..after_belt.remembered, checked }, nothing_left).remembered
-		[only_belt, something_new].map(|seen| !(later(without, seen).unchecked.is_empty()))
+		[only_belt, something_new].map(|seen| !later(without, seen).unchecked.is_empty())
 	}
 	[remember_as("Quest Items"), remember_as("Belts")] == [[False, True], [True, True]]
 }
@@ -261,7 +261,7 @@ expect {
 expect {
 	only_gem = drawn_over({ color: 0x050505, is_under: |{ across, down }| across >= 8 or down >= 8 })
 	unchecked_in = |seen| Bag.sync(Bag.nothing, { seen, covered: no_tooltips, moment: in_field, read: Err(NothingRead) }).unchecked
-	[only_gem, { ..only_gem, stacks: [first_gem] }].map(unchecked_in) == [[first_gem], []] and !(unchecked_in({ ..full_bag, stacks: [first_gem] }).is_empty())
+	[only_gem, { ..only_gem, stacks: [first_gem] }].map(unchecked_in) == [[first_gem], []] and !unchecked_in({ ..full_bag, stacks: [first_gem] }).is_empty()
 }
 
 # Bright text over an empty square isn't an item, and over a checked one doesn't mean it has left.
@@ -270,7 +270,7 @@ expect {
 	look = |place| {
 		bright = { ..full_bag, squares: full_bag.squares.map_with_index(|color, index| if (index % 96 // Squares.cells == place.column and index // 96 // Squares.cells == place.row) 0xc8c8c8 else if (index % 96 // Squares.cells == 0 and index // 96 // Squares.cells == 0) color else 0x050505) }
 		read = |seen| Bag.sync({ ..after_gems, checked: after_gems.checked.keep_if(|entry| entry.place == first_gem).map(|entry| { ..entry, lookalikes: 1 }) }, { seen, covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
-		[bright, Squares.without_text(bright, [text_over(place)], 5120)].map(read).map(|{ remembered, unchecked, .. }| (remembered.checked.len(), !(unchecked.is_empty())))
+		[bright, Squares.without_text(bright, [text_over(place)], 5120)].map(read).map(|{ remembered, unchecked, .. }| (remembered.checked.len(), !unchecked.is_empty()))
 	}
 	[look(empty_square), look(first_gem)] == [[(1, True), (1, False)], [(0, True), (1, False)]]
 }
@@ -340,7 +340,7 @@ expect {
 	read_in = |picture, remembered, name| Bag.sync(remembered, { seen: bag_with(picture), covered: no_tooltips, moment: in_field, read: Ok(test_item(name)) }).remembered
 	look_again = |before, after| {
 		{ in_sight, still_there, unchecked, .. } = Bag.sync(read_in(before, Bag.nothing, "boots"), { seen: bag_with(after), covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
-		(in_sight.len(), still_there.len(), !(unchecked.is_empty()))
+		(in_sight.len(), still_there.len(), !unchecked.is_empty())
 	}
 	read_twice = read_in(usable, read_in(unusable, Bag.nothing, "unmet"), "met")
 	[look_again(unusable, unusable), look_again(unusable, usable), look_again(usable, unusable)] == [(1, 1, False), (0, 0, True), (0, 0, True)]

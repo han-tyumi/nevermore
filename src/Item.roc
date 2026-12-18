@@ -68,7 +68,7 @@ Item := {
 	has_room = |item|
 		match item.rarity {
 			Normal => True
-			Magic => item.modifier_lines == 1 or (item.modifier_lines > 1 and !(item.name.with_ascii_lowercased().contains(" of ")))
+			Magic => item.modifier_lines == 1 or (item.modifier_lines > 1 and !item.name.with_ascii_lowercased().contains(" of "))
 			Rare => item.modifier_lines > 0 and item.modifier_lines < 6
 			_ => False
 		}
@@ -92,7 +92,7 @@ Item := {
 	## uses, and the rest of a flask's text without a number is how to use it.
 	keeps_stats : Item, Item -> Bool
 	keeps_stats = |before, now| {
-		is_compared = |stat| !(Kind.is_flask(before.class)) or (stat.pattern.contains("#") and !(["Recovers ", "Consumes "].any(|start| stat.pattern.starts_with(start))))
+		is_compared = |stat| !Kind.is_flask(before.class) or (stat.pattern.contains("#") and !["Recovers ", "Consumes "].any(|start| stat.pattern.starts_with(start)))
 		before.stats.keep_if(is_compared).all(|stat| now.stats.any(|other| Item.is_same_stat(stat.pattern, other.pattern) and stat.value == other.value))
 	}
 
@@ -103,7 +103,7 @@ Item := {
 
 	## Whether an item has anything that tells it from others of its base.
 	has_own_stats : Item -> Bool
-	has_own_stats = |item| !(item.own_stats.is_empty())
+	has_own_stats = |item| !item.own_stats.is_empty()
 
 	## Splits a line such as "+12% to Fire Resistance" into its pattern and number.
 	stat_of : Str -> { pattern : Str, value : Dec }
@@ -170,8 +170,8 @@ Item := {
 			quality: property(lines, "Quality").map_ok(first_number).ok_or(0),
 			socket: socket_in(lines),
 			is_corrupted: lines.contains("Corrupted"),
-			is_identified: !(lines.contains("Unidentified")),
-			granted_skill: lines.map(granted_skill).find_first(|skill| !(skill.is_empty())).ok_or(""),
+			is_identified: !lines.contains("Unidentified"),
+			granted_skill: lines.map(granted_skill).find_first(|skill| !skill.is_empty()).ok_or(""),
 			stats: effects.map(to_stat),
 			own_stats: own_modifiers.map(to_stat),
 			modifiers: own_modifiers.drop_if(is_locked).map(Item.without_ranges),
@@ -310,7 +310,7 @@ is_misread = |one, other| {
 	before = count_shared(one, other)
 	after = count_shared(one.drop_first(before).rev(), other.drop_first(before).rev())
 	changed = |text| text.sublist({ start: before, len: text.len() - before - after })
-	[changed(one), changed(other)].all(|letters| letters.len() <= 2 and !(letters.any(|letter| letter == '#' or letter == '%')))
+	[changed(one), changed(other)].all(|letters| letters.len() <= 2 and !letters.any(|letter| letter == '#' or letter == '%'))
 }
 
 ## How many letters two texts have in common at the start.
@@ -318,7 +318,7 @@ count_shared : List(U8), List(U8) -> U64
 count_shared = |one, other| {
 	var $count = 0
 	for same in List.map2(one, other, |first, second| first == second) {
-		if !(same) {
+		if !same {
 			break
 		}
 		$count = $count + 1
@@ -339,10 +339,10 @@ to_stat = |line| {
 	for byte in without_tag.to_utf8().append(0) {
 		if $in_range {
 			$in_range = byte != ')'
-		} else if is_digit(byte) or (byte == '.' and !($digits.is_empty())) {
+		} else if is_digit(byte) or (byte == '.' and !$digits.is_empty()) {
 			$digits = $digits.append(byte)
 		} else {
-			if !($digits.is_empty()) {
+			if !$digits.is_empty() {
 				number = Str.from_utf8($digits).ok_or("0")
 				$numbers = $numbers.append(Dec.from_str(number).ok_or(0))
 				$pattern = $pattern.append('#')
@@ -405,9 +405,9 @@ expect to_stat("+12.5% to Fire Resistance (implicit)") == { pattern: "+#% to Fir
 
 expect Item.is_same_stat("+# to Level of all Physical Spell Skills", "+# TO LEVEL OF ALL {YSICAL SPELL SKILLS")
 expect Item.is_same_stat("#% increased Mana Regeneration Rate", "#% Increased Manqregeneration Rate")
-expect !(Item.is_same_stat("+# to maximum Life", "+#% to maximum Life"))
-expect !(Item.is_same_stat("+#% to Fire Resistance", "+#% to Cold Resistance"))
-expect !(Item.is_same_stat("# to maximum Life", "# to maximum Mana"))
+expect !Item.is_same_stat("+# to maximum Life", "+#% to maximum Life")
+expect !Item.is_same_stat("+#% to Fire Resistance", "+#% to Cold Resistance")
+expect !Item.is_same_stat("# to maximum Life", "# to maximum Mana")
 
 robe =
 	\\Item Class: Body Armours

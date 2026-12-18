@@ -32,14 +32,14 @@ Likeness :: [].{
 	## or of a seller's window or a stash tab.
 	not_for_build : List(Known), { squares : Squares.Picture, unchecked : List(Squares.Place) }, Verdict.Profile -> List(Squares.Place)
 	not_for_build = |known, { squares, unchecked }, profile| {
-		is_unused = |{ class, is_unique, .. }| !(is_unique) and Kind.is_gear(class) and !(profile.slots.any(|slot| slot.class == class))
+		is_unused = |{ class, is_unique, .. }| !is_unique and Kind.is_gear(class) and !profile.slots.any(|slot| slot.class == class)
 		is_unchecked = |place| unchecked.count_if(|square| Squares.overlap(square, place)) == place.columns * place.rows
 		sizes = known.keep_if(is_unused).fold([], |found, { columns, rows, .. }| if (found.contains({ columns, rows })) found else found.append({ columns, rows }))
 		sizes.join_map(|{ columns, rows }| unchecked.map(|{ column, row, .. }| { column, row, columns, rows })).keep_if(is_unchecked).keep_if(
 			|place| {
 				picture = Squares.without_background(Squares.picture_of(squares, place))
 				alike = known.keep_if(|other| looks_like(other, picture))
-				!(alike.is_empty()) and alike.all(is_unused)
+				!alike.is_empty() and alike.all(is_unused)
 			},
 		)
 	}

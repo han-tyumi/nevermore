@@ -23,7 +23,7 @@ Tooltip :: [].{
 		marked = words.map_with_index(
 			|{ word, color: word_color }, index|
 				match words.get(index + 1) {
-					Ok(next) if is_number(word) and is_attribute(next.word) and is_unmet_red(word_color) and !(is_unmet_red(next.color)) => "${word} (UNMET)"
+					Ok(next) if is_number(word) and is_attribute(next.word) and is_unmet_red(word_color) and !is_unmet_red(next.color) => "${word} (UNMET)"
 					_ => word
 				},
 		)
@@ -258,11 +258,11 @@ missing_rows = |{ class, center, class_row, titles, details, next_row, .. }| {
 
 ## Gems, currency and quest items say what they are by their name alone.
 is_gear : Str -> Bool
-is_gear = |class| !(["Stackable Currency", "Uncut Gems", "Skill Gems", "Quest Items"].contains(class))
+is_gear = |class| !["Stackable Currency", "Uncut Gems", "Skill Gems", "Quest Items"].contains(class)
 
 ## A line about what an item does, and not one such as "QUALITY: +5%" or the skill it grants.
 is_modifier : Tooltip.Line -> Bool
-is_modifier = |row| !(row.text.contains(":")) and (Tooltip.rarity_of(row.color) == "Magic" or is_fractured(row))
+is_modifier = |row| !row.text.contains(":") and (Tooltip.rarity_of(row.color) == "Magic" or is_fractured(row))
 
 ## A reforged modifier is gold instead of blue.
 is_fractured : Tooltip.Line -> Bool
@@ -272,7 +272,7 @@ find_tooltips = |rows| rows.map(|row| tooltip_at(row, rows)).concat(rows.map(|ro
 
 first_item_text = |tooltips, sockets| {
 	tooltip = tooltips.first() ? |_| NoTooltip
-	if !(is_clear(tooltip)) {
+	if !is_clear(tooltip) {
 		Err(if (tooltip.shows_ranges) ShowsRanges else Unclear)
 	} else {
 		Ok(
@@ -289,8 +289,8 @@ first_item_text = |tooltips, sockets| {
 ## Whether everything the advice goes by was read. A lost line or name would make it a different item.
 is_clear = |tooltip| {
 	{ class, rarity, titles, details, .. } = tooltip
-	has_own_name = titles.len() > 1 or !(["Rare", "Unique"].contains(rarity)) or details.any(|row| row.text == "UNIDENTIFIED")
-	is_complete = !(is_gear(class)) or (has_own_name and !(details.is_empty()) and titles.all(|row| is_name(row.text)))
+	has_own_name = titles.len() > 1 or !["Rare", "Unique"].contains(rarity) or details.any(|row| row.text == "UNIDENTIFIED")
+	is_complete = !is_gear(class) or (has_own_name and !details.is_empty() and titles.all(|row| is_name(row.text)))
 	is_complete and details.all(|row| is_whole(row, tooltip)) and missing_rows(tooltip).is_empty()
 }
 
@@ -303,7 +303,7 @@ is_name = |text| text.to_utf8().all(|byte| is_letter(byte) or byte >= 128 or [' 
 tag_of = |row, { rarity, details, .. }| {
 	modifiers = details.keep_if(is_modifier)
 	has_divider_below = List.map2(modifiers, modifiers.drop_first(1), |above, below| above.top >= row.top and below.top > above.bottom + 36).any(|found| found)
-	if !(["Magic", "Rare"].contains(rarity)) or !(is_modifier(row)) {
+	if !["Magic", "Rare"].contains(rarity) or !is_modifier(row) {
 		""
 	} else if is_fractured(row) {
 		" (fractured)"
@@ -388,7 +388,7 @@ tooltip_at = |class_row, rows| {
 
 	is_story = |row| rarity == "Unique" and Tooltip.rarity_of(row.color) == "Unique"
 
-	var $details = if (class == "Stackable Currency" and !(is_forgemark)) [class_row] else []
+	var $details = if (class == "Stackable Currency" and !is_forgemark) [class_row] else []
 	var $bottom = class_row.bottom
 	var $is_worn = False
 	var $next_row = []
@@ -408,7 +408,7 @@ tooltip_at = |class_row, rows| {
 		}
 
 		# Besides what it does, currency explains how to use it. A quest item only has a story.
-		if !(["Stackable Currency", "Quest Items"].contains(class)) or Tooltip.rarity_of(row.color) == "Magic" or ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start)) {
+		if !["Stackable Currency", "Quest Items"].contains(class) or Tooltip.rarity_of(row.color) == "Magic" or ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start)) {
 			$details = $details.append(row)
 		}
 		$bottom = row.bottom
@@ -469,7 +469,7 @@ off_center_limit = 14
 ## A row that isn't centred has lost some of its text. Skills are shown next to an icon, and
 ## stats aren't centred when their ranges are showing.
 is_whole = |row, { class, center, shows_ranges, .. }|
-	if !(has_clear_value(row, { is_gear: is_gear(class) })) {
+	if !has_clear_value(row, { is_gear: is_gear(class) }) {
 		False
 	} else if row.text.contains("GRANTS SKILL") {
 		True
@@ -485,18 +485,18 @@ has_clear_value = |row, gear|
 	match property_in(row) {
 		Ok({ name, value }) if gear.is_gear =>
 			match name {
-				"ENERGY SHIELD" => !(value.is_empty()) and is_number(value)
+				"ENERGY SHIELD" => !value.is_empty() and is_number(value)
 				"QUALITY" => value.to_utf8().any(is_digit)
 				"REQUIRES" => value.split_on(",").all(is_requirement)
 				_ => True
 			}
 		Ok({ name: "STACK SIZE", value }) =>
 			match value.split_on("/") {
-				[count, most] => ![count, most].any(|number| number.is_empty() or !(is_number(number)))
+				[count, most] => ![count, most].any(|number| number.is_empty() or !is_number(number))
 				_ => False
 			}
 		Ok(_) => True
-		Err(NotAProperty) => !(gear.is_gear) or !(is_garbled(row.text))
+		Err(NotAProperty) => !gear.is_gear or !is_garbled(row.text)
 	}
 
 ## Every line about gear has a few letters, and never a small one right before a capital.
@@ -510,8 +510,8 @@ is_garbled = |text| {
 is_requirement : Str -> Bool
 is_requirement = |text|
 	match text.replace_first(" (UNMET)", "").trim().split_on(" ") {
-		["LEVEL", number] => !(number.is_empty()) and is_number(number)
-		[number, attribute] => !(number.is_empty()) and is_number(number) and is_attribute(attribute)
+		["LEVEL", number] => !number.is_empty() and is_number(number)
+		[number, attribute] => !number.is_empty() and is_number(number) and is_attribute(attribute)
 		_ => False
 	}
 
@@ -546,7 +546,7 @@ class_named = |row, name| {
 	} else {
 		# Some gear names its makers too, as in "Ezomyte Gloves". Item names end the same way, but
 		# only a plain one is grey, and that has no other name above it.
-		is_class = |shown| shown == class or (class.ends_with(" ${shown}") and !(is_button_hint(row.text)) and Tooltip.rarity_of(row.color) == "Normal")
+		is_class = |shown| shown == class or (class.ends_with(" ${shown}") and !is_button_hint(row.text) and Tooltip.rarity_of(row.color) == "Normal")
 		Kind.find_shown(is_class)
 	}
 }

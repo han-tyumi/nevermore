@@ -97,7 +97,7 @@ Stash :: [].{
 
 	## Whether there's a number to read in a slot that looks like this.
 	has_number : Slot, Squares.Picture -> Bool
-	has_number = |known, picture| !(is_rune(known.name)) and look_of(known, picture) == Owned
+	has_number = |known, picture| !is_rune(known.name) and look_of(known, picture) == Owned
 
 	## How many there are of each orb that can be told. What's seen is each slot in turn: the part
 	## that's compared, the border, and the number if it has one.
@@ -153,7 +153,7 @@ is_rune = |name| name.ends_with(" Rune")
 look_of : Stash.Slot, Squares.Picture -> [Owned, Dimmed, Unsure]
 look_of = |{ owned, dimmed, .. }, picture| {
 	compared = picture.take_first(compared_cells)
-	if !(Squares.matches(picture.sublist({ start: compared_cells, len: border.len() }), border, 10)) {
+	if !Squares.matches(picture.sublist({ start: compared_cells, len: border.len() }), border, 10) {
 		Unsure
 	} else if Squares.is_alike(compared, owned) {
 		Owned

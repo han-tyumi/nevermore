@@ -76,7 +76,7 @@ replay_request = |arguments|
 	match arguments {
 		["--status", .. as rest] => replay_request(rest).map_ok(|{ paths, options }| { paths, options: { ..options, subject: Status } })
 		["--save", folder, .. as rest] => replay_request(rest).map_ok(|{ paths, options }| { paths, options: { ..options, save_to: Ok(folder) } })
-		[first, ..] if !(first.starts_with("--")) => Ok({ paths: arguments, options: { subject: InFocus, save_to: Err(NotSaving) } })
+		[first, ..] if !first.starts_with("--") => Ok({ paths: arguments, options: { subject: InFocus, save_to: Err(NotSaving) } })
 		_ => Err(Unclear)
 	}
 
@@ -233,7 +233,7 @@ print_presses! = |name|
 				}
 				Overlay.log!("${if ($is_down) "down" else "up  "}${after}")
 				$changed_at = Ok(now)
-				$is_down = !($is_down)
+				$is_down = !$is_down
 			}
 			Overlay.log!("I can't watch this key")
 			Err(Exit(1))
@@ -343,10 +343,10 @@ print_judged! = |card| {
 	for line in card.lines {
 		Overlay.log!("  ${line.text}")
 	}
-	if !(card.row.is_empty()) {
+	if !card.row.is_empty() {
 		Overlay.log!("  ${card.row.map(|line| line.text) |> Str.join_with(" | ")}")
 	}
-	if !(card.outlines.is_empty()) {
+	if !card.outlines.is_empty() {
 		Overlay.log!("  outlines: ${card.outlines.len().to_str()}")
 	}
 }
@@ -551,7 +551,7 @@ recordings_folder! = |{}| "${Overlay.app_folder!({ app_name: app_name })}/record
 mark_card! : Running => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 mark_card! = |running|
 	match running.last_recording {
-		_ if !(running.settings.record_presses) => { model: running, card: Ok(Cards.mark_failure(RecordingIsOff)) }
+		_ if !running.settings.record_presses => { model: running, card: Ok(Cards.mark_failure(RecordingIsOff)) }
 		Err(problem) => { model: running, card: Ok(Cards.mark_failure(problem)) }
 		Ok(name) => {
 			folder = recordings_folder!({})
@@ -682,7 +682,7 @@ look_closer! = |read, memory| {
 			number = if (Stash.has_number(slot, picture)) Overlay.colors_in!(Digits.area(slot.frame), Digits.grid) else []
 			$stash = $stash.append(picture.concat(number))
 		}
-		if !(Stash.count_orbs($stash).is_empty()) {
+		if !Stash.count_orbs($stash).is_empty() {
 			for place in Memory.orb_places(memory) {
 				$stash = $stash.append(Overlay.colors_in!(Digits.area(Squares.frame(place, panel_side)), Digits.grid))
 			}

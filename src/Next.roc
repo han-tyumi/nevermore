@@ -63,17 +63,17 @@ Next :: [].{
 		kept = Upgrade.staying(for_orbs(known), profile).drop_if(|item| Next.is_unsure(item, known.unsure_of))
 
 		# Someone whose stash has shown the one tab can be expected to have the other.
-		can_see_runes = known.has_counted_orbs and !(known.has_seen_runes) and Verdict.best_rune({ runes: Stash.runes, worn: kept, level: known.level }, profile).is_ok()
+		can_see_runes = known.has_counted_orbs and !known.has_seen_runes and Verdict.best_rune({ runes: Stash.runes, worn: kept, level: known.level }, profile).is_ok()
 		gear = if (known.unsure_of.is_empty()) [] else [PointAtGear]
 		wear = if (better.is_empty()) [] else [Wear(better.map(|item| { name: item.name, level_to_check: if (known.level == Verdict.unknown_level and item.level_needed > 0) Ok(item.level_needed) else Err(LevelIsFine) }))]
-		bag = if (known.has_unchecked) [CheckBag({ some_are_outlined: known.some_not_for_build or !(known.checked.is_empty()) })] else []
+		bag = if (known.has_unchecked) [CheckBag({ some_are_outlined: known.some_not_for_build or !known.checked.is_empty() })] else []
 		died
 			.concat(gear)
 			.concat(wear)
 			.concat(bag)
 			.concat(improvement(known, kept, profile))
 			.concat(if (died.is_empty()) levelling(known) else [])
-			.concat(if (known.orbs == Verdict.no_orbs and !(known.has_counted_orbs) and !(orb_uses({ ..known, orbs: a_few }, profile).is_empty())) [CountOrbs] else [])
+			.concat(if (known.orbs == Verdict.no_orbs and !known.has_counted_orbs and !orb_uses({ ..known, orbs: a_few }, profile).is_empty()) [CountOrbs] else [])
 			.concat(if (can_see_runes) [SeeRunes] else [])
 			.concat(sellers(known))
 			.take_first(3)
@@ -92,7 +92,7 @@ Next :: [].{
 better_items : Next.Known -> List(Item)
 better_items = |{ checked, unsure_of, .. }|
 	checked
-		.keep_if(|{ item, verdict, .. }| verdict.action == Wear and !(Next.is_unsure(item, unsure_of)))
+		.keep_if(|{ item, verdict, .. }| verdict.action == Wear and !Next.is_unsure(item, unsure_of))
 		.sort_by(|{ verdict, .. }| verdict.worn_score - verdict.score)
 		.fold([], |better, { item, .. }| if (better.any(|other| Kind.compete(item.class, other.class))) better else better.append(item))
 
@@ -127,7 +127,7 @@ levelling = |{ level, area, .. }|
 ## there's no seller to look at, and where the character is isn't always known.
 sellers : Next.Known -> List(Next.Step)
 sellers = |{ level, area, seller_seen_at, .. }| {
-	is_home = area.map_ok(|last| !(last.is_there)) ?? False
+	is_home = area.map_ok(|last| !last.is_there) ?? False
 	has_levelled = seller_seen_at.map_ok(|seen_at| level > seen_at) ?? True
 	if (is_home and has_levelled and level != Verdict.unknown_level) [LookAtSellers] else []
 }
@@ -424,7 +424,7 @@ expect {
 								_ => Err(NoOrb)
 							},
 					)
-					menu_agrees and used.all(|use| cards.contains(use)) and used.is_empty() == !(cards.any(|{ orb, is_put_on_first, .. }| orb.is_ok() and !(is_put_on_first)))
+					menu_agrees and used.all(|use| cards.contains(use)) and used.is_empty() == !cards.any(|{ orb, is_put_on_first, .. }| orb.is_ok() and !is_put_on_first)
 				},
 			),
 		),

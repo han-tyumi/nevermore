@@ -53,7 +53,7 @@ options_of = Options.from_lines
 # Nothing else in the file is kept, not even an option whose name ends like one that matters.
 expect options_of(["[LOGIN]", "account_name=Someone", "hdr=false", "use_hdr=true", "always_show_sockets=true"]).to_lines() == ["hdr=false", "always_show_sockets=true"]
 
-expect Options.is_hdr_on(options_of(["hdr=true"])) and !(Options.is_hdr_on(options_of(["hdr=false"]))) and !(Options.is_hdr_on(Options.unknown))
+expect Options.is_hdr_on(options_of(["hdr=true"])) and !Options.is_hdr_on(options_of(["hdr=false"])) and !Options.is_hdr_on(Options.unknown)
 
 # The game writes the last value it has.
 expect Options.is_hdr_on(options_of(["hdr=false", "hdr=true"]))

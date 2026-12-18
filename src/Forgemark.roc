@@ -41,7 +41,7 @@ Forgemark :: [].{
 	advise : Material, { worn : List(Item), level : U64 }, Verdict.Profile -> { target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Reason }
 	advise = |{ effect, goes_on, highest_item_level }, { worn, level }, profile| {
 		highest = highest_item_level.ok_or(Verdict.unknown_level)
-		fits = |item| item.rarity == Rare and !(item.is_corrupted) and !(item.is_fractured) and item.lowest_item_level <= highest and goes_on_class(goes_on, item.class) and Verdict.suits(item, profile)
+		fits = |item| item.rarity == Rare and !item.is_corrupted and !item.is_fractured and item.lowest_item_level <= highest and goes_on_class(goes_on, item.class) and Verdict.suits(item, profile)
 		fitting = worn.keep_if(fits)
 		best = match effect {
 			Upgrades => best_to_upgrade(fitting, profile)
@@ -80,7 +80,7 @@ Forgemark :: [].{
 			_ => Err(NoneFits)
 		}
 		score = Verdict.score(item, profile)
-		warning = if !(Verdict.suits(item, profile)) {
+		warning = if !Verdict.suits(item, profile) {
 			Ok({ problem: NotForThisBuild, scores: Err(NotShown) })
 		} else if score < worn_score {
 			Ok({ problem: WorseThanYours, scores: Ok({ score, worn_score }) })
@@ -153,7 +153,7 @@ safest_to_lose = |modifiers, item, profile| {
 		.map_with_index(|modifier, index| { modifier, may_take_another: [before, after].any(|others| is_wanted(others.get(index).ok_or(""))) })
 		.drop_if(|{ modifier, .. }| is_wanted(modifier))
 	first = useless.first() ? |_| NoneFits
-	Ok(useless.find_first(|{ may_take_another, .. }| !(may_take_another)).ok_or(first))
+	Ok(useless.find_first(|{ may_take_another, .. }| !may_take_another).ok_or(first))
 }
 
 test_profile : Verdict.Profile

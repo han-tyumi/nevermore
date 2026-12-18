@@ -22,7 +22,7 @@ Play :: [].{
 		stage = stages.keep_if(|planned| planned.from_level <= level).sort_by(|planned| planned.from_level).last() ? |_| NothingPlanned
 		is_had = |{ skill, .. }|
 			match sources.find_first(|source| Skill.is_same(source.skill, skill)) {
-				Ok({ from: Gear(class), .. }) => worn.any(|item| Skill.is_named_in(skill, item.granted_skill)) or !(worn.any(|item| Kind.compete(item.class, class)))
+				Ok({ from: Gear(class), .. }) => worn.any(|item| Skill.is_named_in(skill, item.granted_skill)) or !worn.any(|item| Kind.compete(item.class, class))
 				_ => True
 			}
 		pack = stage.pack.keep_if(is_had)

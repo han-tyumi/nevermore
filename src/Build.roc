@@ -264,7 +264,7 @@ skills_in = |text| {
 				from_level: times.find_first(|skill| skill.id == id).map_ok(|skill| skill.level_interval.first().ok_or(0) + 1).ok_or(1),
 
 				# One id is spelled "Ascendany".
-				is_cut: !(short_id.starts_with("Ascendan")),
+				is_cut: !short_id.starts_with("Ascendan"),
 			},
 		)
 }
@@ -275,7 +275,7 @@ is_cut_by_section = |name, { granted_skills, play }| {
 	is_granted = granted_skills.any(|granted| Skill.is_same(granted.skill, name))
 	match play.sources.find_first(|source| Skill.is_same(source.skill, name)) {
 		Ok({ from: Gear(_), .. }) | Ok({ from: Passive, .. }) => False
-		_ => !(is_granted)
+		_ => !is_granted
 	}
 }
 

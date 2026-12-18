@@ -82,7 +82,7 @@ most_good_stats = 1
 look_at_slot : Str, Gamble.Known, Verdict.Profile -> [NotUsed, NeedsSkill(Str), HasBetter, WearsUnique, Unsure, Good(U64), Weak(Gamble.Weak)]
 look_at_slot = |class, { gear, unsure_of, seen_slots, .. }, profile|
 	match (profile.slots.find_first(|slot| slot.class == class), random_item(class)) {
-		(Ok(_), Ok(item)) if Kind.is_gear(class) and !(Kind.is_flask(class)) => {
+		(Ok(_), Ok(item)) if Kind.is_gear(class) and !Kind.is_flask(class) => {
 			replaced = Worn.replaced_by(gear.worn, item, profile)
 			good_stats = replaced.map(|worn| Verdict.count_good_stats(worn, profile)).sum()
 			weak = { class, good_stats: if (replaced.is_empty()) Err(EmptySlot) else Ok(good_stats), needs_only_energy_shield: Kind.is_armour(class) and profile.energy_shield_weight > 0 }
@@ -90,7 +90,7 @@ look_at_slot = |class, { gear, unsure_of, seen_slots, .. }, profile|
 				Ok(skill) => NeedsSkill(skill)
 				_ if Upgrade.replacements(gear, profile).any(|other| Kind.compete(other.class, class)) => HasBetter
 				_ if Next.is_unsure(item, unsure_of) => Unsure
-				_ if replaced.is_empty() and !(Kind.slots_for(class).all(|slot| seen_slots.contains(slot))) => Unsure
+				_ if replaced.is_empty() and !Kind.slots_for(class).all(|slot| seen_slots.contains(slot)) => Unsure
 				_ if replaced.any(|worn| worn.rarity == Unique) => WearsUnique
 				_ if good_stats > most_good_stats => Good(good_stats)
 				_ => Weak(weak)

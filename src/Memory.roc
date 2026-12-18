@@ -53,7 +53,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		with_empty_socket = if (Options.sockets(before.options) == Shown) not_for_build.keep_if(|place| Squares.has_empty_socket(in_bag.squares, place)) else []
 		{ orbs, in_stash } = owned_after(before, seen, { bag, crafted, profile })
 		still_true = if (gear.remembered.worn == before.worn) before.resistances else []
-		shows_sellers_gear = seen.purpose == Ok(Sell) and !(seen.sells_random) and seen.random_item.is_err()
+		shows_sellers_gear = seen.purpose == Ok(Sell) and !seen.sells_random and seen.random_item.is_err()
 		seller_seen_at = if (shows_sellers_gear and before.level != Verdict.unknown_level) Ok(before.level) else before.seller_seen_at
 		{
 			memory: { ..before, orbs, in_stash, worn: gear.remembered.worn, pictures: gear.remembered.pictures, bag, likenesses, can_salvage: before.can_salvage or seen.is_salvage_bench_near, resistances: Resistances.update(still_true, seen.resistances.ok_or([])), skill_levels: Gems.remember(before.skill_levels, seen.skill_rows), seller_seen_at },
@@ -62,7 +62,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 			in_sight,
 			not_for_build: not_for_build.drop_if(|place| with_empty_socket.contains(place)),
 			with_empty_socket,
-			has_unchecked: checked.unchecked.any(|square| !(not_for_build.any(|place| Squares.overlap(place, square)))),
+			has_unchecked: checked.unchecked.any(|square| !not_for_build.any(|place| Squares.overlap(place, square))),
 		}
 	}
 
@@ -149,7 +149,7 @@ remembered = |saved| {
 	# A count from before the two were told apart can be of the stack in the bag.
 	others = bag.checked.fold(orbs, |counts, { item, .. }| Verdict.orb_named(item.name).map_ok(|orb| Verdict.with_count(counts, orb, 0)).ok_or(counts))
 	in_stash = match saved.?in_stash {
-		Ok({ orbs: stashed, runes, is_counted, .. } as known) => { orbs: stashed, runes, is_counted, has_seen_runes: known.?has_seen_runes ?? !(runes.is_empty()) }
+		Ok({ orbs: stashed, runes, is_counted, .. } as known) => { orbs: stashed, runes, is_counted, has_seen_runes: known.?has_seen_runes ?? !runes.is_empty() }
 		Err(_) => { ..Owned.nothing.in_stash, orbs: others }
 	}
 	{ level, area: Err(Unsure), orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures, bag, likenesses, can_salvage, options: Options.unknown, suggested, resistances, skill_levels, seller_seen_at }
@@ -196,7 +196,7 @@ owned_after : Memory, Sight.Seen, { bag : Bag.Remembered, crafted : Try([Worn, I
 owned_after = |before, seen, { bag, crafted, profile }| {
 	can_be_read = |entry| seen.crafting_on.is_err() or crafted == Ok(InBag(entry.place))
 	spent = match (seen.worn, seen.owned) {
-		(Ok(item), _) if !(Worn.holds(before.worn, item, profile)) => Verdict.spent_orb({ known: before.worn, now: item })
+		(Ok(item), _) if !Worn.holds(before.worn, item, profile) => Verdict.spent_orb({ known: before.worn, now: item })
 		(Err(_), Ok(item)) => Verdict.spent_orb({ known: before.bag.checked.keep_if(can_be_read).map(|entry| entry.item), now: item })
 		_ => Err(NoneSpent)
 	}
@@ -213,7 +213,7 @@ swapped_in = |worn, { gone, pointed_at, place, unsure_of }, profile| {
 		_ => Err(NoneSwapped)
 	}
 	swapped = match (taken_off, place) {
-		(Ok(old), Ok(now_at)) => gone.find_first(|entry| Squares.overlap(entry.place, now_at) and Kind.compete(entry.item.class, old.class) and !(Worn.holds([old], entry.item, profile)))
+		(Ok(old), Ok(now_at)) => gone.find_first(|entry| Squares.overlap(entry.place, now_at) and Kind.compete(entry.item.class, old.class) and !Worn.holds([old], entry.item, profile))
 		_ => Err(NotFound)
 	}
 	match (swapped, taken_off) {
@@ -222,7 +222,7 @@ swapped_in = |worn, { gone, pointed_at, place, unsure_of }, profile| {
 			# Reading an item again can give different text.
 			is_read_again = |entry| pointed_at.map_ok(|item| item.name.caseless_ascii_equals(entry.item.name)).ok_or(False)
 			fits = |entry| Kind.slots_for(entry.item.class).any(|slot| unsure_of.contains(slot))
-			match gone.keep_if(|entry| fits(entry) and !(is_read_again(entry))) {
+			match gone.keep_if(|entry| fits(entry) and !is_read_again(entry)) {
 				[{ item, .. }] => Ok({ item, worn })
 				_ => Err(NoneSwapped)
 			}
@@ -416,7 +416,7 @@ after_bench = look_with(after_belt, Fixture.full_bag, { line: "SALVAGE BENCH" })
 
 expect after_bench == { ..after_belt, can_salvage: True }
 expect look(after_bench, Fixture.full_bag).can_salvage
-expect !(look_with(after_belt, Fixture.full_bag, { line: "Salvage it at the Salvage Bench" }).can_salvage)
+expect !look_with(after_belt, Fixture.full_bag, { line: "Salvage it at the Salvage Bench" }).can_salvage
 
 expect copy(new_memory, copied_belt, { puts_on: False }) == new_memory
 expect copy(new_memory, "Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 3/20", { puts_on: True }).orbs == { ..Verdict.no_orbs, regal: 3 }

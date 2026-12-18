@@ -47,7 +47,7 @@ Crafting :: [].{
 	## Where the frame is, going by the colours of those sides and lines.
 	target : { sides : List(Gear.SlotPicture), lines_in_bag : List(U32) } -> Target
 	target = |{ sides, lines_in_bag: lines }| {
-		framed = sides.keep_if(|{ picture, .. }| !(picture.is_empty()) and picture.all(is_frame))
+		framed = sides.keep_if(|{ picture, .. }| !picture.is_empty() and picture.all(is_frame))
 		match (framed, framed_place(lines)) {
 			([_], Err(NotFramed)) => Worn
 			([], Ok(place)) => InBag(place)
@@ -95,7 +95,7 @@ framed_place = |colors| {
 	is_framed = |line, row| colors.get(line * Squares.bag_rows + row).map_ok(is_frame).ok_or(False)
 	framed = (0..<(Squares.bag_columns + 1)).iter()
 		.map(|line| { line, rows: (0..<Squares.bag_rows).iter().keep_if(|row| is_framed(line, row)) |> List.from_iter })
-		.keep_if(|{ rows, .. }| !(rows.is_empty()))
+		.keep_if(|{ rows, .. }| !rows.is_empty())
 		|> List.from_iter
 	match framed {
 		[left, right] => {
@@ -130,7 +130,7 @@ lines_around = |{ column, row, columns, rows }|
 		|color, index| {
 			is_side = index // 5 == column or index // 5 == column + columns
 			is_inside = index % 5 >= row and index % 5 < row + rows
-			if !(is_side) {
+			if !is_side {
 				color
 			} else if is_inside {
 				0x1f4958

@@ -64,7 +64,7 @@ place_of = |code| {
 	name = code.with_ascii_lowercased()
 	if name.ends_with("_town") or name.contains("hideout") {
 		Home
-	} else if name.starts_with("map") or (is_numbered(name) and !(without_monsters.contains(name))) {
+	} else if name.starts_with("map") or (is_numbered(name) and !without_monsters.contains(name)) {
 		Wild
 	} else {
 		Unfamiliar

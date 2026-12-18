@@ -302,6 +302,7 @@ an operator in it.
 ```
 
 Source: langref `operators.md` › Precedence, as `Builtin` writes it.
+**Checked** for a name or one call.
 
 ### A short `if` on one line, a longer one in blocks
 

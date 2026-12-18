@@ -100,9 +100,9 @@ topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom(Tooltip.Random)
 topic = |subject, { pointed_at, random_item, sells_random, purpose, is_gear_shown, is_stash_open, is_skills_open, .. }|
 	match (random_item, purpose) {
 		(Ok(random), _) if subject == InFocus => PointedAtRandom(random)
-		_ if subject == InFocus and pointed_at != Err(NoTooltip) and !(pointed_at.map_ok(Item.is_for_quest).ok_or(False)) => PointedAt
+		_ if subject == InFocus and pointed_at != Err(NoTooltip) and !pointed_at.map_ok(Item.is_for_quest).ok_or(False) => PointedAt
 		_ if subject == InFocus and is_skills_open => Skills
-		_ if subject == Status or !(is_gear_shown) => WhatToDo
+		_ if subject == Status or !is_gear_shown => WhatToDo
 		_ if sells_random => RandomItems
 		(_, Ok(open)) => OpenWindow(window_action(open))
 		_ if is_stash_open => StashTab
@@ -118,7 +118,7 @@ item_card : Known -> Overlay.Card
 item_card = |known| {
 	card = about_item(known) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 	used = to_use_with_item(known)
-	if !(used.is_empty()) {
+	if !used.is_empty() {
 		Cards.mark_use(card, used)
 	} else if known.seen.purpose.is_err() {
 		card |> mark_bag(in_sight(known), known) |> mark_not_for_build(known)
@@ -149,7 +149,7 @@ about_item = |known| {
 		(Ok(item), Err(NotCrafting)) if seen.price != NotForSale => sale_card(memory, item, { price: seen.price, gold: seen.gold, profile, look, can_see_worn })
 		(Ok(item), Err(NotCrafting)) if seen.place_in_bag.is_ok() and Worn.holds(memory.worn, item, profile) => {
 			fitting = Kind.slots_for(item.class)
-			is_still_worn = seen.gear.any(|entry| fitting.contains(entry.slot)) and !(unsure_of.any(|slot| fitting.contains(slot)))
+			is_still_worn = seen.gear.any(|entry| fitting.contains(entry.slot)) and !unsure_of.any(|slot| fitting.contains(slot))
 			if (is_still_worn) verdict_card(item, verdict_on(item, known), { look, window: seen.purpose.map_ok(window_action), can_see_worn }) else Cards.message("You last had this on", "If you took it off, point at what you're wearing now.")
 		}
 		(Ok(item), Err(NotCrafting)) =>
@@ -203,7 +203,7 @@ window_card = |action, known| {
 	for_others = [Sell, Disenchant, Salvage]
 		.drop_if(|other| other == action)
 		.map(|other| { action: other, count: bag.count_if(|{ verdict, is_settled, .. }| is_settled and verdict.action == other) + with_socket.count_if(|marked| marked.action == other) })
-	Cards.for_window({ action, count: settled.len(), for_others, has_more_to_check: is_waiting or has_unchecked or !(not_for_build.is_empty()), has_unchecked, not_for_build: not_for_build.len(), look })
+	Cards.for_window({ action, count: settled.len(), for_others, has_more_to_check: is_waiting or has_unchecked or !not_for_build.is_empty(), has_unchecked, not_for_build: not_for_build.len(), look })
 		|> with_news(known)
 		|> Cards.point_out(if (is_waiting) unsure_frames(known) else [])
 		|> mark_bag(settled, known)
@@ -284,11 +284,11 @@ to_do_card = |known| {
 	steps = Next.steps(known_for_steps(known), profile)
 	with_socket = unchecked_with_socket(known)
 	to_do = [Identify, Use, Sell, Disenchant, Salvage, Stash].map(|action| { action, count: bag.count_if(|{ place, verdict, is_settled, .. }| is_settled and still_there.contains(place) and verdict.action == action) + with_socket.count_if(|marked| marked.action == action) })
-	seen_now = if (!(seen.is_gear_shown)) Nothing else if (seen.pointed_at == Err(NoTooltip)) Everything({ free_squares: seen.free_squares }) else Part
+	seen_now = if (!seen.is_gear_shown) Nothing else if (seen.pointed_at == Err(NoTooltip)) Everything({ free_squares: seen.free_squares }) else Part
 	Cards.status({ steps, to_do, not_for_build: not_for_build.len(), seen_now, level: memory.level, orbs: memory.orbs, play: planned_now(known), look })
 		|> with_news(known)
 		|> suggest_sockets(steps, memory)
-		|> outline_steps(to_use_in_steps(steps, known, { needs_both: !(seen.is_gear_shown) }), known)
+		|> outline_steps(to_use_in_steps(steps, known, { needs_both: !seen.is_gear_shown }), known)
 }
 
 known_for_steps : Known -> Next.Known
@@ -299,7 +299,7 @@ known_for_steps = |known| {
 		unsure_of,
 		checked: bag.keep_if(|{ place, .. }| still_there.contains(place)).map(|{ item, place, verdict, .. }| { item, verdict, is_in_sight: places.contains(place) }),
 		has_unchecked,
-		some_not_for_build: !(not_for_build.is_empty()) or !(with_empty_socket.is_empty()),
+		some_not_for_build: !not_for_build.is_empty() or !with_empty_socket.is_empty(),
 		has_seen_runes: memory.in_stash.has_seen_runes,
 		seller_seen_at: memory.seller_seen_at,
 		area: memory.area,
@@ -406,7 +406,7 @@ with_resistances = |card, { seen, looked: { memory, .. }, .. }|
 	}
 
 with_news : Overlay.Card, Known -> Overlay.Card
-with_news = |card, { before, looked, .. }| if (looked.memory.can_salvage and !(before.can_salvage)) Cards.note_salvaging(card) else card
+with_news = |card, { before, looked, .. }| if (looked.memory.can_salvage and !before.can_salvage) Cards.note_salvaging(card) else card
 
 ## Once, when a rune is to go in a socket that may not be empty, and the game hides sockets.
 suggest_sockets : Overlay.Card, List(Next.Step), Memory -> Overlay.Card
@@ -416,14 +416,14 @@ suggest_sockets = |card, steps, { options, suggested, .. }| {
 			UseRune({ item, .. }) => item.socket != Empty
 			_ => False
 		}
-	if (steps.any(is_left_to_you) and Options.sockets(options) == Hidden and !(suggested.contains(Options.sockets_name))) { ..card, lines: card.lines.append(Cards.show_sockets) } else card
+	if (steps.any(is_left_to_you) and Options.sockets(options) == Hidden and !suggested.contains(Options.sockets_name)) { ..card, lines: card.lines.append(Cards.show_sockets) } else card
 }
 
 found_in_tab : List(Squares.Picture), Memory -> Cards.Found
 found_in_tab = |stash, { orbs, in_stash, .. }|
-	if !(Stash.count_orbs(stash).is_empty()) {
+	if !Stash.count_orbs(stash).is_empty() {
 		Orbs(orbs)
-	} else if !(Stash.find_runes(stash).is_empty()) {
+	} else if !Stash.find_runes(stash).is_empty() {
 		Runes(in_stash.runes)
 	} else {
 		NothingKnown
@@ -872,7 +872,7 @@ expect {
 	no_orbs_left = List.map2(Stash.slots, Fixture.stash_tabs.currency, |{ dimmed, .. }, picture| dimmed.concat(picture.sublist({ start: 12, len: 8 })))
 	after_none = look_in_stash(after_wand, no_orbs_left)
 	asks = |judged| texts(judged).any(|text| text.starts_with("Point at your orbs"))
-	after_none.memory.in_stash.is_counted and asks(look(after_wand, Fixture.full_bag)) and !(asks(look({ ..after_none.memory, worn: after_wand.worn }, Fixture.full_bag)))
+	after_none.memory.in_stash.is_counted and asks(look(after_wand, Fixture.full_bag)) and !asks(look({ ..after_none.memory, worn: after_wand.worn }, Fixture.full_bag))
 }
 
 # It's judged afresh, against the belt that's worn now.
@@ -895,7 +895,7 @@ expect {
 	texts(judged) == ["Stash", "Linen Belt", "It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough.", "31% increased Mana Recovery from Flasks", "Score 3.1, yours 0", outline_reminder]
 		and bag_outlines(judged) == [{ area: belt_area, color: 0xff3344 }]
 		and said(in_bag).contains("1 to stash")
-		and !(texts(in_bag).any(|text| text.starts_with("Wear")))
+		and !texts(in_bag).any(|text| text.starts_with("Wear"))
 		and texts(for_sale).take_first(3) == ["Don't buy yet", "Linen Belt", "It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough."]
 		and texts(look(wear(after_wand, copied_belt).memory, needing_belt)).first() == Ok("Sell")
 }
@@ -1043,7 +1043,7 @@ expect {
 	screen = screen_from(Fixture.linen_belt)
 	lines = screen.lines.map(|line| if (line.text == "523") { ..line, text: "8,001" } else line).concat(sale_lines)
 	judged = Judge.screen({ ..after_orb, worn: [copied_belt].keep_oks(Item.parse) }, { ..screen, lines }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
-	texts(judged).take_first(3) == ["Buy to upgrade", "Linen Belt", "One more good stat would beat yours."] and !(judged.card.outlines.any(|outline| outline.color == 0x78b4ff))
+	texts(judged).take_first(3) == ["Buy to upgrade", "Linen Belt", "One more good stat would beat yours."] and !judged.card.outlines.any(|outline| outline.color == 0x78b4ff)
 }
 
 after_bench : Memory
@@ -1079,7 +1079,7 @@ expect {
 	orb_beside = { ..framed_menu, lines: framed_menu.lines.map(|line| if (orb_rows.contains(line.text)) { ..line, left: 600, right: 1200 } else line) }
 	next_step(before) == Ok("Use an Augmentation on your wand, then look at it again. You last had 1.")
 		and [InFocus, Status].all(|subject| next_step(Judge.screen(before, framed_menu, { subject, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults }).memory) != next_step(before))
-		and !(texts(ask_status(before, framed_menu)).any(|text| text.contains("Augmentation")))
+		and !texts(ask_status(before, framed_menu)).any(|text| text.contains("Augmentation"))
 		and texts(Judge.screen(before, orb_beside, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })) == ["Use it", "Regal Orb on Apprentice's Bone Wand of Excitement", "Both stats are good, and it adds a third."]
 }
 

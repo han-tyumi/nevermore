@@ -17,7 +17,7 @@ Skill :: [].{
 	## minions.
 	uncut_gem : Str, { reserves_spirit : Bool } -> [SkillGem, SpiritGem]
 	uncut_gem = |name, { reserves_spirit }|
-		if (reserves_spirit and !(spirit_minions.any(|minion| Skill.is_same(minion, name)))) SpiritGem else SkillGem
+		if (reserves_spirit and !spirit_minions.any(|minion| Skill.is_same(minion, name))) SpiritGem else SkillGem
 
 	## The uncut gem a skill is cut from, and the least level that can cut it, unless it isn't cut.
 	cut_from : Str -> Try({ gem : [SkillGem, SpiritGem], level : U64 }, [NotCut])
@@ -113,7 +113,7 @@ expect ["Skeletal Sniper", "Skeletal Warrior"].map(|name| ["SkeletalWarrior", "S
 
 # Gear adds words to the name of the skill it grants.
 expect Skill.is_named_in("Skeletal Warrior", "LEVEL 3 SKELETAL WARRIOR MINION")
-expect !(Skill.is_named_in("Bone Blast", "Level 3 Bone Cage"))
+expect !Skill.is_named_in("Bone Blast", "Level 3 Bone Cage")
 
 expect Skill.uncut_gem("RAVENOUS SWARM", { reserves_spirit: True }) == SpiritGem
 expect Skill.uncut_gem("Bone Cage", { reserves_spirit: False }) == SkillGem

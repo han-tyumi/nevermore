@@ -231,7 +231,7 @@ Verdict := {
 	## Whether this build uses the item.
 	suits : Item, Profile -> Bool
 	suits = |item, profile|
-		profile.slots.any(|slot| slot.class == item.class and (!(slot.needs_energy_shield) or item.energy_shield > 0)) and missing_skill(item, profile).is_err()
+		profile.slots.any(|slot| slot.class == item.class and (!slot.needs_energy_shield or item.energy_shield > 0)) and missing_skill(item, profile).is_err()
 
 	## Whether it's worth something that can't be undone. A blue item with two good stats lasts about as
 	## long as a yellow one.
@@ -246,14 +246,14 @@ Verdict := {
 	## only goes on gear with two good stats, like the sockets from Artificer's Orbs.
 	best_rune : { runes : List(Item), worn : List(Item), level : U64 }, Profile -> Try({ rune : Item, item : Item, stat : Str }, [NoneFits])
 	best_rune = |{ runes, worn, level }, profile| {
-		keepers = worn.keep_if(|item| (item.socket == Empty or item.socket == Unsure) and !(item.is_corrupted) and Verdict.is_keeper(item, profile))
+		keepers = worn.keep_if(|item| (item.socket == Empty or item.socket == Unsure) and !item.is_corrupted and Verdict.is_keeper(item, profile))
 		var $best = { worth: 0, found: Err(NoneFits) }
 		for rune in runes.keep_if(|known| known.level_needed <= level) {
 			for { gear, stat } in rune.rune_effects {
 				{ pattern, value } = Item.stat_of(stat)
 
 				# A stat that's already there can be from a rune.
-				fitting = keepers.keep_if(|item| Kind.is_named(gear, item.class) and (item.socket == Empty or !(item.stats.any(|known| Item.is_same_stat(known.pattern, pattern)))))
+				fitting = keepers.keep_if(|item| Kind.is_named(gear, item.class) and (item.socket == Empty or !item.stats.any(|known| Item.is_same_stat(known.pattern, pattern))))
 				for item in fitting {
 					worth = worth_of_adding({ pattern, value }, item, profile)
 					if worth > $best.worth {
@@ -337,22 +337,22 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 		}
 	} else if Item.is_for_quest(item) {
 		{ action: QuestItem, reason: ForQuest }
-	} else if !(Kind.is_gear(item.class)) {
+	} else if !Kind.is_gear(item.class) {
 		# Nothing else is ever recommended for recycling, so a jewel is safe.
 		{ action: Keep, reason: UnknownKind }
-	} else if !(Verdict.suits(item, profile)) {
+	} else if !Verdict.suits(item, profile) {
 		recycle(item, player, missing_skill(item, profile).map_ok(|skill| WantsSkill(skill)).ok_or(NotForBuild))
-	} else if !(never_reached(reach).is_empty()) {
+	} else if !never_reached(reach).is_empty() {
 		recycle(item, player, Unreachable(never_reached(reach)))
-	} else if !(item.is_identified) and is_outgrown(item, profile, player.level) {
+	} else if !item.is_identified and is_outgrown(item, profile, player.level) {
 		recycle(item, player, Outgrown)
-	} else if !(item.is_identified) and is_beaten_for_its_skill(item, worn_score, profile) {
+	} else if !item.is_identified and is_beaten_for_its_skill(item, worn_score, profile) {
 		recycle(item, player, SkillBeaten)
-	} else if !(item.is_identified) {
+	} else if !item.is_identified {
 		{ action: Identify, reason: CouldSuit }
 	} else if item_score <= worn_score {
 		recycle(item, player, NoBetter)
-	} else if !(Verdict.missing_for(item, player.level).is_empty()) {
+	} else if !Verdict.missing_for(item, player.level).is_empty() {
 		{ action: Stash, reason: Needs({ missing: Verdict.missing_for(item, player.level), near: near(reach) }) }
 	} else {
 		{ action: Wear, reason: better_reason(item, player.gear) }
@@ -368,9 +368,9 @@ better_reason = |item, { kept, replaced }| {
 	at_risk = item.attributes_needed.keep_if(|{ name, .. }| given_by_replaced(name) > 0)
 	lost = Reach.attribute_names.map(|name| { name, amount: given_by_replaced(name).minus_saturated(Item.given(item, name)), is_unmet: False }).keep_if(|{ amount, .. }| amount >= needed_by_support_gem)
 	is_needed_by_gear = kept.any(|other| other.attributes_needed.any(|{ name, .. }| lost.any(|attribute| attribute.name == name)))
-	if !(at_risk.is_empty()) {
+	if !at_risk.is_empty() {
 		BetterIfYouKeep(at_risk)
-	} else if !(lost.is_empty()) {
+	} else if !lost.is_empty() {
 		BetterButLoses({ attributes: lost, also_gear: is_needed_by_gear })
 	} else {
 		Better
@@ -407,7 +407,7 @@ uses_skill = |name, profile| {
 ## A unique's special effects can't be scored, so this never says to wear or recycle one.
 unique_advice : Item, Verdict.Profile -> { action : Verdict.Action, reason : Verdict.Reason }
 unique_advice = |item, profile|
-	if !(item.is_identified) {
+	if !item.is_identified {
 		{ action: Identify, reason: UniqueToIdentify }
 	} else if item.stats.any(|stat| worth_to(stat, item, profile) > 0) {
 		{ action: Keep, reason: UniqueWithStats }
@@ -438,8 +438,8 @@ currency_advice = |item, profile| {
 ## level and this by the player's, which are close.
 is_outgrown : Item, Verdict.Profile, U64 -> Bool
 is_outgrown = |item, profile, level| {
-	is_pure = item.energy_shield > 0 and !(item.has_armour_or_evasion)
-	Kind.is_armour(item.class) and !(is_pure) and profile.pure_energy_shield_after_level.map_ok(|last_level| level > last_level and level != Verdict.unknown_level).ok_or(False)
+	is_pure = item.energy_shield > 0 and !item.has_armour_or_evasion
+	Kind.is_armour(item.class) and !is_pure and profile.pure_energy_shield_after_level.map_ok(|last_level| level > last_level and level != Verdict.unknown_level).ok_or(False)
 }
 
 ## Whether an unidentified blue item grants a skill that's worth nothing to this build, and two great
@@ -448,7 +448,7 @@ is_beaten_for_its_skill : Item, Dec, Verdict.Profile -> Bool
 is_beaten_for_its_skill = |item, worn_score, profile| {
 	level_weights = profile.weights.keep_if(|entry| entry.stat.starts_with("+# to Level of ")).map(|entry| entry.weight)
 	great_stat = 2 * level_weights.fold(0, |highest, weight| if (weight > highest) weight else highest)
-	item.rarity == Magic and !(item.granted_skill.is_empty()) and skill_score(item, profile) == 0 and great_stat > 0 and Verdict.score(item, profile) + 2 * great_stat <= worn_score
+	item.rarity == Magic and !item.granted_skill.is_empty() and skill_score(item, profile) == 0 and great_stat > 0 and Verdict.score(item, profile) + 2 * great_stat <= worn_score
 }
 
 ## What the level of a granted skill is worth. Without a weight, each level of a skill this build
@@ -466,7 +466,7 @@ missing_skill : Item, Verdict.Profile -> Try(Str, [NoneMissing])
 missing_skill = |item, profile| {
 	granted = item.granted_skill.with_ascii_lowercased()
 	profile.granted_skills
-		.find_first(|wanted| wanted.class == item.class and !(granted.is_empty()) and !(granted.contains(wanted.skill.with_ascii_lowercased())))
+		.find_first(|wanted| wanted.class == item.class and !granted.is_empty() and !granted.contains(wanted.skill.with_ascii_lowercased()))
 		.map_ok(|wanted| wanted.skill)
 		.map_err(|_| NoneMissing)
 }
@@ -490,7 +490,7 @@ recycle = |item, player, waste|
 orb_between : Item, Item -> Try(Verdict.Orb, [NoOrb])
 orb_between = |before, now| {
 	has_more = now.stats.len() > before.stats.len() and before.socket == NoSocket
-	if !(Item.can_become(before, now)) or !(Item.keeps_stats(before, now)) or !(before.is_identified and now.is_identified) {
+	if !Item.can_become(before, now) or !Item.keeps_stats(before, now) or !(before.is_identified and now.is_identified) {
 		return Err(NoOrb)
 	}
 	match (before.rarity, now.rarity) {
