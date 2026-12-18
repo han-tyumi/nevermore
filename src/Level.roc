@@ -22,19 +22,27 @@ Level :: [].{
 	level_up_in : Str -> Try({ name : Str, level : U64 }, [NotLevelUp])
 	level_up_in = |line| {
 		message = Level.game_message(line) ? |_| NotLevelUp
-		name_and_rest = message.split_first(" (") ? |_| NotLevelUp
-		class_and_level = name_and_rest.after.split_first(line_part) ? |_| NotLevelUp
-		level = U64.from_str(class_and_level.after.trim()) ? |_| NotLevelUp
-		Ok({ name: name_and_rest.before, level })
+		match message {
+			"${name} (${_}) is now level ${level_text}" => {
+				level = U64.from_str(level_text.trim()) ? |_| NotLevelUp
+				Ok({ name, level })
+			}
+			_ => Err(NotLevelUp)
+		}
 	}
 
 	## What the game itself tells the player in a log line. Chat lines have the same words after a
 	## player's name, so the text before them has to be only the log's own header.
 	game_message : Str -> Try(Str, [NotFromGame])
 	game_message = |line| {
-		header_and_rest = line.split_first("] : ") ? |_| NotFromGame
-		is_header = header_and_rest.before.split_first("[INFO Client ").map_ok(|parts| is_digits(parts.after)) ?? False
-		if (is_header) Ok(header_and_rest.after) else Err(NotFromGame)
+		match line {
+			"${header}] : ${message}" =>
+				match header {
+					"${_}[INFO Client ${process}" if is_digits(process) => Ok(message)
+					_ => Err(NotFromGame)
+				}
+			_ => Err(NotFromGame)
+		}
 	}
 }
 
