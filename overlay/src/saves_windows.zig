@@ -26,18 +26,18 @@ const Settling = struct {
         settling.changed_at = now;
     }
 
-    /// How long until the folder has been quiet for long enough, or null with no change to wait
-    /// for.
-    fn timeLeft(settling: Settling, now: u64) ?u64 {
-        const changed_at = settling.changed_at orelse return null;
-        return quiet_milliseconds -| (now -| changed_at);
-    }
-
     /// Whether the file can be read now. Once it can, the change has been dealt with.
     fn isQuiet(settling: *Settling, now: u64) bool {
         if (settling.timeLeft(now) != 0) return false;
         settling.changed_at = null;
         return true;
+    }
+
+    /// How long until the folder has been quiet for long enough, or null with no change to wait
+    /// for.
+    fn timeLeft(settling: Settling, now: u64) ?u64 {
+        const changed_at = settling.changed_at orelse return null;
+        return quiet_milliseconds -| (now -| changed_at);
     }
 
     /// Takes in what the file has, or null if there's no file, and tells whether that's new.
@@ -49,6 +49,9 @@ const Settling = struct {
         return true;
     }
 };
+
+const invalid_handle: win32.FindChangeNotificationHandle =
+    @bitCast(@intFromPtr(win32.INVALID_HANDLE_VALUE));
 
 pub const Watch = struct {
     allocator: std.mem.Allocator,
@@ -125,9 +128,6 @@ pub const Watch = struct {
         return files.read(watch.allocator, watch.io, watch.path) catch null;
     }
 };
-
-const invalid_handle: win32.FindChangeNotificationHandle =
-    @bitCast(@intFromPtr(win32.INVALID_HANDLE_VALUE));
 
 /// Waits for the change that has already happened, so a test can't wait forever, and then until the
 /// folder is quiet. Messages that other tests left are taken first, as the message loop does before
