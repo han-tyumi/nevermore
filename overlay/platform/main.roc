@@ -26,6 +26,7 @@ platform ""
 		"overlay_open": Host.open!,
 		"overlay_open_file": Host.open_file!,
 		"overlay_program_folder": Host.program_folder!,
+		"overlay_put_on_clipboard": Host.put_on_clipboard!,
 		"overlay_read_area": Host.read_area!,
 		"overlay_read_file": Host.read_file!,
 		"overlay_read_picture": Host.read_picture!,

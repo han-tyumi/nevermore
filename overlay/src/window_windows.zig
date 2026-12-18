@@ -320,16 +320,52 @@ pub fn waitUntilHidden() void {
 }
 
 pub fn clipboardText(allocator: std.mem.Allocator) ![]u8 {
+    try openClipboard();
+    defer _ = win32.CloseClipboard();
+
+    const text_format = @backingInt(win32.CF_UNICODETEXT);
+    const data = win32.GetClipboardData(text_format) orelse return error.NoText;
+    return textIn(allocator, @bitCast(@intFromPtr(data)));
+}
+
+/// Puts text on the clipboard in place of whatever was there.
+pub fn setClipboardText(text: []const u8) !void {
+    const memory = try clipboardMemory(text);
+
+    // Once the clipboard has the memory, it's the clipboard's to free.
+    errdefer _ = win32.GlobalFree(memory);
+    try openClipboard();
+    defer _ = win32.CloseClipboard();
+    if (win32.EmptyClipboard() == 0) return error.ClipboardBusy;
+    const memory_handle: win32.HANDLE = @ptrFromInt(@as(usize, @bitCast(memory)));
+    const text_format = @backingInt(win32.CF_UNICODETEXT);
+    _ = win32.SetClipboardData(text_format, memory_handle) orelse return error.NotCopied;
+}
+
+fn openClipboard() !void {
     // Another program may be holding the clipboard for a moment.
     var attempts: u32 = 0;
     while (win32.OpenClipboard(handle) == 0) : (attempts += 1) {
         if (attempts == 10) return error.ClipboardBusy;
         win32.Sleep(10);
     }
-    defer _ = win32.CloseClipboard();
+}
 
-    const data = win32.GetClipboardData(@backingInt(win32.CF_UNICODETEXT)) orelse return error.NoText;
-    const memory: isize = @bitCast(@intFromPtr(data));
+/// Text the way the clipboard keeps it: UTF-16 ending in a zero, in memory that can be handed over.
+fn clipboardMemory(text: []const u8) !isize {
+    const length = try std.unicode.calcUtf16LeLen(text);
+    const memory = win32.GlobalAlloc(win32.GMEM_MOVEABLE, (length + 1) * @sizeOf(u16));
+    if (memory == 0) return error.OutOfMemory;
+    errdefer _ = win32.GlobalFree(memory);
+    const locked = win32.GlobalLock(memory) orelse return error.OutOfMemory;
+    const wide: [*]u16 = @ptrCast(@alignCast(locked));
+    defer _ = win32.GlobalUnlock(memory);
+    _ = try std.unicode.utf8ToUtf16Le(wide[0..length], text);
+    wide[length] = 0;
+    return memory;
+}
+
+fn textIn(allocator: std.mem.Allocator, memory: isize) ![]u8 {
     const text: [*:0]const u16 = @ptrCast(@alignCast(win32.GlobalLock(memory) orelse return error.NoText));
     defer _ = win32.GlobalUnlock(memory);
     return std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.span(text));
@@ -960,4 +996,13 @@ test "showing the card, the sign and the outlines again and again holds no more 
         for (0..20) |_| presses.showEach();
         try std.testing.expectEqual(held_before, drawingObjects());
     }
+}
+
+test "text handed to the clipboard reads back the same, accents and all" {
+    const search = "\"s: (wa|sc)\" \"all spell skills|café\"";
+    const memory = try clipboardMemory(search);
+    defer _ = win32.GlobalFree(memory);
+    const read_back = try textIn(std.testing.allocator, memory);
+    defer std.testing.allocator.free(read_back);
+    try std.testing.expectEqualStrings(search, read_back);
 }

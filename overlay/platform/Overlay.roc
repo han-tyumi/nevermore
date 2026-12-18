@@ -152,6 +152,10 @@ Overlay := [].{
 	copy_from! : Str => Try(Str, [NotInFront, NothingCopied])
 	copy_from! = |window_title| Host.copy_from!(window_title)
 
+	## Puts text on the clipboard, in place of what was copied before.
+	put_on_clipboard! : Str => Try({}, [NotCopied])
+	put_on_clipboard! = |text| if (Host.put_on_clipboard!(text)) Ok({}) else Err(NotCopied)
+
 	## Text found on screen. Positions are measured as if the window were 3200 pixels tall, and the
 	## colour is written as 0xRRGGBB. Each of its words has a colour of its own too.
 	ScreenLine : { text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32, word_colors : List(U32) }

@@ -2449,6 +2449,13 @@ pub const HostProgram_folderArgs = extern struct {
     arg0: RocStr,
 };
 
+/// Arguments for Host.put_on_clipboard!
+/// Roc signature: Str => Bool
+/// Refcounted fields are owned by the hosted function.
+pub const HostPut_on_clipboardArgs = extern struct {
+    arg0: RocStr,
+};
+
 /// Arguments for Host.read_area!
 /// Roc signature: { bottom : U32, left : U32, right : U32, top : U32 } => List({ bottom : U32, color : U32, left : U32, right : U32, text : Str, top : U32, word_colors : List(U32) })
 /// Refcounted fields are owned by the hosted function.
@@ -3485,6 +3492,13 @@ pub extern fn overlay_open_file(arg0: RocStr) callconv(.c) bool;
 ///     arg0.decref(roc_host);
 /// The result is owned by Roc: return exactly one owned reference.
 pub extern fn overlay_program_folder(arg0: RocStr) callconv(.c) HostProgram_folderResult;
+
+/// Hosted symbol for Host.put_on_clipboard!
+/// Roc signature: Str => Bool
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn overlay_put_on_clipboard(arg0: RocStr) callconv(.c) bool;
 
 /// Hosted symbol for Host.read_area!
 /// Roc signature: { bottom : U32, left : U32, right : U32, top : U32 } => List({ bottom : U32, color : U32, left : U32, right : U32, text : Str, top : U32, word_colors : List(U32) })

@@ -20,6 +20,7 @@ Host := [].{
 	open! : Str => Bool
 	open_file! : Str => Bool
 	program_folder! : Str => Try(Str, [NotRunning])
+	put_on_clipboard! : Str => Bool
 	read_area! : { left : U32, top : U32, right : U32, bottom : U32 } => List({ text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32, word_colors : List(U32) })
 	read_file! : Str => Try(Str, [NotFound])
 	read_picture! : Str => Try({ width : U32, lines : List({ text : Str, left : U32, top : U32, right : U32, bottom : U32, color : U32, word_colors : List(U32) }) }, [Unreadable])

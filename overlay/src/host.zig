@@ -56,6 +56,12 @@ fn copyFrom(title: abi.RocStr) callconv(.c) abi.HostCopy_fromResult {
     return result;
 }
 
+fn putOnClipboard(text: abi.RocStr) callconv(.c) bool {
+    defer text.decref(&roc_host);
+    window.setClipboardText(text.asSlice()) catch return false;
+    return true;
+}
+
 fn readScreen(title: abi.RocStr) callconv(.c) abi.HostRead_screenResult {
     defer title.decref(&roc_host);
     var result = std.mem.zeroes(abi.HostRead_screenResult);
@@ -434,6 +440,7 @@ comptime {
         .{ &copyFrom, "overlay_copy_from" },
         .{ &createFile, "overlay_create_file" },
         .{ &programFolder, "overlay_program_folder" },
+        .{ &putOnClipboard, "overlay_put_on_clipboard" },
         .{ &deleteFile, "overlay_delete_file" },
         .{ &documentsFolder, "overlay_documents_folder" },
         .{ &filesIn, "overlay_files_in" },
