@@ -70,6 +70,11 @@ run = ["roc check src/main.roc", "roc test src/main.roc"]
 dir = "overlay"
 run = "ziglint"
 
+# The rules in STYLE.md that a grep can't hold. `overlay/src/roc_style.zig` says which are on, and
+# `--all` after the `--` also shows the rest.
+[tasks."check:roc-style"]
+run = "zig build --build-file overlay/build.zig style -- src overlay/platform"
+
 [tasks."check:zig"]
 depends = ["host"]
 dir = "overlay"

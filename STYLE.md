@@ -66,6 +66,7 @@ Not `# Was 0.17 apart before, which was too close.`
 
 Source: Zig's langref › Style Guide › Doc Comment Guidance, and Roc's
 `docs/langref-style-guide.md` › Be Definitive. The full stop is **Ours**.
+**Checked** in Roc for the blank line and the full stop, on a comment with a line of its own.
 
 ### Lines of at most 100 characters
 
@@ -126,6 +127,7 @@ const keys = @import("keys_windows.zig");
 In Roc, the platform's `import pf.Overlay` is the first group.
 
 Source: `std` first, as `std` writes it. The rest is **Ours**, as ziglint's Z039 has it.
+**Checked** in Roc.
 
 ### Named numbers and text
 
@@ -333,7 +335,13 @@ level_up_in : Str -> Try({ name : Str, level : U64 }, [NotLevelUp])
 `##` above anything else, such as a record field, is an ordinary comment, and `roc docs` doesn't
 show it.
 
-Source: langref `comments-and-docs.md` › Doc Comments, and `types.md` › Type Annotations.
+A method the language calls itself, such as `is_eq` or `parser_for`, needs no `##`: the langref
+says what it does. Nor does a hosted module's function, as the platform doesn't expose that module.
+
+Source: langref `comments-and-docs.md` › Doc Comments, `types.md` › Type Annotations, and
+`static-dispatch.md` › Well-Known Methods.
+**Checked** for an annotation on each definition at the top or in a type's block, and a `##` above
+each member of the module's type.
 
 ### `crash` only for the impossible
 

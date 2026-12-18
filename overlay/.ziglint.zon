@@ -11,6 +11,7 @@
         "src/keys_windows.zig",
         "src/menu_windows.zig",
         "src/programs_windows.zig",
+        "src/roc_style.zig",
         "src/saves_windows.zig",
         "src/screen_windows.zig",
         "src/tests.zig",
