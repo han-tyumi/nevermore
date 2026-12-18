@@ -95,20 +95,24 @@ readLog = |path| …   # Not this
 
 Source: langref `naming.md` › Rules.
 
-### Call the project's types by name, builtins as methods
+### Call a method on its value
 
-Both are allowed. Here a call to one of the project's own types names the type, so a reader knows
-which module to open. Builtins are called on the value.
+A function that belongs to the type of its first argument is called on that value, for the
+project's own types as for builtins. Only a function whose first argument is some other type is
+called by its module's name.
 
 ```roc
-Item.has_room(item)   # This
-item.has_room()   # Not this
+item.has_room()   # This
+Item.has_room(item)   # Not this
 
 items.len()   # This
 List.len(items)   # Not this
+
+Verdict.decide(item, profile)   # This: `decide` belongs to Verdict, and `item` is an Item
 ```
 
-Source: langref `static-dispatch.md` › Calling Methods. The choice is **Ours**.
+Source: langref `static-dispatch.md` › Calling Methods, which allows both forms and says "the
+builtin types work the same way". Using the method form for both is **Ours**.
 
 ### Pass an error on with `?`
 
