@@ -645,7 +645,7 @@ Cards :: [].{
 	mark_gear = |shown, frames|
 		with_outlines(shown, frames, { meaning: ToPointAt, color: point_at_color })
 
-	## Asks for that gear too, on a card about something else.
+	## Asks for gear to be pointed at too, on a card about something else.
 	point_out : Draft, List(Overlay.ScreenArea) -> Draft
 	point_out = |shown, frames| {
 		pointed = {
@@ -851,7 +851,7 @@ unchecked_warning : Str
 unchecked_warning =
 	"Some items aren't checked. Point at them first, because one could be an upgrade."
 
-## Leaves open what they're worth, because that takes pointing at them.
+## Leaves open what the outlined items are worth, because that takes pointing at them.
 outlined_to_point_at : U64 -> Str
 outlined_to_point_at = |count|
 	match count {

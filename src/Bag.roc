@@ -595,7 +595,7 @@ bag_with = |picture| {
 	}
 }
 
-## What's remembered once that item, named this, was read from this picture.
+## What's remembered once an item with this name was read from this picture of it.
 read_in : Squares.Picture, { remembered : Bag.Remembered, name : Str } -> Bag.Remembered
 read_in = |picture, { remembered, name }| {
 	synced = Bag.sync(

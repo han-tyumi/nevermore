@@ -41,7 +41,7 @@ Sight :: [].{
 		window_squares: [],
 	}
 
-	## What that shows.
+	## What a screen shows.
 	Seen : {
 		## The item on the screen for picking one of its modifiers, as `Crafting` finds it.
 		picking : Try(Picking, [NotPicking]),

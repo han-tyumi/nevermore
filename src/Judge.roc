@@ -2143,7 +2143,7 @@ expect {
 mana_wand : Memory
 mana_wand = with_yellow_wand("20% increased Mana Regeneration Rate")
 
-## A look at a material for that wand.
+## A look at a material for the wand in [mana_wand].
 material_for_wand : Judge.Judged
 material_for_wand = look(mana_wand, Fixture.forgemark_material)
 

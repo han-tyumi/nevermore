@@ -288,7 +288,7 @@ Verdict := {
 	count_good_stats = |item, profile|
 		item.own_stats.count_if(|stat| worth_to(stat, { item, profile }) > 0)
 
-	## What its own stats add to its score.
+	## What an item's own stats add to its score.
 	worth_of_own : Item, Profile -> Dec
 	worth_of_own = |item, profile|
 		item.own_stats.map(|stat| worth_to(stat, { item, profile })).sum()
@@ -301,8 +301,8 @@ Verdict := {
 		profile.slots.any(fits) and missing_skill(item, profile).is_err()
 	}
 
-	## Whether it's worth something that can't be undone. A blue item with two good stats lasts
-	## about as long as a yellow one.
+	## Whether an item is worth something that can't be undone. A blue one with two good stats
+	## lasts about as long as a yellow one.
 	is_keeper : Item, Profile -> Bool
 	is_keeper = |item, profile| {
 		is_coloured = item.rarity == Magic or item.rarity == Rare

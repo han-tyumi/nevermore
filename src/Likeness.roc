@@ -138,7 +138,7 @@ wands_and_boots = {
 	play: { sources: [], stages: [] },
 }
 
-## Which of them aren't for the build, when each of their squares is unchecked.
+## Which items aren't for the build, when each of their squares is unchecked.
 found_in : Squares.Picture, List(Likeness.Known) -> List(Squares.Place)
 found_in = |squares, known|
 	Likeness.not_for_build(
