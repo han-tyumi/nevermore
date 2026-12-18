@@ -40,7 +40,7 @@ Next :: [].{
 	## seen at says whether a seller may have something new.
 	Known : {
 		worn : List(Item),
-		unsure_of : List(Str),
+		unsure_of : List(Kind.Slot),
 		checked : List({ item : Item, verdict : Verdict, is_in_sight : Bool }),
 		has_unchecked : Bool,
 		some_not_for_build : Bool,
@@ -84,9 +84,9 @@ Next :: [].{
 
 	## Whether what's worn in an item's place has changed since it was read. What's in one hand can
 	## keep the other from being used.
-	is_unsure : Item, List(Str) -> Bool
+	is_unsure : Item, List(Kind.Slot) -> Bool
 	is_unsure = |item, unsure_of| {
-		places = if (Kind.is_held(item.class)) ["weapon", "off hand"] else Kind.slots_for(item.class)
+		places = if (Kind.is_held(item.class)) [Weapon, OffHand] else Kind.slots_for(item.class)
 		places.any(|place| unsure_of.contains(place))
 	}
 }
@@ -202,6 +202,13 @@ best_boots = test_item("Boots\nRarity: Rare\nBest Boots\n--------\n+12 to maximu
 belt : Item
 belt = test_item("Belts\nRarity: Normal\nBelt\n--------\nHas 1 Charm Slot")
 
+# What's in one hand can keep the other from being used, so a held item is unsure if either is.
+expect {
+	wand = test_item("Wands\nRarity: Normal\nWand")
+	[[OffHand], [Weapon], [Belt]].map(|unsure_of| Next.is_unsure(wand, unsure_of)) == [True, True, False]
+}
+expect [[Boots], [Gloves]].map(|unsure_of| Next.is_unsure(boots, unsure_of)) == [True, False]
+
 life_flask : Item
 life_flask = test_item("Life Flasks\nRarity: Normal\nFlask\n--------\nRecovers 90 Life over 5 Seconds")
 
@@ -242,7 +249,7 @@ names = |found|
 
 # With everything to do, only the most useful is said.
 busy : Next.Known
-busy = { ..all_done, worn: [boots, belt], unsure_of: ["left ring"], checked: checked([better_boots]), has_unchecked: True, orbs: a_few }
+busy = { ..all_done, worn: [boots, belt], unsure_of: [LeftRing], checked: checked([better_boots]), has_unchecked: True, orbs: a_few }
 
 expect names(next_steps(busy)) == ["gear", "wear Good Boots", "bag"]
 expect names(next_steps({ ..busy, unsure_of: [] })) == ["wear Good Boots", "bag", "Orb of Transmutation on Belt"]
@@ -308,7 +315,7 @@ expect {
 }
 
 # What was read last could be another item by now.
-expect names(next_steps({ ..busy, unsure_of: ["boots"], has_unchecked: False })) == ["gear", "Orb of Transmutation on Belt"]
+expect names(next_steps({ ..busy, unsure_of: [Boots], has_unchecked: False })) == ["gear", "Orb of Transmutation on Belt"]
 
 expect names(next_steps({ ..all_done, checked: checked([better_boots, best_boots]) })) == ["wear Best Boots"]
 expect [8, Verdict.unknown_level].map(|level| next_steps({ ..all_done, level, checked: checked([better_boots]) })) == [Err(LevelIsFine), Ok(7)].map(|level_to_check| [Wear([{ name: "Good Boots", level_to_check }])])
@@ -364,7 +371,7 @@ expect {
 	verdicts = Upgrade.judge({ worn: dressed.worn, found: [mitts], level: 8, can_salvage: False, orbs: a_few }, test_profile)
 	with_mitts = { ..dressed, checked: verdicts.map(|verdict| { item: mitts, verdict, is_in_sight: True }) }
 	with_boots = { ..with_mitts, worn: dressed.worn.append(boots) }
-	[with_mitts, with_boots, { ..with_boots, orbs_in_sight: [Transmutation] }, { ..with_mitts, unsure_of: ["gloves"] }, { ..dressed, orbs: Verdict.no_orbs, checked: checked([mitts]) }].map(|known| names(next_steps(known))) == [["Orb of Transmutation on Mitts"], ["Orb of Augmentation on Boots"], ["Orb of Transmutation on Mitts"], ["gear"], ["count"]]
+	[with_mitts, with_boots, { ..with_boots, orbs_in_sight: [Transmutation] }, { ..with_mitts, unsure_of: [Gloves] }, { ..dressed, orbs: Verdict.no_orbs, checked: checked([mitts]) }].map(|known| names(next_steps(known))) == [["Orb of Transmutation on Mitts"], ["Orb of Augmentation on Boots"], ["Orb of Transmutation on Mitts"], ["gear"], ["count"]]
 }
 
 ## Some gloves, belts and rings to spend orbs on, worn or in the bag.

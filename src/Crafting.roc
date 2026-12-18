@@ -150,7 +150,7 @@ lines_around = |{ column, row, columns, rows }|
 	)
 
 target_of : List(U32), List(U32), List(U32) -> Crafting.Target
-target_of = |gloves, weapon, lines_in_bag| Crafting.target({ sides: [{ slot: "gloves", picture: gloves }, { slot: "weapon", picture: weapon }], lines_in_bag })
+target_of = |gloves, weapon, lines_in_bag| Crafting.target({ sides: [{ slot: Gloves, picture: gloves }, { slot: Weapon, picture: weapon }], lines_in_bag })
 
 expect target_of(framed_side, plain_side, plain_lines) == Worn
 expect [{ column: 0, row: 0, columns: 2, rows: 1 }, { column: 11, row: 2, columns: 1, rows: 3 }].all(|place| target_of(plain_side, plain_side, lines_around(place)) == InBag(place))

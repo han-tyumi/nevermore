@@ -12,7 +12,7 @@ Gamble :: [].{
 
 	## The gear is what's worn and what's in the bag. An empty slot only counts as one when it can be
 	## seen.
-	Known : { gear : Upgrade.Known, gold : Try(U64, [Unclear]), unsure_of : List(Str), seen_slots : List(Str) }
+	Known : { gear : Upgrade.Known, gold : Try(U64, [Unclear]), unsure_of : List(Kind.Slot), seen_slots : List(Kind.Slot) }
 
 	## Why to buy a random item or not, for `Cards` to word.
 	Reason : [
@@ -234,8 +234,8 @@ expect {
 # What's worn there has to be known, and a slot that can't be seen may not be empty.
 expect {
 	known = known_with([], { instead_of: ["Boots"], gold: 2000 })
-	others = known.seen_slots.drop_if(|slot| slot == "boots")
-	[{ ..known, unsure_of: ["boots"] }, { ..known, seen_slots: others }, known].map(|about| (action_for("Boots", 500, about), best_class(about))) == [(CantTellYet, ""), (CantTellYet, ""), (WorthATry, "Boots")]
+	others = known.seen_slots.drop_if(|slot| slot == Boots)
+	[{ ..known, unsure_of: [Boots] }, { ..known, seen_slots: others }, known].map(|about| (action_for("Boots", 500, about), best_class(about))) == [(CantTellYet, ""), (CantTellYet, ""), (WorthATry, "Boots")]
 }
 
 # Sellers have armour with each defence and each pair of them. Which one to get only matters to a build that

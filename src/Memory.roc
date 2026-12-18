@@ -30,7 +30,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 	## to be pointed at, and where the checked items are that should still be there and that can be seen.
 	## The unchecked ones that are known not to be for the build don't count as unchecked. Those that
 	## show an empty socket are apart from the rest, because they're for the salvage bench.
-	Looked : { memory : Memory, unsure_of : List(Str), still_there : List(Squares.Place), in_sight : List(Squares.Place), not_for_build : List(Squares.Place), with_empty_socket : List(Squares.Place), has_unchecked : Bool }
+	Looked : { memory : Memory, unsure_of : List(Kind.Slot), still_there : List(Squares.Place), in_sight : List(Squares.Place), not_for_build : List(Squares.Place), with_empty_socket : List(Squares.Place), has_unchecked : Bool }
 
 	## Brings everything up to date with the screen.
 	after_look : Memory, Sight.Seen, { profile : Verdict.Profile, trip : Str } -> Looked
@@ -165,7 +165,7 @@ numbers_on_stacks = |before, stash|
 	List.map2(before.orb_places(), stash.drop_first(Stash.slots.len()), |place, colors| Digits.read(colors).map_ok(|count| { place, count })).keep_oks(|number| number)
 
 ## The gear, with a checked item that was put on since the last look.
-gear_after : Memory, Sight.Seen, { gone : List(Bag.Checked), profile : Verdict.Profile } -> { remembered : Gear.Remembered, unsure_of : List(Str) }
+gear_after : Memory, Sight.Seen, { gone : List(Bag.Checked), profile : Verdict.Profile } -> { remembered : Gear.Remembered, unsure_of : List(Kind.Slot) }
 gear_after = |{ worn, pictures, .. }, seen, { gone, profile }| {
 	looked = Gear.sync({ worn, pictures }, { read: seen.worn.map_err(|_| NothingRead), seen: seen.gear }, profile)
 	match swapped_in(worn, { gone, pointed_at: seen.owned, place: seen.place_in_bag, unsure_of: looked.unsure_of }, profile) {
@@ -210,7 +210,7 @@ owned_after = |before, seen, { bag, crafted, profile }| {
 
 ## The checked item that was put on since the last look, if that's clear, and what else is worn. The
 ## one it replaces goes where it was in the bag.
-swapped_in : List(Item), { gone : List(Bag.Checked), pointed_at : Try(Item, Tooltip.Problem), place : Try(Squares.Place, [NotInBag]), unsure_of : List(Str) }, Verdict.Profile -> Try({ item : Item, worn : List(Item) }, [NoneSwapped])
+swapped_in : List(Item), { gone : List(Bag.Checked), pointed_at : Try(Item, Tooltip.Problem), place : Try(Squares.Place, [NotInBag]), unsure_of : List(Kind.Slot) }, Verdict.Profile -> Try({ item : Item, worn : List(Item) }, [NoneSwapped])
 swapped_in = |worn, { gone, pointed_at, place, unsure_of }, profile| {
 	taken_off = match (pointed_at, place) {
 		(Ok(item), Ok(_)) if Worn.holds(worn, item, profile) => Ok(item)
@@ -283,7 +283,7 @@ expect {
 	checked = Bag.sync(Bag.nothing, { seen: screen_from(Fixture.linen_belt).bag, covered: { areas: [], panel_side: Ok(5120) }, moment: { gold: "523", trip: "" }, read: belt }).remembered
 	left_the_bag = { ..checked, checked: checked.checked.map(|entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }) }
 	screen = screen_from(Fixture.full_bag)
-	looked_different = screen.slots.map(|entry| if (entry.slot == "belt") { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry)
+	looked_different = screen.slots.map(|entry| if (entry.slot == Belt) { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry)
 	worn_after = |pictures| look_at({ ..after_wand, worn: [Fixture.item(Fixture.worn_linen_belt)], pictures, bag: left_the_bag }, screen).worn.map(|item| item.name)
 	worn_after(looked_different) == ["Good Belt"]
 }
@@ -377,7 +377,7 @@ crafting_screen = |{ framed }| {
 	is_beside = |index| (index // 5 == 3 or index // 5 == 4) and index % 5 < 3
 	{
 		..screen,
-		slots: [{ slot: "weapon", picture: List.repeat(if (framed == Weapon) cyan else dark, 8) }],
+		slots: [{ slot: Weapon, picture: List.repeat(if (framed == Weapon) cyan else dark, 8) }],
 		bag: { squares: [], stacks: [], edges: List.repeat(dark, 13 * 5).map_with_index(|color, index| if (framed == SquaresInBag and is_beside(index)) cyan else color) },
 	}
 }
@@ -721,4 +721,14 @@ expect {
 expect {
 	text = after_belt.to_saved().replace_first("\"resistances\":[]", "\"resistances\":[{\"damage\":\"Fire\",\"percent\":6},{\"damage\":\"Chaos\",\"percent\":-5}]")
 	Memory.from_saved(text).resistances == [{ damage: Fire, percent: 6 }, { damage: Chaos, percent: -5 }]
+}
+
+# Gear slots are saved by their names, and read back the same.
+expect {
+	text = Memory.fresh.to_saved().replace_first("\"pictures\":[]", "\"pictures\":[{\"picture\":[90],\"slot\":\"left ring\"},{\"picture\":[20],\"slot\":\"body armour\"}]")
+	text.contains("left ring") and Memory.from_saved(text).to_saved() == text
+}
+expect {
+	text = Memory.fresh.to_saved().replace_first("\"pictures\":[]", "\"pictures\":[{\"picture\":[90],\"slot\":\"left ring\"},{\"picture\":[20],\"slot\":\"body armour\"}]")
+	Memory.from_saved(text).pictures == [{ slot: LeftRing, picture: [90] }, { slot: BodyArmour, picture: [20] }]
 }

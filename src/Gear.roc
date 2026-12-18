@@ -16,7 +16,7 @@ Gear :: [].{
 	Picture : List(U32)
 
 	## What a gear slot looked like.
-	SlotPicture : { slot : Str, picture : Picture }
+	SlotPicture : { slot : Kind.Slot, picture : Picture }
 
 	## The worn items, and what each slot looked like when its item was read.
 	Remembered : { worn : List(Item), pictures : List(SlotPicture) }
@@ -27,7 +27,7 @@ Gear :: [].{
 
 	## The slots that can be seen when some areas are covered. Like text, they're measured on a
 	## picture 3200 pixels tall.
-	visible_slots : U32, List(Overlay.ScreenArea) -> List({ slot : Str, area : Overlay.ScreenArea, frame : Overlay.ScreenArea })
+	visible_slots : U32, List(Overlay.ScreenArea) -> List({ slot : Kind.Slot, area : Overlay.ScreenArea, frame : Overlay.ScreenArea })
 	visible_slots = |panel_side, covered| {
 		slots
 			.map(
@@ -70,7 +70,7 @@ Gear :: [].{
 
 	## Brings the remembered gear up to date with the worn item that was just read, if any, and
 	## the slots that can be seen. Returns the slots that need to be pointed at.
-	sync : Remembered, { read : Try(Item, [NothingRead]), seen : List(SlotPicture) }, Verdict.Profile -> { remembered : Remembered, unsure_of : List(Str) }
+	sync : Remembered, { read : Try(Item, [NothingRead]), seen : List(SlotPicture) }, Verdict.Profile -> { remembered : Remembered, unsure_of : List(Kind.Slot) }
 	sync = |before, { read, seen }, profile| {
 		after_reading = match read {
 			Err(NothingRead) => before
@@ -115,20 +115,20 @@ digits = |text| text.to_utf8().keep_if(Digits.is_digit) |> Str.from_utf8_lossy
 ## The left and right are measured from the panel's right side. Each area leaves out the slot's
 ## border and the glow inside it when it's pointed at, and the margin reaches from there to the
 ## border.
-slots : List({ name : Str, area : Overlay.ScreenArea, margin : Margin })
+slots : List({ name : Kind.Slot, area : Overlay.ScreenArea, margin : Margin })
 slots = [
-	{ name: "weapon", area: { left: 1796, top: 598, right: 1551, bottom: 1064 }, margin: { across: 39, down: 74 } },
-	{ name: "off hand", area: { left: 651, top: 598, right: 404, bottom: 1064 }, margin: { across: 39, down: 74 } },
-	{ name: "helmet", area: { left: 1215, top: 519, right: 987, bottom: 747 }, margin: { across: 36, down: 36 } },
-	{ name: "amulet", area: { left: 885, top: 732, right: 741, bottom: 881 }, margin: { across: 23, down: 24 } },
-	{ name: "left ring", area: { left: 1457, top: 965, right: 1312, bottom: 1114 }, margin: { across: 23, down: 24 } },
-	{ name: "right ring", area: { left: 885, top: 965, right: 741, bottom: 1114 }, margin: { across: 23, down: 24 } },
-	{ name: "body armour", area: { left: 1225, top: 887, right: 981, bottom: 1236 }, margin: { across: 39, down: 55 } },
-	{ name: "gloves", area: { left: 1578, top: 1218, right: 1333, bottom: 1468 }, margin: { across: 39, down: 39 } },
-	{ name: "belt", area: { left: 1225, top: 1345, right: 979, bottom: 1485 }, margin: { across: 39, down: 22 } },
-	{ name: "boots", area: { left: 869, top: 1218, right: 624, bottom: 1468 }, margin: { across: 39, down: 39 } },
-	{ name: "life flask", area: { left: 1573, top: 1618, right: 1497, bottom: 1802 }, margin: { across: 36, down: 56 } },
-	{ name: "mana flask", area: { left: 703, top: 1618, right: 632, bottom: 1802 }, margin: { across: 36, down: 56 } },
+	{ name: Weapon, area: { left: 1796, top: 598, right: 1551, bottom: 1064 }, margin: { across: 39, down: 74 } },
+	{ name: OffHand, area: { left: 651, top: 598, right: 404, bottom: 1064 }, margin: { across: 39, down: 74 } },
+	{ name: Helmet, area: { left: 1215, top: 519, right: 987, bottom: 747 }, margin: { across: 36, down: 36 } },
+	{ name: Amulet, area: { left: 885, top: 732, right: 741, bottom: 881 }, margin: { across: 23, down: 24 } },
+	{ name: LeftRing, area: { left: 1457, top: 965, right: 1312, bottom: 1114 }, margin: { across: 23, down: 24 } },
+	{ name: RightRing, area: { left: 885, top: 965, right: 741, bottom: 1114 }, margin: { across: 23, down: 24 } },
+	{ name: BodyArmour, area: { left: 1225, top: 887, right: 981, bottom: 1236 }, margin: { across: 39, down: 55 } },
+	{ name: Gloves, area: { left: 1578, top: 1218, right: 1333, bottom: 1468 }, margin: { across: 39, down: 39 } },
+	{ name: Belt, area: { left: 1225, top: 1345, right: 979, bottom: 1485 }, margin: { across: 39, down: 22 } },
+	{ name: Boots, area: { left: 869, top: 1218, right: 624, bottom: 1468 }, margin: { across: 39, down: 39 } },
+	{ name: LifeFlask, area: { left: 1573, top: 1618, right: 1497, bottom: 1802 }, margin: { across: 36, down: 56 } },
+	{ name: ManaFlask, area: { left: 703, top: 1618, right: 632, bottom: 1802 }, margin: { across: 36, down: 56 } },
 ]
 
 from_side : Overlay.ScreenArea, U32 -> Overlay.ScreenArea
@@ -158,7 +158,7 @@ remember = |before, item, seen, profile| {
 	{ worn, pictures }
 }
 
-has_spare_item : Str, List(Item), List(Gear.SlotPicture) -> Bool
+has_spare_item : Kind.Slot, List(Item), List(Gear.SlotPicture) -> Bool
 has_spare_item = |name, worn, pictures| {
 	fitting = worn.map(|item| Kind.slots_for(item.class)).keep_if(|possible| possible.contains(name))
 	fitting.len() > pictures.count_if(|known| fitting.any(|possible| possible.contains(known.slot)))
@@ -194,7 +194,7 @@ test_item : Str, Str -> Item
 test_item = |class, life| Fixture.item("Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life")
 
 ## A slot filled with one shade of grey.
-shown : Str, U32 -> Gear.SlotPicture
+shown : Kind.Slot, U32 -> Gear.SlotPicture
 shown = |slot, shade| { slot, picture: List.repeat(shade * 0x10101, 36) }
 
 boots : Item
@@ -204,43 +204,43 @@ new_boots : Item
 new_boots = test_item("Boots", "9")
 
 in_boots : Gear.Remembered
-in_boots = { worn: [boots], pictures: [shown("boots", 90)] }
+in_boots = { worn: [boots], pictures: [shown(Boots, 90)] }
 
-look : Gear.Remembered, List(Gear.SlotPicture) -> { remembered : Gear.Remembered, unsure_of : List(Str) }
+look : Gear.Remembered, List(Gear.SlotPicture) -> { remembered : Gear.Remembered, unsure_of : List(Kind.Slot) }
 look = |before, seen| Gear.sync(before, { read: Err(NothingRead), seen }, test_profile)
 
-expect look(in_boots, [shown("boots", 90)]) == { remembered: in_boots, unsure_of: [] }
-expect look(in_boots, [shown("boots", 120)]) == { remembered: in_boots, unsure_of: ["boots"] }
+expect look(in_boots, [shown(Boots, 90)]) == { remembered: in_boots, unsure_of: [] }
+expect look(in_boots, [shown(Boots, 120)]) == { remembered: in_boots, unsure_of: [Boots] }
 
 # A small slot's sides and bottom glow while it's pointed at, and stop when it isn't.
 expect {
 	glowing = |{ slot, picture }| { slot, picture: picture.map_with_index(|color, index| if (index % 6 == 0 or index % 6 == 5 or index >= 30) color + 0x303030 else color) }
 	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [] }
-	pointed_at = Gear.sync(one_amulet, { read: Ok(test_item("Amulets", "5")), seen: [glowing(shown("amulet", 90))] }, test_profile)
-	look(pointed_at.remembered, [shown("amulet", 90)]).unsure_of == []
+	pointed_at = Gear.sync(one_amulet, { read: Ok(test_item("Amulets", "5")), seen: [glowing(shown(Amulet, 90))] }, test_profile)
+	look(pointed_at.remembered, [shown(Amulet, 90)]).unsure_of == []
 }
 expect {
 	glowing = |{ slot, picture }| { slot, picture: picture.map_with_index(|color, index| if (index % 6 == 0 or index % 6 == 5 or index >= 30) color + 0x303030 else color) }
 	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [] }
-	look(one_amulet, [glowing(shown("amulet", 20))]).remembered.worn == []
+	look(one_amulet, [glowing(shown(Amulet, 20))]).remembered.worn == []
 }
-expect look(in_boots, [shown("boots", 20)]) == { remembered: { worn: [], pictures: [] }, unsure_of: [] }
+expect look(in_boots, [shown(Boots, 20)]) == { remembered: { worn: [], pictures: [] }, unsure_of: [] }
 expect look(in_boots, []) == { remembered: in_boots, unsure_of: [] }
-expect look({ worn: [boots], pictures: [] }, [shown("boots", 90)]) == { remembered: in_boots, unsure_of: [] }
-expect look({ worn: [], pictures: [] }, [shown("boots", 90)]).unsure_of == ["boots"]
-expect Gear.sync(in_boots, { read: Ok(new_boots), seen: [shown("boots", 120)] }, test_profile) == { remembered: { worn: [new_boots], pictures: [shown("boots", 120)] }, unsure_of: [] }
+expect look({ worn: [boots], pictures: [] }, [shown(Boots, 90)]) == { remembered: in_boots, unsure_of: [] }
+expect look({ worn: [], pictures: [] }, [shown(Boots, 90)]).unsure_of == [Boots]
+expect Gear.sync(in_boots, { read: Ok(new_boots), seen: [shown(Boots, 120)] }, test_profile) == { remembered: { worn: [new_boots], pictures: [shown(Boots, 120)] }, unsure_of: [] }
 expect Gear.sync(in_boots, { read: Ok(new_boots), seen: [] }, test_profile).remembered == { worn: [new_boots], pictures: [] }
 
 one_ring : Gear.Remembered
 one_ring = { worn: [test_item("Rings", "5")], pictures: [] }
 
-expect look(one_ring, [shown("left ring", 90), shown("right ring", 20)]) == { remembered: { ..one_ring, pictures: [shown("left ring", 90)] }, unsure_of: [] }
-expect look(one_ring, [shown("left ring", 90), shown("right ring", 99)]).unsure_of == ["right ring"]
-expect look({ worn: [test_item("Rings", "5"), test_item("Rings", "7")], pictures: [shown("left ring", 90), shown("right ring", 99)] }, [shown("left ring", 90), shown("right ring", 20)]) == { remembered: { worn: [], pictures: [] }, unsure_of: ["left ring"] }
-expect Gear.visible_slots(5120, [{ left: 0, top: 0, right: 4000, bottom: 3200 }]).map(|entry| entry.slot) == ["off hand", "amulet", "right ring", "boots", "mana flask"]
+expect look(one_ring, [shown(LeftRing, 90), shown(RightRing, 20)]) == { remembered: { ..one_ring, pictures: [shown(LeftRing, 90)] }, unsure_of: [] }
+expect look(one_ring, [shown(LeftRing, 90), shown(RightRing, 99)]).unsure_of == [RightRing]
+expect look({ worn: [test_item("Rings", "5"), test_item("Rings", "7")], pictures: [shown(LeftRing, 90), shown(RightRing, 99)] }, [shown(LeftRing, 90), shown(RightRing, 20)]) == { remembered: { worn: [], pictures: [] }, unsure_of: [LeftRing] }
+expect Gear.visible_slots(5120, [{ left: 0, top: 0, right: 4000, bottom: 3200 }]).map(|entry| entry.slot) == [OffHand, Amulet, RightRing, Boots, ManaFlask]
 expect slots.all(|slot| Kind.all_slots.contains(slot.name))
 expect Kind.all_slots.all(|name| slots.any(|slot| slot.name == name))
-expect Gear.visible_slots(5120, []).find_first(|entry| entry.slot == "belt").map_ok(|entry| entry.frame) == Ok({ left: 3856, top: 1323, right: 4180, bottom: 1507 })
+expect Gear.visible_slots(5120, []).find_first(|entry| entry.slot == Belt).map_ok(|entry| entry.frame) == Ok({ left: 3856, top: 1323, right: 4180, bottom: 1507 })
 
 gold_line : { text : Str, left : U32, top : U32, color : U32 }
 gold_line = { text: "1,087", left: 3987, top: 2827, color: 0xcaaf59 }
@@ -260,4 +260,4 @@ expect !Gear.is_shown([gold_line, { ..gold_line, text: "INSPECT MODE", left: 232
 expect !Gear.is_shown([{ ..gold_line, left: 4872, top: 1010 }], 5120)
 expect !Gear.is_shown([gold_line, { ..gold_line, text: "SKILLS", left: 2470, top: 265 }], 5120)
 expect Gear.is_shown([gold_line, { ..gold_line, text: "SKILLS", left: 2470, top: 265 }, { ..gold_line, text: "X Equip", left: 3440, top: 1860 }], 5120)
-expect Gear.without_empty([shown("boots", 90), shown("belt", 20)]) == [shown("boots", 90)]
+expect Gear.without_empty([shown(Boots, 90), shown(Belt, 20)]) == [shown(Boots, 90)]

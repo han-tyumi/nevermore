@@ -1,6 +1,41 @@
 ## The kinds of item. Classes are named the way the game copies them, such as "Wands".
 Kind :: [].{
 
+	## A place on the character where gear is worn. Saved files name it the way `name` does.
+	Slot := [Weapon, OffHand, Helmet, Amulet, LeftRing, RightRing, BodyArmour, Gloves, Belt, Boots, LifeFlask, ManaFlask].{
+		is_eq : _
+
+		## What it's called, such as "left ring".
+		name : Kind.Slot -> Str
+		name = |slot|
+			match slot {
+				Weapon => "weapon"
+				OffHand => "off hand"
+				Helmet => "helmet"
+				Amulet => "amulet"
+				LeftRing => "left ring"
+				RightRing => "right ring"
+				BodyArmour => "body armour"
+				Gloves => "gloves"
+				Belt => "belt"
+				Boots => "boots"
+				LifeFlask => "life flask"
+				ManaFlask => "mana flask"
+			}
+
+		## The slot with a name, such as "left ring".
+		named : Str -> Try(Kind.Slot, [UnknownSlot])
+		named = |text| Kind.all_slots.find_first(|slot| name(slot) == text).map_err(|_| UnknownSlot)
+
+		encoder_for = |encoding| |slot, state| Json.encode_str(encoding, name(slot), state)
+
+		parser_for = |encoding| |state| {
+			parsed = Json.parse_str(encoding, state)?
+			slot = named(parsed.value) ? |_| InvalidJson("\"${parsed.value}\" isn't a gear slot")
+			Ok({ value: slot, rest: parsed.rest })
+		}
+	}
+
 	## Finds the class that a tooltip names its own way, such as "WAND".
 	find_shown : (Str -> Bool) -> Try(Str, [NotFound])
 	find_shown = |is_shown| kinds.find_first(|kind| is_shown(kind.shown)).map_ok(|kind| kind.class)
@@ -18,11 +53,11 @@ Kind :: [].{
 	}
 
 	## The slots it can go in. A weapon that needs both hands is only shown in the first.
-	slots_for : Str -> List(Str)
+	slots_for : Str -> List(Kind.Slot)
 	slots_for = |class|
 		match use_of(class) {
-			Martial(_) | Caster(_) => ["weapon"]
-			OffHand => ["off hand"]
+			Martial(_) | Caster(_) => [Weapon]
+			OffHand => [OffHand]
 			Armour(slot) | Flask(slot) => [slot]
 			Jewellery(slots) => slots
 			NotGear => []
@@ -118,8 +153,8 @@ Kind :: [].{
 		shares_slot or (fills_hands and !is_bow_and_quiver)
 	}
 
-	## Every gear slot, such as "left ring".
-	all_slots : List(Str)
+	## Every gear slot.
+	all_slots : List(Kind.Slot)
 	all_slots = kinds.join_map(|kind| slots_for(kind.class))
 
 	## Every class the game copies, such as "Wands".
@@ -127,16 +162,20 @@ Kind :: [].{
 	all_classes = kinds.map(|kind| kind.class)
 }
 
+expect Kind.all_slots.all(|slot| Kind.Slot.named(slot.name()) == Ok(slot))
+expect [LeftRing, OffHand, BodyArmour, ManaFlask].map(Kind.Slot.name) == ["left ring", "off hand", "body armour", "mana flask"]
+expect Kind.Slot.named("hat") == Err(UnknownSlot)
+
 Hands : [OneHand, BothHands]
 
-Use : [Martial(Hands), Caster(Hands), OffHand, Armour(Str), Jewellery(List(Str)), Flask(Str), NotGear]
+Use : [Martial(Hands), Caster(Hands), OffHand, Armour(Kind.Slot), Jewellery(List(Kind.Slot)), Flask(Kind.Slot), NotGear]
 
 kinds : List({ class : Str, shown : Str, use : Use })
 kinds = [
-	{ class: "Amulets", shown: "AMULET", use: Jewellery(["amulet"]) },
-	{ class: "Belts", shown: "BELT", use: Jewellery(["belt"]) },
-	{ class: "Body Armours", shown: "BODY ARMOUR", use: Armour("body armour") },
-	{ class: "Boots", shown: "BOOTS", use: Armour("boots") },
+	{ class: "Amulets", shown: "AMULET", use: Jewellery([Amulet]) },
+	{ class: "Belts", shown: "BELT", use: Jewellery([Belt]) },
+	{ class: "Body Armours", shown: "BODY ARMOUR", use: Armour(BodyArmour) },
+	{ class: "Boots", shown: "BOOTS", use: Armour(Boots) },
 	{ class: "Bows", shown: "BOW", use: Martial(BothHands) },
 	{ class: "Bucklers", shown: "BUCKLER", use: OffHand },
 	{ class: "Charms", shown: "CHARM", use: NotGear },
@@ -146,17 +185,17 @@ kinds = [
 	{ class: "Daggers", shown: "DAGGER", use: Martial(OneHand) },
 	{ class: "Flails", shown: "FLAIL", use: Martial(OneHand) },
 	{ class: "Foci", shown: "FOCUS", use: OffHand },
-	{ class: "Gloves", shown: "GLOVES", use: Armour("gloves") },
-	{ class: "Helmets", shown: "HELMET", use: Armour("helmet") },
+	{ class: "Gloves", shown: "GLOVES", use: Armour(Gloves) },
+	{ class: "Helmets", shown: "HELMET", use: Armour(Helmet) },
 	{ class: "Jewels", shown: "JEWEL", use: NotGear },
-	{ class: "Life Flasks", shown: "LIFE FLASK", use: Flask("life flask") },
-	{ class: "Mana Flasks", shown: "MANA FLASK", use: Flask("mana flask") },
+	{ class: "Life Flasks", shown: "LIFE FLASK", use: Flask(LifeFlask) },
+	{ class: "Mana Flasks", shown: "MANA FLASK", use: Flask(ManaFlask) },
 	{ class: "One Hand Axes", shown: "ONE HAND AXE", use: Martial(OneHand) },
 	{ class: "One Hand Maces", shown: "ONE HAND MACE", use: Martial(OneHand) },
 	{ class: "One Hand Swords", shown: "ONE HAND SWORD", use: Martial(OneHand) },
 	{ class: "Quarterstaves", shown: "QUARTERSTAFF", use: Martial(BothHands) },
 	{ class: "Quivers", shown: "QUIVER", use: OffHand },
-	{ class: "Rings", shown: "RING", use: Jewellery(["left ring", "right ring"]) },
+	{ class: "Rings", shown: "RING", use: Jewellery([LeftRing, RightRing]) },
 	{ class: "Sceptres", shown: "SCEPTRE", use: OffHand },
 	{ class: "Spears", shown: "SPEAR", use: Martial(OneHand) },
 	{ class: "Staves", shown: "STAFF", use: Caster(BothHands) },

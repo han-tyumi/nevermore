@@ -486,7 +486,7 @@ forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Verdict.Action
 forgemark_card = |material, { target, action, reason }| Cards.forgemark({ material: material.name, target: target.map_ok(|item| item.name), action, reason })
 
 ## Says which modifier to pick, and asks for what's worn in the item's place if that has changed.
-picking_card : Memory, { effect : Forgemark.PickEffect, item : Try(Item, Tooltip.Problem), choices : List(Str) }, { slots : List(Gear.SlotPicture), gear_frames : List({ slot : Str, frame : Overlay.ScreenArea }), profile : Verdict.Profile } -> Overlay.Card
+picking_card : Memory, { effect : Forgemark.PickEffect, item : Try(Item, Tooltip.Problem), choices : List(Str) }, { slots : List(Gear.SlotPicture), gear_frames : List({ slot : Kind.Slot, frame : Overlay.ScreenArea }), profile : Verdict.Profile } -> Overlay.Card
 picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { slots, gear_frames, profile }|
 	match picked_on {
 		Err(_) => Cards.unreadable_to_pick
@@ -1136,12 +1136,12 @@ expect texts(look_in_window({ title: "BUY OR SELL", worn: [] })) == ["Nothing to
 
 # It could be better than what's worn by now, so that has to be pointed at first.
 expect {
-	pictures = screen_from(Fixture.full_bag).slots.map(|entry| if (entry.slot == "belt") { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry)
+	pictures = screen_from(Fixture.full_bag).slots.map(|entry| if (entry.slot == Belt) { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry)
 	changed = look_with({ ..wear(after_belt, Fixture.copied_belt).memory, pictures }, Fixture.full_bag, { line: "BUY OR SELL" })
 	texts(changed) == ["Nothing to sell yet", unchecked_warning, outline_reminder]
 }
 expect {
-	pictures = screen_from(Fixture.full_bag).slots.map(|entry| if (entry.slot == "belt") { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry)
+	pictures = screen_from(Fixture.full_bag).slots.map(|entry| if (entry.slot == Belt) { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry)
 	changed = look_with({ ..wear(after_belt, Fixture.copied_belt).memory, pictures }, Fixture.full_bag, { line: "BUY OR SELL" })
 	bag_outlines(changed) == []
 }
@@ -1262,7 +1262,7 @@ expect {
 	blue_wand = "Item Class: Wands\nRarity: Magic\nBone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n12% increased Mana Regeneration Rate"
 	before = { ..new_memory, worn: [Fixture.item(blue_wand)], orbs: { ..Verdict.no_orbs, augmentation: 1 } }
 	menu = screen_from(Fixture.regal_orb)
-	framed_menu = { ..menu, slots: [{ slot: "weapon", picture: List.repeat(0x2e5460, 8) }] }
+	framed_menu = { ..menu, slots: [{ slot: Weapon, picture: List.repeat(0x2e5460, 8) }] }
 	next_step = |memory| texts(ask_status(memory, Sight.unreadable)).get(1)
 	[InFocus, Status].all(|subject| next_step(judge_shown(before, framed_menu, { subject, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults }).memory) != next_step(before))
 }
@@ -1270,14 +1270,14 @@ expect {
 	blue_wand = "Item Class: Wands\nRarity: Magic\nBone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n12% increased Mana Regeneration Rate"
 	before = { ..new_memory, worn: [Fixture.item(blue_wand)], orbs: { ..Verdict.no_orbs, augmentation: 1 } }
 	menu = screen_from(Fixture.regal_orb)
-	framed_menu = { ..menu, slots: [{ slot: "weapon", picture: List.repeat(0x2e5460, 8) }] }
+	framed_menu = { ..menu, slots: [{ slot: Weapon, picture: List.repeat(0x2e5460, 8) }] }
 	!texts(ask_status(before, framed_menu)).any(|text| text.contains("Augmentation"))
 }
 expect {
 	blue_wand = "Item Class: Wands\nRarity: Magic\nBone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n12% increased Mana Regeneration Rate"
 	before = { ..new_memory, worn: [Fixture.item(blue_wand)], orbs: { ..Verdict.no_orbs, augmentation: 1 } }
 	menu = screen_from(Fixture.regal_orb)
-	framed_menu = { ..menu, slots: [{ slot: "weapon", picture: List.repeat(0x2e5460, 8) }] }
+	framed_menu = { ..menu, slots: [{ slot: Weapon, picture: List.repeat(0x2e5460, 8) }] }
 
 	# With the stash open, the orb's tooltip isn't below the wand's, and the card is the same.
 	orb_rows = ["REGAL ORB", "UPGRADES A MAGIC ITEM TO A RARE ITEM, ADDING 1", "MODIFIER"]
@@ -1468,7 +1468,7 @@ expect {
 # Until the changed belt has been read again, there's no telling.
 expect {
 	screen = screen_from(Fixture.full_bag)
-	changed = { ..with_plain_belt, pictures: screen.slots.map(|entry| if (entry.slot == "belt") { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry) }
+	changed = { ..with_plain_belt, pictures: screen.slots.map(|entry| if (entry.slot == Belt) { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry) }
 	lines = screen.lines.append({ text: "OBSCURITIES", left: 917, top: 592, right: 1265, bottom: 642, color: 0xedd58f })
 	judged = judge_shown(changed, { ..screen, lines }, usual_press)
 	texts(judged) == ["Nothing is worth a try yet", "I have to know what you're wearing first.", outline_reminder]

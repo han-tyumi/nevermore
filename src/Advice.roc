@@ -2,6 +2,7 @@ import Fixture
 import Forgemark
 import Gems
 import Item
+import Kind
 import Memory
 import Next
 import Squares
@@ -17,7 +18,7 @@ Advice :: [].{
 	InBag : { item : Item, place : Squares.Place, verdict : Verdict, is_settled : Bool }
 
 	## What to do with everything checked in the bag, apart from what's worn.
-	on_bag : Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> List(InBag)
+	on_bag : Memory, { unsure_of : List(Kind.Slot), profile : Verdict.Profile } -> List(InBag)
 	on_bag = |memory, { unsure_of, profile }| {
 		worn = staying_worn(memory, { unsure_of, profile })
 		judge_bag(memory, profile).map(
@@ -30,7 +31,7 @@ Advice :: [].{
 	}
 
 	## What to do with an item that isn't one of those, next to them.
-	on_item : Item, Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> Verdict
+	on_item : Item, Memory, { unsure_of : List(Kind.Slot), profile : Verdict.Profile } -> Verdict
 	on_item = |item, memory, { unsure_of, profile }| with_place_for(Upgrade.decide(item, known_beside(item, memory, profile), profile), item, memory, { unsure_of, profile })
 
 	## Judges an item a seller has, at its price, next to what's worn and the gold there is.
@@ -51,7 +52,7 @@ Advice :: [].{
 	on_orb = |orb, item, memory, profile| Upgrade.craft(orb, item, known_beside(item, memory, profile), profile)
 
 	## Which worn item to use a forgemark material on.
-	on_material : Item, Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> Try({ target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Forgemark.Reason }, [NotAMaterial])
+	on_material : Item, Memory, { unsure_of : List(Kind.Slot), profile : Verdict.Profile } -> Try({ target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Forgemark.Reason }, [NotAMaterial])
 	on_material = |item, memory, { unsure_of, profile }|
 		Forgemark.material(item).map_ok(
 			|material| {
@@ -62,7 +63,7 @@ Advice :: [].{
 }
 
 ## Says where to use an Artificer's Orb or an uncut gem, if that's what it is.
-with_place_for : Verdict, Item, Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> Verdict
+with_place_for : Verdict, Item, Memory, { unsure_of : List(Kind.Slot), profile : Verdict.Profile } -> Verdict
 with_place_for = |verdict, item, memory, { unsure_of, profile }|
 	match Gems.uncut_in(item.name) {
 		Ok(uncut) =>
@@ -86,7 +87,7 @@ judge_bag = |memory, profile| {
 }
 
 ## What's worn and can be relied on to stay, without what's outlined or has something better in the bag.
-staying_worn : Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> List(Item)
+staying_worn : Memory, { unsure_of : List(Kind.Slot), profile : Verdict.Profile } -> List(Item)
 staying_worn = |memory, { unsure_of, profile }| Upgrade.staying(Advice.known_to(memory, profile), profile).drop_if(|item| Next.is_unsure(item, unsure_of))
 
 ## The same for judging one item, leaving out that item itself, which can be a checked one.
@@ -130,7 +131,7 @@ forgemark_material = "Item Class: Stackable Currency\nRarity: Currency\nCrimson 
 expect {
 	memory = remember({ worn: [Fixture.copied_belt], in_bag: [plain_belt, plain_bow] })
 	settled = |unsure_of| Advice.on_bag(memory, { unsure_of, profile: test_profile }).map(|{ is_settled, .. }| is_settled)
-	[settled([]), settled(["weapon", "belt"])] == [[True, True], [False, True]]
+	[settled([]), settled([Weapon, Belt])] == [[True, True], [False, True]]
 }
 
 # An item that's read again doesn't compete with itself for the only orb.
@@ -148,7 +149,7 @@ expect {
 			_ => ""
 		}
 	}
-	[target([wand_with(10)], []), target([wand_with(30)], []), target([], ["weapon"])] == ["Doom Song 20", "", ""]
+	[target([wand_with(10)], []), target([wand_with(30)], []), target([], [Weapon])] == ["Doom Song 20", "", ""]
 }
 
 # An Artificer's Orb says what to use it on, unless that may have changed.
@@ -156,7 +157,7 @@ expect {
 	orb = "Stackable Currency\nRarity: Currency\nArtificer's Orb\n--------\nStack Size: 2/20"
 	wand = "${wand_with(20)}\n10% increased Mana Recovery from Flasks"
 	on_orb_with = |unsure_of| Item.parse("Item Class: ${orb}").map_ok(|item| Advice.on_item(item, remember({ worn: [wand], in_bag: [] }), { unsure_of, profile: test_profile }).reason)
-	[[], ["weapon"]].map(on_orb_with) == [Item.parse(wand).map_ok(|gear| ArtificerFor({ count: 2, gear, is_worn: True })), Ok(Stack({ name: "Artificer's Orb", count: 2 }))]
+	[[], [Weapon]].map(on_orb_with) == [Item.parse(wand).map_ok(|gear| ArtificerFor({ count: 2, gear, is_worn: True })), Ok(Stack({ name: "Artificer's Orb", count: 2 }))]
 }
 
 # The card and the menu both leave the only orb to what needs it more. A belt that's put on takes the

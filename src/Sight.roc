@@ -5,6 +5,7 @@ import Forgemark
 import Gear
 import Gems
 import Item
+import Kind
 import Panel
 import Resistances
 import Squares
@@ -65,7 +66,7 @@ Sight :: [].{
 		covered : List(Overlay.ScreenArea),
 
 		## Where the gear slots are that nothing covers, if the gear is showing.
-		gear_frames : List({ slot : Str, frame : Overlay.ScreenArea }),
+		gear_frames : List({ slot : Kind.Slot, frame : Overlay.ScreenArea }),
 
 		## The gear, without what something on screen makes look different.
 		gear : List(Gear.SlotPicture),
