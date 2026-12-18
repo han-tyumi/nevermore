@@ -97,7 +97,7 @@ start! : Settings.Chosen => Running
 start! = |settings| {
 	Overlay.set_card_opacity!(settings.card_opacity.to_u8_wrap())
 	{ memory, is_saving } = start_memory!({})
-	{ memory, is_saving, settings, last_recording: Err(NoCardYet), first_reading: Err(NotRead) }
+	{ memory, is_saving, settings, last_recording: Err(NoCardYet), first_reading: Err(NotRead), unmarked_name: Err(NotMarked) }
 }
 
 ## The second press of a key only has a first one to go by if pressing it once does something too.
@@ -119,8 +119,9 @@ expect {
 }
 
 ## The first reading is from the last press, which can turn out to be the first of a double one.
-## Nothing is saved while a file that couldn't be read is in the way.
-Running : { memory : Memory, is_saving : Bool, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable), first_reading : Try(Seen, [NotRead]) }
+## Nothing is saved while a file that couldn't be read is in the way. The unmarked name is the one the
+## last press took from a recording by marking it.
+Running : { memory : Memory, is_saving : Bool, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable), first_reading : Try(Seen, [NotRead]), unmarked_name : Try(Str, [NotMarked]) }
 
 ## What a press read from the screen, and when it started and finished.
 Seen : { screen : Sight.Screen, started : U64, read_at : U64 }
@@ -128,9 +129,9 @@ Seen : { screen : Sight.Screen, started : U64, read_at : U64 }
 act! : Running, MenuAction => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 act! = |running, chosen|
 	match chosen {
-		Act(shortcut) => update!({ ..running, first_reading: Err(NotRead) }, shortcut)
+		Act(shortcut) => update!({ ..running, first_reading: Err(NotRead), unmarked_name: Err(NotMarked) }, shortcut)
 		ActOnSecondPress(shortcut) => {
-			{ model, card } = update!(running, shortcut)
+			{ model, card } = update!(unmark!(running), shortcut)
 			{ model: { ..model, first_reading: Err(NotRead) }, card }
 		}
 		OpenSettings =>
@@ -558,10 +559,30 @@ mark_card! = |running|
 					if marked != name {
 						Overlay.save_with_card!({ title: game_title, path: "${folder}/${Recording.card_picture(marked)}" })
 					}
-					{ model: { ..running, last_recording: Ok(marked) }, card: Ok(Cards.marked) }
+					unmarked_name = if (marked != name) Ok(name) else Err(NotMarked)
+					{ model: { ..running, last_recording: Ok(marked), unmarked_name }, card: Ok(Cards.marked) }
 				}
 			}
 		}
+	}
+
+## Takes back the mark of the first press of a double one, which asks for something else.
+unmark! : Running => Running
+unmark! = |running|
+	match (running.unmarked_name, running.last_recording) {
+		(Ok(name), Ok(marked)) => {
+			folder = recordings_folder!({})
+			unmarked = { ..running, unmarked_name: Err(NotMarked) }
+			match Overlay.rename_file!({ from: "${folder}/${marked}.json", to: "${folder}/${name}.json" }) {
+				Err(NotRenamed) => unmarked
+				Ok({}) => {
+					_ = Overlay.rename_file!({ from: "${folder}/${marked}.png", to: "${folder}/${name}.png" })
+					Overlay.delete_file!("${folder}/${Recording.card_picture(marked)}")
+					{ ..unmarked, last_recording: Ok(name) }
+				}
+			}
+		}
+		_ => running
 	}
 
 read_profile! : {} => Try(Verdict.Profile, Build.Failure)

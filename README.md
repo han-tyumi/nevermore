@@ -206,6 +206,9 @@ two quick presses. The same key can do something else when it's pressed once:
 "status": ["F13 twice"],
 ```
 
+The first of two quick presses of `mark_card` marks nothing, so its key can do something else twice,
+such as `"hide": ["F14 twice"]`.
+
 | Name            | What it does                                                     |
 | --------------- | ---------------------------------------------------------------- |
 | `look`          | Look at the screen                                               |
