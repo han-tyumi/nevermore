@@ -25,10 +25,10 @@ Crafting := [].{
 	lines_in_bag : U32 -> List(Gear.Area)
 	lines_in_bag = |panel_side| {
 		{ left, top, right, bottom } = Squares.area(panel_side)
-		width = (right - left) // bag_columns
+		width = (right - left) // Squares.bag_columns.to_u32_wrap()
 		var $areas = []
-		for column in 0..<(bag_columns + 1) {
-			middle = left + column * width
+		for column in 0..<(Squares.bag_columns + 1) {
+			middle = left + column.to_u32_wrap() * width
 			$areas = $areas.append({ left: middle.minus_saturated(10), top, right: middle + 10, bottom })
 		}
 		$areas
@@ -37,7 +37,7 @@ Crafting := [].{
 	## One cell for each square beside a line. The glow reaches too little of the ones above and below the
 	## frame to count there.
 	line_grid : { columns : U32, rows : U32 }
-	line_grid = { columns: 1, rows: 5 }
+	line_grid = { columns: 1, rows: Squares.bag_rows.to_u32_wrap() }
 
 	## Where the frame is, going by the colours of those sides and lines.
 	target : { sides : List(Gear.SlotPicture), lines_in_bag : List(U32) } -> Target
@@ -51,18 +51,12 @@ Crafting := [].{
 	}
 }
 
-bag_columns : U32
-bag_columns = 12
-
-bag_rows : U64
-bag_rows = Crafting.line_grid.rows.to_u64()
-
 ## The squares between the only two framed lines, if they're framed along the same rows.
 framed_place : List(U32) -> Try(Squares.Place, [NotFramed])
 framed_place = |colors| {
-	is_framed = |line, row| colors.get(line * bag_rows + row).map_ok(is_frame).ok_or(False)
-	framed = (0..<(bag_columns.to_u64() + 1)).iter()
-		.map(|line| { line, rows: (0..<bag_rows).iter().keep_if(|row| is_framed(line, row)) |> List.from_iter })
+	is_framed = |line, row| colors.get(line * Squares.bag_rows + row).map_ok(is_frame).ok_or(False)
+	framed = (0..<(Squares.bag_columns + 1)).iter()
+		.map(|line| { line, rows: (0..<Squares.bag_rows).iter().keep_if(|row| is_framed(line, row)) |> List.from_iter })
 		.keep_if(|{ rows, .. }| !(rows.is_empty()))
 		|> List.from_iter
 	match framed {
