@@ -217,16 +217,16 @@ random_item_card = |{ name, class, defences }, known| {
 		Gold(amount) => Ok(amount)
 		NotForSale | Unclear => Err(Unclear)
 	}
-	advice = class.map_ok(|kind| Gamble.advise({ class: kind, defences }, price, { known: known_for_gamble(known), profile: known.profile })) ?? { action: YourCall, reason: UnknownKind }
+	advice = class.map_ok(|kind| Gamble.advise(kind, { defences, price, known: known_for_gamble(known) })) ?? { action: YourCall, reason: UnknownKind }
 	Cards.random_item(name, advice, known.look) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 }
 
 ## The card for a seller's random items, when none is pointed at.
 random_items_card : Known -> Overlay.Card
 random_items_card = |known| {
-	{ looked: { unsure_of, has_unchecked, .. }, profile, .. } = known
+	{ looked: { unsure_of, has_unchecked, .. }, .. } = known
 	about = known_for_gamble(known)
-	found = Gamble.best(about, profile).map_ok(|weak| { weak, most_gold: Upgrade.gold_to_risk(about.gold ?? 0) })
+	found = Gamble.best(about).map_ok(|weak| { weak, most_gold: Upgrade.gold_to_risk(about.gold ?? 0) })
 	Cards.random_items(found, { is_sure: unsure_of.is_empty(), has_unchecked }) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 }
 
