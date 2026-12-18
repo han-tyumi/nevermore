@@ -294,3 +294,10 @@ expect Squares.pointed_at(belt_bag) == Ok({ column: 0, row: 3, columns: 2, rows:
 expect Squares.pointed_at(full_bag) == Err(NotInBag)
 expect Squares.frame({ column: 0, row: 3, columns: 2, rows: 1 }, 5120) == { left: 3070, top: 2436, right: 3390, bottom: 2596 }
 expect Squares.count_free(full_bag) == 27
+
+# Pictures only match if both were seen in more than half of their squares.
+expect {
+	grey = 0x808080
+	whole = [grey, grey, grey, grey]
+	Squares.matches([grey, grey, grey, unseen], whole, 0) and !(Squares.matches([grey, grey, unseen, unseen], whole, 0))
+}
