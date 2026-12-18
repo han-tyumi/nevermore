@@ -27,26 +27,6 @@ pub fn main(init: std.process.Init) !void {
     try writer.interface.flush();
 }
 
-/// An .ico file lists its pictures first. Each one is a bitmap, from the bottom row up, followed by
-/// an unused mask.
-fn write(output: *std.Io.Writer) !void {
-    try output.writeStruct(Header{ .count = sizes.len }, .little);
-    var offset: u32 = @sizeOf(Header) + @sizeOf(Entry) * sizes.len;
-    for (sizes) |size| {
-        const length = @sizeOf(BitmapHeader) + size * size * 4 + maskLength(size);
-        const shown_size: u8 = @truncate(size);
-        const entry: Entry = .{
-            .width = shown_size,
-            .height = shown_size,
-            .length = length,
-            .offset = offset,
-        };
-        try output.writeStruct(entry, .little);
-        offset += length;
-    }
-    for (sizes) |size| try writeBitmap(output, size);
-}
-
 const Header = extern struct { reserved: u16 = 0, is_icon: u16 = 1, count: u16 };
 
 const Entry = extern struct {
@@ -77,9 +57,24 @@ const BitmapHeader = extern struct {
     important_colors: u32 = 0,
 };
 
-/// The mask has a bit for each pixel, and its rows fill whole groups of 32.
-fn maskLength(size: u32) u32 {
-    return (size + 31) / 32 * 4 * size;
+/// An .ico file lists its pictures first. Each one is a bitmap, from the bottom row up, followed by
+/// an unused mask.
+fn write(output: *std.Io.Writer) !void {
+    try output.writeStruct(Header{ .count = sizes.len }, .little);
+    var offset: u32 = @sizeOf(Header) + @sizeOf(Entry) * sizes.len;
+    for (sizes) |size| {
+        const length = @sizeOf(BitmapHeader) + size * size * 4 + maskLength(size);
+        const shown_size: u8 = @truncate(size);
+        const entry: Entry = .{
+            .width = shown_size,
+            .height = shown_size,
+            .length = length,
+            .offset = offset,
+        };
+        try output.writeStruct(entry, .little);
+        offset += length;
+    }
+    for (sizes) |size| try writeBitmap(output, size);
 }
 
 fn writeBitmap(output: *std.Io.Writer, size: u32) !void {
@@ -91,6 +86,11 @@ fn writeBitmap(output: *std.Io.Writer, size: u32) !void {
         }
     }
     try output.splatByteAll(0, maskLength(size));
+}
+
+/// The mask has a bit for each pixel, and its rows fill whole groups of 32.
+fn maskLength(size: u32) u32 {
+    return (size + 31) / 32 * 4 * size;
 }
 
 /// A pixel's blue, green, red and opacity, in a picture of this size.
