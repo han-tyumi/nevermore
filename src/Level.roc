@@ -16,19 +16,23 @@ Level := [].{
 			.map_err(|_| NoLevelUp)
 
 	## Who reached which level in a log line such as ": Name (Class) is now level 8", when it's the
-	## game saying so. Chat lines have the same words after a player's name, so the text before them
-	## has to be only the log's own header.
+	## game saying so.
 	level_up_in : Str -> Try({ name : Str, level : U64 }, [NotLevelUp])
 	level_up_in = |line| {
-		header_and_rest = line.split_first("] : ") ? |_| NotLevelUp
-		is_header = header_and_rest.before.split_first("[INFO Client ").map_ok(|parts| is_digits(parts.after)).ok_or(False)
-		if !(is_header) {
-			return Err(NotLevelUp)
-		}
-		name_and_rest = header_and_rest.after.split_first(" (") ? |_| NotLevelUp
+		message = Level.game_message(line) ? |_| NotLevelUp
+		name_and_rest = message.split_first(" (") ? |_| NotLevelUp
 		class_and_level = name_and_rest.after.split_first(line_part) ? |_| NotLevelUp
 		level = U64.from_str(class_and_level.after.trim()) ? |_| NotLevelUp
 		Ok({ name: name_and_rest.before, level })
+	}
+
+	## What the game itself tells the player in a log line. Chat lines have the same words after a
+	## player's name, so the text before them has to be only the log's own header.
+	game_message : Str -> Try(Str, [NotFromGame])
+	game_message = |line| {
+		header_and_rest = line.split_first("] : ") ? |_| NotFromGame
+		is_header = header_and_rest.before.split_first("[INFO Client ").map_ok(|parts| is_digits(parts.after)).ok_or(False)
+		if (is_header) Ok(header_and_rest.after) else Err(NotFromGame)
 	}
 }
 

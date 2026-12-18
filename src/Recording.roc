@@ -40,12 +40,13 @@ Recording := [].{
 	from_text = |text| {
 		with_stacks = if (text.contains("\"stacks\":")) text else text.replace_first("\"bag\":{", "\"bag\":{\"stacks\":[],")
 		with_row = if (with_stacks.contains("\"row\":[")) with_stacks else with_stacks.replace_first("\"card\":{", "\"card\":{\"row\":[],")
+		with_deaths = if (with_row.contains("\"deaths\":")) with_row else with_row.replace_first("\"area\":{\"Ok\":{", "\"area\":{\"Ok\":{\"deaths\":0,")
 		read : Str -> Try(Press, [InvalidJson(Str)])
-		read = |fields| Json.parse(with_row.replace_first("{", "{${fields}"))
+		read = |fields| Json.parse(with_deaths.replace_first("{", "{${fields}"))
 
-		# Older recordings don't have the stacks in the bag, the game's options, the card's row or the
-		# area's level. The oldest don't say what the card is about either, because it was always what's
-		# in focus.
+		# Older recordings don't have the stacks in the bag, the game's options, the card's row, the
+		# area's level or the deaths there. The oldest don't say what the card is about either, because
+		# it was always what's in focus.
 		no_area = "\"area\":${Json.to_str(no_area_known)},"
 		missing = ["", no_area, "\"subject\":\"InFocus\",${no_area}"]
 		missing.concat(missing.map(|fields| "\"options\":[],${fields}")).keep_oks(read).first().map_err(|_| NotARecording)
@@ -247,10 +248,20 @@ expect {
 
 # The area's level is kept, and a recording from before it was still says what it was about.
 expect {
-	behind = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 14, is_there: True }) }
+	behind = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 14, is_there: True, deaths: 0 }) }
 	says_so = |press| Recording.judge_again(press, press.reading).lines.any(|line| line.text.starts_with("You're level 8 and this area is level 14."))
 	older = without_field(Recording.to_text({ ..behind, area: Err(Unsure) }), "\"area\":${Json.to_str(no_area_known)}")
 	read_back(behind) == Ok(behind) and says_so(behind) and Recording.from_text(older) == Ok({ ..behind, area: Err(Unsure) })
+}
+
+# The deaths read from the log are kept, so the card is the same, and a recording from before they were
+# had none.
+expect {
+	died = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 8, is_there: True, deaths: 2 }) }
+	says_so = |press| Recording.judge_again(press, press.reading).lines.any(|line| line.text == "You've died 2 times in this area.")
+	text = Recording.to_text({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
+	older = text.replace_first("\"deaths\":0,", "")
+	read_back(died) == Ok(died) and says_so(died) and older != text and Recording.from_text(older) == Ok({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
 }
 
 # A recording from before stacks were looked for has none.

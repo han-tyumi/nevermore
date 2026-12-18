@@ -392,6 +392,20 @@ step_line = |step, look|
 			then = if (area.is_there) "going on" else "going back"
 			body("You're level ${level.to_str()} and ${area_level}. Reach level ${level_to_reach.to_str()} in lower-level areas before ${then}.", plain)
 		}
+		Died({ area, fix }) => {
+			which_area = if (area.is_there) "this area" else "the last area"
+			then = if (area.is_there) "going on" else "going back"
+			what_to_do = match fix {
+				ReachLevel(level) => " Reach level ${level.to_str()} in lower-level areas before ${then}."
+				RaiseResistance({ damages, percent, target }) => {
+					names = Verdict.joined(damages.map(|damage| damage.with_ascii_lowercased()))
+					resistances = if (damages.len() > 1) "resistances" else "resistance"
+					" Raise your ${names} ${resistances} from ${percent.to_str()}% to ${target.to_str()}% before ${then}."
+				}
+				NothingKnown => ""
+			}
+			body("You've died ${area.deaths.to_str()} times in ${which_area}.${what_to_do}", plain)
+		}
 		CountOrbs => body("Point at your orbs once, so I can say where to use them.", plain)
 		SeeRunes => body("Look once with the rune tab of your stash open, so I can say where to use one.", plain)
 	}
@@ -674,10 +688,26 @@ expect {
 	said(status(Look.defaults)) == [("What to do next", plain), ("2 to sell", sell_color), ("1 to stash", save_color)] and said(status({ ..Look.defaults, color_key: False })) == [("What to do next", plain), ("You have 2 to sell and 1 to stash.", plain)]
 }
 
-expect [True, False].map(|is_there| shown_as_status({ steps: [LevelUp({ level: 8, area: { level: 14, is_there }, level_to_reach: 11 })], to_do: [], not_for_build: 0, seen_now: Nothing }).last()) == [
+expect [True, False].map(|is_there| shown_as_status({ steps: [LevelUp({ level: 8, area: { level: 14, is_there, deaths: 0 }, level_to_reach: 11 })], to_do: [], not_for_build: 0, seen_now: Nothing }).last()) == [
 	Ok("You're level 8 and this area is level 14. Reach level 11 in lower-level areas before going on."),
 	Ok("You're level 8 and the last area was level 14. Reach level 11 in lower-level areas before going back."),
 ]
+
+# Deaths are said in one line, without naming the area, and with what to do if that's known.
+expect {
+	died = |{ is_there, fix }| shown_as_status({ steps: [Died({ area: { level: 14, is_there, deaths: 3 }, fix })], to_do: [], not_for_build: 0, seen_now: Nothing }).drop_first(1)
+	[
+		died({ is_there: True, fix: ReachLevel(11) }),
+		died({ is_there: False, fix: RaiseResistance({ damages: ["Lightning"], percent: 0, target: 30 }) }),
+		died({ is_there: True, fix: RaiseResistance({ damages: ["Fire", "Cold"], percent: -5, target: 30 }) }),
+		died({ is_there: False, fix: NothingKnown }),
+	] == [
+		["You've died 3 times in this area. Reach level 11 in lower-level areas before going on."],
+		["You've died 3 times in the last area. Raise your lightning resistance from 0% to 30% before going back."],
+		["You've died 3 times in this area. Raise your fire and cold resistances from -5% to 30% before going on."],
+		["You've died 3 times in the last area."],
+	]
+}
 
 # It only says that there's nothing to do, and how much room there is, when it can see everything.
 expect [Everything({ free_squares: 27 }), Part, Nothing].map(|seen_now| shown_as_status({ steps: [], to_do: [("Sell", 0)], not_for_build: 0, seen_now })) == [

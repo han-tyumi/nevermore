@@ -2,6 +2,7 @@ import Item
 import Kind
 import Reach
 import Ready
+import Resistances
 import Stash
 import Upgrade
 import Verdict
@@ -15,6 +16,7 @@ Next := [].{
 		UseOrb({ orb : Str, item : Item, item_place : ItemPlace, last_count : U64, is_in_sight : Bool }),
 		UseRune({ rune : Item, item : Item, stat : Str, rune_place : RunePlace }),
 		LevelUp({ level : U64, area : Ready.Area, level_to_reach : U64 }),
+		Died({ area : Ready.Area, fix : DeathFix }),
 		CountOrbs,
 		SeeRunes,
 	]
@@ -23,6 +25,9 @@ Next := [].{
 	ItemPlace : [Worn, InSight, InBag]
 
 	RunePlace : [InSight, InBag, InStash]
+
+	## What could make the character strong enough for an area they keep dying in, if that's known.
+	DeathFix : [ReachLevel(U64), RaiseResistance({ damages : List(Str), percent : I64, target : I64 }), NothingKnown]
 
 	## The checked items are the ones in the bag. The orbs are counted once the stash has shown how many
 	## there are, even if that's none, and the runes are seen once it has shown which ones there are. Some
@@ -35,6 +40,7 @@ Next := [].{
 		some_not_for_build : Bool,
 		level : U64,
 		area : Try(Ready.Area, [Unsure]),
+		resistances : Resistances.Known,
 		orbs : Verdict.Orbs,
 		has_counted_orbs : Bool,
 		orbs_in_sight : List(Str),
@@ -42,10 +48,12 @@ Next := [].{
 		has_seen_runes : Bool,
 	}
 
-	## The most useful steps, with the best first. Each one relies on the ones before it: what's worn
-	## decides what's better, and orbs are wasted on gear that's about to be replaced.
+	## The most useful steps, with the best first. Dying again and again comes first, because it's what's
+	## most in the way. Each of the others relies on the ones before it: what's worn decides what's
+	## better, and orbs are wasted on gear that's about to be replaced.
 	steps : Known, Verdict.Profile -> List(Step)
 	steps = |known, profile| {
+		died = after_deaths(known)
 		better = better_items(known)
 		kept = Upgrade.staying(for_orbs(known), profile).drop_if(|item| Next.is_unsure(item, known.unsure_of))
 
@@ -54,11 +62,12 @@ Next := [].{
 		gear = if (known.unsure_of.is_empty()) [] else [PointAtGear]
 		wear = if (better.is_empty()) [] else [Wear(better.map(|item| { name: item.name, level_to_check: if (known.level == Verdict.unknown_level and item.level_needed > 0) Ok(item.level_needed) else Err(LevelIsFine) }))]
 		bag = if (known.has_unchecked) [CheckBag({ some_are_outlined: known.some_not_for_build or !(known.checked.is_empty()) })] else []
-		gear
+		died
+			.concat(gear)
 			.concat(wear)
 			.concat(bag)
 			.concat(improvement(known, kept, profile))
-			.concat(levelling(known))
+			.concat(if (died.is_empty()) levelling(known) else [])
 			.concat(if (known.orbs == Verdict.no_orbs and !(known.has_counted_orbs) and !(orb_uses({ ..known, orbs: a_few }, profile).is_empty())) [CountOrbs] else [])
 			.concat(if (can_see_runes) [SeeRunes] else [])
 			.take_first(3)
@@ -80,6 +89,24 @@ better_items = |{ checked, unsure_of, .. }|
 		.keep_if(|{ item, verdict, .. }| verdict.action == "Wear" and !(Next.is_unsure(item, unsure_of)))
 		.sort_by(|{ verdict, .. }| verdict.worn_score - verdict.score)
 		.fold([], |better, { item, .. }| if (better.any(|other| Kind.compete(item.class, other.class))) better else better.append(item))
+
+## A second death in the same area is a sign to get stronger before going on: by levelling, when the
+## area is too far above the character, or else by raising the lowest resistance, when it's under what
+## the area needs.
+after_deaths : Next.Known -> List(Next.Step)
+after_deaths = |{ level, area, resistances, .. }|
+	match area {
+		Ok(last) if last.deaths >= 2 => {
+			target = Resistances.target(last.level).percent
+			fix = match Resistances.lowest(resistances) {
+				_ if level < Ready.level_for(last.level) => ReachLevel(Ready.level_for(last.level))
+				Ok({ damages, percent }) if percent < target => RaiseResistance({ damages, percent, target })
+				_ => NothingKnown
+			}
+			[Died({ area: last, fix })]
+		}
+		_ => []
+	}
 
 ## Going back for a few levels, when the last area is too far above the character.
 levelling : Next.Known -> List(Next.Step)
@@ -176,7 +203,7 @@ rune = test_item("Stackable Currency\nRarity: Currency\nDesert Rune\n--------\nA
 
 ## Nothing is left to do here.
 all_done : Next.Known
-all_done = { worn: [], unsure_of: [], checked: [], has_unchecked: False, some_not_for_build: False, level: 8, area: Err(Unsure), orbs: Verdict.no_orbs, has_counted_orbs: False, orbs_in_sight: [], stashed_runes: [], has_seen_runes: True }
+all_done = { worn: [], unsure_of: [], checked: [], has_unchecked: False, some_not_for_build: False, level: 8, area: Err(Unsure), resistances: [], orbs: Verdict.no_orbs, has_counted_orbs: False, orbs_in_sight: [], stashed_runes: [], has_seen_runes: True }
 
 next_steps : Next.Known -> List(Next.Step)
 next_steps = |known| Next.steps(known, test_profile)
@@ -196,6 +223,7 @@ names = |found|
 				UseOrb({ orb, item, .. }) => "${orb} on ${item.name}"
 				UseRune({ rune: used, item, .. }) => "${used.name} in ${item.name}"
 				LevelUp({ level_to_reach, .. }) => "reach ${level_to_reach.to_str()}"
+				Died({ area, .. }) => "died ${area.deaths.to_str()}"
 				CountOrbs => "count"
 				SeeRunes => "see runes"
 			},
@@ -212,14 +240,44 @@ expect next_steps(all_done) == []
 
 # Levelling comes after everything that can be done now, and before looking for more to do.
 expect {
-	behind = { ..busy, unsure_of: [], area: Ok({ level: 14, is_there: True }) }
+	behind = { ..busy, unsure_of: [], area: Ok({ level: 14, is_there: True, deaths: 0 }) }
 	[behind, { ..behind, checked: [] }, { ..behind, checked: [], has_unchecked: False, orbs: Verdict.no_orbs }].map(|known| names(next_steps(known))) == [
 		["wear Good Boots", "bag", "Orb of Transmutation on Belt"],
 		["bag", "Orb of Augmentation on Boots", "reach 11"],
 		["reach 11", "count"],
 	]
 }
-expect [10, 11, Verdict.unknown_level].map(|level| names(next_steps({ ..all_done, level, area: Ok({ level: 14, is_there: False }) }))) == [["reach 11"], [], []]
+expect [10, 11, Verdict.unknown_level].map(|level| names(next_steps({ ..all_done, level, area: Ok({ level: 14, is_there: False, deaths: 0 }) }))) == [["reach 11"], [], []]
+
+# A second death in an area comes before everything else, and says to level instead of a step of its own.
+expect {
+	died = |deaths| names(next_steps({ ..busy, unsure_of: [], area: Ok({ level: 14, is_there: True, deaths }) }))
+	[died(1), died(2)] == [["wear Good Boots", "bag", "Orb of Transmutation on Belt"], ["died 2", "wear Good Boots", "bag"]]
+}
+
+# At a level that's high enough, the lowest resistance is what to raise, if it's under what the area needs.
+expect {
+	fix = |{ level, area_level, resistances }|
+		match next_steps({ ..all_done, level, resistances, area: Ok({ level: area_level, is_there: False, deaths: 3 }) }) {
+			[Died({ fix: found, .. })] => Ok(found)
+			_ => Err(NoDeaths)
+		}
+	low = [{ damage: "Fire", percent: 40 }, { damage: "Lightning", percent: 0 }]
+	high = [{ damage: "Fire", percent: 40 }, { damage: "Lightning", percent: 30 }, { damage: "Chaos", percent: -20 }]
+	[
+		fix({ level: 8, area_level: 14, resistances: low }),
+		fix({ level: 12, area_level: 14, resistances: low }),
+		fix({ level: 12, area_level: 14, resistances: high }),
+		fix({ level: 12, area_level: 14, resistances: [] }),
+		fix({ level: Verdict.unknown_level, area_level: 70, resistances: high }),
+	] == [
+		Ok(ReachLevel(11)),
+		Ok(RaiseResistance({ damages: ["Lightning"], percent: 0, target: 30 })),
+		Ok(NothingKnown),
+		Ok(NothingKnown),
+		Ok(RaiseResistance({ damages: ["Lightning"], percent: 30, target: 75 })),
+	]
+}
 
 # What was read last could be another item by now.
 expect names(next_steps({ ..busy, unsure_of: ["boots"], has_unchecked: False })) == ["gear", "Orb of Transmutation on Belt"]

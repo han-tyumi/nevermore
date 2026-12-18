@@ -30,7 +30,7 @@ Trip := [].{
 
 	## Chat lines can have the same words after a player's name, so the text before them has to be only
 	## the log's own header.
-	event_in : Str -> Try({ header : Str, event : [Entered({ place : Place, level : U64 }), LoggedIn] }, [NothingNew])
+	event_in : Str -> Try({ header : Str, event : [Entered({ place : Place, level : U64, code : Str }), LoggedIn] }, [NothingNew])
 	event_in = |line| {
 		header_and_rest = line.split_first(" Client ") ? |_| NothingNew
 		process_and_message = header_and_rest.after.split_first("] ") ? |_| NothingNew
@@ -40,7 +40,7 @@ Trip := [].{
 			level_and_code = message.drop_prefix("Generating level ").split_first(" area \"") ? |_| NothingNew
 			level = U64.from_str(level_and_code.before) ? |_| NothingNew
 			code = level_and_code.after.split_first("\"") ? |_| NothingNew
-			Ok({ header, event: Entered({ place: place_of(code.before), level }) })
+			Ok({ header, event: Entered({ place: place_of(code.before), level, code: code.before }) })
 		} else if message.starts_with("Connected to ") and message.contains(".login.") {
 			Ok({ header, event: LoggedIn })
 		} else {

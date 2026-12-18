@@ -282,6 +282,7 @@ known_for_steps = |known| {
 		some_not_for_build: !(not_for_build.is_empty()),
 		has_seen_runes: memory.in_stash.has_seen_runes,
 		area: memory.area,
+		resistances: memory.resistances,
 		level: memory.level,
 		orbs: memory.orbs,
 		has_counted_orbs: memory.in_stash.is_counted,
@@ -498,7 +499,7 @@ expect {
 # The number for cold couldn't be read here. What to aim for depends on the area's level.
 expect {
 	dressed = { ..new_memory, level: 8, pictures: screen_from(character_text).slots, resistances: [{ damage: "Cold", percent: 18 }] }
-	in_area = |level| look({ ..dressed, area: Ok({ level, is_there: True }) }, character_text).card.lines.last().map_ok(|line| line.text)
+	in_area = |level| look({ ..dressed, area: Ok({ level, is_there: True, deaths: 0 }) }, character_text).card.lines.last().map_ok(|line| line.text)
 	[in_area(14), in_area(70)] == [
 		Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning. Aim for 30% in the campaign."),
 		Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning. Aim for 75% in maps."),

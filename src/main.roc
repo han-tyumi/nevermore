@@ -425,7 +425,7 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 	{ memory, settings, .. } = running
 	builds = read_builds!({})
 	build = Build.profile_of(builds)
-	log = logged!(Trip.line_parts.append(Level.line_part))
+	log = logged!(Trip.line_parts.concat([Level.line_part, Ready.line_part]))
 
 	# Without a level-up in the log for the character of the build, the saved level stays.
 	{ level, area } = match build {
