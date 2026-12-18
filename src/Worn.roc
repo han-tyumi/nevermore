@@ -7,10 +7,6 @@ import Verdict
 ## The worn items.
 Worn :: [].{
 
-	## Whether an item is one of the worn ones, however each was read.
-	holds : List(Item), { item : Item, profile : Verdict.Profile } -> Bool
-	holds = |worn, { item, profile }| worn.any(|other| is_same_item(other, { item, profile }))
-
 	## Adds an item, taking off whatever it replaces, or was before an orb was used on it.
 	wear : List(Item), { item : Item, profile : Verdict.Profile } -> List(Item)
 	wear = |worn, { item, profile }| {
@@ -28,6 +24,10 @@ Worn :: [].{
 		Kind.slots_for(item.class)
 			.len() == 1 or Worn.holds(worn, { item, profile }) or before_orbs(worn, item)
 			.is_ok() or !worn.any(|other| other.class == item.class)
+
+	## Whether an item is one of the worn ones, however each was read.
+	holds : List(Item), { item : Item, profile : Verdict.Profile } -> Bool
+	holds = |worn, { item, profile }| worn.any(|other| is_same_item(other, { item, profile }))
 
 	## Puts the latest reading of a worn item in place of one that didn't tell which of its stats
 	## can't be changed.
@@ -49,6 +49,18 @@ Worn :: [].{
 	your = |item|
 		if (Kind.slots_for(item.class).len() == 1) "your ${Kind.called(item.class)}" else item.name
 
+	## What stays on next to an item, and what comes off for it.
+	beside : List(Item), { item : Item, profile : Verdict.Profile } -> Reach.Gear
+	beside = |worn, { item, profile }| {
+		replaced = Worn.replaced_by(worn, { item, profile })
+		{ kept: worn.drop_if(|other| replaced.contains(other)), replaced }
+	}
+
+	## The score of everything an item would replace, or 0 for an empty slot.
+	score_to_beat : List(Item), { item : Item, profile : Verdict.Profile } -> Dec
+	score_to_beat = |worn, { item, profile }|
+		Worn.replaced_by(worn, { item, profile }).map(|other| Verdict.score(other, profile)).sum()
+
 	## Rings have two slots, so a new one replaces the weaker.
 	replaced_by : List(Item), { item : Item, profile : Verdict.Profile } -> List(Item)
 	replaced_by = |worn, { item, profile }| {
@@ -65,18 +77,6 @@ Worn :: [].{
 			_ => rivals
 		}
 	}
-
-	## What stays on next to an item, and what comes off for it.
-	beside : List(Item), { item : Item, profile : Verdict.Profile } -> Reach.Gear
-	beside = |worn, { item, profile }| {
-		replaced = Worn.replaced_by(worn, { item, profile })
-		{ kept: worn.drop_if(|other| replaced.contains(other)), replaced }
-	}
-
-	## The score of everything an item would replace, or 0 for an empty slot.
-	score_to_beat : List(Item), { item : Item, profile : Verdict.Profile } -> Dec
-	score_to_beat = |worn, { item, profile }|
-		Worn.replaced_by(worn, { item, profile }).map(|other| Verdict.score(other, profile)).sum()
 }
 
 ## The one of some items that surely became another one by using orbs on it.
@@ -108,8 +108,11 @@ shared_stats_match = |one, other| {
 	)
 }
 
-test_profile : Verdict.Profile
-test_profile = { ..Fixture.profile, weights: [{ stat: "+# to maximum Life", weight: 1 }] }
+ring : Str -> Item
+ring = |life| test_item("Rings", life)
+
+wand : Item
+wand = test_item("Wands", "3")
 
 test_item : Str, Str -> Item
 test_item = |class, life| Fixture.item(
@@ -120,27 +123,8 @@ test_item = |class, life| Fixture.item(
 	\\+${life} to maximum Life
 )
 
-ring : Str -> Item
-ring = |life| test_item("Rings", life)
-
-sceptre : Str, Str -> Item
-sceptre = |skill_level, damage| Fixture.item(
-	\\Item Class: Sceptres
-	\\Rarity: Magic
-	\\Coercive Rattling Sceptre
-	\\--------
-	\\Grants Skill: Level ${skill_level} Skeletal Warrior Minion
-	\\Allies in your Presence deal ${damage}% increased Damage
-)
-
-wand : Item
-wand = test_item("Wands", "3")
-
-focus : Item
-focus = test_item("Foci", "4")
-
-staff : Item
-staff = test_item("Staves", "6")
+test_profile : Verdict.Profile
+test_profile = { ..Fixture.profile, weights: [{ stat: "+# to maximum Life", weight: 1 }] }
 
 expect Worn.wear([ring("5"), wand], { item: ring("9"), profile: test_profile }) == [
 	ring("5"),
@@ -155,6 +139,13 @@ expect Worn.wear([ring("5"), ring("9")], { item: ring("5"), profile: test_profil
 	ring("9"),
 	ring("5"),
 ]
+
+focus : Item
+focus = test_item("Foci", "4")
+
+staff : Item
+staff = test_item("Staves", "6")
+
 expect Worn.wear([wand, focus, ring("5")], { item: staff, profile: test_profile }) == [
 	ring("5"),
 	staff,
@@ -174,6 +165,17 @@ expect {
 	)
 	Worn.wear([ring("5"), wand], { item: other_ring, profile: test_profile }).len() == 2
 }
+
+sceptre : Str, Str -> Item
+sceptre = |skill_level, damage| Fixture.item(
+	\\Item Class: Sceptres
+	\\Rarity: Magic
+	\\Coercive Rattling Sceptre
+	\\--------
+	\\Grants Skill: Level ${skill_level} Skeletal Warrior Minion
+	\\Allies in your Presence deal ${damage}% increased Damage
+)
+
 expect Worn.wear(
 	[sceptre("2", "32")],
 	{ item: sceptre("3", "33"), profile: test_profile },

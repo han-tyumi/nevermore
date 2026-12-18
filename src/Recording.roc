@@ -113,13 +113,6 @@ Recording :: [].{
 	}
 }
 
-## Puts marked recordings together in the folder.
-mark : Str
-mark = "marked_"
-
-card_picture_end : Str
-card_picture_end = "_card.png"
-
 ## Reads the name of a recording's file, with its time as one number to sort by.
 time_in : Str -> Try({ time : U64, is_marked : Bool }, [NotARecording])
 time_in = |file| {
@@ -138,6 +131,13 @@ time_in = |file| {
 	Ok({ time, is_marked: name.starts_with(mark) })
 }
 
+card_picture_end : Str
+card_picture_end = "_card.png"
+
+## Puts marked recordings together in the folder.
+mark : Str
+mark = "marked_"
+
 expect Recording.name_at("2026-12-15 21:06:10.042") == "2026-12-15_21-06-10-042"
 expect Recording.marked_name("2026-12-15_21-06-10-042") == "marked_2026-12-15_21-06-10-042"
 expect Recording.marked_name("marked_2026-12-15_21-06-10-042") == "marked_2026-12-15_21-06-10-042"
@@ -146,30 +146,20 @@ expect time_in("${Recording.marked_name(Recording.name_at("2026-12-15 21:06:10.0
 	is_marked: True,
 })
 
-first_press : List({ name : Str, bytes : U64 })
-first_press = [
-	{ name: "2026-12-15_21-06-10-042.json", bytes: 1 },
-	{ name: "2026-12-15_21-06-10-042.png", bytes: 50 },
-]
-
-copied_press : List({ name : Str, bytes : U64 })
-copied_press = [{ name: "2026-12-15_21-07-00-000.json", bytes: 1 }]
-
 last_press : List({ name : Str, bytes : U64 })
 last_press = [
 	{ name: "2026-12-16_09-00-00-000.json", bytes: 1 },
 	{ name: "2026-12-16_09-00-00-000.png", bytes: 50 },
 ]
 
-marked_press : List({ name : Str, bytes : U64 })
-marked_press = [
-	{ name: "marked_2026-12-14_09-00-00-000.json", bytes: 1 },
-	{ name: "marked_2026-12-14_09-00-00-000.png", bytes: 50 },
-	{ name: Recording.card_picture("marked_2026-12-14_09-00-00-000"), bytes: 50 },
-]
+copied_press : List({ name : Str, bytes : U64 })
+copied_press = [{ name: "2026-12-15_21-07-00-000.json", bytes: 1 }]
 
-names : List({ name : Str, bytes : U64 }) -> List(Str)
-names = |files| files.map(|file| file.name)
+first_press : List({ name : Str, bytes : U64 })
+first_press = [
+	{ name: "2026-12-15_21-06-10-042.json", bytes: 1 },
+	{ name: "2026-12-15_21-06-10-042.png", bytes: 50 },
+]
 
 # Nothing goes until the limit is passed. Then the oldest do, with their picture, however the
 # folder lists them.
@@ -177,6 +167,10 @@ expect {
 	files = last_press.concat(copied_press).concat(first_press)
 	Recording.to_delete(files, { limit: 103 }) == []
 }
+
+names : List({ name : Str, bytes : U64 }) -> List(Str)
+names = |files| files.map(|file| file.name)
+
 expect {
 	files = last_press.concat(copied_press).concat(first_press)
 	Recording.to_delete(files, { limit: 102 }) == names(first_press)
@@ -185,6 +179,13 @@ expect {
 	files = last_press.concat(copied_press).concat(first_press)
 	Recording.to_delete(files, { limit: 51 }) == names(first_press.concat(copied_press))
 }
+
+marked_press : List({ name : Str, bytes : U64 })
+marked_press = [
+	{ name: "marked_2026-12-14_09-00-00-000.json", bytes: 1 },
+	{ name: "marked_2026-12-14_09-00-00-000.png", bytes: 50 },
+	{ name: Recording.card_picture("marked_2026-12-14_09-00-00-000"), bytes: 50 },
+]
 
 # A marked one is older, but it's the last to go.
 expect {
@@ -241,20 +242,12 @@ expect {
 	Recording.to_delete(others.map(|name| { name, bytes: 1000 }), { limit: 0 }) == []
 }
 
-test_build : Str
-test_build =
-	\\{ "nevermore": {
-	\\  "slots": [{ "class": "Belts", "needs_energy_shield": false }],
-	\\  "granted_skills": [],
-	\\  "energy_shield_weight": 0,
-	\\  "weights": [{ "stat": "#% increased Mana Recovery from Flasks", "weight": 0.1 }]
-	\\} }
-
-belt_screen : Judge.Reading
-belt_screen = Showed(Fixture.read(Fixture.linen_belt))
-
-new_memory : Memory
-new_memory = Memory.fresh
+recorded : Recording.Press
+recorded = recorded_with({
+	worn_belt: worse_belt,
+	build: Ok(test_build),
+	settings: "{ \"filter\": { \"try_color\": \"#FF8800\" } }",
+})
 
 ## A look at a belt, while remembering another one.
 recorded_with : { worn_belt : Str, build : Try(Str, [NotFound]), settings : Str } -> Recording.Press
@@ -278,6 +271,12 @@ recorded_with = |{ worn_belt, build, settings }| {
 	{ ..unshown, card: Recording.judge_again(unshown, unshown.reading) }
 }
 
+belt_screen : Judge.Reading
+belt_screen = Showed(Fixture.read(Fixture.linen_belt))
+
+new_memory : Memory
+new_memory = Memory.fresh
+
 worse_belt : Str
 worse_belt =
 	\\Item Class: Belts
@@ -285,6 +284,18 @@ worse_belt =
 	\\Linen Belt
 	\\--------
 	\\20% increased Mana Recovery from Flasks
+
+test_build : Str
+test_build =
+	\\{ "nevermore": {
+	\\  "slots": [{ "class": "Belts", "needs_energy_shield": false }],
+	\\  "granted_skills": [],
+	\\  "energy_shield_weight": 0,
+	\\  "weights": [{ "stat": "#% increased Mana Recovery from Flasks", "weight": 0.1 }]
+	\\} }
+
+# It's judged by the state, build and settings it was saved with.
+expect recorded.card.lines.first().map_ok(|line| (line.text, line.color)) == Ok(("Wear", 0xff8800))
 
 better_belt : Str
 better_belt =
@@ -294,18 +305,6 @@ better_belt =
 	\\--------
 	\\40% increased Mana Recovery from Flasks
 
-recorded : Recording.Press
-recorded = recorded_with({
-	worn_belt: worse_belt,
-	build: Ok(test_build),
-	settings: "{ \"filter\": { \"try_color\": \"#FF8800\" } }",
-})
-
-read_back : Recording.Press -> Try(Recording.Press, [NotARecording])
-read_back = |press| Recording.from_text(Recording.to_text(press))
-
-# It's judged by the state, build and settings it was saved with.
-expect recorded.card.lines.first().map_ok(|line| (line.text, line.color)) == Ok(("Wear", 0xff8800))
 expect recorded_with({ worn_belt: better_belt, build: Ok(test_build), settings: "{}" })
 	.card.lines.first()
 	.map_ok(|line| line.text) == Ok("Sell")
@@ -313,6 +312,9 @@ expect recorded_with({ worn_belt: better_belt, build: Err(NotFound), settings: "
 	.card == Cards.build_failure(
 	Unusable({ file: "gone.build", problem: NoFile }),
 )
+
+read_back : Recording.Press -> Try(Recording.Press, [NotARecording])
+read_back = |press| Recording.from_text(Recording.to_text(press))
 
 # Everything is there after saving it, and gives the same card.
 expect read_back(recorded) == Ok(recorded)

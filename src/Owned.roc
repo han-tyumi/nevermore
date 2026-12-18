@@ -14,13 +14,6 @@ Owned :: [].{
 	## The orbs in the stash and bag together, and what's in the stash.
 	Known : { orbs : Verdict.Orbs, in_stash : InStash }
 
-	## Before any orb or rune was counted.
-	nothing : Known
-	nothing = {
-		orbs: Verdict.no_orbs,
-		in_stash: { orbs: Verdict.no_orbs, runes: [], is_counted: False, has_seen_runes: False },
-	}
-
 	## Everything that says how many orbs there are: the open tab, the stacks in the bag that were
 	## checked, a stack that was just read, and the orb that was just used, if any.
 	Signs : {
@@ -83,7 +76,30 @@ Owned :: [].{
 			},
 		}
 	}
+
+	## Before any orb or rune was counted.
+	nothing : Known
+	nothing = {
+		orbs: Verdict.no_orbs,
+		in_stash: { orbs: Verdict.no_orbs, runes: [], is_counted: False, has_seen_runes: False },
+	}
 }
+
+after_tab : Owned.Known
+after_tab = Owned.update(
+	{ ..Owned.nothing, orbs: { ..Verdict.no_orbs, regal: 5 } },
+	{ ..no_signs, tab: Fixture.stash_tabs.currency },
+)
+
+no_signs : Owned.Signs
+no_signs = { tab: [], bag: [], stack: Err(NoStack), spent: Err(NoneSpent) }
+
+expect after_tab.orbs == { ..Verdict.no_orbs, transmutation: 11, augmentation: 12 }
+expect after_tab.in_stash.is_counted
+expect Owned.update(after_tab, no_signs) == after_tab
+
+transmutations_in_bag : List(Item)
+transmutations_in_bag = stack_of("Orb of Transmutation", 3)
 
 stack_of : Str, U64 -> List(Item)
 stack_of = |orb, count| {
@@ -96,31 +112,16 @@ stack_of = |orb, count| {
 	[Fixture.item(copied)]
 }
 
-transmutations_in_bag : List(Item)
-transmutations_in_bag = stack_of("Orb of Transmutation", 3)
-
-no_signs : Owned.Signs
-no_signs = { tab: [], bag: [], stack: Err(NoStack), spent: Err(NoneSpent) }
-
-stack_read : Str, U64, { is_in_bag : Bool } -> Try({ item : Item, is_in_bag : Bool }, [NoStack])
-stack_read = |orb, count, { is_in_bag }|
-	stack_of(orb, count).first().map_ok(|item| { item, is_in_bag }).map_err(|_| NoStack)
-
-after_tab : Owned.Known
-after_tab = Owned.update(
-	{ ..Owned.nothing, orbs: { ..Verdict.no_orbs, regal: 5 } },
-	{ ..no_signs, tab: Fixture.stash_tabs.currency },
-)
-
-expect after_tab.orbs == { ..Verdict.no_orbs, transmutation: 11, augmentation: 12 }
-expect after_tab.in_stash.is_counted
-expect Owned.update(after_tab, no_signs) == after_tab
-
 # Stacks in the bag add to it, whichever of the two is seen last.
 expect {
 	signs = { ..no_signs, tab: Fixture.stash_tabs.currency, bag: transmutations_in_bag }
 	Owned.update(Owned.nothing, signs).orbs.transmutation == 14
 }
+
+stack_read : Str, U64, { is_in_bag : Bool } -> Try({ item : Item, is_in_bag : Bool }, [NoStack])
+stack_read = |orb, count, { is_in_bag }|
+	stack_of(orb, count).first().map_ok(|item| { item, is_in_bag }).map_err(|_| NoStack)
+
 expect {
 	stack = stack_read("Orb of Transmutation", 3, { is_in_bag: True })
 	counted = Owned.update(after_tab, { ..no_signs, bag: transmutations_in_bag, stack })

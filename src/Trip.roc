@@ -9,10 +9,6 @@ Trip :: [].{
 	## What's different about the line in the log that started a trip, if one did.
 	Known : Try(Str, [Untold])
 
-	## What the log lines have to contain to be worth reading.
-	line_parts : List(Str)
-	line_parts = ["] Generating level ", "] Connected to "]
-
 	## Which trip it is now, from the log lines in order. The game
 	## writes one for each area entered, even when going back to one. Logging in also starts a trip,
 	## because it can be as someone else, with another bag.
@@ -57,6 +53,10 @@ Trip :: [].{
 			_ => Err(NothingNew)
 		}
 	}
+
+	## What the log lines have to contain to be worth reading.
+	line_parts : List(Str)
+	line_parts = ["] Generating level ", "] Connected to "]
 }
 
 ends_trip : Trip.Place, Trip.Place -> Bool
@@ -81,10 +81,6 @@ place_of = |code| {
 	}
 }
 
-## The numbered areas that the game's own list has no monsters in.
-without_monsters : List(Str)
-without_monsters = ["g2_13", "g4_4_3", "g4_12", "g4_13", "g4_14", "g6_7"]
-
 is_numbered : Str -> Bool
 is_numbered = |name| {
 	is_number_part = |byte| byte == '_' or Digits.is_digit(byte)
@@ -92,17 +88,9 @@ is_numbered = |name| {
 	name.starts_with("g") and name.contains("_") and is_numbered_after_g
 }
 
-debug_header : Str -> Str
-debug_header = |time| "2026/12/15 ${time} 30892781 2caa05ff [DEBUG Client 18028]"
-
-info_header : Str -> Str
-info_header = |time| "2026/12/15 ${time} 30892781 3ef23181 [INFO Client 18028]"
-
-entering : Str, Str -> Str
-entering = |time, code| "${debug_header(time)} Generating level 4 area \"${code}\" with seed 1"
-
-logging_in : Str -> Str
-logging_in = |time| "${info_header(time)} Connected to abc.login.pathofexile2.com in 16ms."
+## The numbered areas that the game's own list has no monsters in.
+without_monsters : List(Str)
+without_monsters = ["g2_13", "g4_4_3", "g4_12", "g4_13", "g4_14", "g6_7"]
 
 ## The time the trip started, after going to each of these places a minute apart.
 started : List(Str) -> Try(Str, [Untold])
@@ -114,6 +102,18 @@ started = |codes| {
 	lines = codes.map_with_index(line_at)
 	Trip.current(lines).map_ok(|header| header.split_on(" ").get(1) ?? "")
 }
+
+logging_in : Str -> Str
+logging_in = |time| "${info_header(time)} Connected to abc.login.pathofexile2.com in 16ms."
+
+info_header : Str -> Str
+info_header = |time| "2026/12/15 ${time} 30892781 3ef23181 [INFO Client 18028]"
+
+entering : Str, Str -> Str
+entering = |time, code| "${debug_header(time)} Generating level 4 area \"${code}\" with seed 1"
+
+debug_header : Str -> Str
+debug_header = |time| "2026/12/15 ${time} 30892781 2caa05ff [DEBUG Client 18028]"
 
 # It lasts through other areas and back into town, until leaving again.
 expect {

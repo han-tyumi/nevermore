@@ -21,79 +21,6 @@ Gear :: [].{
 	## The worn items, and what each slot looked like when its item was read.
 	Remembered : { worn : List(Item), pictures : List(SlotPicture) }
 
-	## How many cells of colour are read from a slot, across and down.
-	grid : { columns : U32, rows : U32 }
-	grid = { columns: 6, rows: 6 }
-
-	## The slots that can be seen when some areas are covered. Like text, they're measured on a
-	## picture 3200 pixels tall.
-	visible_slots :
-		U32,
-		List(Overlay.ScreenArea) -> List(
-			{
-				slot : Kind.Slot,
-				area : Overlay.ScreenArea,
-				frame : Overlay.ScreenArea,
-			},
-		)
-	visible_slots = |panel_side, covered| {
-		slots
-			.map(
-				|slot| {
-					area = from_side(slot.area, panel_side)
-					{ slot: slot.name, area, frame: widen(area, slot.margin) }
-				},
-			)
-			.drop_if(|{ area, .. }| covered.any(|cover| overlaps(area, cover)))
-	}
-
-	## The gold shown under the bag, unless it isn't showing.
-	gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Try(U64, [Unclear])
-	gold = |lines, panel_side|
-		lines.keep_oks(|line| gold_in(line, panel_side)).first().map_err(|_| Unclear)
-
-	## Where to read the gold again when it was missed. It's always there in the inventory, and
-	## beside a window for selling, disenchanting or stashing.
-	missed_gold :
-		List({ text : Str, left : U32, top : U32, .. }),
-		Try(U32, [UnknownShape]) -> Try(
-			Overlay.ScreenArea,
-			[NotMissed],
-		)
-	missed_gold = |lines, panel| {
-		panel_side = panel ? |_| NotMissed
-		is_inventory = lines.any(|line| line.text == "INVENTORY")
-		is_open = Window.purpose(lines).is_ok() or Window.is_stash(lines) or is_inventory
-		if is_open and Gear.gold(lines, panel_side).is_err() {
-			Ok({ left: panel_side - 1250, top: 2800, right: panel_side - 900, bottom: 2900 })
-		} else {
-			Err(NotMissed)
-		}
-	}
-
-	## Whether the gear panel is open, going by the gold under the bag. Inspecting an item and the
-	## crafting menu both change how the gear looks, and skill tooltips cover it. Gear that's
-	## pointed at beside the skills comes with a button to put it on or take it off. The game's
-	## explanations can dim everything behind them, and the gold along with it.
-	is_shown : List({ text : Str, left : U32, top : U32, color : U32, .. }), U32 -> Bool
-	is_shown = |lines, panel_side| {
-		is_gear_button = |{ text, .. }|
-			text.ends_with("Equip") or text.ends_with("Unequip") or text.starts_with("EQUIPPED")
-		is_on_gear = lines.any(is_gear_button)
-		is_skills_title = |line|
-			!is_on_gear and line.top < 400 and line.text.caseless_ascii_equals("Skills")
-		is_other_title = |{ text, .. }|
-			text.starts_with("INSPECT MODE") or text.starts_with("CRAFTING TARGET")
-		is_other_view = |line| is_other_title(line) or is_skills_title(line)
-		is_lit_gold = |line|
-			gold_in(line, panel_side).is_ok() and Color.brightness(line.color) > 170
-		lines.any(is_lit_gold) and !lines.any(is_other_view)
-	}
-
-	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
-	without_empty : List(SlotPicture) -> List(SlotPicture)
-	without_empty = |seen| seen.drop_if(|entry| is_empty(entry.picture))
-
 	## Brings the remembered gear up to date with the worn item that was just read, if any, and
 	## the slots that can be seen. Returns the slots that need to be pointed at.
 	sync :
@@ -147,16 +74,149 @@ Gear :: [].{
 			unsure_of: filled.drop_if(is_settled).map(|entry| entry.slot),
 		}
 	}
+
+	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
+	without_empty : List(SlotPicture) -> List(SlotPicture)
+	without_empty = |seen| seen.drop_if(|entry| is_empty(entry.picture))
+
+	## How many cells of colour are read from a slot, across and down.
+	grid : { columns : U32, rows : U32 }
+	grid = { columns: 6, rows: 6 }
+
+	## The slots that can be seen when some areas are covered. Like text, they're measured on a
+	## picture 3200 pixels tall.
+	visible_slots :
+		U32,
+		List(Overlay.ScreenArea) -> List(
+			{
+				slot : Kind.Slot,
+				area : Overlay.ScreenArea,
+				frame : Overlay.ScreenArea,
+			},
+		)
+	visible_slots = |panel_side, covered| {
+		slots
+			.map(
+				|slot| {
+					area = from_side(slot.area, panel_side)
+					{ slot: slot.name, area, frame: widen(area, slot.margin) }
+				},
+			)
+			.drop_if(|{ area, .. }| covered.any(|cover| overlaps(area, cover)))
+	}
+
+	## Where to read the gold again when it was missed. It's always there in the inventory, and
+	## beside a window for selling, disenchanting or stashing.
+	missed_gold :
+		List({ text : Str, left : U32, top : U32, .. }),
+		Try(U32, [UnknownShape]) -> Try(
+			Overlay.ScreenArea,
+			[NotMissed],
+		)
+	missed_gold = |lines, panel| {
+		panel_side = panel ? |_| NotMissed
+		is_inventory = lines.any(|line| line.text == "INVENTORY")
+		is_open = Window.purpose(lines).is_ok() or Window.is_stash(lines) or is_inventory
+		if is_open and Gear.gold(lines, panel_side).is_err() {
+			Ok({ left: panel_side - 1250, top: 2800, right: panel_side - 900, bottom: 2900 })
+		} else {
+			Err(NotMissed)
+		}
+	}
+
+	## The gold shown under the bag, unless it isn't showing.
+	gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Try(U64, [Unclear])
+	gold = |lines, panel_side|
+		lines.keep_oks(|line| gold_in(line, panel_side)).first().map_err(|_| Unclear)
+
+	## Whether the gear panel is open, going by the gold under the bag. Inspecting an item and the
+	## crafting menu both change how the gear looks, and skill tooltips cover it. Gear that's
+	## pointed at beside the skills comes with a button to put it on or take it off. The game's
+	## explanations can dim everything behind them, and the gold along with it.
+	is_shown : List({ text : Str, left : U32, top : U32, color : U32, .. }), U32 -> Bool
+	is_shown = |lines, panel_side| {
+		is_gear_button = |{ text, .. }|
+			text.ends_with("Equip") or text.ends_with("Unequip") or text.starts_with("EQUIPPED")
+		is_on_gear = lines.any(is_gear_button)
+		is_skills_title = |line|
+			!is_on_gear and line.top < 400 and line.text.caseless_ascii_equals("Skills")
+		is_other_title = |{ text, .. }|
+			text.starts_with("INSPECT MODE") or text.starts_with("CRAFTING TARGET")
+		is_other_view = |line| is_other_title(line) or is_skills_title(line)
+		is_lit_gold = |line|
+			gold_in(line, panel_side).is_ok() and Color.brightness(line.color) > 170
+		lines.any(is_lit_gold) and !lines.any(is_other_view)
+	}
 }
 
-## The amount of gold in a line, if it's where the gold is. The game writes it with commas.
-gold_in : { text : Str, left : U32, top : U32, .. }, U32 -> Try(U64, [NotGold])
-gold_in = |line, panel_side| {
-	from_right = panel_side.minus_saturated(line.left)
-	is_under_bag = from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880
-	digits = line.text.to_utf8().keep_if(Digits.is_digit) |> Str.from_utf8_lossy
-	if (is_under_bag) U64.from_str(digits).map_err(|_| NotGold) else Err(NotGold)
+## Puts on the item that was read, and works out which slot it's in.
+remember :
+	Gear.Remembered,
+	{
+		item : Item,
+		seen : List(Gear.SlotPicture),
+		profile : Verdict.Profile,
+	} -> Gear.Remembered
+remember = |before, { item, seen, profile }| {
+	worn =
+		if Worn.holds(before.worn, { item, profile }) {
+			Worn.read_again(before.worn, { item, profile })
+		} else {
+			Worn.wear(before.worn, { item, profile })
+		}
+	possible = Kind.slots_for(item.class)
+	is_settled = |entry|
+		before.pictures.any(
+			|known| known.slot == entry.slot and looks_same(known.picture, entry.picture),
+		)
+	found = seen.find_first(
+		|entry| possible.contains(entry.slot) and !is_empty(entry.picture) and !is_settled(entry),
+	)
+	pictures = match found {
+		Ok(entry) => before.pictures.drop_if(|known| known.slot == entry.slot).append(entry)
+
+		# If its slot can't be seen now, the next look at it counts.
+		Err(_) => before.pictures.drop_if(
+			|known| possible.contains(known.slot) and !seen.any(|entry| entry.slot == known.slot),
+		)
+	}
+	{ worn, pictures }
 }
+
+## The same item is at most a few shades off, which adds up to far less than another item.
+looks_same : Gear.Picture, Gear.Picture -> Bool
+looks_same = |one, other| {
+	other_shades = shades(other)
+	differences = shades(one).map_with_index(
+		|shade, index| shade.abs_diff(other_shades.get(index) ?? 0),
+	)
+	one.len() == other.len() and differences.sum() < 72
+}
+
+has_spare_item : Kind.Slot, { worn : List(Item), pictures : List(Gear.SlotPicture) } -> Bool
+has_spare_item = |name, { worn, pictures }| {
+	fitting = worn.map(|item| Kind.slots_for(item.class)).keep_if(
+		|possible| possible.contains(name),
+	)
+	fitting.len() > pictures.count_if(|known| fitting.any(|possible| possible.contains(known.slot)))
+}
+
+is_empty : Gear.Picture -> Bool
+is_empty = |picture| shades(picture).all(|shade| shade < 48)
+
+## Leaves out the sides and bottom, which glow in a small slot that's pointed at, and the top left
+## corner, where the game puts a badge while a build plan is loaded.
+shades : Gear.Picture -> List(U32)
+shades = |picture| {
+	can_change = |index| {
+		row = index // Gear.grid.columns.to_u64()
+		column = index % Gear.grid.columns.to_u64()
+		column == 0 or column == 5 or row == 5 or (column == 1 and row < 2)
+	}
+	picture.map_with_index(|color, index| if (can_change(index)) 0 else Color.brightness(color))
+}
+
+Margin : { across : U32, down : U32 }
 
 ## The left and right are measured from the panel's right side. Each area leaves out the slot's
 ## border and the glow inside it when it's pointed at, and the margin reaches from there to the
@@ -232,8 +292,6 @@ from_side = |area, panel_side| {
 	right: panel_side.minus_saturated(area.right),
 }
 
-Margin : { across : U32, down : U32 }
-
 widen : Overlay.ScreenArea, Margin -> Overlay.ScreenArea
 widen = |{ left, top, right, bottom }, { across, down }| {
 	left: left.minus_saturated(across),
@@ -249,75 +307,31 @@ overlaps = |one, other| {
 	is_across and is_down
 }
 
-## Puts on the item that was read, and works out which slot it's in.
-remember :
+## The amount of gold in a line, if it's where the gold is. The game writes it with commas.
+gold_in : { text : Str, left : U32, top : U32, .. }, U32 -> Try(U64, [NotGold])
+gold_in = |line, panel_side| {
+	from_right = panel_side.minus_saturated(line.left)
+	is_under_bag = from_right > 950 and from_right < 1300 and line.top > 2780 and line.top < 2880
+	digits = line.text.to_utf8().keep_if(Digits.is_digit) |> Str.from_utf8_lossy
+	if (is_under_bag) U64.from_str(digits).map_err(|_| NotGold) else Err(NotGold)
+}
+
+look :
 	Gear.Remembered,
-	{
-		item : Item,
-		seen : List(Gear.SlotPicture),
-		profile : Verdict.Profile,
-	} -> Gear.Remembered
-remember = |before, { item, seen, profile }| {
-	worn =
-		if Worn.holds(before.worn, { item, profile }) {
-			Worn.read_again(before.worn, { item, profile })
-		} else {
-			Worn.wear(before.worn, { item, profile })
-		}
-	possible = Kind.slots_for(item.class)
-	is_settled = |entry|
-		before.pictures.any(
-			|known| known.slot == entry.slot and looks_same(known.picture, entry.picture),
-		)
-	found = seen.find_first(
-		|entry| possible.contains(entry.slot) and !is_empty(entry.picture) and !is_settled(entry),
-	)
-	pictures = match found {
-		Ok(entry) => before.pictures.drop_if(|known| known.slot == entry.slot).append(entry)
-
-		# If its slot can't be seen now, the next look at it counts.
-		Err(_) => before.pictures.drop_if(
-			|known| possible.contains(known.slot) and !seen.any(|entry| entry.slot == known.slot),
-		)
+	List(Gear.SlotPicture) -> {
+		remembered : Gear.Remembered,
+		unsure_of : List(Kind.Slot),
 	}
-	{ worn, pictures }
-}
-
-has_spare_item : Kind.Slot, { worn : List(Item), pictures : List(Gear.SlotPicture) } -> Bool
-has_spare_item = |name, { worn, pictures }| {
-	fitting = worn.map(|item| Kind.slots_for(item.class)).keep_if(
-		|possible| possible.contains(name),
-	)
-	fitting.len() > pictures.count_if(|known| fitting.any(|possible| possible.contains(known.slot)))
-}
-
-is_empty : Gear.Picture -> Bool
-is_empty = |picture| shades(picture).all(|shade| shade < 48)
-
-## The same item is at most a few shades off, which adds up to far less than another item.
-looks_same : Gear.Picture, Gear.Picture -> Bool
-looks_same = |one, other| {
-	other_shades = shades(other)
-	differences = shades(one).map_with_index(
-		|shade, index| shade.abs_diff(other_shades.get(index) ?? 0),
-	)
-	one.len() == other.len() and differences.sum() < 72
-}
-
-## Leaves out the sides and bottom, which glow in a small slot that's pointed at, and the top left
-## corner, where the game puts a badge while a build plan is loaded.
-shades : Gear.Picture -> List(U32)
-shades = |picture| {
-	can_change = |index| {
-		row = index // Gear.grid.columns.to_u64()
-		column = index % Gear.grid.columns.to_u64()
-		column == 0 or column == 5 or row == 5 or (column == 1 and row < 2)
-	}
-	picture.map_with_index(|color, index| if (can_change(index)) 0 else Color.brightness(color))
-}
+look = |before, seen| Gear.sync(before, { read: Err(NothingRead), seen, profile: test_profile })
 
 test_profile : Verdict.Profile
 test_profile = { ..Fixture.profile, weights: [{ stat: "+# to maximum Life", weight: 1 }] }
+
+in_boots : Gear.Remembered
+in_boots = { worn: [boots], pictures: [shown(Boots, 90)] }
+
+boots : Item
+boots = test_item("Boots", "5")
 
 test_item : Str, Str -> Item
 test_item = |class, life| Fixture.item(
@@ -331,23 +345,6 @@ test_item = |class, life| Fixture.item(
 ## A slot filled with one shade of grey.
 shown : Kind.Slot, U32 -> Gear.SlotPicture
 shown = |slot, shade| { slot, picture: List.repeat(shade * 0x10101, 36) }
-
-boots : Item
-boots = test_item("Boots", "5")
-
-new_boots : Item
-new_boots = test_item("Boots", "9")
-
-in_boots : Gear.Remembered
-in_boots = { worn: [boots], pictures: [shown(Boots, 90)] }
-
-look :
-	Gear.Remembered,
-	List(Gear.SlotPicture) -> {
-		remembered : Gear.Remembered,
-		unsure_of : List(Kind.Slot),
-	}
-look = |before, seen| Gear.sync(before, { read: Err(NothingRead), seen, profile: test_profile })
 
 expect look(in_boots, [shown(Boots, 90)]) == { remembered: in_boots, unsure_of: [] }
 expect look(in_boots, [shown(Boots, 120)]) == { remembered: in_boots, unsure_of: [Boots] }
@@ -391,6 +388,10 @@ expect look({ worn: [boots], pictures: [] }, [shown(Boots, 90)]) == {
 	unsure_of: [],
 }
 expect look({ worn: [], pictures: [] }, [shown(Boots, 90)]).unsure_of == [Boots]
+
+new_boots : Item
+new_boots = test_item("Boots", "9")
+
 expect Gear.sync(
 	in_boots,
 	{ read: Ok(new_boots), seen: [shown(Boots, 120)], profile: test_profile },

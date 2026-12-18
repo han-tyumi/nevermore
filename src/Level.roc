@@ -6,19 +6,6 @@ Level :: [].{
 	## A level, or that it isn't known yet, which it isn't until the character levels up.
 	Known : Try(U64, [UnknownLevel])
 
-	## Whether the character is known to be below a level. An unknown one isn't, so it never rules
-	## anything out.
-	is_below : Known, U64 -> Bool
-	is_below = |level, needed| level.map_ok(|known| known < needed) ?? False
-
-	## Whether the character is known to be above a level.
-	is_above : Known, U64 -> Bool
-	is_above = |level, passed| level.map_ok(|known| known > passed) ?? False
-
-	## What a log line has to contain to be worth reading.
-	line_part : Str
-	line_part = ") is now level "
-
 	## The level this character last reached, from the log lines in order.
 	last_of : List(Str), Str -> Known
 	last_of = |lines, character|
@@ -56,6 +43,19 @@ Level :: [].{
 			_ => Err(NotFromGame)
 		}
 	}
+
+	## Whether the character is known to be below a level. An unknown one isn't, so it never rules
+	## anything out.
+	is_below : Known, U64 -> Bool
+	is_below = |level, needed| level.map_ok(|known| known < needed) ?? False
+
+	## Whether the character is known to be above a level.
+	is_above : Known, U64 -> Bool
+	is_above = |level, passed| level.map_ok(|known| known > passed) ?? False
+
+	## What a log line has to contain to be worth reading.
+	line_part : Str
+	line_part = ") is now level "
 }
 
 is_digits : Str -> Bool

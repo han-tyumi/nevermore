@@ -70,38 +70,39 @@ Likeness :: [].{
 	}
 }
 
+## Each takes up about half a kilobyte.
+most_known : U64
+most_known = 200
+
 ## Two items of the same base are at most 2 apart, wherever they are in the bag, and any two others
 ## are over 6 apart in at least a fifth of the picture. A socket doesn't make it another base.
 looks_like : Likeness.Known, Squares.Picture -> Bool
 looks_like = |{ columns, rows, picture, .. }, other|
 	Squares.matches(Squares.without_socket(picture, { columns, rows }), other, { tolerance: 6 })
 
-## Each takes up about half a kilobyte.
-most_known : U64
-most_known = 200
+## Which items aren't for the build, when each of their squares is unchecked.
+found_in : Squares.Picture, List(Likeness.Known) -> List(Squares.Place)
+found_in = |squares, known|
+	Likeness.not_for_build(
+		known,
+		{ squares, unchecked: Squares.all_squares, profile: wands_and_boots },
+	)
 
-first_place : Squares.Place
-first_place = { column: 3, row: 0, columns: 2, rows: 2 }
+wands_and_boots : Verdict.Profile
+wands_and_boots = {
+	slots: [Wands, Boots].map(|class| { class, needs_energy_shield: False }),
+	granted_skills: [],
+	energy_shield_weight: 0,
+	pure_energy_shield_after_level: Err(NotSet),
+	weights: [],
+	search: Err(NotSet),
+	skills: [],
+	plan: Reach.no_plan,
+	play: { sources: [], stages: [] },
+}
 
 other_place : Squares.Place
 other_place = { column: 8, row: 2, columns: 2, rows: 2 }
-
-## The squares of a bag with only these colours in it.
-bag_with : Squares.Picture, Squares.Place -> Squares.Picture
-bag_with = |colors, { column, row, .. }|
-	List.repeat(0x050505, 96 * 40).map_with_index(
-		|empty, index| {
-			across = index % 96
-			down = index // 96
-			is_across = across >= column * 8 and across < column * 8 + 16
-			is_down = down >= row * 8 and down < row * 8 + 16
-			if is_across and is_down {
-				colors.get((down - row * 8) * 16 + across - column * 8) ?? empty
-			} else {
-				empty
-			}
-		},
-	)
 
 ## What's known after reading the red boots as some item.
 after_reading : List(Likeness.Known), Str -> List(Likeness.Known)
@@ -122,29 +123,28 @@ after_reading = |known, text|
 		Err(NotAnItem) => known
 	}
 
+first_place : Squares.Place
+first_place = { column: 3, row: 0, columns: 2, rows: 2 }
+
+## The squares of a bag with only these colours in it.
+bag_with : Squares.Picture, Squares.Place -> Squares.Picture
+bag_with = |colors, { column, row, .. }|
+	List.repeat(0x050505, 96 * 40).map_with_index(
+		|empty, index| {
+			across = index % 96
+			down = index // 96
+			is_across = across >= column * 8 and across < column * 8 + 16
+			is_down = down >= row * 8 and down < row * 8 + 16
+			if is_across and is_down {
+				colors.get((down - row * 8) * 16 + across - column * 8) ?? empty
+			} else {
+				empty
+			}
+		},
+	)
+
 plain_buckler : Str
 plain_buckler = "Item Class: Bucklers\nRarity: Normal\nLeather Buckler"
-
-wands_and_boots : Verdict.Profile
-wands_and_boots = {
-	slots: [Wands, Boots].map(|class| { class, needs_energy_shield: False }),
-	granted_skills: [],
-	energy_shield_weight: 0,
-	pure_energy_shield_after_level: Err(NotSet),
-	weights: [],
-	search: Err(NotSet),
-	skills: [],
-	plan: Reach.no_plan,
-	play: { sources: [], stages: [] },
-}
-
-## Which items aren't for the build, when each of their squares is unchecked.
-found_in : Squares.Picture, List(Likeness.Known) -> List(Squares.Place)
-found_in = |squares, known|
-	Likeness.not_for_build(
-		known,
-		{ squares, unchecked: Squares.all_squares, profile: wands_and_boots },
-	)
 
 # One that's read on a red background is known on a blue one, and elsewhere in the bag.
 expect found_in(

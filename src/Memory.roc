@@ -204,6 +204,24 @@ Memory := {
 		Json.to_str(saved)
 	}
 
+	## Reads what was saved, or starts afresh.
+	from_saved : Str -> Memory
+	from_saved = |text| Memory.read_saved(text) ?? Memory.fresh
+
+	## Reads what was saved, or says why it can't.
+	read_saved : Str -> Try(Memory, [NotUnderstood(Str), OtherVersion(U64)])
+	read_saved = |text| {
+		versioned : Try({ version : U64 }, [InvalidJson(Str)])
+		versioned = Json.parse(text)
+		{ version } = versioned ? |InvalidJson(problem)| NotUnderstood(problem)
+		if version != saved_version {
+			return Err(OtherVersion(version))
+		}
+		parsed : Try(Saved, [InvalidJson(Str)])
+		parsed = Json.parse(text)
+		parsed.map_ok(remembered).map_err(|InvalidJson(problem)| NotUnderstood(problem))
+	}
+
 	## What a first start remembers: nothing.
 	fresh : Memory
 	fresh = {
@@ -222,87 +240,32 @@ Memory := {
 		skill_levels: [],
 		seller_seen_at: Err(NeverSeen),
 	}
-
-	## Reads what was saved, or starts afresh.
-	from_saved : Str -> Memory
-	from_saved = |text| Memory.read_saved(text) ?? Memory.fresh
-
-	## Reads what was saved, or says why it can't.
-	read_saved : Str -> Try(Memory, [NotUnderstood(Str), OtherVersion(U64)])
-	read_saved = |text| {
-		versioned : Try({ version : U64 }, [InvalidJson(Str)])
-		versioned = Json.parse(text)
-		{ version } = versioned ? |InvalidJson(problem)| NotUnderstood(problem)
-		if version != saved_version {
-			return Err(OtherVersion(version))
-		}
-		parsed : Try(Saved, [InvalidJson(Str)])
-		parsed = Json.parse(text)
-		parsed.map_ok(remembered).map_err(|InvalidJson(problem)| NotUnderstood(problem))
-	}
 }
 
-## The shape of what's saved, in state.json and in recordings. It goes up with every change to that
-## shape, and a file of another version isn't read.
-saved_version : U64
-saved_version = 2
-
-## What is saved, as JSON. Items are the text they were read from.
-Saved : {
-	version : U64,
-	level : Level.Known,
-	orbs : Verdict.Orbs,
-	in_stash : Owned.InStash,
-	worn : List(Str),
-	pictures : List(Gear.SlotPicture),
-	bag : {
-		gold : Try(U64, [Unclear]),
-		trip : Trip.Known,
-		checked :
-			List(
-				{
-					text : Str,
-					place : Squares.Place,
-					picture : Squares.Picture,
-					lookalikes : U64,
-				},
-			),
-
-	},
-	likenesses : List(Likeness.Known),
-	can_salvage : Bool,
-	suggested : List(Str),
-	resistances : Resistances.Known,
-	skill_levels : Gems.Known,
-	seller_seen_at : Try(U64, [NeverSeen]),
-}
-
-remembered : Saved -> Memory
-remembered = |saved| {
-	{ level, orbs, in_stash, worn, pictures, bag, likenesses, .. } = saved
-	{ can_salvage, suggested, resistances, skill_levels, seller_seen_at, .. } = saved
+## Which remembered item the crafting menu shows, if that's clear. The frame around it tells where
+## it is. Without that, it has to keep the stats it had, because others can have the same base.
+crafted_item :
+	Memory,
 	{
-		level,
-		area: Err(Unsure),
-		orbs,
-		in_stash,
-		worn: worn.keep_oks(Item.parse),
-		pictures,
-		bag: {
-			gold: bag.gold,
-			trip: bag.trip,
-			checked: bag.checked.keep_oks(
-				|{ text, place, picture, lookalikes }|
-					Item.parse(text).map_ok(|item| { item, place, picture, lookalikes }),
-			),
-		},
-		likenesses,
-		can_salvage,
-		options: Options.unknown,
-		suggested,
-		resistances,
-		skill_levels,
-		seller_seen_at,
+		seen : Sight.Seen,
+		profile : Verdict.Profile,
+	} -> Try([Worn, InBag(Squares.Place)], [Unclear])
+crafted_item = |{ worn, bag, .. }, { seen: { crafting_on, owned, .. }, profile }| {
+	item = owned ? |_| Unclear
+	could_be = |entry, place| entry.place == place and entry.item.can_become(item)
+	was_in_bag = |place| bag.checked.any(|entry| could_be(entry, place))
+	match crafting_on {
+		Ok(Worn) if Worn.is_place_clear(worn, { item, profile }) => Ok(Worn)
+		Ok(InBag(place)) if was_in_bag(place) => Ok(InBag(place))
+		Ok(Unseen) => {
+			is_this = |other| other.has_own_stats() and other.is_before(item)
+			match (worn.keep_if(is_this), bag.checked.keep_if(|entry| is_this(entry.item))) {
+				([_], []) => Ok(Worn)
+				([], [{ place, .. }]) => Ok(InBag(place))
+				_ => Err(Unclear)
+			}
+		}
+		_ => Err(Unclear)
 	}
 }
 
@@ -346,64 +309,6 @@ gear_after = |{ worn, pictures, .. }, seen, { gone, profile }| {
 		)
 		_ => looked
 	}
-}
-
-## Which remembered item the crafting menu shows, if that's clear. The frame around it tells where
-## it is. Without that, it has to keep the stats it had, because others can have the same base.
-crafted_item :
-	Memory,
-	{
-		seen : Sight.Seen,
-		profile : Verdict.Profile,
-	} -> Try([Worn, InBag(Squares.Place)], [Unclear])
-crafted_item = |{ worn, bag, .. }, { seen: { crafting_on, owned, .. }, profile }| {
-	item = owned ? |_| Unclear
-	could_be = |entry, place| entry.place == place and entry.item.can_become(item)
-	was_in_bag = |place| bag.checked.any(|entry| could_be(entry, place))
-	match crafting_on {
-		Ok(Worn) if Worn.is_place_clear(worn, { item, profile }) => Ok(Worn)
-		Ok(InBag(place)) if was_in_bag(place) => Ok(InBag(place))
-		Ok(Unseen) => {
-			is_this = |other| other.has_own_stats() and other.is_before(item)
-			match (worn.keep_if(is_this), bag.checked.keep_if(|entry| is_this(entry.item))) {
-				([_], []) => Ok(Worn)
-				([], [{ place, .. }]) => Ok(InBag(place))
-				_ => Err(Unclear)
-			}
-		}
-		_ => Err(Unclear)
-	}
-}
-
-## The orbs and runes, going by the stash, the bag as it is now, and what the item that was read had
-## used on it.
-owned_after :
-	Memory,
-	Sight.Seen,
-	{
-		bag : Bag.Remembered,
-		crafted : Try([Worn, InBag(Squares.Place)], [Unclear]),
-		profile : Verdict.Profile,
-	} -> Owned.Known
-owned_after = |before, seen, { bag, crafted, profile }| {
-	can_be_read = |entry| seen.crafting_on.is_err() or crafted == Ok(InBag(entry.place))
-	spent = match (seen.worn, seen.owned) {
-		(Ok(item), _) if !Worn.holds(before.worn, { item, profile }) => Verdict.spent_orb({
-			known: before.worn,
-			now: item,
-		})
-		(Err(_), Ok(item)) => Verdict.spent_orb({
-			known: before.bag.checked.keep_if(can_be_read).map(|entry| entry.item),
-			now: item,
-		})
-		_ => Err(NoneSpent)
-	}
-	stack = seen.owned.map_ok(|item| { item, is_in_bag: seen.place_in_bag.is_ok() })
-		.map_err(|_| NoStack)
-	Owned.update(
-		{ orbs: before.orbs, in_stash: before.in_stash },
-		{ tab: seen.stash, bag: bag.checked.map(|entry| entry.item), stack, spent },
-	)
 }
 
 ## The checked item that was put on since the last look, if that's clear, and what else is worn. The
@@ -451,11 +356,106 @@ swapped_in = |worn, { gone, pointed_at, place, unsure_of, profile }| {
 	}
 }
 
-new_memory : Memory
-new_memory = Memory.fresh
+## The orbs and runes, going by the stash, the bag as it is now, and what the item that was read had
+## used on it.
+owned_after :
+	Memory,
+	Sight.Seen,
+	{
+		bag : Bag.Remembered,
+		crafted : Try([Worn, InBag(Squares.Place)], [Unclear]),
+		profile : Verdict.Profile,
+	} -> Owned.Known
+owned_after = |before, seen, { bag, crafted, profile }| {
+	can_be_read = |entry| seen.crafting_on.is_err() or crafted == Ok(InBag(entry.place))
+	spent = match (seen.worn, seen.owned) {
+		(Ok(item), _) if !Worn.holds(before.worn, { item, profile }) => Verdict.spent_orb({
+			known: before.worn,
+			now: item,
+		})
+		(Err(_), Ok(item)) => Verdict.spent_orb({
+			known: before.bag.checked.keep_if(can_be_read).map(|entry| entry.item),
+			now: item,
+		})
+		_ => Err(NoneSpent)
+	}
+	stack = seen.owned.map_ok(|item| { item, is_in_bag: seen.place_in_bag.is_ok() })
+		.map_err(|_| NoStack)
+	Owned.update(
+		{ orbs: before.orbs, in_stash: before.in_stash },
+		{ tab: seen.stash, bag: bag.checked.map(|entry| entry.item), stack, spent },
+	)
+}
 
-screen_from : Str -> Sight.Screen
-screen_from = Fixture.read
+## What is saved, as JSON. Items are the text they were read from.
+Saved : {
+	version : U64,
+	level : Level.Known,
+	orbs : Verdict.Orbs,
+	in_stash : Owned.InStash,
+	worn : List(Str),
+	pictures : List(Gear.SlotPicture),
+	bag : {
+		gold : Try(U64, [Unclear]),
+		trip : Trip.Known,
+		checked :
+			List(
+				{
+					text : Str,
+					place : Squares.Place,
+					picture : Squares.Picture,
+					lookalikes : U64,
+				},
+			),
+
+	},
+	likenesses : List(Likeness.Known),
+	can_salvage : Bool,
+	suggested : List(Str),
+	resistances : Resistances.Known,
+	skill_levels : Gems.Known,
+	seller_seen_at : Try(U64, [NeverSeen]),
+}
+
+## The shape of what's saved, in state.json and in recordings. It goes up with every change to that
+## shape, and a file of another version isn't read.
+saved_version : U64
+saved_version = 2
+
+remembered : Saved -> Memory
+remembered = |saved| {
+	{ level, orbs, in_stash, worn, pictures, bag, likenesses, .. } = saved
+	{ can_salvage, suggested, resistances, skill_levels, seller_seen_at, .. } = saved
+	{
+		level,
+		area: Err(Unsure),
+		orbs,
+		in_stash,
+		worn: worn.keep_oks(Item.parse),
+		pictures,
+		bag: {
+			gold: bag.gold,
+			trip: bag.trip,
+			checked: bag.checked.keep_oks(
+				|{ text, place, picture, lookalikes }|
+					Item.parse(text).map_ok(|item| { item, place, picture, lookalikes }),
+			),
+		},
+		likenesses,
+		can_salvage,
+		options: Options.unknown,
+		suggested,
+		resistances,
+		skill_levels,
+		seller_seen_at,
+	}
+}
+
+after_wand : Memory
+after_wand = look(new_memory, Fixture.worn_wand)
+
+look : Memory, Str -> Memory
+look = |memory, text| look_at(memory, screen_from(text))
 
 look_at : Memory, Sight.Screen -> Memory
 look_at = |memory, screen| {
@@ -463,66 +463,11 @@ look_at = |memory, screen| {
 	memory.after_look(Sight.of(screen), { profile, trip: Err(Untold) }).memory
 }
 
-look : Memory, Str -> Memory
-look = |memory, text| look_at(memory, screen_from(text))
+screen_from : Str -> Sight.Screen
+screen_from = Fixture.read
 
-## What's read when a line of text is on screen, besides what's in the fixture.
-look_with : Memory, Str, { line : Str } -> Memory
-look_with = |memory, text, { line }| {
-	screen = screen_from(text)
-	look_at(
-		memory,
-		{
-			..screen,
-			lines: screen.lines.append({
-				text: line,
-				left: 100,
-				top: 1500,
-				right: 400,
-				bottom: 1540,
-				color: 0xffffff,
-			}),
-		},
-	)
-}
-
-copy : Memory, Str, { puts_on : Bool } -> Memory
-copy = |memory, text, { puts_on }|
-	memory.after_copy(Fixture.item(text), { profile: Fixture.wand_and_belt_profile, puts_on })
-
-after_wand : Memory
-after_wand = look(new_memory, Fixture.worn_wand)
-
-after_belt : Memory
-after_belt = look(after_wand, Fixture.linen_belt)
-
-## What's remembered once a stack of one orb in the bag has been checked too.
-after_orb : Memory
-after_orb = {
-	stack = Ok(
-		Fixture.item(
-			\\Item Class: Stackable Currency
-			\\Rarity: Currency
-			\\Orb of Transmutation
-			\\--------
-			\\Stack Size: 1/40
-		),
-	)
-	bag = screen_from(Fixture.full_bag).bag
-	edges = bag.edges.map_with_index(
-		|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color,
-	)
-	checked = Bag.sync(
-		after_belt.bag,
-		{
-			seen: { ..bag, edges },
-			covered: { areas: [], panel_side: Ok(5120) },
-			moment: { gold: Ok(523), trip: Err(Untold) },
-			read: stack,
-		},
-	)
-	{ ..after_belt, bag: checked.remembered, orbs: { ..after_belt.orbs, transmutation: 1 } }
-}
+new_memory : Memory
+new_memory = Memory.fresh
 
 expect look(after_wand, Fixture.character) == {
 	..after_wand,
@@ -532,6 +477,9 @@ expect look(after_wand, Fixture.character) == {
 		{ damage: Chaos, percent: 0 },
 	],
 }
+
+after_belt : Memory
+after_belt = look(after_wand, Fixture.linen_belt)
 
 # There was less gold here, and the belt is gone.
 expect look(after_belt, Fixture.character).bag.checked == []
@@ -626,12 +574,41 @@ expect {
 	look_at(dressed, grey).worn != dressed.worn
 }
 
+## What's remembered once a stack of one orb in the bag has been checked too.
+after_orb : Memory
+after_orb = {
+	stack = Ok(
+		Fixture.item(
+			\\Item Class: Stackable Currency
+			\\Rarity: Currency
+			\\Orb of Transmutation
+			\\--------
+			\\Stack Size: 1/40
+		),
+	)
+	bag = screen_from(Fixture.full_bag).bag
+	edges = bag.edges.map_with_index(
+		|color, index| if (index // 20 // 2 == 1 and index % 20 < 4) 0xebd37f else color,
+	)
+	checked = Bag.sync(
+		after_belt.bag,
+		{
+			seen: { ..bag, edges },
+			covered: { areas: [], panel_side: Ok(5120) },
+			moment: { gold: Ok(523), trip: Err(Untold) },
+			read: stack,
+		},
+	)
+	{ ..after_belt, bag: checked.remembered, orbs: { ..after_belt.orbs, transmutation: 1 } }
+}
+
+# The number on a checked stack in the bag, which is 12 now, adds to the one in the tab.
+expect after_orb.orb_places().len() == 1
+
 ## Looks at a tab of the stash with the full bag beside it.
 look_in_stash : Memory, List(Squares.Picture) -> Memory
 look_in_stash = |memory, stash| look_at(memory, { ..screen_from(Fixture.full_bag), stash })
 
-# The number on a checked stack in the bag, which is 12 now, adds to the one in the tab.
-expect after_orb.orb_places().len() == 1
 expect {
 	number = (Fixture.stash_tabs.currency.get(1) ?? []).drop_first(20)
 	memory = look_in_stash(after_orb, Fixture.stash_tabs.currency.append(number))
@@ -664,6 +641,10 @@ one_orb = {
 		orbs: { ..after_wand.orbs, transmutation: 1 },
 	}
 }
+
+copy : Memory, Str, { puts_on : Bool } -> Memory
+copy = |memory, text, { puts_on }|
+	memory.after_copy(Fixture.item(text), { profile: Fixture.wand_and_belt_profile, puts_on })
 
 # The last orb went into the wand, so there's no stack left to point at and count.
 expect look(one_orb, Fixture.worn_wand).orbs.transmutation == 0
@@ -722,32 +703,6 @@ expect {
 	]
 }
 
-## The crafting menu open for a blue wand with two stats, with a frame around what's given.
-crafting_screen : { framed : [Weapon, SquaresInBag, Nothing] } -> Sight.Screen
-crafting_screen = |{ framed }| {
-	screen = screen_from(Fixture.regal_orb)
-	cyan = 0x2e5460
-	dark = 0x0f0d0d
-	is_beside = |index| (index // 5 == 3 or index // 5 == 4) and index % 5 < 3
-	{
-		..screen,
-		slots: [{ slot: Weapon, picture: List.repeat(if (framed == Weapon) cyan else dark, 8) }],
-		bag: {
-			squares: [],
-			stacks: [],
-			edges: List.repeat(dark, 13 * 5).map_with_index(
-				|color, index| if (framed == SquaresInBag and is_beside(index)) cyan else color,
-			),
-		},
-	}
-}
-
-framed_squares : Squares.Place
-framed_squares = { column: 3, row: 0, columns: 1, rows: 3 }
-
-white_wand : Str
-white_wand = "Normal\nBone Wand\n--------\nGrants Skill: Level 2 Bone Blast"
-
 blue_wand : Str
 blue_wand =
 	\\Magic
@@ -755,6 +710,9 @@ blue_wand =
 	\\--------
 	\\Grants Skill: Level 2 Bone Blast
 	\\12% increased Mana Regeneration Rate
+
+white_wand : Str
+white_wand = "Normal\nBone Wand\n--------\nGrants Skill: Level 2 Bone Blast"
 
 other_wand : Str
 other_wand = "Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Life"
@@ -789,6 +747,26 @@ after_crafting = |{ worn, in_bag, framed }| {
 	}
 }
 
+## The crafting menu open for a blue wand with two stats, with a frame around what's given.
+crafting_screen : { framed : [Weapon, SquaresInBag, Nothing] } -> Sight.Screen
+crafting_screen = |{ framed }| {
+	screen = screen_from(Fixture.regal_orb)
+	cyan = 0x2e5460
+	dark = 0x0f0d0d
+	is_beside = |index| (index // 5 == 3 or index // 5 == 4) and index % 5 < 3
+	{
+		..screen,
+		slots: [{ slot: Weapon, picture: List.repeat(if (framed == Weapon) cyan else dark, 8) }],
+		bag: {
+			squares: [],
+			stacks: [],
+			edges: List.repeat(dark, 13 * 5).map_with_index(
+				|color, index| if (framed == SquaresInBag and is_beside(index)) cyan else color,
+			),
+		},
+	}
+}
+
 improved : Str
 improved = "Apprentice's Bone Wand of Excitement"
 
@@ -800,6 +778,9 @@ expect [blue_wand, white_wand, other_wand].map(
 	{ worn: [improved], in_bag: [], orbs: (2, 3) },
 	{ worn: [improved], in_bag: [], orbs: (3, 3) },
 ]
+
+framed_squares : Squares.Place
+framed_squares = { column: 3, row: 0, columns: 1, rows: 3 }
 
 # The one in the framed squares is the one that was checked there, whatever else looks like it.
 expect [blue_wand, white_wand].map(
@@ -897,6 +878,26 @@ expect {
 after_bench : Memory
 after_bench = look_with(after_belt, Fixture.full_bag, { line: "SALVAGE BENCH" })
 
+## What's read when a line of text is on screen, besides what's in the fixture.
+look_with : Memory, Str, { line : Str } -> Memory
+look_with = |memory, text, { line }| {
+	screen = screen_from(text)
+	look_at(
+		memory,
+		{
+			..screen,
+			lines: screen.lines.append({
+				text: line,
+				left: 100,
+				top: 1500,
+				right: 400,
+				bottom: 1540,
+				color: 0xffffff,
+			}),
+		},
+	)
+}
+
 expect after_bench == { ..after_belt, can_salvage: True }
 expect look(after_bench, Fixture.full_bag).can_salvage
 expect {
@@ -965,6 +966,9 @@ expect {
 	Memory.from_saved(suggested.to_saved()) == { ..suggested, options: Options.unknown }
 }
 
+# What the belt looks like outlasts the trip, unlike the belt.
+expect after_belt.likenesses.map(|{ class, .. }| class) == [Belts]
+
 ## The belt's memory, after a look at the bag on the next trip.
 next_trip : Memory
 next_trip = {
@@ -975,8 +979,6 @@ next_trip = {
 	looked.memory
 }
 
-# What the belt looks like outlasts the trip, unlike the belt.
-expect after_belt.likenesses.map(|{ class, .. }| class) == [Belts]
 expect next_trip.bag.checked == []
 expect next_trip.likenesses == after_belt.likenesses
 
