@@ -6,9 +6,6 @@ import Squares
 ## Tells which of the game's windows is open, from the text on screen.
 Window :: [].{
 
-	## What a window can be for, as the verdict on an item that belongs there.
-	Purpose : [Disenchant, Sell]
-
 	## Where the top left of a window's squares is, and how many rows there are. Like text, it's
 	## measured on a picture 3200 pixels tall. The squares are the size of the bag's, and as many go
 	## across.
@@ -27,6 +24,43 @@ Window :: [].{
 				if (Window.is_stash(lines)) Ok({ left: 700, top: 498, rows: 12 }) else Err(NoGrid)
 		}
 
+	## What a window can be for, as the verdict on an item that belongs there.
+	Purpose : [Disenchant, Sell]
+
+	## What the open window is for, if that can be told. A tooltip can cover a window's title, so
+	## the tooltip's own text counts too. The salvage bench's window isn't known, because no
+	## screenshot has shown it.
+	purpose : List({ text : Str, .. }) -> Try(Purpose, [NoWindow])
+	purpose = |lines| {
+		shows = |known| lines.any(|line| known.any(|text| line.text.caseless_ascii_equals(text)))
+		if shows(["Your Offer", "Disenchants for:"]) {
+			Ok(Disenchant)
+		} else if shows(["Buy or Sell", "Buyback"]) or lines.any(
+			|line| Window.is_button(
+				line.text,
+				"Buy Item",
+			) or Window.is_button(line.text, "Sell Item"),
+		) {
+			Ok(Sell)
+		} else {
+			Err(NoWindow)
+		}
+	}
+
+	## Whether this is the button with that name. The one to press can be read along with it, as in
+	## "Y Buy Item".
+	is_button : Str, Str -> Bool
+	is_button = |text, name| text == name or text.ends_with(" ${name}")
+
+	## Whether this is the window of a seller with random items.
+	sells_random : List({ text : Str, .. }) -> Bool
+	sells_random = |lines| lines.any(|line| line.text.caseless_ascii_equals("Obscurities"))
+
+	## Whether a stash is open, going by the box under it that searches it.
+	is_stash : List({ text : Str, .. }) -> Bool
+	is_stash = |lines|
+		lines.any(|line| line.text.with_ascii_lowercased().starts_with("enter keywords here"))
+
 	## All of a grid, to read as the bag is read.
 	area : Grid -> Overlay.ScreenArea
 	area = |grid|
@@ -38,19 +72,6 @@ Window :: [].{
 	cells = |{ rows, .. }| {
 		columns: (Squares.bag_columns * Squares.cells).to_u32_wrap(),
 		rows: (rows * Squares.cells).to_u32_wrap(),
-	}
-
-	## The edges of some squares of a grid on screen.
-	frame : Grid, Squares.Place -> Overlay.ScreenArea
-	frame = |{ left, top, .. }, { column, row, columns, rows }| {
-		square_left = left + column.to_u32_wrap() * square_size
-		square_top = top + row.to_u32_wrap() * square_size
-		{
-			left: square_left,
-			top: square_top,
-			right: square_left + columns.to_u32_wrap() * square_size,
-			bottom: square_top + rows.to_u32_wrap() * square_size,
-		}
 	}
 
 	## The squares of a grid that none of these areas are over.
@@ -74,29 +95,18 @@ Window :: [].{
 		$squares
 	}
 
-	## What the open window is for, if that can be told. A tooltip can cover a window's title, so
-	## the tooltip's own text counts too. The salvage bench's window isn't known, because no
-	## screenshot has shown it.
-	purpose : List({ text : Str, .. }) -> Try(Purpose, [NoWindow])
-	purpose = |lines| {
-		shows = |known| lines.any(|line| known.any(|text| line.text.caseless_ascii_equals(text)))
-		if shows(["Your Offer", "Disenchants for:"]) {
-			Ok(Disenchant)
-		} else if shows(["Buy or Sell", "Buyback"]) or lines.any(
-			|line| Window.is_button(
-				line.text,
-				"Buy Item",
-			) or Window.is_button(line.text, "Sell Item"),
-		) {
-			Ok(Sell)
-		} else {
-			Err(NoWindow)
+	## The edges of some squares of a grid on screen.
+	frame : Grid, Squares.Place -> Overlay.ScreenArea
+	frame = |{ left, top, .. }, { column, row, columns, rows }| {
+		square_left = left + column.to_u32_wrap() * square_size
+		square_top = top + row.to_u32_wrap() * square_size
+		{
+			left: square_left,
+			top: square_top,
+			right: square_left + columns.to_u32_wrap() * square_size,
+			bottom: square_top + rows.to_u32_wrap() * square_size,
 		}
 	}
-
-	## Whether this is the window of a seller with random items.
-	sells_random : List({ text : Str, .. }) -> Bool
-	sells_random = |lines| lines.any(|line| line.text.caseless_ascii_equals("Obscurities"))
 
 	## Whether the game's build plan is open, where the skills to cut are.
 	is_build_plan : List({ text : Str, .. }) -> Bool
@@ -105,16 +115,6 @@ Window :: [].{
 	## Whether the game's window with the skills in use is open.
 	is_skills : List({ text : Str, .. }) -> Bool
 	is_skills = |lines| lines.any(|line| line.text.starts_with("SUPPORT GEM CAPACITY"))
-
-	## Whether a stash is open, going by the box under it that searches it.
-	is_stash : List({ text : Str, .. }) -> Bool
-	is_stash = |lines|
-		lines.any(|line| line.text.with_ascii_lowercased().starts_with("enter keywords here"))
-
-	## Whether this is the button with that name. The one to press can be read along with it, as in
-	## "Y Buy Item".
-	is_button : Str, Str -> Bool
-	is_button = |text, name| text == name or text.ends_with(" ${name}")
 }
 
 ## The same as the bag's.

@@ -47,15 +47,45 @@ Digits :: [].{
 	}
 }
 
-## What's behind a digit can shine through at its edges. Another digit has seven times as many.
-most_misfits : U64
-most_misfits = 4
-
-columns : U64
-columns = 56
-
 rows : U64
 rows = 20
+
+## The digit that fits best within the next few columns, how much of it doesn't fit, and where to
+## look for the one after it.
+next_digit : List(U32), U64 -> Try({ value : U64, misfits : U64, after : U64 }, [NoDigit])
+next_digit = |colors, left| {
+	var $best = Err(NoDigit)
+	for start in left..<(left + 5) {
+		for { value, width, marks } in digits {
+			if start + width <= columns {
+				misfits = marks.count_if(|mark| !fits(colors, { mark, left: start }))
+				least = $best.map_ok(|best| best.misfits) ?? marks.len() // 4
+				if misfits < least {
+					$best = Ok({ value, misfits, after: start + width - 1 })
+				}
+			}
+		}
+	}
+	$best
+}
+
+Mark : { column : U64, row : U64, is_white : Bool }
+
+Digit : { value : U64, width : U64, marks : List(Mark) }
+
+digits : List(Digit)
+digits = {
+	var $digits = []
+	for value in 0..<10 {
+		pictured = drawn.map(|line| (line.split_on(" ").get(value) ?? "").to_utf8())
+		marks = pictured
+			.map_with_index(|line, row| line.map_with_index(|mark, column| { mark, column, row }))
+			.join_map(|line| line.drop_if(|{ mark, .. }| mark == '.'))
+			.map(|{ mark, column, row }| { column, row, is_white: mark == '#' })
+		$digits = $digits.append({ value, width: (pictured.first() ?? []).len(), marks })
+	}
+	$digits
+}
 
 ## The white insides of each digit are "#", and the black outline right beside them is "o". The rest
 ## shows what's behind the digit, or blends with it.
@@ -110,48 +140,14 @@ five_to_nine = [
 	".....o####o. ............. ..ooo...... ............ ..oo..ooo...",
 ]
 
-Mark : { column : U64, row : U64, is_white : Bool }
-
-Digit : { value : U64, width : U64, marks : List(Mark) }
-
-digits : List(Digit)
-digits = {
-	var $digits = []
-	for value in 0..<10 {
-		pictured = drawn.map(|line| (line.split_on(" ").get(value) ?? "").to_utf8())
-		marks = pictured
-			.map_with_index(|line, row| line.map_with_index(|mark, column| { mark, column, row }))
-			.join_map(|line| line.drop_if(|{ mark, .. }| mark == '.'))
-			.map(|{ mark, column, row }| { column, row, is_white: mark == '#' })
-		$digits = $digits.append({ value, width: (pictured.first() ?? []).len(), marks })
-	}
-	$digits
-}
-
-## The digit that fits best within the next few columns, how much of it doesn't fit, and where to
-## look for the one after it.
-next_digit : List(U32), U64 -> Try({ value : U64, misfits : U64, after : U64 }, [NoDigit])
-next_digit = |colors, left| {
-	var $best = Err(NoDigit)
-	for start in left..<(left + 5) {
-		for { value, width, marks } in digits {
-			if start + width <= columns {
-				misfits = marks.count_if(|mark| !fits(colors, { mark, left: start }))
-				least = $best.map_ok(|best| best.misfits) ?? marks.len() // 4
-				if misfits < least {
-					$best = Ok({ value, misfits, after: start + width - 1 })
-				}
-			}
-		}
-	}
-	$best
-}
-
 fits : List(U32), { mark : Mark, left : U64 } -> Bool
 fits = |colors, { mark: { column, row, is_white }, left }| {
 	color = colors.get(row * columns + left + column) ?? 0
 	if (is_white) is_bright(color) else is_dark(color)
 }
+
+columns : U64
+columns = 56
 
 is_bright : U32 -> Bool
 is_bright = |color| {
@@ -161,6 +157,10 @@ is_bright = |color| {
 
 is_dark : U32 -> Bool
 is_dark = |color| Color.brightness(color) <= 110
+
+## What's behind a digit can shine through at its edges. Another digit has seven times as many.
+most_misfits : U64
+most_misfits = 4
 
 ## A number as the game draws it, over something grey.
 drawing : Str -> List(U32)

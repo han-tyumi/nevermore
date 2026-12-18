@@ -2,12 +2,24 @@
 ## measured on a picture 3200 pixels tall.
 Panel :: [].{
 
-	## The shape of a screen, by its width. Others are unknown.
-	Shape : [SixteenByTen, SixteenByNine, Unknown]
-
 	## How wide a screen is, unless it's laid out in a way that isn't known however wide it is, as
 	## without a controller.
 	Width : Try(U32, [UnknownLayout])
+
+	## How far the panel's right side is from the left of the screen. Everything in the panel is
+	## measured from there. On a screen of an unknown shape, nothing is looked for in it.
+	side : Width -> Try(U32, [UnknownShape])
+	side = |screen_width| {
+		width = screen_width ? |_| UnknownShape
+		match Panel.shape(screen_width) {
+			SixteenByTen => Ok(width)
+			SixteenByNine => Ok(width - 220)
+			Unknown => Err(UnknownShape)
+		}
+	}
+
+	## The shape of a screen, by its width. Others are unknown.
+	Shape : [SixteenByTen, SixteenByNine, Unknown]
 
 	## The shape of a screen this wide. Only the ones that screenshots have shown are known.
 	shape : Width -> Shape
@@ -20,18 +32,6 @@ Panel :: [].{
 			SixteenByNine
 		} else {
 			Unknown
-		}
-	}
-
-	## How far the panel's right side is from the left of the screen. Everything in the panel is
-	## measured from there. On a screen of an unknown shape, nothing is looked for in it.
-	side : Width -> Try(U32, [UnknownShape])
-	side = |screen_width| {
-		width = screen_width ? |_| UnknownShape
-		match Panel.shape(screen_width) {
-			SixteenByTen => Ok(width)
-			SixteenByNine => Ok(width - 220)
-			Unknown => Err(UnknownShape)
 		}
 	}
 }

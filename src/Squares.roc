@@ -20,23 +20,6 @@ Squares :: [].{
 	hidden : Seen
 	hidden = { squares: [], edges: [], stacks: [] }
 
-	## How many squares go across the bag.
-	bag_columns : U64
-	bag_columns = 12
-
-	## How many squares go down the bag.
-	bag_rows : U64
-	bag_rows = 5
-
-	## How many cells of the grid go across a square, and down it.
-	cells : U64
-	cells = 8
-
-	## Where the bag is, measured on a picture 3200 pixels tall.
-	area : U32 -> Overlay.ScreenArea
-	area = |panel_side|
-		frame({ column: 0, row: 0, columns: bag_columns, rows: bag_rows }, panel_side)
-
 	## How many cells of colour are read from the bag, across and down.
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 96, rows: 40 }
@@ -60,52 +43,9 @@ Squares :: [].{
 	edge_grid : { columns : U32, rows : U32 }
 	edge_grid = { columns: 1, rows: 20 }
 
-	## The edges of some squares on screen.
-	frame : Place, U32 -> Overlay.ScreenArea
-	frame = |{ column, row, columns, rows }, panel_side| {
-		left = panel_side.minus_saturated(from_side) + column.to_u32_wrap() * square_size
-		top = from_top + row.to_u32_wrap() * square_size
-		{
-			left,
-			top,
-			right: left + columns.to_u32_wrap() * square_size,
-			bottom: top + rows.to_u32_wrap() * square_size,
-		}
-	}
-
-	## Every square of the bag, one by one.
-	all_squares : List(Place)
-	all_squares = Squares.places_like({ columns: 1, rows: 1 })
-
 	## How many squares of the bag are empty.
 	count_free : Seen -> U64
 	count_free = |{ squares, .. }| Squares.all_squares.count_if(|place| is_empty(squares, place))
-
-	## The squares the cursor is around, if it's in the bag.
-	pointed_at : Seen -> Try(Place, [NotInBag])
-	pointed_at = |{ edges, .. }| {
-		gold_rows = |edge|
-			(0..<bag_rows)
-				.iter()
-				.keep_if(
-					|row| edges.get((edge * bag_rows + row) * 4 + 3).map_ok(is_cursor) ?? False,
-				)
-				|> List.from_iter
-		gold_columns = |side|
-			(0..<bag_columns).iter().keep_if(|column| !gold_rows(column * 2 + side).is_empty())
-				|> List.from_iter
-		match (gold_columns(0), gold_columns(1)) {
-			([first], [last]) if first <= last => {
-				rows = gold_rows(first * 2)
-				row = rows.first() ? |_| NotInBag
-				bottom = rows.last() ? |_| NotInBag
-				if (rows == gold_rows(last * 2 + 1) and rows.len() == bottom + 1 - row) Ok(
-					{ column: first, row, columns: last + 1 - first, rows: rows.len() },
-				) else Err(NotInBag)
-			}
-			_ => Err(NotInBag)
-		}
-	}
 
 	## Leaves out what the game greys out while disenchanting or selling, as if a tooltip were over
 	## it: what can't be disenchanted or sold, and what's already in the offer. It looks different
@@ -158,41 +98,30 @@ Squares :: [].{
 		{ ..seen, squares: cover(seen.squares, covered) }
 	}
 
-	## Whether two places share a square.
-	overlap : Place, Place -> Bool
-	overlap = |one, other| {
-		is_across =
-			one.column < other.column + other.columns and other.column < one.column + one.columns
-		is_down = one.row < other.row + other.rows and other.row < one.row + one.rows
-		is_across and is_down
-	}
-
-	## Leaves out the sides and bottom, where the cursor glows, and the top, which a tooltip can
-	## touch.
-	picture_of : Picture, Place -> Picture
-	picture_of = |squares, { column, row, columns, rows }| {
-		var $picture = []
-		for down in (row * cells + 1)..<((row + rows) * cells - 2) {
-			$picture = $picture.concat(
-				squares.sublist({
-					start: (down * bag_columns + column) * cells + 2,
-					len: columns * cells - 4,
-				}),
-			)
-		}
-		$picture
-	}
-
-	## Everywhere an item of some size could be.
-	places_like : { columns : U64, rows : U64 } -> List(Place)
-	places_like = |{ columns, rows }| {
-		var $places = []
-		for row in 0..<(bag_rows + 1 - rows) {
-			for column in 0..<(bag_columns + 1 - columns) {
-				$places = $places.append({ column, row, columns, rows })
+	## The squares the cursor is around, if it's in the bag.
+	pointed_at : Seen -> Try(Place, [NotInBag])
+	pointed_at = |{ edges, .. }| {
+		gold_rows = |edge|
+			(0..<bag_rows)
+				.iter()
+				.keep_if(
+					|row| edges.get((edge * bag_rows + row) * 4 + 3).map_ok(is_cursor) ?? False,
+				)
+				|> List.from_iter
+		gold_columns = |side|
+			(0..<bag_columns).iter().keep_if(|column| !gold_rows(column * 2 + side).is_empty())
+				|> List.from_iter
+		match (gold_columns(0), gold_columns(1)) {
+			([first], [last]) if first <= last => {
+				rows = gold_rows(first * 2)
+				row = rows.first() ? |_| NotInBag
+				bottom = rows.last() ? |_| NotInBag
+				if (rows == gold_rows(last * 2 + 1) and rows.len() == bottom + 1 - row) Ok(
+					{ column: first, row, columns: last + 1 - first, rows: rows.len() },
+				) else Err(NotInBag)
 			}
+			_ => Err(NotInBag)
 		}
-		$places
 	}
 
 	## How green each colour is. The blue or red background that shows around an item doesn't differ
@@ -222,6 +151,23 @@ Squares :: [].{
 		)
 	}
 
+	## Whether an empty socket can be seen in the middle of an item, when the game shows sockets.
+	## It's drawn the same over any item, around a hole as dark as an empty square. Anything else
+	## there, or anything over it, doesn't count.
+	has_empty_socket : Picture, Place -> Bool
+	has_empty_socket = |squares, { column, row, columns, rows }| {
+		left = column * cells + columns * cells // 2 - 2
+		top = row * cells + rows * cells // 2 - 2
+		var $middle = []
+		for down in top..<(top + 4) {
+			$middle = $middle.concat(
+				squares.sublist({ start: down * bag_columns * cells + left, len: 4 }),
+			)
+		}
+		apart = List.map2($middle, Squares.empty_socket, color_apart)
+		$middle.len() == Squares.empty_socket.len() and apart.all(|distance| distance <= 6)
+	}
+
 	## The four by four cells around the middle of an item with one empty socket.
 	empty_socket : Picture
 	empty_socket = [
@@ -242,23 +188,6 @@ Squares :: [].{
 		0x1e1a18,
 		0x2f2924,
 	]
-
-	## Whether an empty socket can be seen in the middle of an item, when the game shows sockets.
-	## It's drawn the same over any item, around a hole as dark as an empty square. Anything else
-	## there, or anything over it, doesn't count.
-	has_empty_socket : Picture, Place -> Bool
-	has_empty_socket = |squares, { column, row, columns, rows }| {
-		left = column * cells + columns * cells // 2 - 2
-		top = row * cells + rows * cells // 2 - 2
-		var $middle = []
-		for down in top..<(top + 4) {
-			$middle = $middle.concat(
-				squares.sublist({ start: down * bag_columns * cells + left, len: 4 }),
-			)
-		}
-		apart = List.map2($middle, Squares.empty_socket, color_apart)
-		$middle.len() == Squares.empty_socket.len() and apart.all(|distance| distance <= 6)
-	}
 
 	## Leaves out what's under the hint that hangs below a tooltip, such as "Compare". It can cover
 	## the top of the item the tooltip is about, and always reaches past its right side.
@@ -283,12 +212,6 @@ Squares :: [].{
 	without_number = |picture| picture.map_with_index(
 		|color, index| if (index // (cells - 4) < 2 and index % (cells - 4) < 2) unseen else color,
 	)
-
-	## An item glows blue for a while after an orb was used on it. Another item differs in red or
-	## green too.
-	without_blue : Picture -> Picture
-	without_blue = |picture|
-		picture.map(|color| if (color == unseen) unseen else color - Color.channels(color).blue)
 
 	## Leaves out every cell that a tooltip could be over.
 	without_covered :
@@ -318,19 +241,22 @@ Squares :: [].{
 		)
 	}
 
-	## Whether an item can be seen in a square. The coloured background shows nearly everywhere the
-	## item doesn't, unless a tooltip is over it.
-	is_filled : Picture, Place -> Bool
-	is_filled = |squares, { column, row, .. }| {
-		var $bright = 0
-		for down in 0..<cells {
-			cells_across = squares.sublist({
-				start: ((row * cells + down) * bag_columns + column) * cells,
-				len: cells,
-			})
-			$bright = $bright + cells_across.count_if(|color| !is_dark(color))
+	## Where the bag is, measured on a picture 3200 pixels tall.
+	area : U32 -> Overlay.ScreenArea
+	area = |panel_side|
+		frame({ column: 0, row: 0, columns: bag_columns, rows: bag_rows }, panel_side)
+
+	## The edges of some squares on screen.
+	frame : Place, U32 -> Overlay.ScreenArea
+	frame = |{ column, row, columns, rows }, panel_side| {
+		left = panel_side.minus_saturated(from_side) + column.to_u32_wrap() * square_size
+		top = from_top + row.to_u32_wrap() * square_size
+		{
+			left,
+			top,
+			right: left + columns.to_u32_wrap() * square_size,
+			bottom: top + rows.to_u32_wrap() * square_size,
 		}
-		$bright >= 52
 	}
 
 	## Whether something else, or nothing, can be seen where an item was. Something else only counts
@@ -349,6 +275,80 @@ Squares :: [].{
 		)
 	}
 
+	## Every square of the bag, one by one.
+	all_squares : List(Place)
+	all_squares = Squares.places_like({ columns: 1, rows: 1 })
+
+	## Everywhere an item of some size could be.
+	places_like : { columns : U64, rows : U64 } -> List(Place)
+	places_like = |{ columns, rows }| {
+		var $places = []
+		for row in 0..<(bag_rows + 1 - rows) {
+			for column in 0..<(bag_columns + 1 - columns) {
+				$places = $places.append({ column, row, columns, rows })
+			}
+		}
+		$places
+	}
+
+	## How many squares go down the bag.
+	bag_rows : U64
+	bag_rows = 5
+
+	## Whether two places share a square.
+	overlap : Place, Place -> Bool
+	overlap = |one, other| {
+		is_across =
+			one.column < other.column + other.columns and other.column < one.column + one.columns
+		is_down = one.row < other.row + other.rows and other.row < one.row + one.rows
+		is_across and is_down
+	}
+
+	## Whether an item can be seen in a square. The coloured background shows nearly everywhere the
+	## item doesn't, unless a tooltip is over it.
+	is_filled : Picture, Place -> Bool
+	is_filled = |squares, { column, row, .. }| {
+		var $bright = 0
+		for down in 0..<cells {
+			cells_across = squares.sublist({
+				start: ((row * cells + down) * bag_columns + column) * cells,
+				len: cells,
+			})
+			$bright = $bright + cells_across.count_if(|color| !is_dark(color))
+		}
+		$bright >= 52
+	}
+
+	## An item glows blue for a while after an orb was used on it. Another item differs in red or
+	## green too.
+	without_blue : Picture -> Picture
+	without_blue = |picture|
+		picture.map(|color| if (color == unseen) unseen else color - Color.channels(color).blue)
+
+	## Leaves out the sides and bottom, where the cursor glows, and the top, which a tooltip can
+	## touch.
+	picture_of : Picture, Place -> Picture
+	picture_of = |squares, { column, row, columns, rows }| {
+		var $picture = []
+		for down in (row * cells + 1)..<((row + rows) * cells - 2) {
+			$picture = $picture.concat(
+				squares.sublist({
+					start: (down * bag_columns + column) * cells + 2,
+					len: columns * cells - 4,
+				}),
+			)
+		}
+		$picture
+	}
+
+	## How many cells of the grid go across a square, and down it.
+	cells : U64
+	cells = 8
+
+	## How many squares go across the bag.
+	bag_columns : U64
+	bag_columns = 12
+
 	## Generous, because mistaking two items for one is worse than the other way around.
 	is_alike : Picture, Picture -> Bool
 	is_alike = |one, other| Squares.matches(one, other, { tolerance: 24 })
@@ -366,34 +366,20 @@ Squares :: [].{
 	}
 }
 
-## Whether two pictures agree wherever both were seen.
-agree : Squares.Picture, Squares.Picture, { tolerance : U32 } -> Bool
-agree = |one, other, { tolerance }| {
-	is_close = |first, second|
-		first == unseen or second == unseen or color_apart(first, second) <= tolerance
-	List.map2(one, other, is_close).all(|agrees| agrees)
-}
-
-## How far the left of the bag is from the panel's right side.
-from_side : U32
-from_side = 2050
-
-from_top : U32
-from_top = 1956
-
-square_size : U32
-square_size = 160
-
 cursor_thickness : U32
 cursor_thickness = 6
 
-## Takes the place of a colour that was covered.
-unseen : U32
-unseen = 0xffffffff
+## Whether a colour could be grey over the blue or red background of an item. Either background is
+## the same in two of red, green and blue.
+is_colorless : U32 -> Bool
+is_colorless = |color| {
+	{ red, green, blue } = Color.channels(color)
+	red.abs_diff(green).min(green.abs_diff(blue)) <= 2
+}
 
-## The cursor is only two pixels wide at 1080p, so it can blend with what's beside it.
-is_cursor : U32 -> Bool
-is_cursor = |color| color_apart(color, 0xebd37f) < 56
+is_in_place : Squares.Picture, { place : Squares.Place, picture : Squares.Picture, .. } -> Bool
+is_in_place = |squares, { place, picture, .. }|
+	Squares.matches(Squares.picture_of(squares, place), picture, { tolerance: 6 })
 
 ## Makes some squares as dark as nothing in the game is, so they're neither empty nor filled.
 cover : Squares.Picture, List(Squares.Place) -> Squares.Picture
@@ -403,6 +389,20 @@ cover = |squares, places| {
 		index % across // Squares.cells == column and index // across // Squares.cells == row
 	squares.map_with_index(|color, index| if (places.any(|place| is_in(index, place))) 0 else color)
 }
+
+## The cursor is only two pixels wide at 1080p, so it can blend with what's beside it.
+is_cursor : U32 -> Bool
+is_cursor = |color| color_apart(color, 0xebd37f) < 56
+
+## How far the left of the bag is from the panel's right side.
+from_side : U32
+from_side = 2050
+
+square_size : U32
+square_size = 160
+
+from_top : U32
+from_top = 1956
 
 ## Whether an empty square can be seen. They all look the same. A tooltip over one makes it darker,
 ## and over an item some of its red or blue background shines through.
@@ -414,9 +414,21 @@ empty_picture : Squares.Picture
 empty_picture = [5, 4, 4, 5, 8, 5, 4, 8, 5, 7, 7, 5, 5, 7, 8, 5, 7, 5, 5, 8]
 	.map(|grey| grey * 0x10101)
 
-is_in_place : Squares.Picture, { place : Squares.Place, picture : Squares.Picture, .. } -> Bool
-is_in_place = |squares, { place, picture, .. }|
-	Squares.matches(Squares.picture_of(squares, place), picture, { tolerance: 6 })
+## The background of an item is never this dark, unless something is over it.
+is_dark : U32 -> Bool
+is_dark = |color| Color.brightness(color) < 24
+
+## Whether two pictures agree wherever both were seen.
+agree : Squares.Picture, Squares.Picture, { tolerance : U32 } -> Bool
+agree = |one, other, { tolerance }| {
+	is_close = |first, second|
+		first == unseen or second == unseen or color_apart(first, second) <= tolerance
+	List.map2(one, other, is_close).all(|agrees| agrees)
+}
+
+## Takes the place of a colour that was covered.
+unseen : U32
+unseen = 0xffffffff
 
 ## The difference in whichever of red, green and blue differs most.
 color_apart : U32, U32 -> U32
@@ -428,25 +440,14 @@ color_apart = |one, other| {
 	)
 }
 
-## The background of an item is never this dark, unless something is over it.
-is_dark : U32 -> Bool
-is_dark = |color| Color.brightness(color) < 24
-
-## Whether a colour could be grey over the blue or red background of an item. Either background is
-## the same in two of red, green and blue.
-is_colorless : U32 -> Bool
-is_colorless = |color| {
-	{ red, green, blue } = Color.channels(color)
-	red.abs_diff(green).min(green.abs_diff(blue)) <= 2
-}
-
-full_bag : Squares.Seen
-full_bag = Fixture.bag_in(Fixture.full_bag)
-
 belt_bag : Squares.Seen
 belt_bag = Fixture.bag_in(Fixture.linen_belt)
 
 expect Squares.pointed_at(belt_bag) == Ok({ column: 0, row: 3, columns: 2, rows: 1 })
+
+full_bag : Squares.Seen
+full_bag = Fixture.bag_in(Fixture.full_bag)
+
 expect Squares.pointed_at(full_bag) == Err(NotInBag)
 expect Squares.frame({ column: 0, row: 3, columns: 2, rows: 1 }, 5120) == {
 	left: 3070,

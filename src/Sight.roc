@@ -30,15 +30,12 @@ Sight :: [].{
 		window_squares : Squares.Picture,
 	}
 
-	## What's read from a screen that has no text, or can't be read.
-	unreadable : Screen
-	unreadable = {
-		width: Err(UnknownLayout),
-		lines: [],
-		slots: [],
-		bag: Squares.hidden,
-		stash: [],
-		window_squares: [],
+	## The item on the screen for picking one of its modifiers, what happens to the one that's
+	## picked, and the modifiers to pick from.
+	Picking : {
+		effect : Forgemark.PickEffect,
+		item : Try(Item, Tooltip.Problem),
+		choices : List(Str),
 	}
 
 	## What a screen shows.
@@ -101,14 +98,6 @@ Sight :: [].{
 
 		## The resistances, if the character screen is open.
 		resistances : Try(Resistances.Known, [NotShown]),
-	}
-
-	## The item on the screen for picking one of its modifiers, what happens to the one that's
-	## picked, and the modifiers to pick from.
-	Picking : {
-		effect : Forgemark.PickEffect,
-		item : Try(Item, Tooltip.Problem),
-		choices : List(Str),
 	}
 
 	## Makes sense of one look at the screen.
@@ -184,6 +173,17 @@ Sight :: [].{
 			),
 			resistances: Resistances.read(lines),
 		}
+	}
+
+	## What's read from a screen that has no text, or can't be read.
+	unreadable : Screen
+	unreadable = {
+		width: Err(UnknownLayout),
+		lines: [],
+		slots: [],
+		bag: Squares.hidden,
+		stash: [],
+		window_squares: [],
 	}
 }
 

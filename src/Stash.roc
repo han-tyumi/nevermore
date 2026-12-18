@@ -11,6 +11,9 @@ import Verdict
 ## dims the picture of a kind that isn't there.
 Stash :: [].{
 
+	## What a slot is for: an orb, or a rune by its name.
+	Holds : [Orb(Verdict.Orb), Rune(Str)]
+
 	## A kind's square on a picture 3200 pixels tall, and the two parts of it that are compared. One
 	## is below the number, which changes with each use. The other is the top of the border, which
 	## looks different when something is over the number.
@@ -23,8 +26,69 @@ Stash :: [].{
 		dimmed : Squares.Picture,
 	}
 
-	## What a slot is for: an orb, or a rune by its name.
-	Holds : [Orb(Verdict.Orb), Rune(Str)]
+	## The slots that can be found on a screen this wide. Their places are only known at 16:10.
+	slots_on : Panel.Width -> List(Slot)
+	slots_on = |screen_width| if (Panel.shape(screen_width) == SixteenByTen) slots else []
+
+	## How many cells of colour are read from the part of a slot below the number, across and down.
+	grid : { columns : U32, rows : U32 }
+	grid = { columns: 4, rows: 3 }
+
+	## How many cells of colour are read from the top of a slot's border, across and down.
+	border_grid : { columns : U32, rows : U32 }
+	border_grid = { columns: 8, rows: 1 }
+
+	## Whether there's a number to read in a slot that looks like this.
+	has_number : Slot, Squares.Picture -> Bool
+	has_number = |known, picture|
+		match known.holds {
+			Orb(_) => look_of(known, picture) == Owned
+			Rune(_) => False
+		}
+
+	## How many there are of each orb that can be told. What's seen is each slot in turn: the part
+	## that's compared, the border, and the number if it has one.
+	count_orbs : List(Squares.Picture) -> List({ orb : Verdict.Orb, count : U64 })
+	count_orbs = |seen| {
+		count_in = |known, picture|
+			match known.holds {
+				Rune(_) => Err(Unsure)
+				Orb(orb) =>
+					match look_of(known, picture) {
+						Owned => {
+							count = Digits.read(picture.drop_first(compared_cells + border.len()))?
+							Ok({ orb, count })
+						}
+						Dimmed => Ok({ orb, count: 0 })
+						Unsure => Err(Unsure)
+					}
+			}
+		List.map2(slots, seen, count_in).keep_oks(|counted| counted)
+	}
+
+	## Which runes are there, of the ones that can be told.
+	find_runes : List(Squares.Picture) -> List({ rune : Str, is_owned : Bool })
+	find_runes = |seen| {
+		rune_in = |known, picture|
+			match (known.holds, look_of(known, picture)) {
+				(Rune(rune), Owned) => Ok({ rune, is_owned: True })
+				(Rune(rune), Dimmed) => Ok({ rune, is_owned: False })
+				(Rune(_), Unsure) | (Orb(_), _) => Err(NotARune)
+			}
+		List.map2(slots, seen, rune_in).keep_oks(|found| found)
+	}
+
+	## Where an orb or rune is, if it's surely there.
+	find : List(Squares.Picture), Str -> Try(Overlay.ScreenArea, [NotInSight])
+	find = |seen, name| {
+		slots_holding_it = List.map2(slots, seen, |known, picture| { known, picture }).keep_if(
+			|{ known, picture }| name_of(known.holds) == name and Squares.is_alike(
+				known.owned,
+				picture.take_first(compared_cells),
+			),
+		)
+		slots_holding_it.first().map_ok(|{ known, .. }| known.frame).map_err(|_| NotInSight)
+	}
 
 	## The Exalted Orb was only ever seen dimmed, and the others only owned, apart from the Regal
 	## Orb. The game dims by drawing the same picture at a fifth of its strength, so the rest
@@ -301,70 +365,56 @@ Stash :: [].{
 	runes : List(Item)
 	runes = [desert_rune, storm_rune, robust_rune, resolve_rune]
 		.keep_oks(|text| Item.parse("Item Class: Stackable Currency\nRarity: Currency\n${text}"))
+}
 
-	## The slots that can be found on a screen this wide. Their places are only known at 16:10.
-	slots_on : Panel.Width -> List(Slot)
-	slots_on = |screen_width| if (Panel.shape(screen_width) == SixteenByTen) slots else []
+## A dimmed picture is so dark that it has to match more closely.
+look_of : Stash.Slot, Squares.Picture -> [Owned, Dimmed, Unsure]
+look_of = |{ owned, dimmed, .. }, picture| {
+	compared = picture.take_first(compared_cells)
+	if !Squares.matches(
+		picture.sublist({ start: compared_cells, len: border.len() }),
+		border,
+		{ tolerance: 10 },
+	) {
+		Unsure
+	} else if Squares.is_alike(compared, owned) {
+		Owned
+	} else if Squares.matches(compared, dimmed, { tolerance: 10 }) {
+		Dimmed
+	} else {
+		Unsure
+	}
+}
 
-	## How many cells of colour are read from the part of a slot below the number, across and down.
-	grid : { columns : U32, rows : U32 }
-	grid = { columns: 4, rows: 3 }
+## The top of every slot's border looks the same.
+border : Squares.Picture
+border = [0x342f29, 0x2c2724, 0x2e2926, 0x2e2926, 0x2e2926, 0x2c2724, 0x272221, 0x312b26]
 
-	## How many cells of colour are read from the top of a slot's border, across and down.
-	border_grid : { columns : U32, rows : U32 }
-	border_grid = { columns: 8, rows: 1 }
-
-	## Whether there's a number to read in a slot that looks like this.
-	has_number : Slot, Squares.Picture -> Bool
-	has_number = |known, picture|
-		match known.holds {
-			Orb(_) => look_of(known, picture) == Owned
-			Rune(_) => False
-		}
-
-	## How many there are of each orb that can be told. What's seen is each slot in turn: the part
-	## that's compared, the border, and the number if it has one.
-	count_orbs : List(Squares.Picture) -> List({ orb : Verdict.Orb, count : U64 })
-	count_orbs = |seen| {
-		count_in = |known, picture|
-			match known.holds {
-				Rune(_) => Err(Unsure)
-				Orb(orb) =>
-					match look_of(known, picture) {
-						Owned => {
-							count = Digits.read(picture.drop_first(compared_cells + border.len()))?
-							Ok({ orb, count })
-						}
-						Dimmed => Ok({ orb, count: 0 })
-						Unsure => Err(Unsure)
-					}
-			}
-		List.map2(slots, seen, count_in).keep_oks(|counted| counted)
+## What the game calls what a slot holds.
+name_of : Stash.Holds -> Str
+name_of = |holds|
+	match holds {
+		Orb(orb) => Verdict.orb_name(orb)
+		Rune(rune) => rune
 	}
 
-	## Which runes are there, of the ones that can be told.
-	find_runes : List(Squares.Picture) -> List({ rune : Str, is_owned : Bool })
-	find_runes = |seen| {
-		rune_in = |known, picture|
-			match (known.holds, look_of(known, picture)) {
-				(Rune(rune), Owned) => Ok({ rune, is_owned: True })
-				(Rune(rune), Dimmed) => Ok({ rune, is_owned: False })
-				(Rune(_), Unsure) | (Orb(_), _) => Err(NotARune)
-			}
-		List.map2(slots, seen, rune_in).keep_oks(|found| found)
-	}
+compared_cells : U64
+compared_cells = 12
 
-	## Where an orb or rune is, if it's surely there.
-	find : List(Squares.Picture), Str -> Try(Overlay.ScreenArea, [NotInSight])
-	find = |seen, name| {
-		slots_holding_it = List.map2(slots, seen, |known, picture| { known, picture }).keep_if(
-			|{ known, picture }| name_of(known.holds) == name and Squares.is_alike(
-				known.owned,
-				picture.take_first(compared_cells),
-			),
-		)
-		slots_holding_it.first().map_ok(|{ known, .. }| known.frame).map_err(|_| NotInSight)
-	}
+slot : {
+	holds : Stash.Holds,
+	left : U32,
+	top : U32,
+	owned : Squares.Picture,
+	dimmed : Squares.Picture,
+} -> Stash.Slot
+slot = |{ holds, left, top, owned, dimmed }| {
+	holds,
+	frame: { left, top, right: left + 156, bottom: top + 156 },
+	compared: { left: left + 40, top: top + 60, right: left + 120, bottom: top + 120 },
+	border: { left: left - 8, top: top - 10, right: left + 168, bottom: top + 2 },
+	owned,
+	dimmed,
 }
 
 desert_rune : Str
@@ -395,68 +445,6 @@ resolve_rune =
 	\\--------
 	\\All Equipment: +6 to Intelligence
 
-slot : {
-	holds : Stash.Holds,
-	left : U32,
-	top : U32,
-	owned : Squares.Picture,
-	dimmed : Squares.Picture,
-} -> Stash.Slot
-slot = |{ holds, left, top, owned, dimmed }| {
-	holds,
-	frame: { left, top, right: left + 156, bottom: top + 156 },
-	compared: { left: left + 40, top: top + 60, right: left + 120, bottom: top + 120 },
-	border: { left: left - 8, top: top - 10, right: left + 168, bottom: top + 2 },
-	owned,
-	dimmed,
-}
-
-## The top of every slot's border looks the same.
-border : Squares.Picture
-border = [0x342f29, 0x2c2724, 0x2e2926, 0x2e2926, 0x2e2926, 0x2c2724, 0x272221, 0x312b26]
-
-compared_cells : U64
-compared_cells = 12
-
-## What the game calls what a slot holds.
-name_of : Stash.Holds -> Str
-name_of = |holds|
-	match holds {
-		Orb(orb) => Verdict.orb_name(orb)
-		Rune(rune) => rune
-	}
-
-## A dimmed picture is so dark that it has to match more closely.
-look_of : Stash.Slot, Squares.Picture -> [Owned, Dimmed, Unsure]
-look_of = |{ owned, dimmed, .. }, picture| {
-	compared = picture.take_first(compared_cells)
-	if !Squares.matches(
-		picture.sublist({ start: compared_cells, len: border.len() }),
-		border,
-		{ tolerance: 10 },
-	) {
-		Unsure
-	} else if Squares.is_alike(compared, owned) {
-		Owned
-	} else if Squares.matches(compared, dimmed, { tolerance: 10 }) {
-		Dimmed
-	} else {
-		Unsure
-	}
-}
-
-## What's left to see when something dark is over the right half of every slot.
-half_covered : List(Squares.Picture) -> List(Squares.Picture)
-half_covered = |seen| seen.map(
-	|picture| picture.map_with_index(
-		|color, index| if index >= compared_cells + 4 and index < compared_cells + border.len() {
-			0x0a0a0a
-		} else {
-			color
-		},
-	),
-)
-
 expect Stash.find(Fixture.stash_tabs.currency, "Orb of Augmentation")
 	.map_ok(|area| area.top) == Ok(778)
 expect Stash.find(Fixture.stash_tabs.runes, "Lesser Robust Rune").map_ok(
@@ -479,6 +467,18 @@ expect Stash.count_orbs(Fixture.stash_tabs.currency) == [
 ]
 expect Stash.find_runes(Fixture.stash_tabs.runes) == Stash.runes.map(
 	|rune| { rune: rune.name, is_owned: True },
+)
+
+## What's left to see when something dark is over the right half of every slot.
+half_covered : List(Squares.Picture) -> List(Squares.Picture)
+half_covered = |seen| seen.map(
+	|picture| picture.map_with_index(
+		|color, index| if index >= compared_cells + 4 and index < compared_cells + border.len() {
+			0x0a0a0a
+		} else {
+			color
+		},
+	),
 )
 
 # Neither tab says anything about what's in the other, and nor does one that's partly covered.

@@ -14,9 +14,6 @@ import Tooltip
 ## and the frame's glow reaches past both sides of its line.
 Crafting :: [].{
 
-	## Where the item being crafted is: worn, in the bag, or in neither place that's in sight.
-	Target : [Worn, InBag(Squares.Place), Unseen]
-
 	## Whether the menu is open, going by what it adds to the item's tooltip.
 	is_open : List({ text : Str, .. }) -> Bool
 	is_open = |lines| lines.any(|line| line.text.starts_with("CRAFTING TARGET"))
@@ -55,6 +52,9 @@ Crafting :: [].{
 	## below the frame to count there.
 	line_grid : { columns : U32, rows : U32 }
 	line_grid = { columns: 1, rows: Squares.bag_rows.to_u32_wrap() }
+
+	## Where the item being crafted is: worn, in the bag, or in neither place that's in sight.
+	Target : [Worn, InBag(Squares.Place), Unseen]
 
 	## Where the frame is, going by the colours of those sides and lines.
 	target : { sides : List(Gear.SlotPicture), lines_in_bag : List(U32) } -> Target
@@ -120,13 +120,6 @@ Crafting :: [].{
 	}
 }
 
-## Whether something is named in the colour the game has for orbs and other currency.
-is_currency_name : U32 -> Bool
-is_currency_name = |color| {
-	{ red, green, blue } = Color.channels(color)
-	[(red, 172), (green, 160), (blue, 130)].all(|(part, expected)| part.abs_diff(expected) < 10)
-}
-
 ## The squares between the only two framed lines, if they're framed along the same rows.
 framed_place : List(U32) -> Try(Squares.Place, [NotFramed])
 framed_place = |colors| {
@@ -164,6 +157,20 @@ is_frame = |color| {
 	green > red + 25 and blue > green
 }
 
+## Whether something is named in the colour the game has for orbs and other currency.
+is_currency_name : U32 -> Bool
+is_currency_name = |color| {
+	{ red, green, blue } = Color.channels(color)
+	[(red, 172), (green, 160), (blue, 130)].all(|(part, expected)| part.abs_diff(expected) < 10)
+}
+
+target_of : { gloves : List(U32), weapon : List(U32), lines_in_bag : List(U32) } -> Crafting.Target
+target_of = |{ gloves, weapon, lines_in_bag }|
+	Crafting.target({
+		sides: [{ slot: Gloves, picture: gloves }, { slot: Weapon, picture: weapon }],
+		lines_in_bag,
+	})
+
 ## The sides of the gloves and the weapon, where only the gloves were framed, and the lines in a bag
 ## where nothing was.
 framed_side : List(U32)
@@ -174,6 +181,8 @@ plain_side = [0x181b2a, 0x030302, 0x020202, 0x161520, 0x1a1e2e, 0x242321, 0x2423
 
 plain_lines : List(U32)
 plain_lines = List.repeat(0x0a0811, 13 * 5)
+
+expect target_of({ gloves: framed_side, weapon: plain_side, lines_in_bag: plain_lines }) == Worn
 
 ## The bag's lines with a frame around some squares, and its glow on the ones above and below.
 lines_around : Squares.Place -> List(U32)
@@ -192,14 +201,6 @@ lines_around = |{ column, row, columns, rows }|
 		},
 	)
 
-target_of : { gloves : List(U32), weapon : List(U32), lines_in_bag : List(U32) } -> Crafting.Target
-target_of = |{ gloves, weapon, lines_in_bag }|
-	Crafting.target({
-		sides: [{ slot: Gloves, picture: gloves }, { slot: Weapon, picture: weapon }],
-		lines_in_bag,
-	})
-
-expect target_of({ gloves: framed_side, weapon: plain_side, lines_in_bag: plain_lines }) == Worn
 expect {
 	is_found = |place| {
 		lines_in_bag = lines_around(place)

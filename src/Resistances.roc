@@ -11,26 +11,6 @@ Resistances :: [].{
 	## The resistances that could be read, as percentages that can be below 0.
 	Known : List({ damage : Damage, percent : I64 })
 
-	## In the order the character screen shows them.
-	damage_types : List(Damage)
-	damage_types = [Fire, Cold, Lightning, Chaos]
-
-	## A kind of damage as the game names it.
-	damage_name : Damage -> Str
-	damage_name = |damage|
-		match damage {
-			Fire => "Fire"
-			Cold => "Cold"
-			Lightning => "Lightning"
-			Chaos => "Chaos"
-		}
-
-	## The kind of damage the game names so.
-	damage_named : Str -> Try(Damage, [UnknownDamage])
-	damage_named = |name|
-		Resistances.damage_types.find_first(|damage| Resistances.damage_name(damage) == name)
-			.map_err(|_| UnknownDamage)
-
 	## The resistances on the character screen, if it's open. The stats list names each one, so it
 	## comes first. It can be scrolled away, and the numbers under the icons can be missed, so
 	## either one fills in for the other.
@@ -48,6 +28,22 @@ Resistances :: [].{
 		}
 		Ok(damage_types.map_with_index(resistance_of).keep_oks(|known| known))
 	}
+
+	## The kind of damage the game names so.
+	damage_named : Str -> Try(Damage, [UnknownDamage])
+	damage_named = |name|
+		Resistances.damage_types.find_first(|damage| Resistances.damage_name(damage) == name)
+			.map_err(|_| UnknownDamage)
+
+	## A kind of damage as the game names it.
+	damage_name : Damage -> Str
+	damage_name = |damage|
+		match damage {
+			Fire => "Fire"
+			Cold => "Cold"
+			Lightning => "Lightning"
+			Chaos => "Chaos"
+		}
 
 	## The rows of the stats list whose number is missing. Read by itself, such a row gives numbers
 	## that are missed when the whole screen is read. The frame on the right of the list can stop
@@ -79,6 +75,10 @@ Resistances :: [].{
 			),
 		)
 
+	## In the order the character screen shows them.
+	damage_types : List(Damage)
+	damage_types = [Fire, Cold, Lightning, Chaos]
+
 	## The fire, cold or lightning resistances that are lowest. Chaos resistance is left out,
 	## because guides call it nice to have, but not expected.
 	lowest : Known -> Try({ damages : List(Damage), percent : I64 }, [NoneKnown])
@@ -104,18 +104,28 @@ Resistances :: [].{
 		}
 }
 
-## The word over the numbers under the icons. The game writes it in capitals, unlike the heading of
-## the same name in the stats list.
-is_label : Tooltip.Line -> Bool
-is_label = |line| line.text == "RESISTANCES"
+is_under : Tooltip.Line, Tooltip.Line -> Bool
+is_under = |line, label| line.top >= label.bottom and line.top < label.bottom + 120
+
+## The number under an icon, which is the first one if there are more.
+percent_under_icon :
+	List(Tooltip.Line), { column : U64, label : Tooltip.Line } -> Try(I64, [NotRead])
+percent_under_icon = |under_icons, { column, label }| {
+	middle = center_of(label).to_i64() + (column.to_i64_wrap() * 2 - 3) * icon_spacing // 2
+	near =
+		under_icons.find_first(|line| center_of(line).to_i64().abs_diff(middle) < 90) ? |_| NotRead
+	first_percent(near.text)
+}
 
 ## How far apart the numbers under the icons are, and how far right a row of the stats list is read,
 ## from the middle of the label.
 icon_spacing : I64
 icon_spacing = 224
 
-list_reach : U32
-list_reach = 1320
+## The word over the numbers under the icons. The game writes it in capitals, unlike the heading of
+## the same name in the stats list.
+is_label : Tooltip.Line -> Bool
+is_label = |line| line.text == "RESISTANCES"
 
 ## The name of a resistance in the stats list, and the text beside it, from the left. The list is
 ## below the icons, and its name can be over the screen in an explanation too.
@@ -154,22 +164,6 @@ lower_of_others = |text| {
 	Ok(uncapped.min(most))
 }
 
-## The number under an icon, which is the first one if there are more.
-percent_under_icon :
-	List(Tooltip.Line), { column : U64, label : Tooltip.Line } -> Try(I64, [NotRead])
-percent_under_icon = |under_icons, { column, label }| {
-	middle = center_of(label).to_i64() + (column.to_i64_wrap() * 2 - 3) * icon_spacing // 2
-	near =
-		under_icons.find_first(|line| center_of(line).to_i64().abs_diff(middle) < 90) ? |_| NotRead
-	first_percent(near.text)
-}
-
-first_percent : Str -> Try(I64, [NotRead])
-first_percent = |text| {
-	word = text.split_on(" ").first() ? |_| NotRead
-	percent_in(word)
-}
-
 ## The number after a word such as "Max".
 percent_after : Str, Str -> Try(I64, [NotRead])
 percent_after = |text, word| {
@@ -177,11 +171,11 @@ percent_after = |text, word| {
 	first_percent(parts.after)
 }
 
-is_under : Tooltip.Line, Tooltip.Line -> Bool
-is_under = |line, label| line.top >= label.bottom and line.top < label.bottom + 120
-
-center_of : Tooltip.Line -> U32
-center_of = |line| (line.left + line.right) // 2
+first_percent : Str -> Try(I64, [NotRead])
+first_percent = |text| {
+	word = text.split_on(" ").first() ? |_| NotRead
+	percent_in(word)
+}
 
 ## A number such as "6%", "-12%" or "75%)".
 percent_in : Str -> Try(I64, [NotRead])
@@ -196,13 +190,11 @@ percent_in = |word| {
 	}
 }
 
-## Lines a 2560x1600 screen gave, with the stats list beside the icons. The number under the cold
-## icon was missed, and its row in the list had only "(Uncapped Max 75%)".
-line : Str, (U32, U32, U32, U32) -> Tooltip.Line
-line = |text, (left, top, right, bottom)| { text, left, top, right, bottom, color: 0xd2d0c6 }
+center_of : Tooltip.Line -> U32
+center_of = |line| (line.left + line.right) // 2
 
-label_line : Tooltip.Line
-label_line = line("RESISTANCES", (448, 1270, 706, 1305))
+list_reach : U32
+list_reach = 1320
 
 icons : List(Tooltip.Line)
 icons = [
@@ -224,15 +216,19 @@ stats_list = [
 	line("0% (Uncapped 0% Max 75%)", (1342, 2556, 1974, 2607)),
 ]
 
-## The row of the cold resistance, read by itself. What was read before reaches further right, so it
-## stays beside it.
-cold_row : Tooltip.Line
-cold_row = line("18% (Uncapped 18% Max 7", (1312, 2424, 1896, 2475))
+## Lines a 2560x1600 screen gave, with the stats list beside the icons. The number under the cold
+## icon was missed, and its row in the list had only "(Uncapped Max 75%)".
+line : Str, (U32, U32, U32, U32) -> Tooltip.Line
+line = |text, (left, top, right, bottom)| { text, left, top, right, bottom, color: 0xd2d0c6 }
+
+expect Resistances.read(icons.concat(stats_list)) == Err(NotShown)
 
 percents : Try(Known, [NotShown]) -> List(I64)
 percents = |read| (read ?? []).map(|{ percent, .. }| percent)
 
-expect Resistances.read(icons.concat(stats_list)) == Err(NotShown)
+label_line : Tooltip.Line
+label_line = line("RESISTANCES", (448, 1270, 706, 1305))
+
 expect percents(Resistances.read([label_line].concat(icons))) == [6, 0, 0]
 expect Resistances.read([label_line].concat(icons)).map_ok(
 	|known| known.map(|{ damage, .. }| damage),
@@ -244,6 +240,12 @@ expect {
 	area = Resistances.unclear_rows(lines)
 	area == [{ left: 536, top: 2409, right: 1897, bottom: 2483 }]
 }
+
+## The row of the cold resistance, read by itself. What was read before reaches further right, so it
+## stays beside it.
+cold_row : Tooltip.Line
+cold_row = line("18% (Uncapped 18% Max 7", (1312, 2424, 1896, 2475))
+
 expect {
 	lines = [label_line].concat(icons).concat(stats_list)
 	area = Resistances.unclear_rows(lines)
