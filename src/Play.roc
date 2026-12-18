@@ -24,7 +24,7 @@ Play :: [].{
 		stage = stages.sort_by(|planned| planned.from_level).find_last(|planned| planned.from_level <= level) ? |_| NothingPlanned
 		is_had = |{ skill, .. }|
 			match sources.find_first(|source| Skill.is_same(source.skill, skill)) {
-				Ok({ from: Gear(class), .. }) => worn.any(|item| Skill.is_named_in(skill, item.granted_skill)) or !worn.any(|item| Kind.compete(item.class, class))
+				Ok({ from: Gear(class), .. }) => worn.any(|item| item.granted_skill.map_ok(|granted| Skill.is_named_in(skill, granted)) ?? False) or !worn.any(|item| Kind.compete(item.class, class))
 				_ => True
 			}
 		pack = stage.pack.keep_if(is_had)
@@ -71,6 +71,7 @@ expect [1, 5, 6, 19, 20].map(|level| skills_at(level, [bone_wand])) == [
 # A skill from a wand is left out once another weapon is known to be worn instead, and so is a stage
 # that leaves nothing to do.
 expect skills_at(6, [staff]) == Ok({ pack: ["Bone Cage"], boss: [] })
+expect skills_at(6, [{ ..staff, granted_skill: Err(NoSkill) }]) == Ok({ pack: ["Bone Cage"], boss: [] })
 expect skills_at(1, []) == Ok({ pack: ["Contagion", "Unearth"], boss: ["Bone Blast"] })
 expect Play.now({ ..test_plan, stages: [{ from_level: 1, pack: [], boss: [{ skill: "Bone Blast", how: "" }] }] }, { level: 1, worn: [staff] }) == Err(NothingPlanned)
 

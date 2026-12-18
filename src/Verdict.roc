@@ -485,25 +485,29 @@ is_beaten_for_its_skill : Item, Dec, Verdict.Profile -> Bool
 is_beaten_for_its_skill = |item, worn_score, profile| {
 	level_weights = profile.weights.keep_if(|entry| entry.stat.starts_with("+# to Level of ")).map(|entry| entry.weight)
 	great_stat = 2 * (level_weights.max() ?? 0)
-	item.rarity == Magic and !item.granted_skill.is_empty() and skill_score(item, profile) == 0 and great_stat > 0 and Verdict.score(item, profile) + 2 * great_stat <= worn_score
+	item.rarity == Magic and item.granted_skill.is_ok() and skill_score(item, profile) == 0 and great_stat > 0 and Verdict.score(item, profile) + 2 * great_stat <= worn_score
 }
 
 ## What the level of a granted skill is worth. Without a weight, each level of a skill this build
 ## wants counts as one point, so it decides between items that are alike otherwise.
 skill_score : Item, Verdict.Profile -> Dec
-skill_score = |item, profile| {
-	{ pattern, value } = Item.stat_of(item.granted_skill)
-	granted = item.granted_skill.with_ascii_lowercased()
-	is_wanted = profile.granted_skills.any(|wanted| wanted.class == item.class and granted.contains(wanted.skill.with_ascii_lowercased()))
-	value * (profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.weight) ?? (if (is_wanted) 1 else 0))
-}
+skill_score = |item, profile|
+	match item.granted_skill {
+		Ok(skill) => {
+			{ pattern, value } = Item.stat_of(skill)
+			granted = skill.with_ascii_lowercased()
+			is_wanted = profile.granted_skills.any(|wanted| wanted.class == item.class and granted.contains(wanted.skill.with_ascii_lowercased()))
+			value * (profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.weight) ?? (if (is_wanted) 1 else 0))
+		}
+		Err(NoSkill) => 0
+	}
 
 ## The skill this build wants from this kind of item, when the item grants a different one.
 missing_skill : Item, Verdict.Profile -> Try(Str, [NoneMissing])
 missing_skill = |item, profile| {
-	granted = item.granted_skill.with_ascii_lowercased()
+	granted = item.granted_skill.map_ok(|skill| skill.with_ascii_lowercased()) ? |_| NoneMissing
 	profile.granted_skills
-		.find_first(|wanted| wanted.class == item.class and !granted.is_empty() and !granted.contains(wanted.skill.with_ascii_lowercased()))
+		.find_first(|wanted| wanted.class == item.class and !granted.contains(wanted.skill.with_ascii_lowercased()))
 		.map_ok(|wanted| wanted.skill)
 		.map_err(|_| NoneMissing)
 }

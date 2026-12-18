@@ -105,8 +105,14 @@ needed_skill : Str, List(Item), Verdict.Profile -> Try(Str, [NoneNeeded])
 needed_skill = |class, replaced, profile| {
 	wanted = profile.granted_skills.find_first(|entry| entry.class == class).map_ok(|entry| entry.skill)
 	from_worn = replaced
-		.find_first(|item| Verdict.worth_of(item.granted_skill, item, profile) > 0)
-		.map_ok(|item| Item.stat_of(item.granted_skill).pattern.drop_prefix("Level # "))
+		.keep_oks(
+			|item|
+				match item.granted_skill {
+					Ok(skill) if Verdict.worth_of(skill, item, profile) > 0 => Ok(Item.stat_of(skill).pattern.drop_prefix("Level # "))
+					_ => Err(NotWorthIt)
+				},
+		)
+		.first()
 	match (wanted, from_worn) {
 		(Ok(skill), _) | (_, Ok(skill)) => Ok(skill)
 		_ => Err(NoneNeeded)

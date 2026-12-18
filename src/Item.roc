@@ -25,7 +25,7 @@ Item := {
 	socket : [NoSocket, Empty, Filled, Unsure],
 	is_corrupted : Bool,
 	is_identified : Bool,
-	granted_skill : Str,
+	granted_skill : Try(Str, [NoSkill]),
 	stats : List(Item.Stat),
 
 	## The same without what runes and its base add, as far as the text marks them. Nothing on a white
@@ -186,7 +186,7 @@ Item := {
 			socket: socket_in(lines),
 			is_corrupted: lines.contains("Corrupted"),
 			is_identified: !lines.contains("Unidentified"),
-			granted_skill: lines.map(granted_skill).find_first(|skill| !skill.is_empty()).ok_or(""),
+			granted_skill: lines.keep_oks(granted_skill).first().map_err(|_| NoSkill),
 			stats: effects.map(to_stat),
 			own_stats: own_modifiers.map(to_stat),
 			modifiers: own_modifiers.drop_if(is_locked).map(Item.without_ranges),
@@ -229,11 +229,11 @@ socket_in = |lines|
 
 ## Finds "Level 2 Bone Blast" in "Grants Skill: Level 2 Bone Blast". On screen there's a symbol
 ## before it, which can be read as letters, or as part of the first word. That gives the word a small "g".
-granted_skill : Str -> Str
+granted_skill : Str -> Try(Str, [NoSkill])
 granted_skill = |line|
 	match line {
-		"${_}rants Skill: ${skill}" => skill
-		_ => ""
+		"${_}rants Skill: ${skill}" => Ok(skill)
+		_ => Err(NoSkill)
 	}
 
 ## Finds what a rune does to each kind of gear, such as "Armour: +10% to Fire Resistance".
@@ -452,8 +452,8 @@ robe =
 expect Item.parse(robe).map_ok(|item| item.level_needed) == Ok(5)
 expect Item.parse(robe).map_ok(|item| item.energy_shield) == Ok(35)
 expect Item.parse(robe).map_ok(|item| item.stats) == Ok([{ pattern: "# to # Physical Thorns damage", value: 2 }])
-expect ["Grants", "[O Grants", "@grants"].map(|start| granted_skill("${start} Skill: Level 3 Discipline")) == ["Level 3 Discipline", "Level 3 Discipline", "Level 3 Discipline"]
-expect granted_skill("Spirit: 100") == ""
+expect ["Grants", "[O Grants", "@grants"].map(|start| granted_skill("${start} Skill: Level 3 Discipline")) == [Ok("Level 3 Discipline"), Ok("Level 3 Discipline"), Ok("Level 3 Discipline")]
+expect granted_skill("Spirit: 100") == Err(NoSkill)
 expect required_level("11 Int") == 0
 expect required_level("Level 60 (unmet), 9 (unmet) Str") == 60
 expect required_attributes("Level 5") == []

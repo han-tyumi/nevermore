@@ -77,7 +77,7 @@ is_same_item = |one, other, profile| one.class == other.class and one.name.casel
 ## A stat that only one of them has can be one that was misread.
 shared_stats_match : Item, Item -> Bool
 shared_stats_match = |one, other| {
-	stats_of = |item| item.stats.append(Item.stat_of(item.granted_skill))
+	stats_of = |item| item.stats.concat(item.granted_skill.map_ok(|skill| [Item.stat_of(skill)]) ?? [])
 	stats_of(one).all(
 		|stat| {
 			shared = stats_of(other).keep_if(|known| Item.is_same_stat(known.pattern, stat.pattern))
