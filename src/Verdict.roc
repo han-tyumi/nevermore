@@ -128,7 +128,7 @@ Verdict := {
 		## from. A skill that comes from gear, a passive or an ascendancy isn't cut from a gem.
 		skills : List({ name : Str, note : Try(Str, [NoNote]), from_level : U64, is_cut : Bool }),
 
-		## The skills to give more support sockets, by name, in the order they get them.
+		## The skills to give more support sockets with orbs, by name, in the order they get them.
 		support_order : List(Str),
 		plan : Reach.Plan,
 		play : Play.Plan,

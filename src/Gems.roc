@@ -119,37 +119,33 @@ Gems :: [].{
 	}
 
 	## The skill to use a Jeweller's Orb on, the one after it, and how many support sockets the orb
-	## gives a skill. It does nothing for a skill that already has as many.
+	## gives a skill. It works on any skill that has fewer.
 	Socketing : { skill : Str, next : Try(Str, [NoneNext]), sockets : U64 }
 
-	## Which of the build's skills a Jeweller's Orb goes to, in the order they get more support
-	## sockets. How many each has isn't known, only that a skill that isn't cut gets its sockets as
-	## the character levels, and never from an orb. Until the skills window is seen, the skills the
-	## build uses by the character's level are taken to be there.
+	## Which skills a Jeweller's Orb goes to, in the order they get more support sockets. How many
+	## each has isn't known. Until the skills window is seen, the skills the build uses by the
+	## character's level are taken to be there.
 	socket_on :
 		Str,
 		{
 			support_order : List(Str),
 			known : Known,
 			level : Level.Known,
-			skills : List({ name : Str, from_level : U64, is_cut : Bool, ..others }),
+			skills : List({ name : Str, from_level : U64, ..others }),
 		} -> Try(
 			Socketing,
 			[NotAJewellersOrb, NoneToSocket],
 		)
 	socket_on = |orb_name, { support_order, known, level, skills }| {
 		sockets = sockets_from(orb_name)?
-		is_there = |skill|
+		is_used_by_now = |skill| level.map_ok(|now| skill.from_level <= now) ?? False
+		is_there = |name|
 			if known.is_empty() {
-				level.map_ok(|now| skill.from_level <= now) ?? False
+				skills.any(|skill| Skill.is_same(skill.name, name) and is_used_by_now(skill))
 			} else {
-				known.any(|row| Skill.is_named_in(skill.name, row.name))
+				known.any(|row| Skill.is_named_in(name, row.name))
 			}
-		can_socket = |name|
-			skills.any(
-				|skill| Skill.is_same(skill.name, name) and skill.is_cut and is_there(skill),
-			)
-		match support_order.keep_if(can_socket) {
+		match support_order.keep_if(is_there) {
 			[] => Err(NoneToSocket)
 			[skill] => Ok({ skill, next: Err(NoneNext), sockets })
 			[skill, next, ..] => Ok({ skill, next: Ok(next), sockets })
@@ -378,27 +374,21 @@ socket_at = |orb_name, { level, rows }|
 	Gems.socket_on(
 		orb_name,
 		{
-			support_order: [
-				"Exsanguinate",
-				"Ravenous Swarm",
-				"Skeletal Warrior",
-				"Bone Cage",
-				"Unearth",
-			],
+			support_order: ["Ravenous Swarm", "Bone Blast", "Bone Cage", "Unearth"],
 			known: rows.map(|name| { name, level: 1, is_raised: False }),
 			level,
-			skills: test_skills.map(
-				|skill| if (skill.name == "Exsanguinate") { ..skill, is_cut: False } else skill,
-			),
+			skills: test_skills,
 		},
 	)
 
 # A Jeweller's Orb goes to the first skills in the order that are in the skills window, whatever the
-# character's level. One that isn't cut can't get a socket from an orb.
-expect socket_at(
-	"Lesser Jeweller's Orb",
-	{ level: Ok(1), rows: ["UNEARTH", "EXSANGUINATE", "SKELETAL WARRIOR MINION", "BONE CAGE"] },
-) == Ok({ skill: "Bone Cage", next: Ok("Unearth"), sockets: 3 })
+# character's level. One that comes with gear doesn't have to be one of the build's gems.
+expect socket_at("Lesser Jeweller's Orb", { level: Ok(1), rows: ["UNEARTH", "BONE CAGE"] }) == Ok(
+	{ skill: "Bone Cage", next: Ok("Unearth"), sockets: 3 },
+)
+expect socket_at("Lesser Jeweller's Orb", { level: Ok(1), rows: ["UNEARTH", "BONE BLAST"] }) == Ok(
+	{ skill: "Bone Blast", next: Ok("Unearth"), sockets: 3 },
+)
 expect socket_at("Lesser Jeweller's Orb", { level: Ok(12), rows: ["UNEARTH"] }) == Ok(
 	{ skill: "Unearth", next: Err(NoneNext), sockets: 3 },
 )

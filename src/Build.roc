@@ -179,7 +179,9 @@ profile_in = |text| {
 			Err(_) => Ok([])
 		}
 	level_order = names_in("level_order")?
-	support_order = names_in("support_order")?
+	planned_skills = skills_in(text)
+	is_socketed_by_level = |name| is_from_passive(name, { skills: planned_skills, play })
+	support_order = names_in("support_order")?.drop_if(is_socketed_by_level)
 	search = match as_text_lists.get("search") {
 		Ok(raw) => {
 			read_entry = |stat, place| weighted_stat(stat, { place, weights })
@@ -187,7 +189,7 @@ profile_in = |text| {
 		}
 		Err(_) => Err(NotSet)
 	}
-	skills = skills_in(text).map(
+	skills = planned_skills.map(
 		|skill| {
 			..skill,
 			is_cut: skill.is_cut and is_cut_by_section(skill.name, { granted_skills, play }),
@@ -377,6 +379,17 @@ is_cut_by_section = |name, { granted_skills, play }| {
 		Ok({ from: Gear(_), .. }) | Ok({ from: Passive, .. }) => False
 		_ => !is_granted
 	}
+}
+
+## Whether a skill comes from an ascendancy or another passive. Its support sockets come with the
+## character's level, so no orb adds one. An orb can add one to a skill from gear.
+is_from_passive :
+	Str, { skills : List({ name : Str, is_cut : Bool, ..others }), play : Play.Plan } -> Bool
+is_from_passive = |name, { skills, play }| {
+	is_ascendancy = skills.any(|skill| Skill.is_same(skill.name, name) and !skill.is_cut)
+	is_ascendancy or play.sources.any(
+		|source| Skill.is_same(source.skill, name) and source.from == Passive,
+	)
 }
 
 ## The skills the section names come first, in its order.
@@ -718,6 +731,44 @@ expect profile_in(with_optional("\"support_order\": [\"Bone Cage\", \"Contagion\
 expect profile_in(with_optional("\"support_order\": [\"Bone Cage\", 3]")) == Err(
 	WrongType({ place: "support_order entry 2", should_be: "text" }),
 )
+
+# One from a passive or an ascendancy is left out, because no orb gives it a socket. One from gear
+# stays.
+expect {
+	build =
+		\\{
+		\\  "skills": [
+		\\    "Metadata/Items/Gem/SkillGemAscendancyLifeRemnants",
+		\\    "Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill",
+		\\    "Metadata/Items/Gem/SkillGemBoneCage"
+		\\  ],
+		\\  "nevermore": {
+		\\    "slots": [],
+		\\    "granted_skills": [{ "class": "Sceptres", "skill": "Skeletal Warrior", "bases": [] }],
+		\\    "energy_shield_weight": 0,
+		\\    "weights": [],
+		\\    "play": {
+		\\      "sources": [
+		\\        { "skill": "Exsanguinate", "from": "passive" },
+		\\        { "skill": "Bone Blast", "from": "Wands" }
+		\\      ],
+		\\      "stages": []
+		\\    },
+		\\    "support_order": [
+		\\      "Life Remnants",
+		\\      "Exsanguinate",
+		\\      "Bone Blast",
+		\\      "Skeletal Warrior",
+		\\      "Bone Cage"
+		\\    ]
+		\\  }
+		\\}
+	profile_in(build).map_ok(|profile| profile.support_order) == Ok([
+		"Bone Blast",
+		"Skeletal Warrior",
+		"Bone Cage",
+	])
+}
 
 # What to search for is read when it's there, and only names stats from the weights.
 expect profile_in(with_optional("\"search\": [\"+# to maximum Life\"]"))
