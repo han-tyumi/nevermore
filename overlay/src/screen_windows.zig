@@ -1,11 +1,14 @@
 //! Reads the text shown in a window, with the text recognition built into Windows.
+
 const std = @import("std");
+const Allocator = std.mem.Allocator;
+
 const win32 = @import("win32").everything;
+const HRESULT = win32.HRESULT;
 const zigimg = @import("zigimg");
+
 const Rect = @import("window_windows.zig").Rect;
 
-const Allocator = std.mem.Allocator;
-const HRESULT = win32.HRESULT;
 const Object = *anyopaque;
 const Box = extern struct { left: f32, top: f32, width: f32, height: f32 };
 

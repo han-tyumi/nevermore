@@ -1,13 +1,15 @@
 //! The card and the outlines on Windows: on top, see-through to clicks, and never focused. The
 //! card's background can be see-through too, while its text and border stay solid.
+
 const std = @import("std");
+const wide = std.unicode.utf8ToUtf16LeStringLiteral;
+
 const win32 = @import("win32").everything;
+
 const held_shortcuts = @import("holds.zig");
 const keys = @import("keys_windows.zig");
 const menu = @import("menu_windows.zig");
 const saves = @import("saves_windows.zig");
-
-const wide = std.unicode.utf8ToUtf16LeStringLiteral;
 
 pub const Rect = win32.RECT;
 

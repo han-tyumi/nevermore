@@ -4,6 +4,7 @@
 //! Some controllers send a held button as a string of presses for as long as it's held. Depending
 //! on their settings, each is down for about 48 milliseconds with 13 to 23 in between, or for about
 //! 295 with 15 to 32.
+
 const std = @import("std");
 
 pub const Shortcut = struct { modifiers: u32, key: u32 };

@@ -1,10 +1,12 @@
 //! Finding, opening, copying from and making way for other programs on Windows.
-const std = @import("std");
-const win32 = @import("win32").everything;
-const window = @import("window_windows.zig");
 
+const std = @import("std");
 const Allocator = std.mem.Allocator;
 const wide = std.unicode.utf8ToUtf16LeStringLiteral;
+
+const win32 = @import("win32").everything;
+
+const window = @import("window_windows.zig");
 
 const copy_wait_milliseconds = 500;
 

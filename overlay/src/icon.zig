@@ -1,5 +1,6 @@
 //! Draws the program's icon: a dark N on an amber tile, so it stands out on light and dark
 //! taskbars.
+
 const std = @import("std");
 
 const sizes = [_]u32{ 16, 20, 24, 32, 40, 48, 64, 256 };

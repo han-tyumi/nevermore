@@ -1,9 +1,10 @@
 //! Reading and replacing files, the app's own and other programs'.
-const std = @import("std");
-const win32 = @import("win32").everything;
 
-const Allocator = std.mem.Allocator;
+const std = @import("std");
 const Dir = std.Io.Dir;
+const Allocator = std.mem.Allocator;
+
+const win32 = @import("win32").everything;
 
 /// Leaves room for large item filters, the largest files read whole.
 const largest_file = 16 * 1024 * 1024;

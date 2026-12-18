@@ -1,5 +1,7 @@
 //! Watching a key on Windows, which doesn't say when one that's part of a shortcut is let go.
+
 const std = @import("std");
+
 const win32 = @import("win32").everything;
 
 const check_milliseconds = 2;

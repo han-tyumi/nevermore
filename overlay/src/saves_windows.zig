@@ -1,7 +1,10 @@
 //! Notices a file being saved with something new in it. Windows signals a change in its folder,
 //! which the message loop waits on along with its messages, so nothing has to keep checking.
+
 const std = @import("std");
+
 const win32 = @import("win32").everything;
+
 const files = @import("files.zig");
 
 /// Editors save in several steps, such as writing a file beside it and renaming that, or writing it

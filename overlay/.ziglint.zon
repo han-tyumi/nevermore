@@ -20,9 +20,6 @@
         // STYLE.md's lines of at most 100 characters, which ziglint counts in bytes.
         .Z024 = .{ .max_length = 100 },
 
-        // In STYLE.md, and the code doesn't meet it yet.
-        .Z039 = .{ .enabled = false },
-
         // Win32's own names, such as HRESULT, keep Win32's spelling.
         .Z032 = .{ .enabled = false },
 

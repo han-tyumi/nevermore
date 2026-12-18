@@ -1,8 +1,9 @@
 //! The icon in the notification area on Windows, and the menu that a click on it opens.
-const std = @import("std");
-const win32 = @import("win32").everything;
 
+const std = @import("std");
 const wide = std.unicode.utf8ToUtf16LeStringLiteral;
+
+const win32 = @import("win32").everything;
 
 /// Posted to the icon's window when a menu entry is picked, with the entry's place in the menu.
 pub const entry_picked = win32.WM_APP;
