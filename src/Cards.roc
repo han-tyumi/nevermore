@@ -27,19 +27,29 @@ Cards :: [].{
 			Unusable({ file, problem }) =>
 				match problem {
 					NoFile => message("I can't find your build file", file)
-					NoSection => message("I don't know your build", "Pick one in the game that has a \"nevermore\" section.")
-					NotJson => message("Your build file isn't valid JSON", "Check ${file} for a missing comma, quote or bracket.")
+					NoSection => message(
+						"I don't know your build",
+						"Pick one in the game that has a \"nevermore\" section.",
+					)
+					NotJson => message(
+						"Your build file isn't valid JSON",
+						"Check ${file} for a missing comma, quote or bracket.",
+					)
 					Missing(_)
 					| WrongType(_)
 					| UnknownClass(_)
 					| UnknownField(_)
-					| UnweightedStat(_) => message("Fix the nevermore section of ${file}", describe(problem))
+					| UnweightedStat(_) =>
+						message("Fix the nevermore section of ${file}", describe(problem))
 				}
 		}
 
 	## For starting Nevermore a second time.
 	already_running : Overlay.Card
-	already_running = message("Nevermore is already running", "To close it, use its icon near the clock. It may be behind the arrow there.")
+	already_running = message(
+		"Nevermore is already running",
+		"To close it, use its icon near the clock. It may be behind the arrow there.",
+	)
 
 	## Says what's wrong with settings.json, and what to do once it's fixed. Nevermore doesn't start
 	## until it's right, because a shortcut that isn't there can't be pressed to find out. Once it's
@@ -47,7 +57,10 @@ Cards :: [].{
 	settings_failure : Settings.Problem, Str -> Overlay.Card
 	settings_failure = |problem, then_do|
 		match problem {
-			NotJson => message("Your settings file isn't valid JSON", "Check settings.json for a missing comma, quote or bracket, then ${then_do}.")
+			NotJson => message(
+				"Your settings file isn't valid JSON",
+				"Check settings.json for a missing comma, quote or bracket, then ${then_do}.",
+			)
 			Missing(_)
 			| WrongType(_)
 			| UnknownField(_)
@@ -56,20 +69,36 @@ Cards :: [].{
 			| KeysUsedTwice(_)
 			| NotAColor(_)
 			| NotAGameColor(_)
-			| OutOfRange(_) => card([heading("Fix settings.json"), body(describe_setting(problem), muted), body("Then ${then_do}.", muted)])
+			| OutOfRange(_) =>
+				card([
+					heading("Fix settings.json"),
+					body(describe_setting(problem), muted),
+					body("Then ${then_do}.", muted),
+				])
 		}
 
 	## For a shortcut another program has. The second text says what to do once it's changed.
 	shortcut_taken : Str, Str -> Overlay.Card
-	shortcut_taken = |keys, then_do| message("${keys} is taken", "Another program has this shortcut. Choose a different one in settings.json, then ${then_do}.")
+	shortcut_taken = |keys, then_do| {
+		advice = "Another program has this shortcut."
+			.concat(" Choose a different one in settings.json, then ${then_do}.")
+		message("${keys} is taken", advice)
+	}
 
 	## For when settings.json can't be opened to edit.
 	settings_not_opened : Overlay.Card
-	settings_not_opened = message("I couldn't open your settings file", "It belongs at %LOCALAPPDATA%/Nevermore/settings.json.")
+	settings_not_opened = message(
+		"I couldn't open your settings file",
+		"It belongs at %LOCALAPPDATA%/Nevermore/settings.json.",
+	)
 
 	## The item filter only changes when it's updated, so a new look isn't in it yet.
 	settings_used : { look_changed : Bool } -> Overlay.Card
-	settings_used = |{ look_changed }| message("Your settings are in use", if (look_changed) "Update your item filter too, so it matches." else "")
+	settings_used = |{ look_changed }|
+		message(
+			"Your settings are in use",
+			if (look_changed) "Update your item filter too, so it matches." else "",
+		)
 
 	## Shown briefly once the last card is marked to look at later.
 	marked : Overlay.Card
@@ -82,9 +111,18 @@ Cards :: [].{
 	mark_failure : Unmarkable -> Overlay.Card
 	mark_failure = |problem|
 		match problem {
-			RecordingIsOff => message("Recording is off", "Set record_presses to true in settings.json, and save it.")
-			NoCardYet => message("No card to mark yet", "Press this after a card that looks wrong, or that you aren't sure about.")
-			NotRecorded => message("I can't mark that card", "Its recording is gone, or couldn't be saved. The disk may be full.")
+			RecordingIsOff => message(
+				"Recording is off",
+				"Set record_presses to true in settings.json, and save it.",
+			)
+			NoCardYet => message(
+				"No card to mark yet",
+				"Press this after a card that looks wrong, or that you aren't sure about.",
+			)
+			NotRecorded => message(
+				"I can't mark that card",
+				"Its recording is gone, or couldn't be saved. The disk may be full.",
+			)
 		}
 
 	## What a copied search looks for, given the stats in it, most valuable first.
@@ -125,7 +163,10 @@ Cards :: [].{
 
 	## HDR changes the colours in a picture of the game, and those tell how rare an item is.
 	hdr_is_on : Overlay.Card
-	hdr_is_on = message("I can't read the game with HDR on", "Turn HDR off in the game's options, or use a shortcut that copies the item.")
+	hdr_is_on = message(
+		"I can't read the game with HDR on",
+		"Turn HDR off in the game's options, or use a shortcut that copies the item.",
+	)
 
 	## For copied text that isn't an item.
 	not_an_item : Overlay.Card
@@ -146,15 +187,25 @@ Cards :: [].{
 	## For an item in the bag that was last seen worn, when the gear in sight can't say if it still
 	## is.
 	last_worn : Overlay.Card
-	last_worn = message("You last had this on", "If you took it off, point at what you're wearing now.")
+	last_worn = message(
+		"You last had this on",
+		"If you took it off, point at what you're wearing now.",
+	)
 
 	## For a start without what was remembered, because it couldn't be read. It's kept under the
 	## name it was given, if it could be.
 	started_afresh : Try(Str, [NotKept]) -> Overlay.Card
 	started_afresh = |kept|
 		match kept {
-			Ok(name) => message("I've started afresh", "I couldn't read what I remembered. It's kept as ${name}.")
-			Err(NotKept) => message("I've started afresh", "I couldn't read what I remembered, so I'm leaving it alone. What I learn now is forgotten when Nevermore closes.")
+			Ok(name) => message(
+				"I've started afresh",
+				"I couldn't read what I remembered. It's kept as ${name}.",
+			)
+			Err(NotKept) => {
+				why = "I couldn't read what I remembered, so I'm leaving it alone."
+					.concat(" What I learn now is forgotten when Nevermore closes.")
+				message("I've started afresh", why)
+			}
 		}
 
 	## How bringing the item filter up to date went. The name is the filter's.
@@ -164,10 +215,22 @@ Cards :: [].{
 	filter_update : FilterUpdate -> Overlay.Card
 	filter_update = |update|
 		match update {
-			NotFound => message("I can't find your item filter", "Pick one in the game's options that's on this computer.")
-			NoMarkers => message("I can't change this filter", "It needs lines that mark where my rules go.")
-			AlreadyMatched(name) => message("Your filter already matches your build and settings", name)
-			Updated => message("Your filter now matches your build and settings", "Reload it in the game's options.")
+			NotFound => message(
+				"I can't find your item filter",
+				"Pick one in the game's options that's on this computer.",
+			)
+			NoMarkers => message(
+				"I can't change this filter",
+				"It needs lines that mark where my rules go.",
+			)
+			AlreadyMatched(name) => message(
+				"Your filter already matches your build and settings",
+				name,
+			)
+			Updated => message(
+				"Your filter now matches your build and settings",
+				"Reload it in the game's options.",
+			)
 			NotWritten(name) => message("I couldn't save your filter", name)
 		}
 
@@ -182,13 +245,20 @@ Cards :: [].{
 
 	## Adds the resistances to a card, and which of fire, cold and lightning is lowest. One that
 	## couldn't be read now is the one last seen, with the same gear.
-	with_resistances : Overlay.Card, { known : Resistances.Known, unread : List(Resistances.Damage), target : Try({ percent : I64, place : Str }, [Unsure]) } -> Overlay.Card
+	with_resistances :
+		Overlay.Card,
+		{
+			known : Resistances.Known,
+			unread : List(Resistances.Damage),
+			target : Try({ percent : I64, place : Str }, [Unsure]),
+		} -> Overlay.Card
 	with_resistances = |shown, { known, unread, target }| {
 		percents = Resistances.damage_types.map(
 			|damage| {
 				name = Resistances.damage_name(damage).with_ascii_lowercased()
 				match known.find_first(|entry| entry.damage == damage) {
-					Ok({ percent, .. }) if unread.contains(damage) => "${name} ${percent.to_str()}% last seen"
+					Ok({ percent, .. }) if unread.contains(damage) =>
+						"${name} ${percent.to_str()}% last seen"
 					Ok({ percent, .. }) => "${name} ${percent.to_str()}%"
 					Err(_) => "${name} ?"
 				}
@@ -198,18 +268,26 @@ Cards :: [].{
 			Err(NoneKnown) => ""
 			Ok({ damages, percent }) => {
 				aim = match target {
-					Ok(least) if percent < least.percent => " Aim for ${least.percent.to_str()}% ${least.place}."
+					Ok(least) if percent < least.percent =>
+						" Aim for ${least.percent.to_str()}% ${least.place}."
 					_ => ""
 				}
-				" Lowest: ${joined(damages.map(|damage| Resistances.damage_name(damage).with_ascii_lowercased()))}.${aim}"
+				lowercase = |damage| Resistances.damage_name(damage).with_ascii_lowercased()
+				" Lowest: ${joined(damages.map(lowercase))}.${aim}"
 			}
 		}
-		{ ..shown, lines: shown.lines.append(body("Resistances: ${Str.join_with(percents, ", ")}.${lowest}", plain)) }
+		{
+			..shown,
+			lines: shown.lines.append(
+				body("Resistances: ${Str.join_with(percents, ", ")}.${lowest}", plain),
+			),
+		}
 	}
 
 	## Adds a line on why to use another item on screen.
 	with_reason : Overlay.Card, { item : Str, reason : Verdict.Reason } -> Overlay.Card
-	with_reason = |shown, { item, reason }| { ..shown, lines: shown.lines.append(body("${item}: ${reason_words(reason)}", plain)) }
+	with_reason = |shown, { item, reason }|
+		{ ..shown, lines: shown.lines.append(body("${item}: ${reason_words(reason)}", plain)) }
 
 	## How much of the gear and bag is on screen. A tooltip hides part of it.
 	SeenNow : [Everything({ free_squares : U64 }), Part, Nothing]
@@ -217,32 +295,66 @@ Cards :: [].{
 	## Says what to do next and what the checked items are for, or how things are when there's
 	## nothing to do. The items that aren't for this build were never checked, so it isn't known
 	## what else to do with them.
-	status : { steps : List(Next.Step), to_do : List({ action : Verdict.Action, count : U64 }), not_for_build : U64, seen_now : SeenNow, level : U64, orbs : Verdict.Orbs, play : Try(Planned, [NothingPlanned]), look : Look.Choices } -> Overlay.Card
+	status : {
+		steps : List(Next.Step),
+		to_do : List({ action : Verdict.Action, count : U64 }),
+		not_for_build : U64,
+		seen_now : SeenNow,
+		level : U64,
+		orbs : Verdict.Orbs,
+		play : Try(Planned, [NothingPlanned]),
+		look : Look.Choices,
+	} -> Overlay.Card
 	status = |{ steps, to_do, not_for_build, seen_now, level, orbs, play, look }| {
 		in_bag = you_have(to_do)
 		if !steps.is_empty() or !in_bag.is_empty() or not_for_build > 0 {
 			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
-			shown = card([heading(title)].concat(steps.map(|step| step_line(step, look))).append(body(if (look.shows_color_key) "" else in_bag, plain)).append(body(outlined_to_point_at(not_for_build), point_at_color)))
+			shown = card(
+				[heading(title)]
+					.concat(steps.map(|step| step_line(step, look)))
+					.append(body(if (look.shows_color_key) "" else in_bag, plain))
+					.append(body(outlined_to_point_at(not_for_build), point_at_color)),
+			)
 
 			# With the key on, the counts are in the colours of their outlines, so they explain
 			# them.
-			counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| key_line("${count.to_str()} to ${action_word(action).with_ascii_lowercased()}", action_color(action, look)))
+			count_line = |{ action, count }| {
+				word = action_word(action).with_ascii_lowercased()
+				key_line("${count.to_str()} to ${word}", action_color(action, look))
+			}
+			counts = to_do.drop_if(|{ count, .. }| count == 0).map(count_line)
 			if (look.shows_color_key) { ..shown, row: counts } else shown
 		} else {
 			match seen_now {
 				Everything({ free_squares }) => {
 					owned = counted(orbs)
-					known_level = if (level == Verdict.unknown_level) "I'll know your level once you level up" else "Level ${level.to_str()}"
+					known_level = if level == Verdict.unknown_level {
+						"I'll know your level once you level up"
+					} else {
+						"Level ${level.to_str()}"
+					}
 					card(
 						[
 							heading("Nothing to do right now"),
-							body("${known_level}, ${free_squares.to_str()} of 60 bag squares free", muted),
-							body(if (owned.is_empty()) "" else "Orbs last counted: ${owned}", muted),
+							body(
+								"${known_level}, ${free_squares.to_str()} of 60 bag squares free",
+								muted,
+							),
+							body(
+								if (owned.is_empty()) "" else "Orbs last counted: ${owned}",
+								muted,
+							),
 						].concat(play.map_ok(skills_in_short) ?? []),
 					)
 				}
-				Part => message("Nothing to do that I can see", "The tooltip is over some of your gear and bag.")
-				Nothing => message("Nothing to do that I know of", "Look again with just your inventory open to be sure.")
+				Part => message(
+					"Nothing to do that I can see",
+					"The tooltip is over some of your gear and bag.",
+				)
+				Nothing => message(
+					"Nothing to do that I know of",
+					"Look again with just your inventory open to be sure.",
+				)
 			}
 		}
 	}
@@ -253,30 +365,68 @@ Cards :: [].{
 	## Says which skills to use, in order, and how.
 	skills_to_use : Planned, U64 -> Overlay.Card
 	skills_to_use = |{ pack, boss }, level| {
-		numbered = |title, steps|
-			if (steps.is_empty()) [] else [body(title, muted)].concat(steps.map_with_index(|{ skill, how }, index| body("${(index + 1).to_str()}. ${skill}${if (how.is_empty()) "" else ": ${how}"}", plain)))
-		card([heading("Skills to use at level ${level.to_str()}")].concat(numbered("On a pack", pack)).concat(numbered("On a boss", boss)))
+		numbered_step = |{ skill, how }, index| {
+			said = if (how.is_empty()) "" else ": ${how}"
+			body("${(index + 1).to_str()}. ${skill}${said}", plain)
+		}
+		numbered = |title, steps| {
+			shown = steps.map_with_index(numbered_step)
+			if (shown.is_empty()) [] else [body(title, muted)].concat(shown)
+		}
+		card(
+			[heading("Skills to use at level ${level.to_str()}")]
+				.concat(numbered("On a pack", pack))
+				.concat(numbered("On a boss", boss)),
+		)
 	}
 
 	## What can be told from a stash tab.
 	Found : [Orbs(Verdict.Orbs), Runes(List(Str)), NothingKnown]
 
 	## Says what the open stash tab showed, and what to do with it.
-	stash_tab : { found : Found, is_new : Bool, steps : List(Next.Step), look : Look.Choices } -> Overlay.Card
+	stash_tab : {
+		found : Found,
+		is_new : Bool,
+		steps : List(Next.Step),
+		look : Look.Choices,
+	} -> Overlay.Card
 	stash_tab = |{ found, is_new, steps, look }| {
 		unless_empty = |list, otherwise| if (list.is_empty()) otherwise else list
 		{ title, detail } = match found {
-			Orbs(orbs) => { title: "I've counted your orbs", detail: unless_empty(counted(orbs), "You have none that I use.") }
-			Runes(runes) => { title: "I've seen your runes", detail: unless_empty(joined(runes.map(|rune| rune.drop_suffix(" Rune"))), "You have none that I know.") }
-			NothingKnown => { title: "", detail: "Point at an item in it, or in your bag, to check it." }
+			Orbs(orbs) => {
+				title: "I've counted your orbs",
+				detail: unless_empty(counted(orbs), "You have none that I use."),
+			}
+			Runes(runes) => {
+				title: "I've seen your runes",
+				detail: unless_empty(
+					joined(runes.map(|rune| rune.drop_suffix(" Rune"))),
+					"You have none that I know.",
+				),
+			}
+			NothingKnown => {
+				title: "",
+				detail: "Point at an item in it, or in your bag, to check it.",
+			}
 		}
-		card([heading(if (is_new) title else "Nothing new in this tab"), body(detail, muted)].concat(steps.map(|step| step_line(step, look))))
+		said = [heading(if (is_new) title else "Nothing new in this tab"), body(detail, muted)]
+		card(said.concat(steps.map(|step| step_line(step, look))))
 	}
 
 	## Says how many checked items are for the window that's open, or which other one to go to. The
 	## ones that aren't for this build could be for either.
-	for_window : { action : Verdict.Action, count : U64, for_others : List({ action : Verdict.Action, count : U64 }), has_more_to_check : Bool, has_unchecked : Bool, not_for_build : U64, look : Look.Choices } -> Overlay.Card
-	for_window = |{ action, count, for_others, has_more_to_check, has_unchecked, not_for_build, look }| {
+	for_window : {
+		action : Verdict.Action,
+		count : U64,
+		for_others : List({ action : Verdict.Action, count : U64 }),
+		has_more_to_check : Bool,
+		has_unchecked : Bool,
+		not_for_build : U64,
+		look : Look.Choices,
+	} -> Overlay.Card
+	for_window = |window| {
+		{ action, count, for_others, has_more_to_check, .. } = window
+		{ has_unchecked, not_for_build, look, .. } = window
 		lowercase = action_word(action).with_ascii_lowercased()
 		title = if count == 1 {
 			"${action_word(action)} the outlined item"
@@ -298,26 +448,45 @@ Cards :: [].{
 	## An item that's for the window that's open has to read differently from one for another. An
 	## unidentified item has no score, because its stats aren't known yet. The score of what's worn
 	## can be out of date when it can't be seen.
-	verdict : Item, Verdict, { look : Look.Choices, is_for_window : Bool, can_see_worn : Bool } -> Overlay.Card
-	verdict = |item, verdict_on_it, { look, is_for_window, can_see_worn }|
-		card(
-			[
-				headline(if (is_for_window) "${action_word(verdict_on_it.action)} here" else action_word(verdict_on_it.action), action_color(verdict_on_it.action, look)),
-				body(item.name, muted),
-				body(reason_words(verdict_on_it.reason), plain),
-			]
-				.concat(verdict_on_it.good_stats.map(|stat| body(stat, stat_color)))
-				.append(body(if (item.is_identified and (verdict_on_it.score > 0 or verdict_on_it.worn_score > 0)) "Score ${short(verdict_on_it.score)}, yours ${short(verdict_on_it.worn_score)}${if (can_see_worn) "" else " from memory"}" else "", muted))
-				.append(tip(use_orb(verdict_on_it.orb_tip))),
-		)
+	verdict :
+		Item,
+		Verdict,
+		{
+			look : Look.Choices,
+			is_for_window : Bool,
+			can_see_worn : Bool,
+		} -> Overlay.Card
+	verdict = |item, verdict_on_it, { look, is_for_window, can_see_worn }| {
+		{ action, score, worn_score, .. } = verdict_on_it
+		title = if (is_for_window) "${action_word(action)} here" else action_word(action)
+		is_scored = item.is_identified and (score > 0 or worn_score > 0)
+		from = if (can_see_worn) "" else " from memory"
+		scores = if (is_scored) "Score ${short(score)}, yours ${short(worn_score)}${from}" else ""
+		said = [
+			headline(title, action_color(action, look)),
+			body(item.name, muted),
+			body(reason_words(verdict_on_it.reason), plain),
+		]
+		stats = verdict_on_it.good_stats.map(|stat| body(stat, stat_color))
+		orb_tip = tip(use_orb(verdict_on_it.orb_tip))
+		card(said.concat(stats).append(body(scores, muted)).append(orb_tip))
+	}
 
 	## Says which uncut gem makes a skill in the build plan. When a skill gem is cut, the game lists
 	## the skills of spirit gems too, but picking one does nothing.
-	planned_gem : { name : Str, uncut_gem : [SkillGem, SpiritGem], level : U64, note : Str } -> Overlay.Card
+	planned_gem : {
+		name : Str,
+		uncut_gem : [SkillGem, SpiritGem],
+		level : U64,
+		note : Str,
+	} -> Overlay.Card
 	planned_gem = |{ name, uncut_gem, level, note }| {
 		{ title, warning } = match uncut_gem {
 			SkillGem => { title: "Uncut Skill Gem", warning: "" }
-			SpiritGem => { title: "Uncut Spirit Gem", warning: " An Uncut Skill Gem lists it too, but can't make it." }
+			SpiritGem => {
+				title: "Uncut Spirit Gem",
+				warning: " An Uncut Skill Gem lists it too, but can't make it.",
+			}
 		}
 		card([
 			headline(title, other_action_color(Use)),
@@ -328,19 +497,39 @@ Cards :: [].{
 	}
 
 	## Whether to use the orb picked in the crafting menu on the item in it.
-	crafting : { orb : Str, item : Str, advice : { action : Verdict.Action, reason : Upgrade.Reason } } -> Overlay.Card
-	crafting = |{ orb, item, advice }| advise("${orb} on ${item}", { action: advice.action, reason: craft_words(advice.reason) })
+	crafting : {
+		orb : Str,
+		item : Str,
+		advice : { action : Verdict.Action, reason : Upgrade.Reason },
+	} -> Overlay.Card
+	crafting = |{ orb, item, advice }|
+		advise("${orb} on ${item}", { action: advice.action, reason: craft_words(advice.reason) })
 
 	## Where to use a forgemark material, or what to keep it for.
-	forgemark : { material : Str, target : Try(Str, [NoneFits]), action : Verdict.Action, reason : Forgemark.Reason } -> Overlay.Card
-	forgemark = |{ material, target, action, reason }| advise(target.map_ok(|item| "${material} on ${item}") ?? material, { action, reason: forgemark_words(reason) })
+	forgemark : {
+		material : Str,
+		target : Try(Str, [NoneFits]),
+		action : Verdict.Action,
+		reason : Forgemark.Reason,
+	} -> Overlay.Card
+	forgemark = |{ material, target, action, reason }|
+		advise(
+			target.map_ok(|item| "${material} on ${item}") ?? material,
+			{ action, reason: forgemark_words(reason) },
+		)
 
 	## Which modifier to mark on an item, if any.
 	pick : Str, { action : Verdict.Action, reason : Forgemark.PickReason } -> Overlay.Card
 	pick = |item, { action, reason }| advise(item, { action, reason: pick_words(reason) })
 
 	## Says whether a random item that's for sale is worth the gold.
-	random_item : Str, { action : Verdict.Action, reason : Gamble.Reason, look : Look.Choices } -> Overlay.Card
+	random_item :
+		Str,
+		{
+			action : Verdict.Action,
+			reason : Gamble.Reason,
+			look : Look.Choices,
+		} -> Overlay.Card
 	random_item = |name, { action, reason, look }|
 		card([
 			headline(action_word(action), action_color(action, look)),
@@ -350,34 +539,53 @@ Cards :: [].{
 
 	## Says which of a seller's random items is worth a try, if any. The prices can't be seen until
 	## one is pointed at.
-	random_items : Try({ weak : Gamble.Weak, most_gold : U64 }, [NoneWeak]), { is_sure : Bool, has_unchecked : Bool } -> Overlay.Card
+	random_items :
+		Try({ weak : Gamble.Weak, most_gold : U64 }, [NoneWeak]),
+		{
+			is_sure : Bool,
+			has_unchecked : Bool,
+		} -> Overlay.Card
 	random_items = |found, { is_sure, has_unchecked }|
 		match found {
-			Ok({ weak, most_gold }) =>
+			Ok({ weak, most_gold }) => {
+				price = "${most_gold.to_str()} gold or less"
 				card([
 					heading("One thing is worth a try"),
-					body("Buy ${a_random(weak.class)} if the price is ${most_gold.to_str()} gold or less.", plain),
+					body("Buy ${a_random(weak.class)} if the price is ${price}.", plain),
 					body(worth_a_try(weak), muted),
 					body(if (has_unchecked) unchecked_warning else "", plain),
 				])
-			Err(NoneWeak) => if (is_sure) message("Nothing is worth a try here", "A random item isn't likely to beat what you're wearing.") else message("Nothing is worth a try yet", "I have to know what you're wearing first.")
+			}
+			Err(NoneWeak) if is_sure => message(
+				"Nothing is worth a try here",
+				"A random item isn't likely to beat what you're wearing.",
+			)
+			Err(NoneWeak) =>
+				message("Nothing is worth a try yet", "I have to know what you're wearing first.")
 		}
 
 	## Adds that salvaging is something the cards will suggest.
 	note_salvaging : Overlay.Card -> Overlay.Card
-	note_salvaging = |shown| { ..shown, lines: shown.lines.append(tip("You can salvage, so I'll say when to.")) }
+	note_salvaging = |shown|
+		{ ..shown, lines: shown.lines.append(tip("You can salvage, so I'll say when to.")) }
 
 	## For a card that leaves it to you whether a socket is empty, while the game hides sockets.
 	show_sockets : Overlay.Line
-	show_sockets = tip("To see if a socket is empty, turn on Always Show Sockets in the game's options.")
+	show_sockets = tip(
+		"To see if a socket is empty, turn on Always Show Sockets in the game's options.",
+	)
 
 	## Outlines the gear that needs to be pointed at.
 	mark_gear : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
-	mark_gear = |shown, frames| with_outlines(shown, frames, { word: "Point at", color: point_at_color })
+	mark_gear = |shown, frames|
+		with_outlines(shown, frames, { word: "Point at", color: point_at_color })
 
 	## Asks for that gear too, on a card about something else.
 	point_out : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
-	point_out = |shown, frames| if (frames.is_empty()) shown else Cards.mark_gear({ ..shown, lines: shown.lines.append(point_at_gear) }, frames)
+	point_out = |shown, frames| {
+		pointed = { ..shown, lines: shown.lines.append(point_at_gear) }
+		if (frames.is_empty()) shown else Cards.mark_gear(pointed, frames)
+	}
 
 	## Outlines something to use, and what to use it on.
 	mark_use : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
@@ -385,16 +593,29 @@ Cards :: [].{
 
 	## Outlines what isn't for this build, when it isn't known what to do with it.
 	mark_not_for_build : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
-	mark_not_for_build = |shown, areas| with_outlines(shown, areas, { word: "Point at", color: point_at_color })
+	mark_not_for_build = |shown, areas|
+		with_outlines(shown, areas, { word: "Point at", color: point_at_color })
 
 	## Outlines gear in a seller's window or a stash tab that this build never uses. Grey there
 	## doesn't mean to sell it.
 	mark_unused : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
-	mark_unused = |shown, areas| with_outlines(shown, areas, { word: unused_word, color: sell_color })
+	mark_unused = |shown, areas|
+		with_outlines(shown, areas, { word: unused_word, color: sell_color })
 
 	## Outlines the checked items in the bag in the colour of what to do with them.
-	mark_checked : Overlay.Card, List({ area : Overlay.ScreenArea, action : Verdict.Action }), { look : Look.Choices } -> Overlay.Card
-	mark_checked = |shown, marks, { look }| marks.fold(shown, |so_far, { area, action }| with_outlines(so_far, [area], { word: key_word(action), color: action_color(action, look) }))
+	mark_checked :
+		Overlay.Card,
+		List({ area : Overlay.ScreenArea, action : Verdict.Action }),
+		{
+			look : Look.Choices,
+		} -> Overlay.Card
+	mark_checked = |shown, marks, { look }| {
+		outline = |so_far, { area, action }| {
+			color = action_color(action, look)
+			with_outlines(so_far, [area], { word: key_word(action), color })
+		}
+		marks.fold(shown, outline)
+	}
 
 	## Says how many outlines of each colour there are and what to do with them, such as "2 to sell"
 	## in grey, in the same order every time. What the card already says in a colour isn't said
@@ -402,10 +623,23 @@ Cards :: [].{
 	with_key : Overlay.Card, Look.Choices -> Overlay.Card
 	with_key = |shown, look| {
 		written = shown.row.drop_if(|line| key_words.contains(line.text))
-		is_said = |{ text, color, .. }| shown.lines.concat(written).any(|line| line.color == color and line.text.with_ascii_lowercased().contains(text.with_ascii_lowercased()))
-		outlined = |word| shown.row.find_first(|line| line.text == word).map_ok(|line| { line, count: shown.row.count_if(|other| other.text == word) })
-		key = key_words.keep_oks(outlined).drop_if(|{ line, .. }| is_said(line)).map(|{ line, count }| { ..line, text: "${count.to_str()} ${after_count(line.text)}" })
-		{ ..shown, row: if (look.shows_color_key) written.concat(key).sort_by(place_in_key) else written }
+		is_said = |{ text, color, .. }| {
+			lowercase = text.with_ascii_lowercased()
+			is_saying = |line|
+				line.color == color and line.text.with_ascii_lowercased().contains(lowercase)
+			shown.lines.concat(written).any(is_saying)
+		}
+		outlined = |word| {
+			count = shown.row.count_if(|other| other.text == word)
+			shown.row.find_first(|line| line.text == word).map_ok(|line| { line, count })
+		}
+		key = key_words.keep_oks(outlined)
+			.drop_if(|{ line, .. }| is_said(line))
+			.map(|{ line, count }| { ..line, text: "${count.to_str()} ${after_count(line.text)}" })
+		{
+			..shown,
+			row: if (look.shows_color_key) written.concat(key).sort_by(place_in_key) else written,
+		}
 	}
 }
 
@@ -424,20 +658,26 @@ advise = |about, { action, reason, .. }|
 ## The skills to use, by name only.
 skills_in_short : Cards.Planned -> List(Overlay.Line)
 skills_in_short = |{ pack, boss }| {
-	in_order = |title, steps| body(if (steps.is_empty()) "" else "${title}: ${steps.map(|step| step.skill) |> Str.join_with(", then ")}", muted)
+	in_order = |title, steps| {
+		skills = steps.map(|step| step.skill) |> Str.join_with(", then ")
+		body(if (steps.is_empty()) "" else "${title}: ${skills}", muted)
+	}
 	[in_order("On a pack", pack), in_order("On a boss", boss)]
 }
 
 ## The words for what the outlines' colours mean, in the order they're said.
 key_words : List(Str)
-key_words = [Wear, Keep, Identify, Use, Upgrade, Sell, Disenchant, Salvage, Stash].map(action_word).concat(["Point at", unused_word])
+key_words = [Wear, Keep, Identify, Use, Upgrade, Sell, Disenchant, Salvage, Stash]
+	.map(action_word)
+	.concat(["Point at", unused_word])
 
 unused_word : Str
 unused_word = "Not for your build"
 
 ## What follows the count in the key, such as "to sell".
 after_count : Str -> Str
-after_count = |word| if (word == unused_word) "not for your build" else "to ${word.with_ascii_lowercased()}"
+after_count = |word|
+	if (word == unused_word) "not for your build" else "to ${word.with_ascii_lowercased()}"
 
 ## Where a count such as "2 to sell" goes in the row, so every card has them in the same order.
 place_in_key : Overlay.Line -> U64
@@ -452,23 +692,32 @@ key_word : Verdict.Action -> Str
 key_word = |action| if (action == QuestItem) "Keep" else action_word(action)
 
 with_outlines : Overlay.Card, List(Overlay.ScreenArea), { word : Str, color : U32 } -> Overlay.Card
-with_outlines = |shown, areas, { word, color }| { ..shown, outlines: shown.outlines.concat(areas.map(|area| { area, color })), row: shown.row.concat(areas.map(|_| key_line(word, color))) }
+with_outlines = |shown, areas, { word, color }| {
+	..shown,
+	outlines: shown.outlines.concat(areas.map(|area| { area, color })),
+	row: shown.row.concat(areas.map(|_| key_line(word, color))),
+}
 
 describe : Build.Problem -> Str
 describe = |problem|
 	match problem {
-		Missing({ place, found_instead: Ok(found) }) => "${place} is missing. Is \"${found}\" a typo?"
+		Missing({ place, found_instead: Ok(found) }) =>
+			"${place} is missing. Is \"${found}\" a typo?"
 		Missing({ place, .. }) => "${place} is missing"
 		WrongType({ place, should_be }) => "${place} should be ${should_be}"
-		UnknownClass({ place, class, meant: Ok(meant) }) => "${place}: \"${class}\" isn't an item class. Did you mean \"${meant}\"?"
-		UnknownClass({ place, class, .. }) => "${place}: \"${class}\" isn't an item class. The README lists them."
+		UnknownClass({ place, class, meant: Ok(meant) }) =>
+			"${place}: \"${class}\" isn't an item class. Did you mean \"${meant}\"?"
+		UnknownClass({ place, class, .. }) =>
+			"${place}: \"${class}\" isn't an item class. The README lists them."
 		UnknownField(field) => "I don't know the field \"${field}\". The README lists them."
-		UnweightedStat({ place, stat }) => "${place}: \"${stat}\" isn't a stat in weights. Copy it from there."
+		UnweightedStat({ place, stat }) =>
+			"${place}: \"${stat}\" isn't a stat in weights. Copy it from there."
 		NoFile | NotJson | NoSection => ""
 	}
 
 unchecked_warning : Str
-unchecked_warning = "Some items aren't checked. Point at them first, because one could be an upgrade."
+unchecked_warning =
+	"Some items aren't checked. Point at them first, because one could be an upgrade."
 
 ## Leaves open what they're worth, because that takes pointing at them.
 outlined_to_point_at : U64 -> Str
@@ -476,7 +725,9 @@ outlined_to_point_at = |count|
 	match count {
 		0 => ""
 		1 => "The one outlined in white isn't for this build. Point at it before you sell it."
-		_ => "The ${count.to_str()} outlined in white aren't for this build. Point at each before you sell it."
+		_ =>
+			"The ${count.to_str()} outlined in white aren't for this build."
+				.concat(" Point at each before you sell it.")
 	}
 
 could_go_here : U64 -> Str
@@ -484,18 +735,36 @@ could_go_here = |count|
 	match count {
 		0 => ""
 		1 => "1 unchecked item isn't for this build. Point at it to see if it goes here."
-		_ => "${count.to_str()} unchecked items aren't for this build. Point at each to see if it goes here."
+		_ =>
+			"${count.to_str()} unchecked items aren't for this build."
+				.concat(" Point at each to see if it goes here.")
 	}
 
 point_at_gear : Overlay.Line
-point_at_gear = { text: "Point at the outlined gear you're wearing so I can update it.", color: point_at_color, size: 14, bold: True }
+point_at_gear = {
+	text: "Point at the outlined gear you're wearing so I can update it.",
+	color: point_at_color,
+	size: 14,
+	bold: True,
+}
 
 step_line : Next.Step, Look.Choices -> Overlay.Line
 step_line = |step, look|
 	match step {
 		PointAtGear => point_at_gear
-		Wear(items) => body("Wear ${joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color(Wear, look))
-		CheckBag({ some_are_outlined }) => body(if (some_are_outlined) "Point at the bag items without an outline to check them." else "Point at the items in your bag to check them.", plain)
+		Wear(items) => {
+			they = if (items.len() == 1) "It's" else "They're"
+			wear = "Wear ${joined(items.map(name_to_wear))}. ${they} better than yours."
+			body(wear, action_color(Wear, look))
+		}
+		CheckBag({ some_are_outlined }) => {
+			check = if some_are_outlined {
+				"Point at the bag items without an outline to check them."
+			} else {
+				"Point at the items in your bag to check them."
+			}
+			body(check, plain)
+		}
 		UseOrb({ orb, item, item_place, last_count, is_in_sight }) => {
 			which = if (is_in_sight) "the outlined ${short_orb(orb)}" else an_orb(orb)
 			count = if (is_in_sight) "" else " You last had ${last_count.to_str()}."
@@ -507,7 +776,11 @@ step_line = |step, look|
 
 			# The crafting menu shows it too, but a white item in the bag looks like any other of
 			# its base there.
-			then = if (item_place == Worn or item.has_own_stats()) "look at it again" else "point there again"
+			then = if item_place == Worn or item.has_own_stats() {
+				"look at it again"
+			} else {
+				"point there again"
+			}
 			tip("Use ${which} on ${target}, then ${then}.${count}")
 		}
 		UseRune({ rune, item, stat, rune_place }) => {
@@ -516,30 +789,45 @@ step_line = |step, look|
 				InBag => "the ${rune.name} from your bag"
 				InStash => "a ${rune.name} from your stash"
 			}
-			put_in = if (item.socket == Empty) "Put ${which} in ${Worn.your(item)}" else "If the socket in ${Worn.your(item)} is empty, put ${which} in it"
+			put_in = if item.socket == Empty {
+				"Put ${which} in ${Worn.your(item)}"
+			} else {
+				"If the socket in ${Worn.your(item)} is empty, put ${which} in it"
+			}
 			tip("${put_in}: ${stat}. You can't take it back out.")
 		}
 		LevelUp({ level, area, level_to_reach }) => {
-			area_level = if (area.is_there) "this area is level ${area.level.to_str()}" else "the last area was level ${area.level.to_str()}"
+			area_level = if area.is_there {
+				"this area is level ${area.level.to_str()}"
+			} else {
+				"the last area was level ${area.level.to_str()}"
+			}
 			then = if (area.is_there) "going on" else "going back"
-			body("You're level ${level.to_str()} and ${area_level}. Reach level ${level_to_reach.to_str()} in lower-level areas before ${then}.", plain)
+			reach = "Reach level ${level_to_reach.to_str()} in lower-level areas before ${then}."
+			body("You're level ${level.to_str()} and ${area_level}. ${reach}", plain)
 		}
 		Died({ area, fix }) => {
 			which_area = if (area.is_there) "this area" else "the last area"
 			then = if (area.is_there) "going on" else "going back"
 			what_to_do = match fix {
-				ReachLevel(level) => " Reach level ${level.to_str()} in lower-level areas before ${then}."
+				ReachLevel(level) =>
+					" Reach level ${level.to_str()} in lower-level areas before ${then}."
 				RaiseResistance({ damages, percent, target }) => {
-					names = joined(damages.map(|damage| Resistances.damage_name(damage).with_ascii_lowercased()))
+					lowercase = |damage| Resistances.damage_name(damage).with_ascii_lowercased()
+					names = joined(damages.map(lowercase))
 					resistances = if (damages.len() > 1) "resistances" else "resistance"
-					" Raise your ${names} ${resistances} from ${percent.to_str()}% to ${target.to_str()}% before ${then}."
+					" Raise your ${names} ${resistances} from ${percent.to_str()}%"
+						.concat(" to ${target.to_str()}% before ${then}.")
 				}
 				NothingKnown => ""
 			}
 			body("You've died ${area.deaths.to_str()} times in ${which_area}.${what_to_do}", plain)
 		}
 		CountOrbs => body("Point at your orbs once, so I can say where to use them.", plain)
-		SeeRunes => body("Look once with the rune tab of your stash open, so I can say where to use one.", plain)
+		SeeRunes => body(
+			"Look once with the rune tab of your stash open, so I can say where to use one.",
+			plain,
+		)
 		LookAtSellers => body("Sellers may have new things. Look at what they sell.", plain)
 	}
 
@@ -547,7 +835,11 @@ step_line = |step, look|
 ## stash."
 you_have : List({ action : Verdict.Action, count : U64 }) -> Str
 you_have = |to_do| {
-	counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| "${count.to_str()} to ${action_word(action).with_ascii_lowercased()}")
+	count_words = |{ action, count }| {
+		word = action_word(action).with_ascii_lowercased()
+		"${count.to_str()} to ${word}"
+	}
+	counts = to_do.drop_if(|{ count, .. }| count == 0).map(count_words)
 	if (counts.is_empty()) "" else "You have ${joined(counts)}."
 }
 
@@ -598,16 +890,31 @@ describe_setting = |problem|
 		Missing(gap) => describe(Missing(gap))
 		WrongType(mismatch) => describe(WrongType(mismatch))
 		UnknownField(field) => describe(UnknownField(field))
-		UnknownKeys({ place, keys }) => "${place}: I don't know the shortcut \"${keys}\". The README lists the keys."
-		NeededElsewhere({ place, keys }) => "${place}: \"${keys}\" is needed for typing or copying. Try it with Ctrl+Alt."
-		KeysUsedTwice({ keys, first, second }) => "shortcuts: \"${keys}\" is used twice, for ${first} and for ${second}"
-		NotAColor({ place, text }) => "${place}: \"${text}\" isn't a colour. Write it like \"#CD5AFF\"."
-		NotAGameColor({ place, text }) => "${place}: \"${text}\" isn't one of the game's colours. The README lists them."
-		OutOfRange({ place, found, least, most }) => "${place} is ${found.to_str()}, but it has to be from ${least.to_str()} to ${most.to_str()}"
+		UnknownKeys({ place, keys }) =>
+			"${place}: I don't know the shortcut \"${keys}\". The README lists the keys."
+		NeededElsewhere({ place, keys }) =>
+			"${place}: \"${keys}\" is needed for typing or copying. Try it with Ctrl+Alt."
+		KeysUsedTwice({ keys, first, second }) =>
+			"shortcuts: \"${keys}\" is used twice, for ${first} and for ${second}"
+		NotAColor({ place, text }) =>
+			"${place}: \"${text}\" isn't a colour. Write it like \"#CD5AFF\"."
+		NotAGameColor({ place, text }) =>
+			"${place}: \"${text}\" isn't one of the game's colours. The README lists them."
+		OutOfRange({ place, found, least, most }) => {
+			range = "from ${least.to_str()} to ${most.to_str()}"
+			"${place} is ${found.to_str()}, but it has to be ${range}"
+		}
 	}
 
 card : List(Overlay.Line) -> Overlay.Card
-card = |lines| { lines: lines.drop_if(|line| line.text.is_empty()), row: [], outlines: [], background: 0x17060a, border: 0x6b2a38, seconds: 8 }
+card = |lines| {
+	lines: lines.drop_if(|line| line.text.is_empty()),
+	row: [],
+	outlines: [],
+	background: 0x17060a,
+	border: 0x6b2a38,
+	seconds: 8,
+}
 
 heading : Str -> Overlay.Line
 heading = |text| { text, color: plain, size: 18, bold: True }
@@ -741,28 +1048,46 @@ reason_words = |reason|
 		CouldSuit => "It could suit this build."
 		Recycle(waste) => waste_words(waste)
 		SalvageLater(waste) => "${waste_words(waste)} Salvage it once that's unlocked."
-		Needs({ missing, near }) => "It's better, but needs ${joined(missing.map(missing_words))}.${passive_words(near)}"
+		Needs({ missing, near }) =>
+			"It's better, but needs ${joined(missing.map(missing_words))}.${passive_words(near)}"
 		Better => "It's better than what you're wearing."
 		WouldBeat(beaten) => would_beat_words(beaten)
-		BetterIfYouKeep(attributes) => "It's better, if you still have ${joined(attributes.map(attribute_words))} without yours."
-		BetterButLoses({ attributes, is_needed_by_gear }) => "It's better, but you'd lose ${joined(attributes.map(attribute_words))}. Check that your gems ${if (is_needed_by_gear) "and other gear " else ""}still work."
+		BetterIfYouKeep(attributes) => {
+			kept = joined(attributes.map(attribute_words))
+			"It's better, if you still have ${kept} without yours."
+		}
+		BetterButLoses({ attributes, is_needed_by_gear }) => {
+			lost = joined(attributes.map(attribute_words))
+			gear = if (is_needed_by_gear) "and other gear " else ""
+			"It's better, but you'd lose ${lost}. Check that your gems ${gear}still work."
+		}
 		UniqueToIdentify => "Uniques are always worth a look."
-		UniqueWithStats => "It's unique and has stats this build wants. Read its other effects before you wear it."
-		UniqueWithoutStats => "It's unique, but has no stats this build wants. Keep it for another character."
+		UniqueWithStats =>
+			"It's unique and has stats this build wants. Read its other effects before you wear it."
+		UniqueWithoutStats =>
+			"It's unique, but has no stats this build wants. Keep it for another character."
 		UncutSupport => "Make a support gem from your build."
 		UncutSkill => "Make or level up a skill from your build."
 		Shard(count) => "You have ${count.to_str()}. A full stack turns into an orb."
 		Stack({ name, count }) => "You have ${count.to_str()}. ${use_of(name)}".trim()
 		UselessRune => "It has no stats this build wants."
-		Rune(effects) => "${effects.map(|{ gear, stat }| "${gear}: ${stat}.") |> Str.join_with(" ")} It can't be taken back out, so use it on gear you'll keep."
+		Rune(effects) => {
+			added = effects.map(|{ gear, stat }| "${gear}: ${stat}.") |> Str.join_with(" ")
+			"${added} It can't be taken back out, so use it on gear you'll keep."
+		}
 		NeedsGold(gold) => "It's better, but you need ${gold.to_str()} more gold."
-		BetterAtLevel(level) => "It's better than what you're wearing if you're level ${level.to_str()}."
+		BetterAtLevel(level) =>
+			"It's better than what you're wearing if you're level ${level.to_str()}."
 		CantTellWorth => "I can't tell if it's worth the gold."
 		CutSkill(skill) => "Cut ${Skill.readable(skill)} from it."
 		LevelSkill({ skill, to }) => "Level ${Skill.readable(skill)} to ${to.to_str()}."
 		SeeSkills => "Look once with the skills window open, so I can say which skill to level."
-		NoneBelow(level) => "None of your build's skills is below level ${level.to_str()}. Save it for later."
-		ArtificerFor({ count, gear, is_worn }) => "You have ${count.to_str()}. Use one on ${if (is_worn) Worn.your(gear) else gear.name}, for a rune."
+		NoneBelow(level) =>
+			"None of your build's skills is below level ${level.to_str()}. Save it for later."
+		ArtificerFor({ count, gear, is_worn }) => {
+			named = if (is_worn) Worn.your(gear) else gear.name
+			"You have ${count.to_str()}. Use one on ${named}, for a rune."
+		}
 	}
 
 ## Names in a list, such as "level 8, 9 Strength and 12 Dexterity".
@@ -797,15 +1122,21 @@ gamble_words : Gamble.Reason -> Str
 gamble_words = |reason|
 	match reason {
 		NotUsed => "This build doesn't use it."
-		NeedsSkill(skill) => "This build wants one with ${skill}, and a random one can come with another skill."
+		NeedsSkill(skill) =>
+			"This build wants one with ${skill}, and a random one can come with another skill."
 		HasBetter => "There's a better one in your bag."
 		WearsUnique => "I can't compare it with the unique item you're wearing there."
 		Unsure => "Point at what you're wearing there first, so I can compare."
 		Good(count) => "What you're wearing there already has ${count.to_str()} good stats."
 		UnreadDefences => "I couldn't read if it has energy shield."
-		NotOnlyEnergyShield => "Look for the one with only Energy Shield. The others need Strength or Dexterity."
-		TooMuchGold({ needed }) => "It could help, but it's too much gold to risk. Wait until you have ${needed.to_str()}."
-		TryFirst({ class, most_gold }) => "Look at ${a_random(class)} first. If that costs more than ${most_gold.to_str()} gold, this one is worth a try."
+		NotOnlyEnergyShield =>
+			"Look for the one with only Energy Shield. The others need Strength or Dexterity."
+		TooMuchGold({ needed }) =>
+			"It could help, but it's too much gold to risk. Wait until you have ${needed.to_str()}."
+		TryFirst({ class, most_gold }) => {
+			price = "more than ${most_gold.to_str()} gold"
+			"Look at ${a_random(class)} first. If that costs ${price}, this one is worth a try."
+		}
 		Weak(weak) => weakness_words(weak)
 		UnreadPrice => "I couldn't read the price or your gold."
 		UnknownKind => "I don't know this kind of item yet."
@@ -813,7 +1144,11 @@ gamble_words = |reason|
 
 ## Why a kind of random item is worth a try, and which one to get when there are several.
 worth_a_try : Gamble.Weak -> Str
-worth_a_try = |weak| if (weak.needs_only_energy_shield) "${weakness_words(weak)} Get the one with only Energy Shield." else weakness_words(weak)
+worth_a_try = |weak| if weak.needs_only_energy_shield {
+	"${weakness_words(weak)} Get the one with only Energy Shield."
+} else {
+	weakness_words(weak)
+}
 
 ## Such as "a random belt" or "random boots".
 a_random : Str -> Str
@@ -826,9 +1161,14 @@ a_random = |class| {
 forgemark_words : Forgemark.Reason -> Str
 forgemark_words = |reason|
 	match reason {
-		Mark({ effect: Upgrades, modifier }) => "Mark its ${modifier}. Reforging raises that a tier. ${reforged_once}"
-		Mark({ effect: Swaps, modifier }) => "Mark its ${modifier}, which this build has no use for. Reforging swaps it for a random one. ${reforged_once}"
-		PastLimit({ effect, limit }) => "${forgemark_purpose(effect)} It only works up to item level ${limit.to_str()}, and what you find by now is likely higher."
+		Mark({ effect: Upgrades, modifier }) =>
+			"Mark its ${modifier}. Reforging raises that a tier. ${reforged_once}"
+		Mark({ effect: Swaps, modifier }) =>
+			"Mark its ${modifier}, which this build has no use for."
+				.concat(" Reforging swaps it for a random one. ${reforged_once}")
+		PastLimit({ effect, limit }) =>
+			"${forgemark_purpose(effect)} It only works up to item level ${limit.to_str()},"
+				.concat(" and what you find by now is likely higher.")
 		KeepFor({ effect, goes_on, limit }) => {
 			wanted = match effect {
 				Upgrades => "a stat this build wants"
@@ -844,13 +1184,22 @@ pick_words : Forgemark.PickReason -> Str
 pick_words = |reason|
 	match reason {
 		Pick({ modifier, why: MostWorth }) => "${modifier}. It's worth the most to this build."
-		Pick({ modifier, why: Useless({ may_take_another: False }) }) => "${modifier}. This build has no use for it."
-		Pick({ modifier, why: Useless({ may_take_another: True }) }) => "${modifier}. This build has no use for it. If it shares its tier with the line above or below, they go together."
-		PickAnyway({ modifier, scores }) => "${scores_words(scores)}An item can only be reforged once. If you still want to, pick ${modifier}."
+		Pick({ modifier, why: Useless({ may_take_another: False }) }) =>
+			"${modifier}. This build has no use for it."
+		Pick({ modifier, why: Useless({ may_take_another: True }) }) =>
+			"${modifier}. This build has no use for it."
+				.concat(" If it shares its tier with the line above or below, they go together.")
+		PickAnyway({ modifier, scores }) =>
+			"${scores_words(scores)}An item can only be reforged once."
+				.concat(" If you still want to, pick ${modifier}.")
 		UseElsewhere(scores) => "${scores_words(scores)}Go back and use this on another item."
-		NoUseForAny => "This build has no use for any of these. Go back and use this on another item."
+		NoUseForAny =>
+			"This build has no use for any of these. Go back and use this on another item."
 		WantsAll => "This build wants all of these. Go back and use this on another item."
-		UnknownEffect({ most_wanted }) => "I don't know what happens to the one you pick.${most_wanted.map_ok(|modifier| " This build wants ${modifier} most.") ?? ""}"
+		UnknownEffect({ most_wanted }) => {
+			wanted = most_wanted.map_ok(|modifier| " This build wants ${modifier} most.") ?? ""
+			"I don't know what happens to the one you pick.${wanted}"
+		}
 	}
 
 ## The item filter's amber for gear to disenchant.
@@ -866,7 +1215,8 @@ waste_words = |waste|
 	match waste {
 		NotForBuild => "This build doesn't use it."
 		WantsSkill(skill) => "This build wants one with ${skill}."
-		Unreachable(attributes) => "This build won't reach ${joined(attributes.map(attribute_words))}."
+		Unreachable(attributes) =>
+			"This build won't reach ${joined(attributes.map(attribute_words))}."
 		Outgrown => "This build only wants pure energy shield armour by now."
 		SkillBeaten => "This build doesn't use its skill, and its stats are unlikely to beat yours."
 		NoBetter => "It's no better than what you're wearing."
@@ -887,9 +1237,13 @@ attribute_words = |{ name, amount, .. }| "${amount.to_str()} ${Item.attribute_na
 passive_words : List({ name : Item.Attribute, passives : U64 }) -> Str
 passive_words = |ways|
 	match ways {
-		[{ name, passives: 1 }] => " Picking ${Item.attribute_name(name)} on one more Attribute passive is enough."
-		[{ name, .. }] => " Picking ${Item.attribute_name(name)} on two more Attribute passives is enough."
-		[first, second] => " Picking ${Item.attribute_name(first.name)} on one more Attribute passive and ${Item.attribute_name(second.name)} on another is enough."
+		[{ name, passives: 1 }] =>
+			" Picking ${Item.attribute_name(name)} on one more Attribute passive is enough."
+		[{ name, .. }] =>
+			" Picking ${Item.attribute_name(name)} on two more Attribute passives is enough."
+		[first, second] =>
+			" Picking ${Item.attribute_name(first.name)} on one more Attribute passive"
+				.concat(" and ${Item.attribute_name(second.name)} on another is enough.")
 		_ => ""
 	}
 
@@ -915,7 +1269,10 @@ adds_words = |orb, good_stats|
 		Transmutation => "It adds a first stat."
 		Augmentation => "It adds a second stat."
 		Regal if good_stats == 2 => "Both stats are good, and it adds a third."
-		Regal | Exalted => "It has ${good_stats.to_str()} good ${if (good_stats == 1) "stat" else "stats"}, and this adds another."
+		Regal | Exalted => {
+			stats = if (good_stats == 1) "stat" else "stats"
+			"It has ${good_stats.to_str()} good ${stats}, and this adds another."
+		}
 	}
 
 would_beat_words : { missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) } -> Str
@@ -960,20 +1317,97 @@ forgemark_purpose = |effect|
 scores_words : Forgemark.Scores -> Str
 scores_words = |scores|
 	match scores {
-		Ok({ score, worn_score }) => "Score ${score.to_str().drop_suffix(".0")}, yours ${worn_score.to_str().drop_suffix(".0")}. "
+		Ok({ score, worn_score }) => {
+			shown = |number| number.to_str().drop_suffix(".0")
+			"Score ${shown(score)}, yours ${shown(worn_score)}. "
+		}
 		Err(NotShown) => ""
 	}
 
-expect Verdict.every_orb.map(an_orb) == ["a Transmutation", "an Augmentation", "a Regal", "an Exalted"]
+expect Verdict.every_orb.map(an_orb) == [
+	"a Transmutation",
+	"an Augmentation",
+	"a Regal",
+	"an Exalted",
+]
 
-expect [103.333333333333333333, 14.55, 87.5, 12, 0].map(short) == ["103.3", "14.6", "87.5", "12", "0"]
+expect [103.333333333333333333, 14.55, 87.5, 12, 0].map(short) == [
+	"103.3",
+	"14.6",
+	"87.5",
+	"12",
+	"0",
+]
 
 # Each action is said in its own words, which the player reads first.
-expect [Wear, Keep, Identify, Use, Upgrade, Sell, Disenchant, Salvage, Stash, QuestItem, Buy, BuyToUpgrade, DontBuy, DontBuyYet, YourCall].map(action_word) == ["Wear", "Keep", "Identify", "Use", "Upgrade", "Sell", "Disenchant", "Salvage", "Stash", "Quest item", "Buy", "Buy to upgrade", "Don't buy", "Don't buy yet", "Your call"]
-expect [UseIt, SaveIt, CantUseIt, PickThis, DontPickOne, NotForThisBuild, WorseThanYours, WorthATry, TryAnotherFirst, LookAgain, CantTellYet].map(action_word) == ["Use it", "Save it", "Can't use it", "Pick this", "Don't pick one", "This build doesn't use it", "It's worse than yours", "Worth a try", "Try another first", "Look again", "Can't tell yet"]
+expect {
+	actions = [
+		Wear,
+		Keep,
+		Identify,
+		Use,
+		Upgrade,
+		Sell,
+		Disenchant,
+		Salvage,
+		Stash,
+		QuestItem,
+		Buy,
+		BuyToUpgrade,
+		DontBuy,
+		DontBuyYet,
+		YourCall,
+	]
+	actions.map(action_word) == [
+		"Wear",
+		"Keep",
+		"Identify",
+		"Use",
+		"Upgrade",
+		"Sell",
+		"Disenchant",
+		"Salvage",
+		"Stash",
+		"Quest item",
+		"Buy",
+		"Buy to upgrade",
+		"Don't buy",
+		"Don't buy yet",
+		"Your call",
+	]
+}
+expect {
+	actions = [
+		UseIt,
+		SaveIt,
+		CantUseIt,
+		PickThis,
+		DontPickOne,
+		NotForThisBuild,
+		WorseThanYours,
+		WorthATry,
+		TryAnotherFirst,
+		LookAgain,
+		CantTellYet,
+	]
+	actions.map(action_word) == [
+		"Use it",
+		"Save it",
+		"Can't use it",
+		"Pick this",
+		"Don't pick one",
+		"This build doesn't use it",
+		"It's worse than yours",
+		"Worth a try",
+		"Try another first",
+		"Look again",
+		"Can't tell yet",
+	]
+}
 
 # Where to use an uncut gem or an Artificer's Orb reads as its card says it.
-expect [CutSkill("BoneCage"), LevelSkill({ skill: "BoneCage", to: 3 }), SeeSkills, NoneBelow(3)].map(reason_words) == [
+expect [CutSkill("BoneCage"), LevelSkill({ skill: "BoneCage", to: 3 }), SeeSkills, NoneBelow(3)]
+	.map(reason_words) == [
 	"Cut Bone Cage from it.",
 	"Level Bone Cage to 3.",
 	"Look once with the skills window open, so I can say which skill to level.",
@@ -982,7 +1416,10 @@ expect [CutSkill("BoneCage"), LevelSkill({ skill: "BoneCage", to: 3 }), SeeSkill
 expect {
 	wand = Item.parse("Item Class: Wands\nRarity: Rare\nDoom Song\nBone Wand")
 	for_wand = |is_worn| wand.map_ok(|gear| reason_words(ArtificerFor({ count: 2, gear, is_worn })))
-	[True, False].map(for_wand) == [Ok("You have 2. Use one on your wand, for a rune."), Ok("You have 2. Use one on Doom Song, for a rune.")]
+	[True, False].map(for_wand) == [
+		Ok("You have 2. Use one on your wand, for a rune."),
+		Ok("You have 2. Use one on Doom Song, for a rune."),
+	]
 }
 
 # Each reason a verdict gives reads as the card says it.
@@ -993,26 +1430,39 @@ expect {
 	[
 		Better,
 		Needs({ missing: [unmet(9, Strength)], near: [strength] }),
-		Needs({ missing: [unmet(9, Strength), unmet(8, Dexterity)], near: [strength, { name: Dexterity, passives: 1 }] }),
+		Needs({
+			missing: [unmet(9, Strength), unmet(8, Dexterity)],
+			near: [strength, { name: Dexterity, passives: 1 }],
+		}),
 		Needs({ missing: [Level(20), unmet(9, Strength)], near: [strength] }),
 		Needs({ missing: [unmet(16, Strength)], near: [{ name: Strength, passives: 2 }] }),
 		Needs({ missing: [unmet(30, Strength)], near: [] }),
 		BetterIfYouKeep([lost(20, Intelligence), lost(9, Strength)]),
-		BetterButLoses({ attributes: [lost(5, Dexterity), lost(12, Intelligence)], is_needed_by_gear: False }),
+		BetterButLoses({
+			attributes: [lost(5, Dexterity), lost(12, Intelligence)],
+			is_needed_by_gear: False,
+		}),
 		BetterButLoses({ attributes: [lost(12, Intelligence)], is_needed_by_gear: True }),
 		NeedsGold(340),
 		BetterAtLevel(8),
 		CantTellWorth,
 	].map(reason_words) == [
 		"It's better than what you're wearing.",
-		"It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough.",
-		"It's better, but needs 9 Strength and 8 Dexterity. Picking Strength on one more Attribute passive and Dexterity on another is enough.",
-		"It's better, but needs level 20 and 9 Strength. Picking Strength on one more Attribute passive is enough.",
-		"It's better, but needs 16 Strength. Picking Strength on two more Attribute passives is enough.",
+		"It's better, but needs 9 Strength."
+			.concat(" Picking Strength on one more Attribute passive is enough."),
+		"It's better, but needs 9 Strength and 8 Dexterity."
+			.concat(" Picking Strength on one more Attribute passive")
+			.concat(" and Dexterity on another is enough."),
+		"It's better, but needs level 20 and 9 Strength."
+			.concat(" Picking Strength on one more Attribute passive is enough."),
+		"It's better, but needs 16 Strength."
+			.concat(" Picking Strength on two more Attribute passives is enough."),
 		"It's better, but needs 30 Strength.",
 		"It's better, if you still have 20 Intelligence and 9 Strength without yours.",
-		"It's better, but you'd lose 5 Dexterity and 12 Intelligence. Check that your gems still work.",
-		"It's better, but you'd lose 12 Intelligence. Check that your gems and other gear still work.",
+		"It's better, but you'd lose 5 Dexterity and 12 Intelligence."
+			.concat(" Check that your gems still work."),
+		"It's better, but you'd lose 12 Intelligence."
+			.concat(" Check that your gems and other gear still work."),
 		"It's better, but you need 340 more gold.",
 		"It's better than what you're wearing if you're level 8.",
 		"I can't tell if it's worth the gold.",
@@ -1020,25 +1470,50 @@ expect {
 }
 
 # Something to get rid of says why, and to wait when it can't be salvaged yet.
-expect [Recycle(NoBetter), Recycle(Unreachable([{ name: Strength, amount: 60, is_unmet: True }])), SalvageLater(WantsSkill("Skeletal Warrior")), Recycle(NotForBuild), Recycle(Outgrown), Recycle(SkillBeaten)].map(reason_words) == [
-	"It's no better than what you're wearing.",
-	"This build won't reach 60 Strength.",
-	"This build wants one with Skeletal Warrior. Salvage it once that's unlocked.",
-	"This build doesn't use it.",
-	"This build only wants pure energy shield armour by now.",
-	"This build doesn't use its skill, and its stats are unlikely to beat yours.",
-]
+expect {
+	reasons = [
+		Recycle(NoBetter),
+		Recycle(Unreachable([{ name: Strength, amount: 60, is_unmet: True }])),
+		SalvageLater(WantsSkill("Skeletal Warrior")),
+		Recycle(NotForBuild),
+		Recycle(Outgrown),
+		Recycle(SkillBeaten),
+	]
+	reasons.map(reason_words) == [
+		"It's no better than what you're wearing.",
+		"This build won't reach 60 Strength.",
+		"This build wants one with Skeletal Warrior. Salvage it once that's unlocked.",
+		"This build doesn't use it.",
+		"This build only wants pure energy shield armour by now.",
+		"This build doesn't use its skill, and its stats are unlikely to beat yours.",
+	]
+}
 
 # Currency says how many there are and what they're for, when that's known.
-expect [UncutSupport, UncutSkill, Shard(3), Stack({ name: "Orb of Transmutation", count: 10 }), Stack({ name: "Chaos Orb", count: 2 }), UselessRune, Rune([{ gear: "Wand or Staff", stat: "25% Increased Spell Damage" }, { gear: "Armour", stat: "+10% to Fire Resistance" }])].map(reason_words) == [
-	"Make a support gem from your build.",
-	"Make or level up a skill from your build.",
-	"You have 3. A full stack turns into an orb.",
-	"You have 10. Use them on white gear you'd wear.",
-	"You have 2.",
-	"It has no stats this build wants.",
-	"Wand or Staff: 25% Increased Spell Damage. Armour: +10% to Fire Resistance. It can't be taken back out, so use it on gear you'll keep.",
-]
+expect {
+	reasons = [
+		UncutSupport,
+		UncutSkill,
+		Shard(3),
+		Stack({ name: "Orb of Transmutation", count: 10 }),
+		Stack({ name: "Chaos Orb", count: 2 }),
+		UselessRune,
+		Rune([
+			{ gear: "Wand or Staff", stat: "25% Increased Spell Damage" },
+			{ gear: "Armour", stat: "+10% to Fire Resistance" },
+		]),
+	]
+	reasons.map(reason_words) == [
+		"Make a support gem from your build.",
+		"Make or level up a skill from your build.",
+		"You have 3. A full stack turns into an orb.",
+		"You have 10. Use them on white gear you'd wear.",
+		"You have 2.",
+		"It has no stats this build wants.",
+		"Wand or Staff: 25% Increased Spell Damage. Armour: +10% to Fire Resistance."
+			.concat(" It can't be taken back out, so use it on gear you'll keep."),
+	]
+}
 
 # Each reason the crafting menu gives reads as its card says it.
 expect {
@@ -1063,7 +1538,12 @@ expect {
 		NeedsTwoGoodStats,
 		NotForBuild,
 		UnknownOrb,
-		AsItIs(Needs({ missing: [Attribute({ name: Strength, amount: 9, is_unmet: True })], near: [{ name: Strength, passives: 1 }] })),
+		AsItIs(
+			Needs({
+				missing: [Attribute({ name: Strength, amount: 9, is_unmet: True })],
+				near: [{ name: Strength, passives: 1 }],
+			}),
+		),
 		Refused("Item is full"),
 	].map(craft_words) == [
 		"One more good stat would beat yours.",
@@ -1085,18 +1565,39 @@ expect {
 		"Use it on an item with two good stats.",
 		"This build doesn't use the item.",
 		"I don't know this one yet.",
-		"It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough.",
+		"It's better, but needs 9 Strength."
+			.concat(" Picking Strength on one more Attribute passive is enough."),
 		"Item is full",
 	]
 }
 
 # Buying to upgrade says when the level has to be checked.
-expect reason_words(WouldBeat({ missing_stats: 1, level_to_check: Ok(8) })) == "One more good stat would beat yours if you're level 8."
+expect reason_words(
+	WouldBeat({ missing_stats: 1, level_to_check: Ok(8) }),
+) == "One more good stat would beat yours if you're level 8."
 
 # Each reason to buy a random item or not reads as its card says it.
 expect {
 	weak = |good_stats| Weak({ class: "Boots", good_stats, needs_only_energy_shield: False })
-	[NotUsed, NeedsSkill("Skeletal Warrior"), HasBetter, WearsUnique, Unsure, Good(2), UnreadDefences, NotOnlyEnergyShield, TooMuchGold({ needed: 2540 }), TryFirst({ class: "Boots", most_gold: 500 }), TryFirst({ class: "Rings", most_gold: 500 }), weak(Err(EmptySlot)), weak(Ok(0)), weak(Ok(1)), UnreadPrice, UnknownKind].map(gamble_words) == [
+	reasons = [
+		NotUsed,
+		NeedsSkill("Skeletal Warrior"),
+		HasBetter,
+		WearsUnique,
+		Unsure,
+		Good(2),
+		UnreadDefences,
+		NotOnlyEnergyShield,
+		TooMuchGold({ needed: 2540 }),
+		TryFirst({ class: "Boots", most_gold: 500 }),
+		TryFirst({ class: "Rings", most_gold: 500 }),
+		weak(Err(EmptySlot)),
+		weak(Ok(0)),
+		weak(Ok(1)),
+		UnreadPrice,
+		UnknownKind,
+	]
+	reasons.map(gamble_words) == [
 		"This build doesn't use it.",
 		"This build wants one with Skeletal Warrior, and a random one can come with another skill.",
 		"There's a better one in your bag.",
@@ -1116,10 +1617,14 @@ expect {
 	]
 }
 
+texts_of : Overlay.Card -> List(Str)
+texts_of = |shown| shown.lines.map(|line| line.text)
+
 # The seller's card names the kind to buy, and which one of it.
 expect {
 	gloves = { class: "Gloves", good_stats: Ok(0), needs_only_energy_shield: True }
-	Cards.random_items(Ok({ weak: gloves, most_gold: 500 }), { is_sure: True, has_unchecked: False }).lines.map(|line| line.text) == [
+	sure = { is_sure: True, has_unchecked: False }
+	texts_of(Cards.random_items(Ok({ weak: gloves, most_gold: 500 }), sure)) == [
 		"One thing is worth a try",
 		"Buy random gloves if the price is 500 gold or less.",
 		"What you're wearing there has no good stats. Get the one with only Energy Shield.",
@@ -1129,23 +1634,42 @@ expect {
 # Each reason to use a forgemark material reads as its card says it.
 expect {
 	marked = |effect| Mark({ effect, modifier: "9% increased Cast Speed" })
-	[marked(Upgrades), marked(Swaps), PastLimit({ effect: Upgrades, limit: 35 }), KeepFor({ effect: Upgrades, goes_on: "weapon or quiver", limit: Ok(35) }), KeepFor({ effect: Swaps, goes_on: "jewel", limit: Err(AnyLevel) })].map(forgemark_words) == [
-		"Mark its 9% increased Cast Speed. Reforging raises that a tier. An item can only be reforged once, so look again before you pick.",
-		"Mark its 9% increased Cast Speed, which this build has no use for. Reforging swaps it for a random one. An item can only be reforged once, so look again before you pick.",
-		"It raises one modifier a tier when you reforge the item. It only works up to item level 35, and what you find by now is likely higher.",
-		"It raises one modifier a tier when you reforge the item. Keep it for a yellow weapon or quiver with a stat this build wants, up to item level 35.",
-		"It swaps one modifier for a random one when you reforge the item. Keep it for a yellow jewel with two good stats and one to lose.",
+	reasons = [
+		marked(Upgrades),
+		marked(Swaps),
+		PastLimit({ effect: Upgrades, limit: 35 }),
+		KeepFor({ effect: Upgrades, goes_on: "weapon or quiver", limit: Ok(35) }),
+		KeepFor({ effect: Swaps, goes_on: "jewel", limit: Err(AnyLevel) }),
+	]
+	reasons.map(forgemark_words) == [
+		"Mark its 9% increased Cast Speed. Reforging raises that a tier."
+			.concat(" An item can only be reforged once, so look again before you pick."),
+		"Mark its 9% increased Cast Speed, which this build has no use for."
+			.concat(" Reforging swaps it for a random one. An item can only be reforged once,")
+			.concat(" so look again before you pick."),
+		"It raises one modifier a tier when you reforge the item."
+			.concat(" It only works up to item level 35,")
+			.concat(" and what you find by now is likely higher."),
+		"It raises one modifier a tier when you reforge the item."
+			.concat(" Keep it for a yellow weapon or quiver with a stat this build wants,")
+			.concat(" up to item level 35."),
+		"It swaps one modifier for a random one when you reforge the item."
+			.concat(" Keep it for a yellow jewel with two good stats and one to lose."),
 	]
 }
 
 # Each reason to pick a modifier or none reads as its card says it.
 expect {
-	useless = |modifier, may_take_another| Pick({ modifier, why: Useless({ may_take_another: may_take_another }) })
+	useless = |modifier, may_take_another|
+		Pick({ modifier, why: Useless({ may_take_another: may_take_another }) })
 	[
 		Pick({ modifier: "9% increased Cast Speed", why: MostWorth }),
 		useless("Gain 6 Life per Enemy Killed", False),
 		useless("5% increased Light Radius", True),
-		PickAnyway({ modifier: "20% increased Spell Damage", scores: Ok({ score: 65, worn_score: 90.25 }) }),
+		PickAnyway({
+			modifier: "20% increased Spell Damage",
+			scores: Ok({ score: 65, worn_score: 90.25 }),
+		}),
 		PickAnyway({ modifier: "20% increased Spell Damage", scores: Err(NotShown) }),
 		UseElsewhere(Ok({ score: 65, worn_score: 90 })),
 		NoUseForAny,
@@ -1155,44 +1679,117 @@ expect {
 	].map(pick_words) == [
 		"9% increased Cast Speed. It's worth the most to this build.",
 		"Gain 6 Life per Enemy Killed. This build has no use for it.",
-		"5% increased Light Radius. This build has no use for it. If it shares its tier with the line above or below, they go together.",
-		"Score 65, yours 90.25. An item can only be reforged once. If you still want to, pick 20% increased Spell Damage.",
+		"5% increased Light Radius. This build has no use for it."
+			.concat(" If it shares its tier with the line above or below, they go together."),
+		"Score 65, yours 90.25. An item can only be reforged once. If you still want to,"
+			.concat(" pick 20% increased Spell Damage."),
 		"An item can only be reforged once. If you still want to, pick 20% increased Spell Damage.",
 		"Score 65, yours 90. Go back and use this on another item.",
 		"This build has no use for any of these. Go back and use this on another item.",
 		"This build wants all of these. Go back and use this on another item.",
-		"I don't know what happens to the one you pick. This build wants 9% increased Cast Speed most.",
+		"I don't know what happens to the one you pick."
+			.concat(" This build wants 9% increased Cast Speed most."),
 		"I don't know what happens to the one you pick.",
 	]
 }
 
 shown_by_build_failure : Build.Failure -> List(Str)
-shown_by_build_failure = |failure| Cards.build_failure(failure).lines.map(|line| line.text)
+shown_by_build_failure = |failure| texts_of(Cards.build_failure(failure))
 
-expect shown_by_build_failure(NoBuildPicked) == ["No build picked", "Pick one in the game's build planner."]
-expect shown_by_build_failure(Unusable({ file: "One.build", problem: NoFile })) == ["I can't find your build file", "One.build"]
-expect shown_by_build_failure(Unusable({ file: "One.build", problem: NoSection })) == ["I don't know your build", "Pick one in the game that has a \"nevermore\" section."]
-expect shown_by_build_failure(Unusable({ file: "One.build", problem: NotJson })) == ["Your build file isn't valid JSON", "Check One.build for a missing comma, quote or bracket."]
-expect shown_by_build_failure(Unusable({ file: "One.build", problem: Missing({ place: "weights", found_instead: Ok("weight") }) })) == ["Fix the nevermore section of One.build", "weights is missing. Is \"weight\" a typo?"]
-expect shown_by_build_failure(Unusable({ file: "One.build", problem: Missing({ place: "slots entry 2: needs_energy_shield", found_instead: Err(NothingElse) }) })) == ["Fix the nevermore section of One.build", "slots entry 2: needs_energy_shield is missing"]
-expect shown_by_build_failure(Unusable({ file: "One.build", problem: WrongType({ place: "weights entry 1: weight", should_be: "a number" }) })) == ["Fix the nevermore section of One.build", "weights entry 1: weight should be a number"]
-expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Helmet\" isn't an item class. Did you mean \"Helmets\"?"]
-expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownClass({ place: "slots entry 1", class: "Hat", meant: Err(NoGuess) }) })) == ["Fix the nevermore section of One.build", "slots entry 1: \"Hat\" isn't an item class. The README lists them."]
-expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnknownField("pure_energy_shield_after") })) == ["Fix the nevermore section of One.build", "I don't know the field \"pure_energy_shield_after\". The README lists them."]
-expect shown_by_build_failure(Unusable({ file: "One.build", problem: UnweightedStat({ place: "search entry 1", stat: "+# to maximum Lif" }) })) == ["Fix the nevermore section of One.build", "search entry 1: \"+# to maximum Lif\" isn't a stat in weights. Copy it from there."]
+expect shown_by_build_failure(NoBuildPicked) == [
+	"No build picked",
+	"Pick one in the game's build planner.",
+]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: NoFile })) == [
+	"I can't find your build file",
+	"One.build",
+]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: NoSection })) == [
+	"I don't know your build",
+	"Pick one in the game that has a \"nevermore\" section.",
+]
+expect shown_by_build_failure(Unusable({ file: "One.build", problem: NotJson })) == [
+	"Your build file isn't valid JSON",
+	"Check One.build for a missing comma, quote or bracket.",
+]
+expect shown_by_build_failure(
+	Unusable({
+		file: "One.build",
+		problem: Missing({ place: "weights", found_instead: Ok("weight") }),
+	}),
+) == ["Fix the nevermore section of One.build", "weights is missing. Is \"weight\" a typo?"]
+expect shown_by_build_failure(
+	Unusable({
+		file: "One.build",
+		problem: Missing({
+			place: "slots entry 2: needs_energy_shield",
+			found_instead: Err(NothingElse),
+		}),
+	}),
+) == ["Fix the nevermore section of One.build", "slots entry 2: needs_energy_shield is missing"]
+expect shown_by_build_failure(
+	Unusable({
+		file: "One.build",
+		problem: WrongType({ place: "weights entry 1: weight", should_be: "a number" }),
+	}),
+) == ["Fix the nevermore section of One.build", "weights entry 1: weight should be a number"]
+expect shown_by_build_failure(
+	Unusable({
+		file: "One.build",
+		problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }),
+	}),
+) == [
+	"Fix the nevermore section of One.build",
+	"slots entry 1: \"Helmet\" isn't an item class. Did you mean \"Helmets\"?",
+]
+expect shown_by_build_failure(
+	Unusable({
+		file: "One.build",
+		problem: UnknownClass({ place: "slots entry 1", class: "Hat", meant: Err(NoGuess) }),
+	}),
+) == [
+	"Fix the nevermore section of One.build",
+	"slots entry 1: \"Hat\" isn't an item class. The README lists them.",
+]
+expect shown_by_build_failure(
+	Unusable({ file: "One.build", problem: UnknownField("pure_energy_shield_after") }),
+) == [
+	"Fix the nevermore section of One.build",
+	"I don't know the field \"pure_energy_shield_after\". The README lists them.",
+]
+expect shown_by_build_failure(
+	Unusable({
+		file: "One.build",
+		problem: UnweightedStat({ place: "search entry 1", stat: "+# to maximum Lif" }),
+	}),
+) == [
+	"Fix the nevermore section of One.build",
+	"search entry 1: \"+# to maximum Lif\" isn't a stat in weights. Copy it from there.",
+]
 
 expect {
-	shown = |uncut_gem, note| Cards.planned_gem({ name: "Ravenous Swarm", uncut_gem, level: 4, note }).lines.map(|line| line.text)
+	shown = |uncut_gem, note|
+		texts_of(Cards.planned_gem({ name: "Ravenous Swarm", uncut_gem, level: 4, note }))
+	how = "Cut it from one of level 4 or higher."
 	[shown(SpiritGem, "Your first Spirit gem."), shown(SkillGem, "")] == [
-		["Uncut Spirit Gem", "Ravenous Swarm", "Cut it from one of level 4 or higher. An Uncut Skill Gem lists it too, but can't make it.", "Your first Spirit gem."],
-		["Uncut Skill Gem", "Ravenous Swarm", "Cut it from one of level 4 or higher."],
+		[
+			"Uncut Spirit Gem",
+			"Ravenous Swarm",
+			"${how} An Uncut Skill Gem lists it too, but can't make it.",
+			"Your first Spirit gem.",
+		],
+		["Uncut Skill Gem", "Ravenous Swarm", how],
 	]
 }
 
 shown_by_settings_failure : Settings.Problem -> List(Str)
-shown_by_settings_failure = |problem| Cards.settings_failure(problem, "open Nevermore again").lines.map(|line| line.text)
+shown_by_settings_failure = |problem|
+	texts_of(Cards.settings_failure(problem, "open Nevermore again"))
 
-expect shown_by_settings_failure(NotJson) == ["Your settings file isn't valid JSON", "Check settings.json for a missing comma, quote or bracket, then open Nevermore again."]
+expect shown_by_settings_failure(NotJson) == [
+	"Your settings file isn't valid JSON",
+	"Check settings.json for a missing comma, quote or bracket, then open Nevermore again.",
+]
 expect [
 	UnknownField("Look"),
 	WrongType({ place: "shortcuts: look", should_be: "a list" }),
@@ -1203,18 +1800,50 @@ expect [
 	NotAGameColor({ place: "filter: marker_color", text: "Gray" }),
 	OutOfRange({ place: "filter: yellow_size", found: 50, least: 18, most: 45 }),
 ].map(shown_by_settings_failure) == [
-	["Fix settings.json", "I don't know the field \"Look\". The README lists them.", "Then open Nevermore again."],
+	[
+		"Fix settings.json",
+		"I don't know the field \"Look\". The README lists them.",
+		"Then open Nevermore again.",
+	],
 	["Fix settings.json", "shortcuts: look should be a list", "Then open Nevermore again."],
-	["Fix settings.json", "shortcuts: look entry 2: I don't know the shortcut \"F25\". The README lists the keys.", "Then open Nevermore again."],
-	["Fix settings.json", "shortcuts: look entry 1: \"K\" is needed for typing or copying. Try it with Ctrl+Alt.", "Then open Nevermore again."],
-	["Fix settings.json", "shortcuts: \"F9\" is used twice, for look and for quit", "Then open Nevermore again."],
-	["Fix settings.json", "filter: try_color: \"purple\" isn't a colour. Write it like \"#CD5AFF\".", "Then open Nevermore again."],
-	["Fix settings.json", "filter: marker_color: \"Gray\" isn't one of the game's colours. The README lists them.", "Then open Nevermore again."],
-	["Fix settings.json", "filter: yellow_size is 50, but it has to be from 18 to 45", "Then open Nevermore again."],
+	[
+		"Fix settings.json",
+		"shortcuts: look entry 2: I don't know the shortcut \"F25\". The README lists the keys.",
+		"Then open Nevermore again.",
+	],
+	[
+		"Fix settings.json",
+		"shortcuts: look entry 1: \"K\" is needed for typing or copying. Try it with Ctrl+Alt.",
+		"Then open Nevermore again.",
+	],
+	[
+		"Fix settings.json",
+		"shortcuts: \"F9\" is used twice, for look and for quit",
+		"Then open Nevermore again.",
+	],
+	[
+		"Fix settings.json",
+		"filter: try_color: \"purple\" isn't a colour. Write it like \"#CD5AFF\".",
+		"Then open Nevermore again.",
+	],
+	[
+		"Fix settings.json",
+		"filter: marker_color: \"Gray\" isn't one of the game's colours. The README lists them.",
+		"Then open Nevermore again.",
+	],
+	[
+		"Fix settings.json",
+		"filter: yellow_size is 50, but it has to be from 18 to 45",
+		"Then open Nevermore again.",
+	],
 ]
 
 # What to do next depends on what was being done when the mistake was found.
-expect Cards.settings_failure(OutOfRange({ place: "filter: sound", found: 17, least: 0, most: 16 }), "update the filter again").lines.map(|line| line.text).last() == Ok("Then update the filter again.")
+expect {
+	problem = OutOfRange({ place: "filter: sound", found: 17, least: 0, most: 16 })
+	shown = Cards.settings_failure(problem, "update the filter again")
+	texts_of(shown).last() == Ok("Then update the filter again.")
+}
 
 # The colours for salvaging and for gear worth trying are chosen, and what else is outlined keeps
 # its own. An item to identify is worth trying.
@@ -1222,7 +1851,16 @@ expect {
 	look = { ..Look.defaults, try_color: 0x010203, salvage_color: 0x040506 }
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
 	marks = [Wear, Keep, Identify, Salvage, Stash, Disenchant, Sell].map(|action| { area, action })
-	Cards.mark_checked(Cards.nothing, marks, { look: look }).outlines.map(|outline| outline.color) == [0x010203, 0x010203, 0x010203, 0x040506, 0xff3344, 0xffb400, 0x808080]
+	Cards.mark_checked(Cards.nothing, marks, { look: look })
+		.outlines.map(|outline| outline.color) == [
+		0x010203,
+		0x010203,
+		0x010203,
+		0x040506,
+		0xff3344,
+		0xffb400,
+		0x808080,
+	]
 }
 
 # The key counts the outlines of each colour on screen, in the same order every time, but leaves out
@@ -1230,11 +1868,33 @@ expect {
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
 	marks = [Sell, Stash, Sell, QuestItem, Wear].map(|action| { area, action })
-	key = |shown, look| Cards.with_key(Cards.mark_checked(shown, marks, { look: look }) |> Cards.mark_not_for_build([area]), look).row.map(|line| (line.text, line.color))
-	sell = advise("Linen Belt", { action: Sell, reason: "It's no better than what you're wearing." })
-	[key(Cards.nothing, Look.defaults), key(sell, Look.defaults), key(Cards.nothing, { ..Look.defaults, shows_color_key: False })] == [
-		[("1 to wear", 0xcd5aff), ("1 to keep", 0xcd5aff), ("2 to sell", 0x808080), ("1 to stash", 0xff3344), ("1 to point at", 0xffffff)],
-		[("1 to wear", 0xcd5aff), ("1 to keep", 0xcd5aff), ("1 to stash", 0xff3344), ("1 to point at", 0xffffff)],
+	key = |shown, look| {
+		checked = Cards.mark_checked(shown, marks, { look: look })
+		row = Cards.with_key(Cards.mark_not_for_build(checked, [area]), look).row
+		row.map(|line| (line.text, line.color))
+	}
+	sell = advise(
+		"Linen Belt",
+		{ action: Sell, reason: "It's no better than what you're wearing." },
+	)
+	[
+		key(Cards.nothing, Look.defaults),
+		key(sell, Look.defaults),
+		key(Cards.nothing, { ..Look.defaults, shows_color_key: False }),
+	] == [
+		[
+			("1 to wear", 0xcd5aff),
+			("1 to keep", 0xcd5aff),
+			("2 to sell", 0x808080),
+			("1 to stash", 0xff3344),
+			("1 to point at", 0xffffff),
+		],
+		[
+			("1 to wear", 0xcd5aff),
+			("1 to keep", 0xcd5aff),
+			("1 to stash", 0xff3344),
+			("1 to point at", 0xffffff),
+		],
 		[],
 	]
 }
@@ -1242,26 +1902,66 @@ expect {
 # The counts a card came with and the ones for its other outlines are in one order.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	status = Cards.status({ steps: [], to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }], not_for_build: 0, seen_now: Part, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look: Look.defaults })
-	Cards.with_key(Cards.mark_checked(status, [{ area, action: QuestItem }], { look: Look.defaults }), Look.defaults).row.map(|line| line.text) == ["1 to keep", "2 to sell", "1 to stash"]
+	status = Cards.status({
+		steps: [],
+		to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }],
+		not_for_build: 0,
+		seen_now: Part,
+		level: 8,
+		orbs: Verdict.no_orbs,
+		play: Err(NothingPlanned),
+		look: Look.defaults,
+	})
+	checked = Cards.mark_checked(status, [{ area, action: QuestItem }], { look: Look.defaults })
+	Cards.with_key(checked, Look.defaults).row.map(|line| line.text) == [
+		"1 to keep",
+		"2 to sell",
+		"1 to stash",
+	]
 }
 
 # Every two colours of outlines look different, also with each of the common kinds of colour
 # blindness, and they stand out from an empty square in the bag and the game's red and blue ones.
 # Distances are in the Oklab colour space, where black and white are 1 apart.
 expect {
-	outlines = [Look.defaults.try_color, Look.defaults.salvage_color, tip_color, save_color, disenchant_color, sell_color, point_at_color]
+	outlines = [
+		Look.defaults.try_color,
+		Look.defaults.salvage_color,
+		tip_color,
+		save_color,
+		disenchant_color,
+		sell_color,
+		point_at_color,
+	]
 	colour_blindness = [protanopia, deuteranopia, tritanopia]
 	apart = |one, other, vision| distance(oklab(one, vision), oklab(other, vision))
-	pairs = outlines.map_with_index(|one, index| outlines.drop_first(index + 1).map(|other| (one, other))).join()
-	pairs.all(|(one, other)| apart(one, other, normal_vision) >= 0.2 and colour_blindness.all(|vision| apart(one, other, vision) >= 0.05))
+	pairs_from = |one, index| outlines.drop_first(index + 1).map(|other| (one, other))
+	is_seen_apart = |(one, other)| {
+		is_apart_for = |vision| apart(one, other, vision) >= 0.05
+		apart(one, other, normal_vision) >= 0.2 and colour_blindness.all(is_apart_for)
+	}
+	outlines.map_with_index(pairs_from).join().all(is_seen_apart)
 }
 expect {
-	outlines = [Look.defaults.try_color, Look.defaults.salvage_color, tip_color, save_color, disenchant_color, sell_color, point_at_color]
+	outlines = [
+		Look.defaults.try_color,
+		Look.defaults.salvage_color,
+		tip_color,
+		save_color,
+		disenchant_color,
+		sell_color,
+		point_at_color,
+	]
 	squares = [0x090909, 0x2b0101, 0x00001c]
 	colour_blindness = [protanopia, deuteranopia, tritanopia]
 	apart = |one, other, vision| distance(oklab(one, vision), oklab(other, vision))
-	outlines.all(|color| squares.all(|square| colour_blindness.append(normal_vision).all(|vision| apart(color, square, vision) >= 0.15)))
+	outlines.all(
+		|color| squares.all(
+			|square| colour_blindness.append(normal_vision).all(
+				|vision| apart(color, square, vision) >= 0.15,
+			),
+		),
+	)
 }
 
 ## Where a colour is in the Oklab colour space, as someone with a kind of colour blindness sees it.
@@ -1280,33 +1980,102 @@ oklab = |color, vision| {
 
 ## A matrix of three rows times a column of three.
 times : List(F64), List(F64) -> List(F64)
-times = |matrix, column| [0, 3, 6].map(|start| List.map2(matrix.sublist({ start, len: 3 }), column, |weight, value| weight * value).sum())
+times = |matrix, column|
+	[0, 3, 6].map(
+		|start| List.map2(matrix.sublist({ start, len: 3 }), column, |weight, value| weight * value)
+			.sum(),
+	)
 
 distance : List(F64), List(F64) -> F64
-distance = |one, other| List.map2(one, other, |first, second| (first - second) * (first - second)).sum().sqrt()
+distance = |one, other|
+	List.map2(one, other, |first, second| (first - second) * (first - second)).sum().sqrt()
 
 to_cones : List(F64)
-to_cones = [0.4122214708, 0.5363325363, 0.0514459929, 0.2119034982, 0.6806995451, 0.1073969566, 0.0883024619, 0.2817188376, 0.6299787005]
+to_cones = [
+	0.4122214708,
+	0.5363325363,
+	0.0514459929,
+	0.2119034982,
+	0.6806995451,
+	0.1073969566,
+	0.0883024619,
+	0.2817188376,
+	0.6299787005,
+]
 
 to_oklab : List(F64)
-to_oklab = [0.2104542553, 0.7936177850, -0.0040720468, 1.9779984951, -2.4285922050, 0.4505937099, 0.0259040371, 0.7827717662, -0.8086757660]
+to_oklab = [
+	0.2104542553,
+	0.7936177850,
+	-0.0040720468,
+	1.9779984951,
+	-2.4285922050,
+	0.4505937099,
+	0.0259040371,
+	0.7827717662,
+	-0.8086757660,
+]
 
 normal_vision : List(F64)
 normal_vision = [1, 0, 0, 0, 1, 0, 0, 0, 1]
 
 ## How someone without one kind of cone sees colours, from Machado, Oliveira and Fernandes (2009).
 protanopia : List(F64)
-protanopia = [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998]
+protanopia = [
+	0.152286,
+	1.052583,
+	-0.204868,
+	0.114503,
+	0.786281,
+	0.099216,
+	-0.003882,
+	-0.048116,
+	1.051998,
+]
 
 deuteranopia : List(F64)
-deuteranopia = [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.011820, 0.042940, 0.968881]
+deuteranopia = [
+	0.367322,
+	0.860646,
+	-0.227968,
+	0.280085,
+	0.672501,
+	0.047413,
+	-0.011820,
+	0.042940,
+	0.968881,
+]
 
 tritanopia : List(F64)
-tritanopia = [1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.303900]
+tritanopia = [
+	1.255528,
+	-0.076749,
+	-0.178779,
+	-0.078411,
+	0.930809,
+	0.147602,
+	0.004733,
+	0.691367,
+	0.303900,
+]
 
-shown_as_status : { steps : List(Next.Step), to_do : List((Verdict.Action, U64)), not_for_build : U64, seen_now : Cards.SeenNow } -> List(Str)
+shown_as_status : {
+	steps : List(Next.Step),
+	to_do : List((Verdict.Action, U64)),
+	not_for_build : U64,
+	seen_now : Cards.SeenNow,
+} -> List(Str)
 shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
-	shown = Cards.status({ steps, to_do: to_do.map(|(action, count)| { action, count }), not_for_build, seen_now, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look: Look.defaults })
+	shown = Cards.status({
+		steps,
+		to_do: to_do.map(|(action, count)| { action, count }),
+		not_for_build,
+		seen_now,
+		level: 8,
+		orbs: Verdict.no_orbs,
+		play: Err(NothingPlanned),
+		look: Look.defaults,
+	})
 	shown.lines.concat(shown.row).map(|line| line.text)
 }
 
@@ -1314,49 +2083,123 @@ shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
 expect {
 	to_do = [(Identify, 0), (Sell, 2), (Disenchant, 5), (Stash, 1)]
 	[
-		shown_as_status({ steps: [CheckBag({ some_are_outlined: True })], to_do, not_for_build: 0, seen_now: Part }),
+		shown_as_status({
+			steps: [CheckBag({ some_are_outlined: True })],
+			to_do,
+			not_for_build: 0,
+			seen_now: Part,
+		}),
 		shown_as_status({ steps: [], to_do, not_for_build: 0, seen_now: Nothing }),
 	] == [
-		["What to do next", "Point at the bag items without an outline to check them.", "2 to sell", "5 to disenchant", "1 to stash"],
+		[
+			"What to do next",
+			"Point at the bag items without an outline to check them.",
+			"2 to sell",
+			"5 to disenchant",
+			"1 to stash",
+		],
 		["What to do next, from memory", "2 to sell", "5 to disenchant", "1 to stash"],
 	]
 }
 
 # Without the key, the counts are a sentence.
 expect {
-	status = |look| Cards.status({ steps: [], to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }], not_for_build: 0, seen_now: Part, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look })
+	status = |look|
+		Cards.status({
+			steps: [],
+			to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }],
+			not_for_build: 0,
+			seen_now: Part,
+			level: 8,
+			orbs: Verdict.no_orbs,
+			play: Err(NothingPlanned),
+			look,
+		})
 	said = |shown| shown.lines.concat(shown.row).map(|line| (line.text, line.color))
-	said(status(Look.defaults)) == [("What to do next", plain), ("2 to sell", sell_color), ("1 to stash", save_color)]
+	said(status(Look.defaults)) == [
+		("What to do next", plain),
+		("2 to sell", sell_color),
+		("1 to stash", save_color),
+	]
 }
 expect {
-	status = |look| Cards.status({ steps: [], to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }], not_for_build: 0, seen_now: Part, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look })
+	status = |look|
+		Cards.status({
+			steps: [],
+			to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }],
+			not_for_build: 0,
+			seen_now: Part,
+			level: 8,
+			orbs: Verdict.no_orbs,
+			play: Err(NothingPlanned),
+			look,
+		})
 	said = |shown| shown.lines.concat(shown.row).map(|line| (line.text, line.color))
-	said(status({ ..Look.defaults, shows_color_key: False })) == [("What to do next", plain), ("You have 2 to sell and 1 to stash.", plain)]
+	said(status({ ..Look.defaults, shows_color_key: False })) == [
+		("What to do next", plain),
+		("You have 2 to sell and 1 to stash.", plain),
+	]
 }
 
-expect [True, False].map(|is_there| shown_as_status({ steps: [LevelUp({ level: 8, area: { level: 14, is_there, deaths: 0 }, level_to_reach: 11 })], to_do: [], not_for_build: 0, seen_now: Nothing }).last()) == [
-	Ok("You're level 8 and this area is level 14. Reach level 11 in lower-level areas before going on."),
-	Ok("You're level 8 and the last area was level 14. Reach level 11 in lower-level areas before going back."),
-]
+expect {
+	last_line = |is_there| {
+		area = { level: 14, is_there, deaths: 0 }
+		level_up = LevelUp({ level: 8, area, level_to_reach: 11 })
+		shown = shown_as_status({
+			steps: [level_up],
+			to_do: [],
+			not_for_build: 0,
+			seen_now: Nothing,
+		})
+		shown.last()
+	}
+	reach = "Reach level 11 in lower-level areas before"
+	[True, False].map(last_line) == [
+		Ok("You're level 8 and this area is level 14. ${reach} going on."),
+		Ok("You're level 8 and the last area was level 14. ${reach} going back."),
+	]
+}
 
 # Deaths are said in one line, without naming the area, and with what to do if that's known.
 expect {
-	died = |{ is_there, fix }| shown_as_status({ steps: [Died({ area: { level: 14, is_there, deaths: 3 }, fix })], to_do: [], not_for_build: 0, seen_now: Nothing }).drop_first(1)
+	died = |{ is_there, fix }| {
+		shown = shown_as_status({
+			steps: [Died({ area: { level: 14, is_there, deaths: 3 }, fix })],
+			to_do: [],
+			not_for_build: 0,
+			seen_now: Nothing,
+		})
+		shown.drop_first(1)
+	}
 	[
 		died({ is_there: True, fix: ReachLevel(11) }),
-		died({ is_there: False, fix: RaiseResistance({ damages: [Lightning], percent: 0, target: 30 }) }),
-		died({ is_there: True, fix: RaiseResistance({ damages: [Fire, Cold], percent: -5, target: 30 }) }),
+		died({
+			is_there: False,
+			fix: RaiseResistance({ damages: [Lightning], percent: 0, target: 30 }),
+		}),
+		died({
+			is_there: True,
+			fix: RaiseResistance({ damages: [Fire, Cold], percent: -5, target: 30 }),
+		}),
 		died({ is_there: False, fix: NothingKnown }),
 	] == [
 		["You've died 3 times in this area. Reach level 11 in lower-level areas before going on."],
-		["You've died 3 times in the last area. Raise your lightning resistance from 0% to 30% before going back."],
-		["You've died 3 times in this area. Raise your fire and cold resistances from -5% to 30% before going on."],
+		[
+			"You've died 3 times in the last area."
+				.concat(" Raise your lightning resistance from 0% to 30% before going back."),
+		],
+		[
+			"You've died 3 times in this area."
+				.concat(" Raise your fire and cold resistances from -5% to 30% before going on."),
+		],
 		["You've died 3 times in the last area."],
 	]
 }
 
 # It only says that there's nothing to do, and how much room there is, when it can see everything.
-expect [Everything({ free_squares: 27 }), Part, Nothing].map(|seen_now| shown_as_status({ steps: [], to_do: [(Sell, 0)], not_for_build: 0, seen_now })) == [
+expect [Everything({ free_squares: 27 }), Part, Nothing].map(
+	|seen_now| shown_as_status({ steps: [], to_do: [(Sell, 0)], not_for_build: 0, seen_now }),
+) == [
 	["Nothing to do right now", "Level 8, 27 of 60 bag squares free"],
 	["Nothing to do that I can see", "The tooltip is over some of your gear and bag."],
 	["Nothing to do that I know of", "Look again with just your inventory open to be sure."],
@@ -1364,53 +2207,135 @@ expect [Everything({ free_squares: 27 }), Part, Nothing].map(|seen_now| shown_as
 
 # With nothing to do, it says which skills to use, but not when something else comes first.
 expect {
-	play = Ok({ pack: [{ skill: "Contagion", how: "First" }, { skill: "Unearth", how: "" }], boss: [] })
-	shown = |steps| Cards.status({ steps, to_do: [], not_for_build: 0, seen_now: Everything({ free_squares: 27 }), level: 8, orbs: Verdict.no_orbs, play, look: Look.defaults }).lines.map(|line| line.text)
+	play = Ok({
+		pack: [{ skill: "Contagion", how: "First" }, { skill: "Unearth", how: "" }],
+		boss: [],
+	})
+	shown = |steps|
+		texts_of(
+			Cards.status({
+				steps,
+				to_do: [],
+				not_for_build: 0,
+				seen_now: Everything({ free_squares: 27 }),
+				level: 8,
+				orbs: Verdict.no_orbs,
+				play,
+				look: Look.defaults,
+			}),
+		)
 	[shown([]), shown([CountOrbs])] == [
-		["Nothing to do right now", "Level 8, 27 of 60 bag squares free", "On a pack: Contagion, then Unearth"],
+		[
+			"Nothing to do right now",
+			"Level 8, 27 of 60 bag squares free",
+			"On a pack: Contagion, then Unearth",
+		],
 		["What to do next", "Point at your orbs once, so I can say where to use them."],
 	]
 }
 
-expect Cards.skills_to_use({ pack: [{ skill: "Contagion", how: "First, on the pack" }, { skill: "Unearth", how: "" }], boss: [{ skill: "Bonestorm", how: "Keep casting it" }] }, 12).lines.map(|line| line.text) == [
-	"Skills to use at level 12",
-	"On a pack",
-	"1. Contagion: First, on the pack",
-	"2. Unearth",
-	"On a boss",
-	"1. Bonestorm: Keep casting it",
-]
-
-# What isn't for this build is something to do, whether or not anything else is.
-expect [1, 3].map(|not_for_build| shown_as_status({ steps: [], to_do: [(Sell, 2)], not_for_build, seen_now: Part }).drop_first(1)) == [
-	["The one outlined in white isn't for this build. Point at it before you sell it.", "2 to sell"],
-	["The 3 outlined in white aren't for this build. Point at each before you sell it.", "2 to sell"],
-]
-expect shown_as_status({ steps: [], to_do: [], not_for_build: 1, seen_now: Part }).first() == Ok("What to do next")
-
-shown_for_window : { action : Verdict.Action, count : U64, others : List((Verdict.Action, U64)) } -> List(Str)
-shown_for_window = |{ action, count, others }| {
-	for_others = others.map(|(other, other_count)| { action: other, count: other_count })
-	Cards.for_window({ action, count, for_others, has_more_to_check: False, has_unchecked: False, not_for_build: 0, look: Look.defaults }).lines.map(|line| line.text)
+expect {
+	skills = {
+		pack: [{ skill: "Contagion", how: "First, on the pack" }, { skill: "Unearth", how: "" }],
+		boss: [{ skill: "Bonestorm", how: "Keep casting it" }],
+	}
+	texts_of(Cards.skills_to_use(skills, 12)) == [
+		"Skills to use at level 12",
+		"On a pack",
+		"1. Contagion: First, on the pack",
+		"2. Unearth",
+		"On a boss",
+		"1. Bonestorm: Keep casting it",
+	]
 }
 
-expect [1, 3].map(|count| shown_for_window({ action: Sell, count, others: [(Disenchant, 2)] })) == [["Sell the outlined item"], ["Sell the 3 outlined items"]]
-expect shown_for_window({ action: Disenchant, count: 0, others: [(Sell, 2), (Salvage, 1)] }) == ["Nothing left to disenchant", "You have 2 to sell and 1 to salvage."]
+# What isn't for this build is something to do, whether or not anything else is.
+expect {
+	without_title = |not_for_build| {
+		shown = shown_as_status({ steps: [], to_do: [(Sell, 2)], not_for_build, seen_now: Part })
+		shown.drop_first(1)
+	}
+	[1, 3].map(without_title) == [
+		[
+			"The one outlined in white isn't for this build. Point at it before you sell it.",
+			"2 to sell",
+		],
+		[
+			"The 3 outlined in white aren't for this build. Point at each before you sell it.",
+			"2 to sell",
+		],
+	]
+}
+expect {
+	shown = shown_as_status({ steps: [], to_do: [], not_for_build: 1, seen_now: Part })
+	shown.first() == Ok("What to do next")
+}
+
+shown_for_window : {
+	action : Verdict.Action,
+	count : U64,
+	others : List((Verdict.Action, U64)),
+} -> List(Str)
+shown_for_window = |{ action, count, others }| {
+	for_others = others.map(|(other, other_count)| { action: other, count: other_count })
+	texts_of(
+		Cards.for_window({
+			action,
+			count,
+			for_others,
+			has_more_to_check: False,
+			has_unchecked: False,
+			not_for_build: 0,
+			look: Look.defaults,
+		}),
+	)
+}
+
+expect [1, 3].map(|count| shown_for_window({ action: Sell, count, others: [(Disenchant, 2)] })) == [
+	["Sell the outlined item"],
+	["Sell the 3 outlined items"],
+]
+expect shown_for_window({ action: Disenchant, count: 0, others: [(Sell, 2), (Salvage, 1)] }) == [
+	"Nothing left to disenchant",
+	"You have 2 to sell and 1 to salvage.",
+]
 expect shown_for_window({ action: Sell, count: 0, others: [] }) == ["Nothing left to sell"]
 
 # While others still have to be checked anyway, the ones that aren't for this build go without
 # saying.
 expect {
-	shown = |{ has_unchecked, not_for_build }| Cards.for_window({ action: Sell, count: 0, for_others: [], has_more_to_check: True, has_unchecked, not_for_build, look: Look.defaults }).lines.map(|line| line.text)
-	[shown({ has_unchecked: False, not_for_build: 1 }), shown({ has_unchecked: False, not_for_build: 2 }), shown({ has_unchecked: True, not_for_build: 2 })] == [
-		["Nothing to sell yet", "1 unchecked item isn't for this build. Point at it to see if it goes here."],
-		["Nothing to sell yet", "2 unchecked items aren't for this build. Point at each to see if it goes here."],
+	shown = |{ has_unchecked, not_for_build }|
+		texts_of(
+			Cards.for_window({
+				action: Sell,
+				count: 0,
+				for_others: [],
+				has_more_to_check: True,
+				has_unchecked,
+				not_for_build,
+				look: Look.defaults,
+			}),
+		)
+	[
+		shown({ has_unchecked: False, not_for_build: 1 }),
+		shown({ has_unchecked: False, not_for_build: 2 }),
+		shown({ has_unchecked: True, not_for_build: 2 }),
+	] == [
+		[
+			"Nothing to sell yet",
+			"1 unchecked item isn't for this build. Point at it to see if it goes here.",
+		],
+		[
+			"Nothing to sell yet",
+			"2 unchecked items aren't for this build. Point at each to see if it goes here.",
+		],
 		["Nothing to sell yet", unchecked_warning],
 	]
 }
 
 expect {
-	shown = |found, is_new| Cards.stash_tab({ found, is_new, steps: [], look: Look.defaults }).lines.map(|line| line.text)
+	shown = |found, is_new|
+		texts_of(Cards.stash_tab({ found, is_new, steps: [], look: Look.defaults }))
 	[
 		shown(Orbs({ transmutation: 16, augmentation: 0, regal: 1, exalted: 0 }), True),
 		shown(Orbs(Verdict.no_orbs), False),
@@ -1426,7 +2351,19 @@ expect {
 
 # Looking at the crafting menu is enough, unless a white item in the bag could be another one there.
 expect {
-	step = |text, item_place| Item.parse("Item Class: Belts\nRarity: ${text}").map_ok(|item| step_line(UseOrb({ orb: Augmentation, item, item_place, last_count: 2, is_in_sight: True }), Look.defaults).text)
+	step = |text, item_place| {
+		line_for = |item| {
+			orb_use = UseOrb({
+				orb: Augmentation,
+				item,
+				item_place,
+				last_count: 2,
+				is_in_sight: True,
+			})
+			step_line(orb_use, Look.defaults).text
+		}
+		Item.parse("Item Class: Belts\nRarity: ${text}").map_ok(line_for)
+	}
 	blue_belt = "Magic\nStout Belt\n--------\n+9 to maximum Life"
 	[step("Normal\nBelt", Worn), step(blue_belt, InBag), step("Normal\nBelt", InBag)] == [
 		Ok("Use the outlined Augmentation on your belt, then look at it again."),
@@ -1436,14 +2373,24 @@ expect {
 }
 
 resistance_line : Resistances.Known -> Str
-resistance_line = |known| Cards.with_resistances(card([]), { known, unread: [], target: Ok({ percent: 30, place: "in the campaign" }) }).lines.map(|line| line.text) |> Str.join_with("")
+resistance_line = |known| {
+	target = Ok({ percent: 30, place: "in the campaign" })
+	shown = Cards.with_resistances(card([]), { known, unread: [], target })
+	Str.join_with(texts_of(shown), "")
+}
 
 # Chaos isn't the lowest, and nothing more is needed when all three are high enough.
-expect resistance_line([{ damage: Fire, percent: 40 }, { damage: Cold, percent: 40 }, { damage: Lightning, percent: 45 }, { damage: Chaos, percent: -10 }]) == "Resistances: fire 40%, cold 40%, lightning 45%, chaos -10%. Lowest: fire and cold."
+expect resistance_line([
+	{ damage: Fire, percent: 40 },
+	{ damage: Cold, percent: 40 },
+	{ damage: Lightning, percent: 45 },
+	{ damage: Chaos, percent: -10 },
+]) == "Resistances: fire 40%, cold 40%, lightning 45%, chaos -10%. Lowest: fire and cold."
 expect resistance_line([]) == "Resistances: fire ?, cold ?, lightning ?, chaos ?."
 
 # The reasons that need nothing else to be said.
-expect [NotForBuild, ForQuest, UnknownKind, UniqueToIdentify, UniqueWithStats, UniqueWithoutStats].map(reason_words) == [
+expect [NotForBuild, ForQuest, UnknownKind, UniqueToIdentify, UniqueWithStats, UniqueWithoutStats]
+	.map(reason_words) == [
 	"This build doesn't use it.",
 	"Keep it until its quest is done.",
 	"I can't judge this kind of item yet.",
@@ -1453,7 +2400,7 @@ expect [NotForBuild, ForQuest, UnknownKind, UniqueToIdentify, UniqueWithStats, U
 ]
 
 search_words : List(Str) -> Str
-search_words = |stats| Cards.search_copied(stats).lines.map(|line| line.text).get(1) ?? ""
+search_words = |stats| texts_of(Cards.search_copied(stats)).get(1) ?? ""
 
 expect search_words([]) == "It finds the kinds of gear you wear."
 expect search_words(["to spirit"]) == "It finds the kinds of gear you wear with \"to spirit\"."
