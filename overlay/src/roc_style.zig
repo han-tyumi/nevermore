@@ -25,8 +25,14 @@ pub const Rule = enum {
 /// code doesn't meet it yet.
 fn isOn(rule: Rule) bool {
     return switch (rule) {
-        .import_order, .doc_comment, .annotation, .comment_spacing, .comment_ending => true,
-        .line_length, .argument_count, .options_last, .tests_last, .one_letter_name => false,
+        .import_order,
+        .doc_comment,
+        .annotation,
+        .argument_count,
+        .comment_spacing,
+        .comment_ending,
+        => true,
+        .line_length, .options_last, .tests_last, .one_letter_name => false,
     };
 }
 

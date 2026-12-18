@@ -51,6 +51,7 @@ decide = |item, profile, worn, level|   # Not this
 
 Source: options last as `Builtin` and `std` take them. The limit is **Ours**: a record names each
 value where the function is called.
+**Checked** in Roc for how many arguments come before the record, in each annotation.
 
 ### Comments say what the code can't
 
