@@ -18,7 +18,6 @@
         // Rules in STYLE.md that the code doesn't meet yet.
         .Z011 = .{ .enabled = false },
         .Z024 = .{ .enabled = false, .max_length = 100 },
-        .Z026 = .{ .enabled = false },
 
         // Win32's own names, such as HRESULT, keep Win32's spelling.
         .Z032 = .{ .enabled = false },

@@ -50,7 +50,10 @@ fn copyFrom(title: abi.RocStr) callconv(.c) abi.HostCopy_fromResult {
         result.payload = .{ .ok = handOver(text) };
         result.tag = .Ok;
     } else |problem| {
-        result.payload = .{ .err = if (problem == error.NotInFront) .not_in_front else .nothing_copied };
+        result.payload = .{ .err = switch (problem) {
+            error.NotInFront => .not_in_front,
+            else => .nothing_copied,
+        } };
         result.tag = .Err;
     }
     return result;
@@ -65,11 +68,14 @@ fn putOnClipboard(text: abi.RocStr) callconv(.c) bool {
 fn readScreen(title: abi.RocStr) callconv(.c) abi.HostRead_screenResult {
     defer title.decref(&roc_host);
     var result = std.mem.zeroes(abi.HostRead_screenResult);
-    if (linesOnScreen(title.asSlice())) |lines| {
-        result.payload = .{ .ok = .{ .lines = handOverLines(lines), .width = @intCast(last_picture.?.width) } };
+    if (linesOnScreen(title.asSlice())) |reading| {
+        result.payload = .{ .ok = .{ .lines = handOverLines(reading.lines), .width = @intCast(reading.width) } };
         result.tag = .Ok;
     } else |problem| {
-        result.payload = .{ .err = if (problem == error.NotInFront) .not_in_front else .unreadable };
+        result.payload = .{ .err = switch (problem) {
+            error.NotInFront => .not_in_front,
+            else => .unreadable,
+        } };
         result.tag = .Err;
     }
     return result;
@@ -79,8 +85,8 @@ fn readPicture(path: abi.RocStr) callconv(.c) abi.HostRead_pictureResult {
     defer path.decref(&roc_host);
     var result = std.mem.zeroes(abi.HostRead_pictureResult);
     result.tag = .Err;
-    if (linesInFile(path.asSlice())) |lines| {
-        result.payload = .{ .ok = .{ .lines = handOverLines(lines), .width = @intCast(last_picture.?.width) } };
+    if (linesInFile(path.asSlice())) |reading| {
+        result.payload = .{ .ok = .{ .lines = handOverLines(reading.lines), .width = @intCast(reading.width) } };
         result.tag = .Ok;
     } else |_| {}
     return result;
@@ -124,23 +130,33 @@ fn handOverLines(lines: []screen.Line) abi.RocList(abi.HostRead_screenOkLines) {
     return roc_lines;
 }
 
-fn linesOnScreen(title: []const u8) ![]screen.Line {
+/// The lines read from a picture, and how wide it was.
+const Reading = struct { lines: []screen.Line, width: usize };
+
+fn linesOnScreen(title: []const u8) !Reading {
     const front = try programs.frontWindow(allocator, title);
     window.hide();
     forgetPicture();
-    last_original = try .of(front, .{ .with_card = false });
+    const original: screen.Picture = try .of(front, .{ .with_card = false });
+    last_original = original;
 
     // Any sooner and it could be in the picture.
     window.showSign();
-    last_picture = try last_original.?.enlarged();
-    return last_picture.?.read(allocator);
+    return readEnlarged(original);
 }
 
-fn linesInFile(path: []const u8) ![]screen.Line {
+fn linesInFile(path: []const u8) !Reading {
     forgetPicture();
-    last_original = try .fromFile(allocator, currentIo(), path);
-    last_picture = try last_original.?.enlarged();
-    return last_picture.?.read(allocator);
+    const original: screen.Picture = try .fromFile(allocator, currentIo(), path);
+    last_original = original;
+    return readEnlarged(original);
+}
+
+/// Keeps an enlarged copy of the picture as the last one, and reads that.
+fn readEnlarged(original: screen.Picture) !Reading {
+    const picture = try original.enlarged();
+    last_picture = picture;
+    return .{ .lines = try picture.read(allocator), .width = picture.width };
 }
 
 fn forgetPicture() void {
@@ -185,7 +201,9 @@ fn saveInTurn(picture: screen.Picture, path: []const u8, save_before: ?std.Threa
     defer picture.free();
     if (save_before) |thread| thread.join();
     programs.yieldToOthers();
-    picture.save(allocator, saving_io.io(), path) catch {};
+
+    // A picture that can't be saved is only missing beside its recording, which keeps the rest.
+    picture.save(allocator, saving_io.io(), path) catch return;
 }
 
 fn finishSaving() void {
@@ -269,7 +287,9 @@ fn renameFile(names: abi.HostRename_fileArgs) callconv(.c) bool {
 
 fn deleteFile(path: abi.RocStr) callconv(.c) void {
     defer path.decref(&roc_host);
-    files.delete(currentIo(), path.asSlice()) catch {};
+
+    // The app deletes files that may be gone already, such as the picture of a card that wasn't up.
+    files.delete(currentIo(), path.asSlice()) catch return;
 }
 
 fn filesIn(folder: abi.RocStr) callconv(.c) abi.RocList(abi.HostFiles_in) {
@@ -294,9 +314,9 @@ fn milliseconds() callconv(.c) u64 {
 
 fn open(title: abi.RocStr) callconv(.c) bool {
     defer title.decref(&roc_host);
-    window.open(allocator, title.asSlice()) catch |problem| {
-        if (problem == error.AlreadyOpen) return false;
-        std.debug.panic("The overlay window couldn't open: {t}", .{problem});
+    window.open(allocator, title.asSlice()) catch |problem| switch (problem) {
+        error.AlreadyOpen => return false,
+        else => std.debug.panic("The overlay window couldn't open: {t}", .{problem}),
     };
     return true;
 }
@@ -311,7 +331,10 @@ fn closeOther(title: abi.RocStr) callconv(.c) abi.HostClose_otherResult {
     if (window.closeOther(allocator, title.asSlice())) {
         result.tag = .Ok;
     } else |problem| {
-        result.payload = .{ .err = if (problem == error.NotRunning) .not_running else .still_running };
+        result.payload = .{ .err = switch (problem) {
+            error.NotRunning => .not_running,
+            else => .still_running,
+        } };
         result.tag = .Err;
     }
     return result;

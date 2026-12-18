@@ -130,8 +130,8 @@ pub const Picture = struct {
         var memory: ?*anyopaque = null;
         const bitmap = win32.CreateDIBSection(canvas, &info, win32.DIB_RGB_COLORS, &memory, null, 0) orelse return error.OutOfMemory;
         errdefer _ = win32.DeleteObject(bitmap);
+        const pixels: [*][4]u8 = @ptrCast(memory orelse return error.OutOfMemory);
         const previous = win32.SelectObject(canvas, bitmap);
-        const pixels: [*][4]u8 = @ptrCast(memory.?);
         return .{
             .canvas = canvas,
             .bitmap = bitmap,
