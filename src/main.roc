@@ -96,7 +96,8 @@ wait_for_shortcuts! = |{}|
 start! : Settings.Chosen => Running
 start! = |settings| {
 	Overlay.set_card_opacity!(settings.card_opacity.to_u8_wrap())
-	{ memory: start_memory!({}), settings, last_recording: Err(NoCardYet), first_reading: Err(NotRead) }
+	{ memory, is_saving } = start_memory!({})
+	{ memory, is_saving, settings, last_recording: Err(NoCardYet), first_reading: Err(NotRead) }
 }
 
 ## The second press of a key only has a first one to go by if pressing it once does something too.
@@ -118,7 +119,8 @@ expect {
 }
 
 ## The first reading is from the last press, which can turn out to be the first of a double one.
-Running : { memory : Memory, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable), first_reading : Try(Seen, [NotRead]) }
+## Nothing is saved while a file that couldn't be read is in the way.
+Running : { memory : Memory, is_saving : Bool, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable), first_reading : Try(Seen, [NotRead]) }
 
 ## What a press read from the screen, and when it started and finished.
 Seen : { screen : Sight.Screen, started : U64, read_at : U64 }
@@ -362,28 +364,39 @@ load_memory! = |{}| Memory.from_saved(Overlay.load!({ app_name: app_name }).ok_o
 
 ## What was saved, or nothing at first. A file that can't be read is set aside, so that saving
 ## doesn't replace it, and a card says so.
-start_memory! : {} => Memory
+start_memory! : {} => { memory : Memory, is_saving : Bool }
 start_memory! = |{}| {
 	why = match Overlay.load!({ app_name: app_name }) {
 		Err(NothingSaved) => {
-			return Memory.from_saved("")
+			return { memory: Memory.from_saved(""), is_saving: True }
 		}
 		Err(Unreadable) => "it can't be opened"
 		Ok(text) =>
 			match Memory.read_saved(text) {
 				Ok(memory) => {
-					return memory
+					return { memory, is_saving: True }
 				}
 				Err(NotUnderstood(problem)) => "it isn't what I save (${problem})"
 				Err(Newer(version)) => "a newer Nevermore saved it, as version ${version.to_str()}"
 			}
 	}
 	kept = set_aside_state!({})
-	Overlay.log!("What I remembered couldn't be read, because ${why}. ${kept.map_ok(|name| "It's kept as ${name}.").ok_or("It couldn't be kept.")}")
-	card = Cards.message("I've started afresh", kept.map_ok(|name| "I couldn't read what I remembered. It's kept as ${name}.").ok_or("I couldn't read what I remembered, and it may be replaced."))
+	Overlay.log!("What I remembered couldn't be read, because ${why}. ${kept.map_ok(|name| "It's kept as ${name}.").ok_or("It couldn't be set aside, so nothing is saved until the next start.")}")
+	{ is_saving, card } = after_unreadable(kept)
 	Overlay.show!({ ..card, seconds: 15 })
-	Memory.from_saved("")
+	{ memory: Memory.from_saved(""), is_saving }
 }
+
+## A file that couldn't be read and couldn't be set aside either isn't saved over, so the next start
+## can try again. Until then, what's learnt is only remembered while Nevermore runs.
+after_unreadable : Try(Str, [NotKept]) -> { is_saving : Bool, card : Overlay.Card }
+after_unreadable = |kept|
+	match kept {
+		Ok(name) => { is_saving: True, card: Cards.message("I've started afresh", "I couldn't read what I remembered. It's kept as ${name}.") }
+		Err(NotKept) => { is_saving: False, card: Cards.message("I've started afresh", "I couldn't read what I remembered, so I'm leaving it alone. What I learn now is forgotten when Nevermore closes.") }
+	}
+
+expect [after_unreadable(Ok("state.unreadable.json")).is_saving, after_unreadable(Err(NotKept)).is_saving] == [True, False]
 
 ## Keeps the file under a name of its own. One kept before isn't replaced, so a later one has the time
 ## in its name.
@@ -459,7 +472,7 @@ read_game! = |memory, options| {
 judge_press! : Running, Judge.Reading, { subject : Judge.Subject, started : U64, read_at : U64, options : Options } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 judge_press! = |running, reading, { subject, started, read_at, options }| {
 	judged_from = Overlay.milliseconds!({})
-	{ memory, settings, .. } = running
+	{ memory, is_saving, settings, .. } = running
 	builds = read_builds!({})
 	build = Build.profile_of(builds)
 	log = logged!(Trip.line_parts.concat([Level.line_part, Ready.line_part]))
@@ -474,7 +487,7 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 		Copied(_) => ""
 	}
 	judged = Judge.press({ ..memory, level, area, options }, reading, { subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look })
-	if judged.memory != memory {
+	if is_saving and judged.memory != memory {
 		match Overlay.save!({ app_name: app_name, text: Memory.to_saved(judged.memory) }) {
 			Ok({}) => {}
 			Err(NotWritten) => Overlay.log!("What I remember couldn't be saved")
