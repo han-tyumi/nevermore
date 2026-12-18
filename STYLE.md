@@ -28,8 +28,8 @@ read. Counts of the authors' code are over `Builtin` and the compiler's other Ro
 ### Names explain the code
 
 Name a value for what it is, so it needs no comment. No one-letter names, not even for an index or
-a lambda's argument. Zig's `b: *std.Build` and `comptime T: type` are the exceptions, because
-that's how `std` writes them.
+a lambda's argument. There are no exceptions: a build script's `*std.Build` is `builder`, and a
+comptime type is named for what it holds.
 
 ```roc
 total_gold = stashes.map(|stash| stash.gold).sum()   # This
@@ -39,8 +39,8 @@ total = stashes.map(|s| s.gold).sum()   # Not this
 Source: Roc's langref `naming.md` › Type Variables: descriptive names "often make annotations
 easier to read than single letters do". Most names in the authors' code are words: 85% of lambda
 arguments in `Builtin` and 80% of parameters in `std`. Both languages allow one letter, so never
-using one is **Ours**. `std` names 83 of 102 `*std.Build` parameters `b`, and 456 of 758 comptime
-types `T`.
+using one is **Ours**, with no exceptions so the rule stays simple, even though `std` mostly writes
+`b: *std.Build` and `comptime T: type`.
 
 ### Two arguments, then an options record
 
