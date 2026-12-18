@@ -27,7 +27,7 @@ const shared_windows_libraries = [_][]const u8{
 };
 
 /// Windows libraries the overlay uses to draw and to read text, which the shared link inputs don't include.
-const extra_windows_libraries = [_][]const u8{ "gdi32", "dwmapi", "api-ms-win-core-winrt-l1-1-0", "api-ms-win-core-winrt-string-l1-1-0" };
+const extra_windows_libraries = [_][]const u8{ "gdi32", "dwmapi", "ole32", "api-ms-win-core-winrt-l1-1-0", "api-ms-win-core-winrt-string-l1-1-0" };
 
 pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
@@ -79,7 +79,7 @@ pub fn build(b: *std.Build) void {
     b.getInstallStep().dependOn(&copy.step);
 
     const test_step = b.step("test", "Run the tests");
-    for ([_][]const u8{ "src/screen_windows.zig", "src/files.zig", "src/holds.zig" }) |source| {
+    for ([_][]const u8{ "src/screen_windows.zig", "src/programs_windows.zig", "src/files.zig", "src/holds.zig" }) |source| {
         const tested = b.createModule(.{
             .root_source_file = b.path(source),
             .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu }),
