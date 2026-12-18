@@ -61,14 +61,6 @@ Fixture :: [].{
 		\\--------
 		\\31% increased Mana Recovery from Flasks
 
-	## Reads what a test needs from a saved screen. One that doesn't parse stops the tests.
-	read : Str -> parsed where [parsed.Json.Parseable([InvalidJson(Str)])]
-	read = |text|
-		match Json.parse(text) {
-			Ok(parsed) => parsed
-			Err(InvalidJson(problem)) => crash "A saved screen doesn't parse: ${problem}"
-		}
-
 	## Reads an item from the text the game copies. Text that isn't one stops the tests.
 	item : Str -> Item
 	item = |text|
@@ -93,6 +85,14 @@ Fixture :: [].{
 	## has runes.
 	stash_tabs : { currency : List(List(U32)), runes : List(List(U32)) }
 	stash_tabs = read(stash_tabs_text)
+
+	## Reads what a test needs from a saved screen. One that doesn't parse stops the tests.
+	read : Str -> parsed where [parsed.Json.Parseable([InvalidJson(Str)])]
+	read = |text|
+		match Json.parse(text) {
+			Ok(parsed) => parsed
+			Err(InvalidJson(problem)) => crash "A saved screen doesn't parse: ${problem}"
+		}
 
 	## Lines of text on screen, one to a row: the left, top, right and bottom edges, the red, green
 	## and blue of the colour, and the text, split by `|`. An empty row is left out, so a test can
@@ -175,20 +175,6 @@ Fixture :: [].{
 		\\2868|1950|3807|1992|163|163|242|INCREASED MANA REGENERATION RATE
 		\\2606|2020|3779|2074|163|163|242|8(8-12)% INCREASED MANA REGENERATION RATE
 
-	## A build that wants nothing, for a test to add to.
-	profile : Verdict.Profile
-	profile = {
-		slots: [],
-		granted_skills: [],
-		energy_shield_weight: 0,
-		pure_energy_shield_after_level: Err(NotSet),
-		weights: [],
-		search: Err(NotSet),
-		skills: [],
-		plan: Reach.no_plan,
-		play: { sources: [], stages: [] },
-	}
-
 	## A build that uses the wand and the belt on the saved screens.
 	wand_and_belt_profile : Verdict.Profile
 	wand_and_belt_profile = {
@@ -202,5 +188,19 @@ Fixture :: [].{
 			{ stat: "#% increased Mana Regeneration Rate", weight: 0.5 },
 			{ stat: "#% increased Mana Recovery from Flasks", weight: 0.1 },
 		],
+	}
+
+	## A build that wants nothing, for a test to add to.
+	profile : Verdict.Profile
+	profile = {
+		slots: [],
+		granted_skills: [],
+		energy_shield_weight: 0,
+		pure_energy_shield_after_level: Err(NotSet),
+		weights: [],
+		search: Err(NotSet),
+		skills: [],
+		plan: Reach.no_plan,
+		play: { sources: [], stages: [] },
 	}
 }
