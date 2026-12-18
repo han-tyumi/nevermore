@@ -136,6 +136,12 @@ open. If one of those could help and you've only had the currency tab open so fa
 rune tab. The screen doesn't say whether a socket is empty, so the card leaves that to you, unless you
 copied the item. If the game's options hide sockets, the card says once how to show them.
 
+Once your resistances have been read on the character screen, the card for a helmet, body armour,
+gloves or boots that you're wearing or should wear names the rune for its socket: Desert for fire,
+Glacial for cold or Storm for lightning, whichever is lowest with that item on. It says so whether or
+not you have the rune. At 75% there's nothing to raise, so it says nothing. The next step goes by the
+same resistance.
+
 Point at a skill in the game's build plan, and the card says which uncut gem makes it, and its least
 level. The game lists skills from spirit gems when you cut a skill gem too, but picking one of those does
 nothing. The build's note on the skill follows.

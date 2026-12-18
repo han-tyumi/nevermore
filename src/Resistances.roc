@@ -79,6 +79,14 @@ Resistances :: [].{
 	damage_types : List(Damage)
 	damage_types = [Fire, Cold, Lightning, Chaos]
 
+	## The lowest of fire, cold and lightning resistance, as long as they're under the cap.
+	to_raise : Known -> List(Damage)
+	to_raise = |known|
+		match Resistances.lowest(known) {
+			Ok({ damages, percent }) if percent < cap => damages
+			_ => []
+		}
+
 	## The fire, cold or lightning resistances that are lowest. Chaos resistance is left out,
 	## because guides call it nice to have, but not expected.
 	lowest : Known -> Try({ damages : List(Damage), percent : I64 }, [NoneKnown])
@@ -98,11 +106,15 @@ Resistances :: [].{
 	## Maps start at area level 65, with the first tier of waystones.
 	target : U64 -> { percent : I64, place : Str }
 	target = |area_level|
-		if (area_level >= 65) { percent: 75, place: "in maps" } else {
+		if (area_level >= 65) { percent: cap, place: "in maps" } else {
 			percent: 30,
 			place: "in the campaign",
 		}
 }
+
+## The most that fire, cold or lightning resistance can be, unless something raises it.
+cap : I64
+cap = 75
 
 is_under : Tooltip.Line, Tooltip.Line -> Bool
 is_under = |line, label| line.top >= label.bottom and line.top < label.bottom + 120
@@ -340,6 +352,9 @@ expect Resistances.lowest([
 	percent: 0,
 })
 expect Resistances.lowest([{ damage: Chaos, percent: 0 }]) == Err(NoneKnown)
+
+# At the cap, more does nothing.
+expect [74, 75].map(|percent| Resistances.to_raise([{ damage: Fire, percent }])) == [[Fire], []]
 expect Resistances.lowest([
 	{ damage: Fire, percent: 0 },
 	{ damage: Lightning, percent: 0 },

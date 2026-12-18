@@ -19,6 +19,7 @@ import Next
 import Options
 import Play
 import Resistances
+import Runes
 import Sight
 import Skill
 import Squares
@@ -223,6 +224,7 @@ about_item = |known| {
 		Err(NoGem) => {}
 	}
 	window = seen.purpose.map_ok(window_action)
+	about_verdict = { memory, profile, look, window, can_see_worn }
 	is_worn_from_bag = |item|
 		seen.place_in_bag.is_ok() and Worn.holds(memory.worn, { item, profile })
 	match (seen.pointed_at, seen.orb_in_use) {
@@ -241,7 +243,7 @@ about_item = |known| {
 			is_shown_worn = seen.gear.any(|entry| is_fitting(entry.slot))
 			is_still_worn = is_shown_worn and !unsure_of.any(is_fitting)
 			if is_still_worn {
-				verdict_card(item, verdict_on(item, known), { look, window, can_see_worn })
+				verdict_card(item, verdict_on(item, known), about_verdict)
 			} else {
 				Cards.last_worn
 			}
@@ -255,7 +257,7 @@ about_item = |known| {
 					worn_card(memory, item, { profile, is_newly_worn })
 				}
 				Err(NotAMaterial) =>
-					verdict_card(item, verdict_on(item, known), { look, window, can_see_worn })
+					verdict_card(item, verdict_on(item, known), about_verdict)
 			}
 	}
 }
@@ -731,7 +733,11 @@ judge_copied = |before, text, { profile, puts_on, look }|
 				}
 				Err(NotAMaterial) => {
 					verdict = Advice.on_item(item, memory, { unsure_of: [], profile })
-					verdict_card(item, verdict, { look, window: Err(NoWindow), can_see_worn: True })
+					verdict_card(
+						item,
+						verdict,
+						{ memory, profile, look, window: Err(NoWindow), can_see_worn: True },
+					)
 				}
 			}
 			{ memory, card: Cards.finished(card, look) }
@@ -754,25 +760,37 @@ forgemark_card = |material, { target, action, reason }|
 	})
 
 worn_card : Memory, Item, { profile : Verdict.Profile, is_newly_worn : Bool } -> Cards.Draft
-worn_card = |memory, item, { profile, is_newly_worn }|
-	Cards.worn({
+worn_card = |memory, item, { profile, is_newly_worn }| {
+	card = Cards.worn({
 		name: item.name,
 		is_new: is_newly_worn,
 		orb_tip: Advice.on_worn(item, { memory, profile }),
 	})
+	with_rune_tip(card, Advice.rune_for_worn(item, { memory, profile }))
+}
 
 verdict_card :
 	Item,
 	Verdict,
 	{
+		memory : Memory,
+		profile : Verdict.Profile,
 		look : Look.Choices,
 		window : Try(Verdict.Action, [NoWindow]),
 		can_see_worn : Bool,
 	} -> Cards.Draft
-verdict_card = |item, verdict, { look, window, can_see_worn }| {
+verdict_card = |item, verdict, { memory, profile, look, window, can_see_worn }| {
 	is_for_window = window == Ok(verdict.action)
-	Cards.verdict(item, verdict, { look, is_for_window, can_see_worn })
+	card = Cards.verdict(item, verdict, { look, is_for_window, can_see_worn })
+	if verdict.action == Wear {
+		with_rune_tip(card, Advice.rune_for(item, { memory, profile }))
+	} else {
+		card
+	}
 }
+
+with_rune_tip : Cards.Draft, Try(Runes.Tip, [NoneFits]) -> Cards.Draft
+with_rune_tip = |card, rune| rune.map_ok(|tip| Cards.with_rune(card, tip)) ?? card
 
 texts : Judge.Judged -> List(Str)
 texts = |judged| judged.card.lines.map(|line| line.text)
@@ -893,6 +911,54 @@ expect texts(look(wear(after_wand, Fixture.copied_belt).memory, unidentified_bel
 	"It could suit this build.",
 	outline_reminder,
 ]
+
+# An item that's worn, or to be worn, names the rune for its socket. One that's to be replaced,
+# isn't worth wearing, or is only just put on doesn't.
+expect {
+	helmet = |name, life|
+		\\Item Class: Helmets
+		\\Rarity: Rare
+		\\${name}
+		\\Circlet
+		\\--------
+		\\Sockets: S
+		\\+${life} to maximum Life
+		\\+5 to maximum Mana
+	profile = {
+		..Fixture.profile,
+		slots: [{ class: Helmets, needs_energy_shield: False }],
+		weights: [
+			{ stat: "+# to maximum Life", weight: 1 },
+			{ stat: "+# to maximum Mana", weight: 1 },
+			{ stat: "+#% to Cold Resistance", weight: 1 },
+		],
+	}
+	has_rune = |memory, text, puts_on| {
+		judged = judge_copied(memory, text, { profile, puts_on, look: Look.defaults })
+		texts(judged).contains(
+			"If its socket is empty, put a Lesser Glacial Rune in it."
+				.concat(" Cold is your lowest resistance."),
+		)
+	}
+	worn = helmet("Worn", "20")
+	better = helmet("Better", "40")
+	memory = {
+		..new_memory,
+		level: Ok(8),
+		worn: [Fixture.item(worn)],
+		resistances: [{ damage: Cold, percent: 6 }],
+	}
+	place = { column: 0, row: 0, columns: 2, rows: 2 }
+	checked = [{ item: Fixture.item(better), place, picture: [], lookalikes: 1 }]
+	replaceable = { ..memory, bag: { ..memory.bag, checked } }
+	[
+		has_rune(memory, worn, False),
+		has_rune(memory, better, False),
+		has_rune(replaceable, worn, False),
+		has_rune(memory, helmet("Worse", "10"), False),
+		has_rune(memory, better, True),
+	] == [True, True, False, False, False]
+}
 
 test_play : Play.Plan
 test_play = {

@@ -13,6 +13,7 @@ import Next
 import Options
 import Play
 import Resistances
+import Runes
 import Settings
 import Skill
 import Upgrade
@@ -322,6 +323,18 @@ Cards :: [].{
 				body("Resistances: ${Str.join_with(percents, ", ")}.${lowest}", plain),
 			),
 		}
+	}
+
+	## Adds the rune to put in the item that the card is about.
+	with_rune : Draft, Runes.Tip -> Draft
+	with_rune = |shown, { rune, damage, is_surely_empty }| {
+		put_in = if is_surely_empty {
+			"Put a ${rune} in its socket"
+		} else {
+			"If its socket is empty, put a ${rune} in it"
+		}
+		lowest = "${Resistances.damage_name(damage)} is your lowest resistance."
+		{ ..shown, lines: shown.lines.append(tip("${put_in}. ${lowest}")) }
 	}
 
 	## Adds a line on why to use another item on screen.
@@ -2675,6 +2688,20 @@ expect {
 		Ok("Use the outlined Augmentation on your belt, then look at it again."),
 		Ok("Use the outlined Augmentation on the Stout Belt in your bag, then look at it again."),
 		Ok("Use the outlined Augmentation on the Belt in your bag, then point there again."),
+	]
+}
+
+expect {
+	line = |is_surely_empty| {
+		tip_on_rune = { rune: "Lesser Storm Rune", damage: Lightning, is_surely_empty }
+		Cards.with_rune(draft([], []), tip_on_rune).lines.map(|{ text, .. }| text)
+	}
+	[line(False), line(True)] == [
+		[
+			"If its socket is empty, put a Lesser Storm Rune in it."
+				.concat(" Lightning is your lowest resistance."),
+		],
+		["Put a Lesser Storm Rune in its socket. Lightning is your lowest resistance."],
 	]
 }
 

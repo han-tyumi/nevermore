@@ -5,6 +5,7 @@ import Item
 import Kind
 import Memory
 import Next
+import Runes
 import Squares
 import Upgrade
 import Verdict
@@ -65,6 +66,24 @@ Advice :: [].{
 	## The orb to use next on an item that's worn.
 	on_worn : Item, { memory : Memory, profile : Verdict.Profile } -> Verdict.OrbTip
 	on_worn = |item, { memory, profile }| Upgrade.improve(item, Advice.known_to(memory, profile))
+
+	## The rune for the socket of an item that's worn, unless it's about to be replaced.
+	rune_for_worn :
+		Item, { memory : Memory, profile : Verdict.Profile } -> Try(Runes.Tip, [NoneFits])
+	rune_for_worn = |item, { memory, profile }| {
+		staying = Upgrade.staying(Advice.known_to(memory, profile))
+		if Worn.holds(staying, { item, profile }) {
+			Advice.rune_for(item, { memory, profile })
+		} else {
+			Err(NoneFits)
+		}
+	}
+
+	## The rune for the socket of an item that's worn or to be worn.
+	rune_for :
+		Item, { memory : Memory, profile : Verdict.Profile } -> Try(Runes.Tip, [NoneFits])
+	rune_for = |item, { memory: { worn, level, resistances, .. }, profile }|
+		Runes.tip_for(item, { worn, level, resistances, profile })
 
 	## Whether to use an orb on an item in the crafting menu.
 	on_orb :

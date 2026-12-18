@@ -5,6 +5,7 @@ import Level
 import Reach
 import Ready
 import Resistances
+import Runes
 import Stash
 import Upgrade
 import Verdict
@@ -82,7 +83,10 @@ Next :: [].{
 		)
 
 		# Someone whose stash has shown the one tab can be expected to have the other.
-		best_rune = Verdict.best_rune(Stash.runes, { worn: kept, level: known.level, profile })
+		best_rune = Verdict.best_rune(
+			Runes.lowest_first(Stash.runes, known.resistances),
+			{ worn: kept, level: known.level, profile },
+		)
 		can_see_runes = known.has_counted_orbs and !known.has_seen_runes and best_rune.is_ok()
 		gear = if (known.unsure_of.is_empty()) [] else [PointAtGear]
 		level_to_check = |item|
@@ -167,10 +171,11 @@ a_few = { transmutation: 3, augmentation: 3, regal: 2, exalted: 2 }
 ## before a rune, which can't be taken back out.
 improvement : Next.Known, { kept : List(Item), profile : Verdict.Profile } -> List(Next.Step)
 improvement = |known, { kept, profile }| {
-	{ checked, level, orbs_in_sight, stashed_runes, .. } = known
+	{ checked, level, resistances, orbs_in_sight, stashed_runes, .. } = known
 	uses = orb_uses(known, profile)
 	orb_use_in_sight = uses.find_first(|{ orb, .. }| orbs_in_sight.contains(orb))
-	best_rune = |runes| Verdict.best_rune(runes, { worn: kept, level, profile })
+	best_rune = |runes|
+		Verdict.best_rune(Runes.lowest_first(runes, resistances), { worn: kept, level, profile })
 	in_bag = checked.map(|{ item, is_in_sight, .. }| { rune: item, is_in_sight })
 	runes = in_bag.concat(stashed_runes)
 	rune_place = |rune| if (in_bag.any(|other| other.rune == rune)) InBag else InStash
@@ -532,6 +537,25 @@ expect names(next_steps(with_rune)) == ["Desert Rune in Gloves"]
 expect names(next_steps({ ..with_rune, orbs_in_sight: [Augmentation] })) == [
 	"Orb of Augmentation on Boots",
 ]
+
+# A socket is kept for a rune that raises the lowest resistance.
+expect {
+	advice = |damage| names(next_steps({ ..with_rune, resistances: [{ damage, percent: 6 }] }))
+	[advice(Fire), advice(Cold)] == [["Desert Rune in Gloves"], ["Orb of Augmentation on Boots"]]
+}
+
+# The rune tab doesn't show a rune for the cold yet, so it isn't worth opening for that.
+expect {
+	advice = |damage|
+		next_steps({
+			..all_done,
+			worn: [rare_gloves],
+			has_counted_orbs: True,
+			has_seen_runes: False,
+			resistances: [{ damage, percent: 6 }],
+		})
+	[advice(Fire), advice(Cold)] == [[SeeRunes], []]
+}
 
 # Orbs that wouldn't be used don't need counting.
 expect names(next_steps({ ..worn_gear, orbs: Verdict.no_orbs })) == ["count"]
