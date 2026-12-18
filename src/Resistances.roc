@@ -189,8 +189,13 @@ expect Resistances.read([label_line].concat(icons)).map_ok(|known| known.map(|{ 
 expect {
 	lines = [label_line].concat(icons).concat(stats_list)
 	area = Resistances.unclear_rows(lines)
+	area == [{ left: 536, top: 2409, right: 1897, bottom: 2483 }]
+}
+expect {
+	lines = [label_line].concat(icons).concat(stats_list)
+	area = Resistances.unclear_rows(lines)
 	reread = area.first().map_ok(|row| Tooltip.replace_area(lines, row, [cold_row])) ?? []
-	area == [{ left: 536, top: 2409, right: 1897, bottom: 2483 }] and percents(Resistances.read(reread)) == [6, 18, 0, 0]
+	percents(Resistances.read(reread)) == [6, 18, 0, 0]
 }
 
 # The list goes first, and a missing number under an icon is in it.

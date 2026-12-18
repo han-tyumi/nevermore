@@ -164,11 +164,7 @@ test_profile = {
 }
 
 test_item : Str -> Item
-test_item = |text|
-	match Item.parse("Item Class: ${text}") {
-		Ok(item) => item
-		Err(NotAnItem) => crash "This should be an item"
-	}
+test_item = |text| Fixture.item("Item Class: ${text}")
 
 ## A stack of something, with what its tooltip says it does.
 stack : Str -> Item

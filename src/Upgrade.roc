@@ -341,11 +341,7 @@ test_profile = {
 }
 
 test_item : Str -> Item
-test_item = |text|
-	match Item.parse("Item Class: ${text}") {
-		Ok(item) => item
-		Err(NotAnItem) => crash "This should be an item"
-	}
+test_item = |text| Fixture.item("Item Class: ${text}")
 
 ## A blue item with room for a prefix, and a yellow one with room for any.
 blue : Str, Str -> Item
@@ -387,7 +383,11 @@ expect Upgrade.decide(blue("Gloves", life(5)), { ..wearing("Gloves", life(14)), 
 # With three of a common orb, it can take two more stats.
 expect {
 	far = |amount, augmentation| Upgrade.decide(blue("Gloves", life(5)), { ..wearing("Gloves", life(amount)), orbs: { ..one_each, augmentation } }, test_profile)
-	[far(24, 2).action, far(25, 3).action] == [Disenchant, Disenchant] and [far(24, 3).reason, far(14, 3).reason] == [beat(2), beat(1)]
+	[far(24, 2).action, far(25, 3).action] == [Disenchant, Disenchant]
+}
+expect {
+	far = |amount, augmentation| Upgrade.decide(blue("Gloves", life(5)), { ..wearing("Gloves", life(amount)), orbs: { ..one_each, augmentation } }, test_profile)
+	[far(24, 3).reason, far(14, 3).reason] == [beat(2), beat(1)]
 }
 
 # That's too hopeful when less than a third of the worn stats are good: 7 of 21 here, and then of 22.
@@ -468,8 +468,16 @@ expect {
 expect {
 	find = blue("Gloves", life(7))
 	with_ring = { ..well_dressed, worn: well_dressed.worn.append(blue("Rings", life(10))) }
+	actions([find], with_ring) == [Disenchant]
+}
+expect {
+	find = blue("Gloves", life(7))
 	better_belt = blue("Belts", life(15))
-	actions([find], with_ring) == [Disenchant] and actions([find, better_belt], well_dressed) == [Disenchant, Wear] and actions([blue("Belts", life(14)), better_belt], { ..well_dressed, orbs: ten_each }) == [Disenchant, Wear]
+	actions([find, better_belt], well_dressed) == [Disenchant, Wear]
+}
+expect {
+	better_belt = blue("Belts", life(15))
+	actions([blue("Belts", life(14)), better_belt], { ..well_dressed, orbs: ten_each }) == [Disenchant, Wear]
 }
 expect advice(blue("Belts", life(15)), well_dressed) == (Wear, Ok(Augmentation))
 
@@ -566,8 +574,16 @@ expect {
 	gloves = blue("Gloves", life(5))
 	better_at = |level| blue("Gloves", "Requires: Level ${level.to_str()}\n+50 to maximum Life\n+1 to Accuracy")
 	[8, 10, 11].map(|level| served([gloves], { ..known, found: [better_at(level)] })) == [[], [], ["Orb of Augmentation on Gloves"]]
-		and [8, 10, 11].map(|level| Upgrade.staying({ ..known, worn: [gloves], found: [better_at(level)] }, test_profile)) == [[], [], [gloves]]
-		and crafting("Orb of Augmentation", gloves, { ..known, worn: [gloves], found: [better_at(10)] }) == { action: SaveIt, reason: BetterInBag }
+}
+expect {
+	gloves = blue("Gloves", life(5))
+	better_at = |level| blue("Gloves", "Requires: Level ${level.to_str()}\n+50 to maximum Life\n+1 to Accuracy")
+	[8, 10, 11].map(|level| Upgrade.staying({ ..known, worn: [gloves], found: [better_at(level)] }, test_profile)) == [[], [], [gloves]]
+}
+expect {
+	gloves = blue("Gloves", life(5))
+	better_at = |level| blue("Gloves", "Requires: Level ${level.to_str()}\n+50 to maximum Life\n+1 to Accuracy")
+	crafting("Orb of Augmentation", gloves, { ..known, worn: [gloves], found: [better_at(10)] }) == { action: SaveIt, reason: BetterInBag }
 }
 
 # A better item that only lacks an attribute can take long to wear, so worn gear still gets the orb.
@@ -575,8 +591,16 @@ expect {
 	gloves = blue("Gloves", life(5))
 	lacking = { ..known, worn: [gloves], found: [blue("Gloves", "Requires: Level 8, 9 (unmet) Str\n+50 to maximum Life\n+1 to Accuracy")] }
 	served([gloves], lacking) == ["Orb of Augmentation on Gloves"]
-		and Upgrade.staying(lacking, test_profile) == [gloves]
-		and crafting("Orb of Augmentation", gloves, lacking).action == UseIt
+}
+expect {
+	gloves = blue("Gloves", life(5))
+	lacking = { ..known, worn: [gloves], found: [blue("Gloves", "Requires: Level 8, 9 (unmet) Str\n+50 to maximum Life\n+1 to Accuracy")] }
+	Upgrade.staying(lacking, test_profile) == [gloves]
+}
+expect {
+	gloves = blue("Gloves", life(5))
+	lacking = { ..known, worn: [gloves], found: [blue("Gloves", "Requires: Level 8, 9 (unmet) Str\n+50 to maximum Life\n+1 to Accuracy")] }
+	crafting("Orb of Augmentation", gloves, lacking).action == UseIt
 }
 
 # The menu names what needs the orb more, but only when there isn't enough for both.
@@ -598,8 +622,11 @@ expect {
 	gloves = keeper("Gloves", { life: 5, others: "" })
 	boots = keeper("Boots", { life: 9, others: "" })
 	about = { ..known, worn: [gloves, keeper("Rings", { life: 30, others: "" }), boots, wand] }
+	Upgrade.without_socket(about, test_profile) == [wand, boots, gloves]
+}
+expect {
 	open_gloves = keeper("Gloves", { life: 5, others: "Sockets: S\n--------\n" })
-	Upgrade.without_socket(about, test_profile) == [wand, boots, gloves] and Upgrade.without_socket({ ..known, worn: [open_gloves, blue("Boots", life(5)), keeper("Wands", { life: 5, others: "Corrupted\n" })] }, test_profile) == []
+	Upgrade.without_socket({ ..known, worn: [open_gloves, blue("Boots", life(5)), keeper("Wands", { life: 5, others: "Corrupted\n" })] }, test_profile) == []
 }
 
 # The menu goes by the same order, and by how many there are in the bag.

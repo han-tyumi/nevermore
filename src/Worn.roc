@@ -89,21 +89,14 @@ shared_stats_match = |one, other| {
 test_profile : Verdict.Profile
 test_profile = { ..Fixture.profile, weights: [{ stat: "+# to maximum Life", weight: 1 }] }
 
-item_from : Str -> Item
-item_from = |text|
-	match Item.parse(text) {
-		Ok(item) => item
-		Err(NotAnItem) => crash "This should be an item"
-	}
-
 test_item : Str, Str -> Item
-test_item = |class, life| item_from("Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life")
+test_item = |class, life| Fixture.item("Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life")
 
 ring : Str -> Item
 ring = |life| test_item("Rings", life)
 
 sceptre : Str, Str -> Item
-sceptre = |skill_level, damage| item_from("Item Class: Sceptres\nRarity: Magic\nCoercive Rattling Sceptre\n--------\nGrants Skill: Level ${skill_level} Skeletal Warrior Minion\nAllies in your Presence deal ${damage}% increased Damage")
+sceptre = |skill_level, damage| Fixture.item("Item Class: Sceptres\nRarity: Magic\nCoercive Rattling Sceptre\n--------\nGrants Skill: Level ${skill_level} Skeletal Warrior Minion\nAllies in your Presence deal ${damage}% increased Damage")
 
 wand = test_item("Wands", "3")
 
@@ -117,29 +110,38 @@ expect Worn.wear([ring("5"), ring("9")], ring("5"), test_profile) == [ring("9"),
 expect Worn.wear([wand, focus, ring("5")], staff, test_profile) == [ring("5"), staff]
 expect Worn.wear([staff], wand, test_profile) == [wand]
 expect Worn.wear([wand, focus], test_item("Targes", "2"), test_profile) == [wand, test_item("Targes", "2")]
-expect Worn.wear([ring("5"), wand], item_from("Item Class: Rings\nRarity: Magic\nTHING\n--------\n5 to Maximum Life"), test_profile).len() == 2
+expect Worn.wear([ring("5"), wand], Fixture.item("Item Class: Rings\nRarity: Magic\nTHING\n--------\n5 to Maximum Life"), test_profile).len() == 2
 expect Worn.wear([sceptre("2", "32")], sceptre("3", "33"), test_profile) == [sceptre("3", "33")]
 expect Worn.holds([sceptre("3", "33")], sceptre("3", "33"), test_profile)
 expect !Worn.holds([sceptre("3", "33")], sceptre("2", "33"), test_profile)
 expect !Worn.holds([sceptre("3", "33")], sceptre("3", "32"), test_profile)
-expect Worn.holds([sceptre("3", "33")], item_from("Item Class: Sceptres\nRarity: Magic\nCOERCIVE RATTLING SCEPTRE\n--------\n[O Grants Skill: Level 3 Skeletal Warrior Minion\nA1lies in your Presence deal 33% increased Damage"), test_profile)
+expect Worn.holds([sceptre("3", "33")], Fixture.item("Item Class: Sceptres\nRarity: Magic\nCOERCIVE RATTLING SCEPTRE\n--------\n[O Grants Skill: Level 3 Skeletal Warrior Minion\nA1lies in your Presence deal 33% increased Damage"), test_profile)
 expect {
-	flask = |charges| item_from("Item Class: Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nRecovers 90 Life over 5 Seconds\nCurrently has ${charges} Charges")
+	flask = |charges| Fixture.item("Item Class: Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nRecovers 90 Life over 5 Seconds\nCurrently has ${charges} Charges")
 	Worn.holds([flask("65")], flask("10"), test_profile)
 }
 expect {
-	reforged = item_from("Item Class: Wands\nRarity: Magic\nThing\n--------\n+3 to maximum Life (fractured)")
-	Worn.read_again([ring("5"), wand], reforged, test_profile) == [ring("5"), reforged] and Worn.read_again([reforged], wand, test_profile) == [reforged]
+	reforged = Fixture.item("Item Class: Wands\nRarity: Magic\nThing\n--------\n+3 to maximum Life (fractured)")
+	Worn.read_again([ring("5"), wand], reforged, test_profile) == [ring("5"), reforged]
+}
+expect {
+	reforged = Fixture.item("Item Class: Wands\nRarity: Magic\nThing\n--------\n+3 to maximum Life (fractured)")
+	Worn.read_again([reforged], wand, test_profile) == [reforged]
 }
 
 # The better of two rings is the one that changed here, so that goes instead of the weaker one. Looking at
 # it again changes nothing, though the other could have become it too.
 expect {
-	iron_ring = |text| item_from("Item Class: Rings\nRarity: ${text}")
+	iron_ring = |text| Fixture.item("Item Class: Rings\nRarity: ${text}")
 	better = iron_ring("Magic\nHale Iron Ring\n--------\n+9 to maximum Life")
 	yellow = iron_ring("Rare\nDoom Loop\nIron Ring\n--------\n+9 to maximum Life\n+5 to Strength")
+	Worn.wear([better, ring("5")], yellow, test_profile) == [ring("5"), yellow]
+}
+expect {
+	iron_ring = |text| Fixture.item("Item Class: Rings\nRarity: ${text}")
+	better = iron_ring("Magic\nHale Iron Ring\n--------\n+9 to maximum Life")
 	white = iron_ring("Normal\nIron Ring")
-	Worn.wear([better, ring("5")], yellow, test_profile) == [ring("5"), yellow] and Worn.wear([white, better], better, test_profile) == [white, better]
+	Worn.wear([white, better], better, test_profile) == [white, better]
 }
 
 # Which of two rings was framed is only clear from the ring itself.

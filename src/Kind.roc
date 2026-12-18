@@ -181,7 +181,9 @@ expect classes_named("Shields") == ["Bucklers", "Crest Shields", "Targes", "Towe
 expect classes_named("Crossbow, Bow or Spear") == ["Bows", "Crossbows", "Spears"]
 expect classes_named("One Hand Mace, Two Hand Mace or Talisman") == ["One Hand Maces", "Talismans", "Two Hand Maces"]
 expect ["Sceptres", "Body Armours", "Foci", "Staves", "Quarterstaves"].all(|gear| classes_named(gear) == [gear])
-expect Kind.is_named("Weapon", "Bows") and Kind.is_named("Weapon", "Wands") and !Kind.is_named("Weapon", "Sceptres")
+expect Kind.is_named("Weapon", "Bows")
+expect Kind.is_named("Weapon", "Wands")
+expect !Kind.is_named("Weapon", "Sceptres")
 expect ["Stack Size", "Requires", "Limited to", "Bonded"].all(|name| !Kind.is_gear_name(name))
 
 expect ["Wands", "Sceptres", "Rings"].map(Kind.is_held) == [True, True, False]

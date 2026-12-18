@@ -224,7 +224,11 @@ expect Filter.update("Show", test_profile, { look: Look.defaults }) == Err(NoMar
 expect Filter.update("a\n# NEVERMORE START\nold\n# NEVERMORE END\nb", { ..test_profile, slots: [] }, { look: Look.defaults }) == Ok("a\n# NEVERMORE START\n\n# NEVERMORE END\nb")
 expect {
 	updated = Filter.update("a\r\n# NEVERMORE START\r\n# NEVERMORE END\r\nb", test_profile, { look: Look.defaults })
-	updated.map_ok(|filter| Filter.update(filter, test_profile, { look: Look.defaults })) == Ok(updated) and updated.map_ok(|filter| filter.split_on("\n").drop_last(1).all(|line| line.ends_with("\r"))) == Ok(True)
+	updated.map_ok(|filter| Filter.update(filter, test_profile, { look: Look.defaults })) == Ok(updated)
+}
+expect {
+	updated = Filter.update("a\r\n# NEVERMORE START\r\n# NEVERMORE END\r\nb", test_profile, { look: Look.defaults })
+	updated.map_ok(|filter| filter.split_on("\n").drop_last(1).all(|line| line.ends_with("\r"))) == Ok(True)
 }
 
 lines_of : Str -> List(Str)
@@ -237,8 +241,12 @@ rule_named = |look, name| rules(test_profile, look).find_first(|rule| lines_of(r
 expect {
 	orange_look = { ..Look.defaults, try_color: 0xff8800, salvage_color: 0x0044ff, background_color: 0x101010, marker_color: "Orange" }
 	salvage_ring = lines_of(rule_named(orange_look, "Try: jewellery, yellow, salvage if it's no use"))
+	["SetBorderColor 0 68 255 255", "SetBackgroundColor 16 16 16 255", "PlayEffect Orange Temp", "MinimapIcon 1 Orange Diamond"].all(|line| salvage_ring.contains(line))
+}
+expect {
+	orange_look = { ..Look.defaults, try_color: 0xff8800, salvage_color: 0x0044ff, background_color: 0x101010, marker_color: "Orange" }
 	plain_ring = lines_of(rule_named(orange_look, "Try: jewellery, yellow"))
-	["SetBorderColor 0 68 255 255", "SetBackgroundColor 16 16 16 255", "PlayEffect Orange Temp", "MinimapIcon 1 Orange Diamond"].all(|line| salvage_ring.contains(line)) and ["SetBorderColor 255 136 0 255", "SetBackgroundColor 16 16 16 255", "PlayEffect Orange Temp"].all(|line| plain_ring.contains(line))
+	["SetBorderColor 255 136 0 255", "SetBackgroundColor 16 16 16 255", "PlayEffect Orange Temp"].all(|line| plain_ring.contains(line))
 }
 
 # White jewellery has a colour of its own.
@@ -251,18 +259,54 @@ expect rules(test_profile, Look.defaults).all(|rule| lines_of(rule).first().ok_o
 expect {
 	look = { ..Look.defaults, high_tier_size: 30, yellow_size: 25, blue_size: 18, sound: 9, volume: 120 }
 	high_tier = lines_of(rule_named(look, "Try: jewellery, yellow, high tier"))
-	high_tier.contains("SetFontSize 30") and high_tier.contains("PlayAlertSound 9 120") and lines_of(rule_named(look, "Try: jewellery, yellow")).contains("SetFontSize 25") and lines_of(rule_named(look, "Try: jewellery, blue")).contains("SetFontSize 18")
+	high_tier.contains("SetFontSize 30")
+}
+expect {
+	look = { ..Look.defaults, high_tier_size: 30, yellow_size: 25, blue_size: 18, sound: 9, volume: 120 }
+	high_tier = lines_of(rule_named(look, "Try: jewellery, yellow, high tier"))
+	high_tier.contains("PlayAlertSound 9 120")
+}
+expect {
+	look = { ..Look.defaults, high_tier_size: 30, yellow_size: 25, blue_size: 18, sound: 9, volume: 120 }
+	lines_of(rule_named(look, "Try: jewellery, yellow")).contains("SetFontSize 25")
+}
+expect {
+	look = { ..Look.defaults, high_tier_size: 30, yellow_size: 25, blue_size: 18, sound: 9, volume: 120 }
+	lines_of(rule_named(look, "Try: jewellery, blue")).contains("SetFontSize 18")
 }
 
 # The sound, the beams and the map icons can each be left out, and nothing else goes with them.
 expect {
 	signal_lines = |look, name| lines_of(rule_named(look, name)).keep_if(|line| line.starts_with("Play") or line.starts_with("Minimap"))
 	high_tier = "Try: jewellery, yellow, high tier"
-	signal_lines(Look.defaults, high_tier) == ["PlayAlertSound 3 300", "PlayEffect Purple", "MinimapIcon 0 Purple Diamond"] and signal_lines({ ..Look.defaults, sound: 0 }, high_tier) == ["PlayEffect Purple", "MinimapIcon 0 Purple Diamond"] and signal_lines({ ..Look.defaults, beams: False }, high_tier) == ["PlayAlertSound 3 300", "MinimapIcon 0 Purple Diamond"] and signal_lines({ ..Look.defaults, map_icons: False }, high_tier) == ["PlayAlertSound 3 300", "PlayEffect Purple"] and signal_lines({ ..Look.defaults, beams: False, map_icons: False }, "Try: jewellery, blue") == []
+	signal_lines(Look.defaults, high_tier) == ["PlayAlertSound 3 300", "PlayEffect Purple", "MinimapIcon 0 Purple Diamond"]
+}
+expect {
+	signal_lines = |look, name| lines_of(rule_named(look, name)).keep_if(|line| line.starts_with("Play") or line.starts_with("Minimap"))
+	high_tier = "Try: jewellery, yellow, high tier"
+	signal_lines({ ..Look.defaults, sound: 0 }, high_tier) == ["PlayEffect Purple", "MinimapIcon 0 Purple Diamond"]
+}
+expect {
+	signal_lines = |look, name| lines_of(rule_named(look, name)).keep_if(|line| line.starts_with("Play") or line.starts_with("Minimap"))
+	high_tier = "Try: jewellery, yellow, high tier"
+	signal_lines({ ..Look.defaults, beams: False }, high_tier) == ["PlayAlertSound 3 300", "MinimapIcon 0 Purple Diamond"]
+}
+expect {
+	signal_lines = |look, name| lines_of(rule_named(look, name)).keep_if(|line| line.starts_with("Play") or line.starts_with("Minimap"))
+	high_tier = "Try: jewellery, yellow, high tier"
+	signal_lines({ ..Look.defaults, map_icons: False }, high_tier) == ["PlayAlertSound 3 300", "PlayEffect Purple"]
+}
+expect {
+	signal_lines = |look, name| lines_of(rule_named(look, name)).keep_if(|line| line.starts_with("Play") or line.starts_with("Minimap"))
+	signal_lines({ ..Look.defaults, beams: False, map_icons: False }, "Try: jewellery, blue") == []
 }
 
 # The last area level moves where the rules stop, and armour still stops sooner if the build says so.
 expect {
 	shown = |profile, drop| shown_with({ ..Look.defaults, last_area_level: 30 }, profile, drop)
-	[30, 31].map(|level| shown(test_profile, yellow("Rings", [], level))) == ["Try: jewellery, yellow", "not shown"] and [16, 17, 30, 31].map(|level| shown(test_profile, yellow("Helmets", pure, level))) == ["Try: pure energy shield armour, yellow", "Try: pure energy shield armour, yellow", "Try: pure energy shield armour, yellow", "not shown"]
+	[30, 31].map(|level| shown(test_profile, yellow("Rings", [], level))) == ["Try: jewellery, yellow", "not shown"]
+}
+expect {
+	shown = |profile, drop| shown_with({ ..Look.defaults, last_area_level: 30 }, profile, drop)
+	[16, 17, 30, 31].map(|level| shown(test_profile, yellow("Helmets", pure, level))) == ["Try: pure energy shield armour, yellow", "Try: pure energy shield armour, yellow", "Try: pure energy shield armour, yellow", "not shown"]
 }

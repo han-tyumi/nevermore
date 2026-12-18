@@ -575,11 +575,7 @@ expect {
 
 # An item that gives some of the attribute back loses less of it, and other gear can need it too.
 expect {
-	gloves = |requirements, stats|
-		match Item.parse("Item Class: Gloves\nRarity: Rare\nThing\n--------\nRequires: ${requirements}\n--------\n${stats}") {
-			Ok(item) => item
-			Err(NotAnItem) => crash "This should be an item"
-		}
+	gloves = |requirements, stats| test_item("Item Class: Gloves\nRarity: Rare\nThing\n--------\nRequires: ${requirements}\n--------\n${stats}")
 	reason = |stats, kept| better_reason(gloves("Level 5", stats), { kept, replaced: [gloves("Level 5", "+12 to all Attributes")] })
 	intelligence = { name: "Intelligence", amount: 12, is_unmet: False }
 	[reason("+9 to Strength\n+12 to Dexterity", []), reason("+9 to Strength\n+7 to Dexterity", []), reason("+12 to all Attributes", []), reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Int", "")]), reason("+12 to Strength\n+12 to Dexterity", [gloves("Level 5, 20 Str", "")])] == [
@@ -700,7 +696,7 @@ expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nAlchemist's Boon").acti
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Warrior Minion").action == Keep
 expect {
 	weighted = { ..test_profile, weights: [{ stat: "Level # Bone Blast", weight: 15 }] }
-	skills = ["Bone Blast", "Bone Storm"].keep_oks(|name| Item.parse("Item Class: Skill Gems\nRarity: Gem\n${name}"))
+	skills = ["Bone Blast", "Bone Storm"].map(|name| test_item("Item Class: Skill Gems\nRarity: Gem\n${name}"))
 	skills.map(|skill| Verdict.decide(skill, 0, weighted, test_player).action) == [Keep, Stash]
 }
 expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)").action == Use
@@ -717,7 +713,7 @@ rare_wand = "Item Class: Wands\nRarity: Rare\nThing\nBone Wand\n--------\nSocket
 rare_gloves = "Item Class: Gloves\nRarity: Rare\nThing\nGloves\n--------\nEnergy Shield: 9\nSockets: S\n5% increased Spell Damage\n6% increased Spell Damage"
 
 rune_for : List(Str) -> Try(Str, [NoneFits])
-rune_for = |worn| Verdict.best_rune({ runes: [storm_rune].keep_oks(Item.parse), worn: worn.keep_oks(Item.parse), level: 8 }, test_profile).map_ok(|{ item, stat, .. }| "${item.class}: ${stat}")
+rune_for = |worn| Verdict.best_rune({ runes: [test_item(storm_rune)], worn: worn.map(test_item), level: 8 }, test_profile).map_ok(|{ item, stat, .. }| "${item.class}: ${stat}")
 
 # A wand gets more out of it than gloves, but only copied text says that its socket is empty. Read off
 # the screen, the stat it has already could be from the same rune.
@@ -747,7 +743,7 @@ expect {
 	gloves = |name, stats| "Item Class: Gloves\nRarity: Rare\n${name}\nGloves\n--------\nSockets: S\n${stats}\n5% increased Spell Damage\n6% increased Spell Damage"
 	increased = gloves("Increased", "Energy Shield: 145\n60% increased Evasion and Energy Shield\n40% increased Energy Shield")
 	plain = gloves("Plain", "Energy Shield: 150")
-	best = |worn| Verdict.best_rune({ runes: [storm_rune, iron_rune].keep_oks(Item.parse), worn: worn.keep_oks(Item.parse), level: 8 }, test_profile).map_ok(|{ rune, item, .. }| "${rune.name} in ${item.name}")
+	best = |worn| Verdict.best_rune({ runes: [storm_rune, iron_rune].map(test_item), worn: worn.map(test_item), level: 8 }, test_profile).map_ok(|{ rune, item, .. }| "${rune.name} in ${item.name}")
 	[best([increased, plain]), best([increased])] == [Ok("Lesser Iron Rune in Plain"), Ok("Storm Rune in Increased")]
 }
 

@@ -209,8 +209,10 @@ expect {
 expect {
 	with_passive = |id| { ..caster, attribute_passives: caster.attribute_passives.append(id) }
 	plans = [with_passive("strength89"), with_passive("stun13"), with_passive("all_attributes3"), { ..caster, attribute_passives: [] }, Reach.no_plan, { ..caster, length: 73 }]
-	plans.all(|plan| Reach.judge([strength(200)], at_level_50, plan) == Unsure) and Reach.judge([strength(200)], { ..at_level_50, wanted: ["Strength"] }, caster) == Unsure and Reach.judge([strength(200)], at_level_50, { ..caster, length: 74 }) == Never([strength(200)])
+	plans.all(|plan| Reach.judge([strength(200)], at_level_50, plan) == Unsure)
 }
+expect Reach.judge([strength(200)], { ..at_level_50, wanted: ["Strength"] }, caster) == Unsure
+expect Reach.judge([strength(200)], at_level_50, { ..caster, length: 74 }) == Never([strength(200)])
 
 # It's the same for another class, which starts with more of its own attributes.
 expect {
@@ -222,16 +224,16 @@ expect {
 expect [("Strength", "Warrior2"), ("Strength", "Druid1"), ("Strength", "Witch2"), ("Strength", ""), ("Intelligence", "Witch2")].map(|(name, ascendancy)| start_with(name, ascendancy)) == [15, 11, 7, 7, 15]
 
 ## Something worn, with what it needs and gives.
-worn : Str, Str -> List(Item)
-worn = |requirements, stats| ["Item Class: Rings\nRarity: Rare\nThing\n--------\nRequires: ${requirements}\n--------\n${stats}"].keep_oks(Item.parse)
+worn : Str, Str -> Try(List(Item), [NotAnItem])
+worn = |requirements, stats| Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\nRequires: ${requirements}\n--------\n${stats}").map_ok(|item| [item])
 
 # Gear that stays on counts for what it gives and what it needs, whichever proves more. What comes off
 # no longer gives anything.
 expect {
 	judge = |gear| Reach.judge([strength(45)], { ..at_level_50, gear }, caster)
-	giving = worn("Level 5", "+20 to Strength\n+9 to Intelligence")
-	needing = worn("Level 5, 35 Str", "+9 to Mana")
-	[judge({ kept: giving, replaced: [] }), judge({ kept: [], replaced: giving }), judge({ kept: needing, replaced: [] }), judge({ kept: [], replaced: needing }), judge({ kept: [], replaced: needing.concat(giving) }), judge({ kept: worn("35 (unmet) Str", ""), replaced: [] }), judge({ kept: worn("35 Dex", ""), replaced: [] })] == [
+	giving = worn("Level 5", "+20 to Strength\n+9 to Intelligence")?
+	needing = worn("Level 5, 35 Str", "+9 to Mana")?
+	[judge({ kept: giving, replaced: [] }), judge({ kept: [], replaced: giving }), judge({ kept: needing, replaced: [] }), judge({ kept: [], replaced: needing }), judge({ kept: [], replaced: needing.concat(giving) }), judge({ kept: worn("35 (unmet) Str", "")?, replaced: [] }), judge({ kept: worn("35 Dex", "")?, replaced: [] })] == [
 		Unsure,
 		Never([strength(45)]),
 		Near([{ name: "Strength", passives: 2 }]),

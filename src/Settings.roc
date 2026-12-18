@@ -285,11 +285,15 @@ expect shortcuts_in("{ \"shortcuts\": { \"quit\": [\"Ctrl+Alt+Q\"] } }") == Ok([
 # The file to start from has every setting in it, and reads back as the defaults.
 expect shortcuts_in(Settings.with_defaults) == shortcuts_in(Settings.without_file)
 expect look_in(Settings.with_defaults) == Ok(Look.defaults)
-expect records(Settings.with_defaults) == Ok(False) and Settings.with_defaults.contains("\n  \"record_presses\": ")
+expect records(Settings.with_defaults) == Ok(False)
+expect Settings.with_defaults.contains("\n  \"record_presses\": ")
 expect {
 	lines = Settings.with_defaults.split_on("\n")
 	lines.take_first(4) == ["{", "  \"shortcuts\": {", "    \"look\": [\"F9\"],", "    \"status\": [],"]
-		and actions.map(|action| action.name).concat(default_look.map(|field| field.name)).all(|name| lines.any(|line| line.starts_with("    \"${name}\": ")))
+}
+expect {
+	lines = Settings.with_defaults.split_on("\n")
+	actions.map(|action| action.name).concat(default_look.map(|field| field.name)).all(|name| lines.any(|line| line.starts_with("    \"${name}\": ")))
 }
 
 # An action can have several shortcuts, or none.
@@ -394,9 +398,11 @@ opacity_in : Str -> Try(U64, Settings.Problem)
 opacity_in = |text| Settings.read(text).map_ok(|chosen| chosen.card_opacity)
 
 # Without a word on it, the game shows through the cards a little.
-expect opacity_in(Settings.without_file) == Ok(default_card_opacity) and default_card_opacity < 100
+expect opacity_in(Settings.without_file) == Ok(default_card_opacity)
+expect default_card_opacity < 100
 expect opacity_in("{ \"cards\": {} }") == Ok(default_card_opacity)
-expect opacity_in(Settings.with_defaults) == Ok(default_card_opacity) and Settings.with_defaults.contains("\n  \"cards\": {\n    \"opacity\": ")
+expect opacity_in(Settings.with_defaults) == Ok(default_card_opacity)
+expect Settings.with_defaults.contains("\n  \"cards\": {\n    \"opacity\": ")
 expect ["0", "40", "100"].map(|percent| opacity_in("{ \"cards\": { \"opacity\": ${percent} } }")) == [Ok(0), Ok(40), Ok(100)]
 
 # It's misspelled, the wrong kind, or more than solid.
@@ -411,7 +417,8 @@ space_in = |text| Settings.read(text).map_ok(|chosen| chosen.recording_space)
 
 # Without a word on it, recordings may take a few gigabytes, counted as Windows counts them.
 expect space_in(Settings.without_file) == Ok(2 * 1_073_741_824)
-expect space_in(Settings.with_defaults) == space_in(Settings.without_file) and Settings.with_defaults.contains("\n  \"recording_space_gb\": ")
+expect space_in(Settings.with_defaults) == space_in(Settings.without_file)
+expect Settings.with_defaults.contains("\n  \"recording_space_gb\": ")
 expect ["1", "10", "1000"].map(|gigabytes| space_in("{ \"recording_space_gb\": ${gigabytes} }")) == [Ok(1_073_741_824), Ok(10_737_418_240), Ok(1_073_741_824_000)]
 
 # It's misspelled, the wrong kind, nothing at all or more than a disk.

@@ -777,7 +777,17 @@ expect {
 		\\4329|660|4374|694|202|174|88|21
 		\\4196|772|4394|814|223|198|128|EQUIPPED
 	read = Tooltip.read(Fixture.lines(worn_beside_seller))
-	read.worn == Ok("Item Class: Mana Flasks\nRarity: Magic\nDense Medium Mana Flask of the Constant\n--------\n41% Increased Recovery Rate") and read.pointed_at == read.worn
+	read.worn == Ok("Item Class: Mana Flasks\nRarity: Magic\nDense Medium Mana Flask of the Constant\n--------\n41% Increased Recovery Rate")
+}
+expect {
+	worn_beside_seller =
+		\\3614|344|4980|392|120|149|243|DENSE MEDIUM MANA FLASK OF THE CONSTANT
+		\\4231|457|4362|497|163|163|163|FLASK
+		\\3910|523|4673|568|162|162|241|41% INCREASED RECOVERY RATE
+		\\4329|660|4374|694|202|174|88|21
+		\\4196|772|4394|814|223|198|128|EQUIPPED
+	read = Tooltip.read(Fixture.lines(worn_beside_seller))
+	read.pointed_at == read.worn
 }
 expect read_test(robe_with_ranges) == Ok("Item Class: Body Armours\nRarity: Magic\nThorny Feathered Robe\n--------\nEnergy Shield: 35\nRequires: Level 5, 11 Int\n1(1-2) to 3(3-4) Physical Thorns Damage")
 expect read_test(wand_with_ranges) == Err(ShowsRanges)
@@ -936,7 +946,8 @@ expect {
 		Ok(("Random Shield", Ok("Targes"), ["ARMOUR", "EVASION RATING"])),
 	]
 }
-expect Tooltip.random_item(random_tooltip("RANDOM AMULET")).map_ok(|random| random.name) == Ok("Random Amulet") and Tooltip.price(random_tooltip("RANDOM AMULET")) == Gold(3914)
+expect Tooltip.random_item(random_tooltip("RANDOM AMULET")).map_ok(|random| random.name) == Ok("Random Amulet")
+expect Tooltip.price(random_tooltip("RANDOM AMULET")) == Gold(3914)
 
 # Anything else that starts this way isn't for sale.
 expect Tooltip.random_item(random_tooltip("RANDOM SCEPTRE").drop_last(1)) == Err(NotRandom)

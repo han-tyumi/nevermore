@@ -334,7 +334,12 @@ expect Squares.count_free(full_bag) == 27
 expect {
 	grey = 0x808080
 	whole = [grey, grey, grey, grey]
-	Squares.matches([grey, grey, grey, unseen], whole, 0) and !Squares.matches([grey, grey, unseen, unseen], whole, 0)
+	Squares.matches([grey, grey, grey, unseen], whole, 0)
+}
+expect {
+	grey = 0x808080
+	whole = [grey, grey, grey, grey]
+	!Squares.matches([grey, grey, unseen, unseen], whole, 0)
 }
 
 ## A bag with one item in it, and what's drawn over the cells around its middle.
@@ -364,8 +369,14 @@ expect [{ column: 6, row: 0, columns: 2, rows: 3 }, { column: 3, row: 1, columns
 expect {
 	sword = { column: 6, row: 0, columns: 2, rows: 3 }
 	with_rune = Squares.empty_socket.map_with_index(|color, index| if (index == 5 or index == 6 or index == 9 or index == 10) 0x6a4a9c else color)
-	covered = Squares.empty_socket.map_with_index(|color, index| if (index == 0) unseen else color)
 	!Squares.has_empty_socket(bag_with_middle(sword, with_rune), sword)
-		and !Squares.has_empty_socket(bag_with_middle(sword, covered), sword)
-		and !Squares.has_empty_socket(bag_with_middle(sword, Squares.empty_socket), { ..sword, rows: 2 })
+}
+expect {
+	sword = { column: 6, row: 0, columns: 2, rows: 3 }
+	covered = Squares.empty_socket.map_with_index(|color, index| if (index == 0) unseen else color)
+	!Squares.has_empty_socket(bag_with_middle(sword, covered), sword)
+}
+expect {
+	sword = { column: 6, row: 0, columns: 2, rows: 3 }
+	!Squares.has_empty_socket(bag_with_middle(sword, Squares.empty_socket), { ..sword, rows: 2 })
 }

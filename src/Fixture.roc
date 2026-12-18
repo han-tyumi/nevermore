@@ -1,3 +1,4 @@
+import Item
 import Reach
 import Verdict
 import "screens/boots_in_bag.json" as boots_in_bag_text : Str
@@ -36,12 +37,28 @@ Fixture :: [].{
 	worn_wand : Str
 	worn_wand = worn_wand_text
 
+	## A magic belt, as the game copies it.
+	copied_belt : Str
+	copied_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased Mana Recovery from Flasks"
+
+	## A plain belt, as the game copies it.
+	worn_linen_belt : Str
+	worn_linen_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n31% increased Mana Recovery from Flasks"
+
 	## Reads what a test needs from a saved screen. One that doesn't parse stops the tests.
 	read : Str -> a where [a.Json.Parseable([InvalidJson(Str)])]
 	read = |text|
 		match Json.parse(text) {
 			Ok(parsed) => parsed
 			Err(InvalidJson(problem)) => crash "A saved screen doesn't parse: ${problem}"
+		}
+
+	## Reads an item from the text the game copies. Text that isn't one stops the tests.
+	item : Str -> Item
+	item = |text|
+		match Item.parse(text) {
+			Ok(parsed) => parsed
+			Err(NotAnItem) => crash "A test item doesn't parse: ${text}"
 		}
 
 	## The bag on a saved screen.

@@ -119,7 +119,14 @@ expect {
 		shortcuts = names.keep_oks(Overlay.parse_keys).map(|keys| { keys, message: ShowStatus })
 		what_shortcuts_do(shortcuts).map(|shortcut| shortcut.message)
 	}
-	messages(["F13", "F13 twice"]) == [Act(ShowStatus), ActOnSecondPress(ShowStatus)] and messages(["F9", "F13 twice"]) == [Act(ShowStatus), Act(ShowStatus)]
+	messages(["F13", "F13 twice"]) == [Act(ShowStatus), ActOnSecondPress(ShowStatus)]
+}
+expect {
+	messages = |names| {
+		shortcuts = names.keep_oks(Overlay.parse_keys).map(|keys| { keys, message: ShowStatus })
+		what_shortcuts_do(shortcuts).map(|shortcut| shortcut.message)
+	}
+	messages(["F9", "F13 twice"]) == [Act(ShowStatus), Act(ShowStatus)]
 }
 
 ## The first reading is from the last press, which can turn out to be the first of a double one.

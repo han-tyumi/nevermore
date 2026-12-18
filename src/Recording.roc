@@ -189,19 +189,39 @@ names = |files| files.map(|file| file.name)
 # folder lists them.
 expect {
 	files = last_press.concat(copied_press).concat(first_press)
-	Recording.to_delete(files, { limit: 103 }) == [] and Recording.to_delete(files, { limit: 102 }) == names(first_press) and Recording.to_delete(files, { limit: 51 }) == names(first_press.concat(copied_press))
+	Recording.to_delete(files, { limit: 103 }) == []
+}
+expect {
+	files = last_press.concat(copied_press).concat(first_press)
+	Recording.to_delete(files, { limit: 102 }) == names(first_press)
+}
+expect {
+	files = last_press.concat(copied_press).concat(first_press)
+	Recording.to_delete(files, { limit: 51 }) == names(first_press.concat(copied_press))
 }
 
 # A marked one is older, but it's the last to go.
 expect {
 	files = marked_press.concat(first_press).concat(last_press)
-	Recording.to_delete(files, { limit: 152 }) == names(first_press) and Recording.to_delete(files, { limit: 101 }) == names(first_press.concat(last_press)) and Recording.to_delete(files, { limit: 0 }) == names(first_press.concat(last_press).concat(marked_press))
+	Recording.to_delete(files, { limit: 152 }) == names(first_press)
+}
+expect {
+	files = marked_press.concat(first_press).concat(last_press)
+	Recording.to_delete(files, { limit: 101 }) == names(first_press.concat(last_press))
+}
+expect {
+	files = marked_press.concat(first_press).concat(last_press)
+	Recording.to_delete(files, { limit: 0 }) == names(first_press.concat(last_press).concat(marked_press))
 }
 
 # Files that someone else put there are neither deleted nor counted.
 expect {
 	others = ["settings.json", "2026-12-15_21-06-10-042 - Copy.png", "2026-12-15_21-06-10-042.jpg", "2026-12-15_21-06-10-042", "2026-12-15 21-06-10-042.png", "2026-1x-15_21-06-10-042.png", "my_2026-12-15_21-06-10-042.json", "2694490_20261215210610_1.png", "marked_.png", "marked_2026-12-15_21-06-10-042_card.jpg", "_card.png", ".json"]
-	Recording.to_delete(others.map(|name| { name, bytes: 1000 }).concat(last_press), { limit: 51 }) == [] and Recording.to_delete(others.map(|name| { name, bytes: 1000 }), { limit: 0 }) == []
+	Recording.to_delete(others.map(|name| { name, bytes: 1000 }).concat(last_press), { limit: 51 }) == []
+}
+expect {
+	others = ["settings.json", "2026-12-15_21-06-10-042 - Copy.png", "2026-12-15_21-06-10-042.jpg", "2026-12-15_21-06-10-042", "2026-12-15 21-06-10-042.png", "2026-1x-15_21-06-10-042.png", "my_2026-12-15_21-06-10-042.json", "2694490_20261215210610_1.png", "marked_.png", "marked_2026-12-15_21-06-10-042_card.jpg", "_card.png", ".json"]
+	Recording.to_delete(others.map(|name| { name, bytes: 1000 }), { limit: 0 }) == []
 }
 
 test_build = "{ \"nevermore\": { \"slots\": [{ \"class\": \"Belts\", \"needs_energy_shield\": false }], \"granted_skills\": [], \"energy_shield_weight\": 0, \"weights\": [{ \"stat\": \"#% increased Mana Recovery from Flasks\", \"weight\": 0.1 }] } }"
@@ -218,7 +238,7 @@ recorded_with = |{ worn_belt, build, settings }| {
 	unshown = {
 		subject: InFocus,
 		reading: belt_screen,
-		state: { ..new_memory, worn: [worn_belt].keep_oks(Item.parse) }.to_saved(),
+		state: { ..new_memory, worn: [Fixture.item(worn_belt)] }.to_saved(),
 		level: 8,
 		area: Err(Unsure),
 		trip: "2026/12/15 21:06:10 30892781 2caa05ff [DEBUG",
@@ -271,43 +291,96 @@ expect {
 # It keeps which of the two was asked for, and one from before there were two is about what's in focus.
 expect {
 	about_status = { ..recorded, subject: Status }
+	read_back(about_status) == Ok(about_status)
+}
+expect {
+	about_status = { ..recorded, subject: Status }
+	Recording.judge_again(about_status, about_status.reading) != recorded.card
+}
+expect {
+	text = Recording.to_text(recorded)
+	older = without_field(text, "\"subject\":\"InFocus\"")
+	older != text
+}
+expect {
 	text = Recording.to_text(recorded)
 	older = without_field(text, "\"subject\":\"InFocus\"")
 	oldest = without_field(older, "\"area\":${Json.to_str(no_area_known)}")
-	read_back(about_status) == Ok(about_status) and Recording.judge_again(about_status, about_status.reading) != recorded.card and older != text and oldest != older and Recording.from_text(oldest) == Ok(recorded)
+	oldest != older
+}
+expect {
+	text = Recording.to_text(recorded)
+	older = without_field(text, "\"subject\":\"InFocus\"")
+	oldest = without_field(older, "\"area\":${Json.to_str(no_area_known)}")
+	Recording.from_text(oldest) == Ok(recorded)
 }
 
 # The area's level is kept, and a recording from before it was still says what it was about.
 expect {
 	behind = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 14, is_there: True, deaths: 0 }) }
+	read_back(behind) == Ok(behind)
+}
+expect {
+	behind = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 14, is_there: True, deaths: 0 }) }
 	says_so = |press| Recording.judge_again(press, press.reading).lines.any(|line| line.text.starts_with("You're level 8 and this area is level 14."))
+	says_so(behind)
+}
+expect {
+	behind = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 14, is_there: True, deaths: 0 }) }
 	older = without_field(Recording.to_text({ ..behind, area: Err(Unsure) }), "\"area\":${Json.to_str(no_area_known)}")
-	read_back(behind) == Ok(behind) and says_so(behind) and Recording.from_text(older) == Ok({ ..behind, area: Err(Unsure) })
+	Recording.from_text(older) == Ok({ ..behind, area: Err(Unsure) })
 }
 
 # The deaths read from the log are kept, so the card is the same, and a recording from before they were
 # had none.
 expect {
 	died = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 8, is_there: True, deaths: 2 }) }
+	read_back(died) == Ok(died)
+}
+expect {
+	died = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 8, is_there: True, deaths: 2 }) }
 	says_so = |press| Recording.judge_again(press, press.reading).lines.any(|line| line.text == "You've died 2 times in this area.")
+	says_so(died)
+}
+expect {
+	died = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 8, is_there: True, deaths: 2 }) }
 	text = Recording.to_text({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
 	older = text.replace_first("\"deaths\":0,", "")
-	read_back(died) == Ok(died) and says_so(died) and older != text and Recording.from_text(older) == Ok({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
+	older != text
+}
+expect {
+	died = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 8, is_there: True, deaths: 2 }) }
+	text = Recording.to_text({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
+	older = text.replace_first("\"deaths\":0,", "")
+	Recording.from_text(older) == Ok({ ..died, area: Ok({ level: 8, is_there: True, deaths: 0 }) })
 }
 
 # A recording from before stacks were looked for has none.
 expect {
 	text = Recording.to_text(recorded)
 	older = text.replace_first(",\"stacks\":[]", "")
-	older != text and Recording.from_text(older) == Ok(recorded)
+	older != text
+}
+expect {
+	text = Recording.to_text(recorded)
+	older = text.replace_first(",\"stacks\":[]", "")
+	Recording.from_text(older) == Ok(recorded)
 }
 
 # The game's options are kept, and a recording from before they were has none.
 expect {
 	with_options = { ..recorded, options: ["always_show_sockets=false"] }
+	read_back(with_options) == Ok(with_options)
+}
+expect {
 	text = Recording.to_text(recorded)
 	older = without_field(text, "\"options\":[]")
-	read_back(with_options) == Ok(with_options) and older != text and Recording.from_text(older) == Ok(recorded)
+	older != text
+}
+expect {
+	text = Recording.to_text(recorded)
+	older = without_field(text, "\"options\":[]")
+	Recording.from_text(older) == Ok(recorded)
 }
 
 # A card is judged again with the game's options it had.
@@ -315,7 +388,7 @@ expect {
 	wand = "Item Class: Wands\nRarity: Rare\nFoe Song\nBone Wand\n--------\nSockets: S\n--------\n15% increased Mana Regeneration Rate\n20% increased Mana Recovery from Flasks"
 	weights = ["#% increased Mana Regeneration Rate", "#% increased Mana Recovery from Flasks", "Gain #% of Damage as Extra Fire Damage"].map(|stat| "{ \"stat\": \"${stat}\", \"weight\": 1 }")
 	build = "{ \"nevermore\": { \"slots\": [{ \"class\": \"Wands\", \"needs_energy_shield\": false }], \"granted_skills\": [], \"energy_shield_weight\": 0, \"weights\": [${Str.join_with(weights, ", ")}] } }"
-	memory = { ..new_memory, worn: [wand].keep_oks(Item.parse), in_stash: { ..new_memory.in_stash, runes: ["Lesser Desert Rune"], has_seen_runes: True } }
+	memory = { ..new_memory, worn: [Fixture.item(wand)], in_stash: { ..new_memory.in_stash, runes: ["Lesser Desert Rune"], has_seen_runes: True } }
 	press = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), state: memory.to_saved(), builds: [{ path: "one.build", character: Ok("Ann"), text: Ok(build) }] }
 	suggests = |options| Recording.judge_again({ ..press, options }, press.reading).lines.contains(Cards.show_sockets)
 	[suggests(["always_show_sockets=false"]), suggests([])] == [True, False]
@@ -334,7 +407,13 @@ expect {
 	without_row = { ..recorded, card: { ..recorded.card, row: [] } }
 	text = Recording.to_text(without_row)
 	older = text.replace_first("\"row\":[],", "")
-	older != text and Recording.from_text(older) == Ok(without_row)
+	older != text
+}
+expect {
+	without_row = { ..recorded, card: { ..recorded.card, row: [] } }
+	text = Recording.to_text(without_row)
+	older = text.replace_first("\"row\":[],", "")
+	Recording.from_text(older) == Ok(without_row)
 }
 
 # The file ends early, or is another one.

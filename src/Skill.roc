@@ -105,7 +105,8 @@ expect is_named("AlchemistsBoon", "Alchemist's Boon")
 expect is_named("AscendancyLifeRemnants", "Life Remnants")
 
 # A wolf's skills are called by its name in their ids, but that's the whole name of this one.
-expect is_named("WolfPounce", "Pounce") and is_named("WolfPack", "Wolf Pack")
+expect is_named("WolfPounce", "Pounce")
+expect is_named("WolfPack", "Wolf Pack")
 
 # Two ids are the name of another skill.
 expect ["Siege Ballista", "Artillery Ballista"].map(|name| ["ArtilleryBallista", "RipwireBallista"].map(|id| is_named(id, name))) == [[True, False], [False, True]]

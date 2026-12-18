@@ -106,11 +106,9 @@ test_profile = {
 remember : { worn : List(Str), in_bag : List(Str) } -> Memory
 remember = |{ worn, in_bag }| {
 	before = Memory.from_saved("")
-	checked = in_bag.keep_oks(Item.parse).map_with_index(|item, column| { item, place: { column, row: 0, columns: 1, rows: 1 }, picture: [], lookalikes: 1 })
-	{ ..before, level: 20, orbs: { ..Verdict.no_orbs, transmutation: 1 }, worn: worn.keep_oks(Item.parse), bag: { ..before.bag, checked } }
+	checked = in_bag.map(Fixture.item).map_with_index(|item, column| { item, place: { column, row: 0, columns: 1, rows: 1 }, picture: [], lookalikes: 1 })
+	{ ..before, level: 20, orbs: { ..Verdict.no_orbs, transmutation: 1 }, worn: worn.map(Fixture.item), bag: { ..before.bag, checked } }
 }
-
-worn_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased Mana Recovery from Flasks"
 
 plain_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n31% increased Mana Recovery from Flasks"
 
@@ -125,14 +123,14 @@ forgemark_material = "Item Class: Stackable Currency\nRarity: Currency\nCrimson 
 
 # Nothing this build could wear in its place changes what to do with the bow.
 expect {
-	memory = remember({ worn: [worn_belt], in_bag: [plain_belt, plain_bow] })
+	memory = remember({ worn: [Fixture.copied_belt], in_bag: [plain_belt, plain_bow] })
 	settled = |unsure_of| Advice.on_bag(memory, { unsure_of, profile: test_profile }).map(|{ is_settled, .. }| is_settled)
 	[settled([]), settled(["weapon", "belt"])] == [[True, True], [False, True]]
 }
 
 # An item that's read again doesn't compete with itself for the only orb.
 expect {
-	on_belt = |in_bag| Item.parse(plain_belt).map_ok(|item| Advice.on_item(item, remember({ worn: [worn_belt], in_bag }), { unsure_of: [], profile: test_profile }).action)
+	on_belt = |in_bag| Item.parse(plain_belt).map_ok(|item| Advice.on_item(item, remember({ worn: [Fixture.copied_belt], in_bag }), { unsure_of: [], profile: test_profile }).action)
 	[[], [plain_belt]].map(on_belt) == [Ok(Upgrade), Ok(Upgrade)]
 }
 
@@ -160,9 +158,14 @@ expect {
 # old one's place in the bag, where it isn't something to use an orb on.
 expect {
 	orbs = { ..Verdict.no_orbs, augmentation: 1 }
-	memory = { ..remember({ worn: [worn_belt, blue_wand], in_bag: [worn_belt, plain_bow] }), orbs }
+	memory = { ..remember({ worn: [Fixture.copied_belt, blue_wand], in_bag: [Fixture.copied_belt, plain_bow] }), orbs }
 	on_both = |text| Item.parse(text).map_ok(|item| (Advice.on_worn(item, memory, test_profile).map_ok(|tip| tip.orb), Advice.on_orb(Counted(Augmentation), item, memory, test_profile).action))
-	[worn_belt, blue_wand].map(on_both) == [Ok((Err(NoOrb), SaveIt)), Ok((Ok(Augmentation), UseIt))] and Advice.on_bag(memory, { unsure_of: [], profile: test_profile }).map(|{ item, verdict, .. }| (item.name, verdict.action)) == [("Crude Bow", Sell)]
+	[Fixture.copied_belt, blue_wand].map(on_both) == [Ok((Err(NoOrb), SaveIt)), Ok((Ok(Augmentation), UseIt))]
+}
+expect {
+	orbs = { ..Verdict.no_orbs, augmentation: 1 }
+	memory = { ..remember({ worn: [Fixture.copied_belt, blue_wand], in_bag: [Fixture.copied_belt, plain_bow] }), orbs }
+	Advice.on_bag(memory, { unsure_of: [], profile: test_profile }).map(|{ item, verdict, .. }| (item.name, verdict.action)) == [("Crude Bow", Sell)]
 }
 
 # An uncut gem says which skill to level, once the skills window has been seen.

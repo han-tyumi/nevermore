@@ -679,16 +679,16 @@ reason_words = |reason|
 	}
 
 # Where to use an uncut gem or an Artificer's Orb reads as its card says it.
+expect [CutSkill("BoneCage"), LevelSkill({ skill: "BoneCage", to: 3 }), SeeSkills, NoneBelow(3)].map(reason_words) == [
+	"Cut Bone Cage from it.",
+	"Level Bone Cage to 3.",
+	"Look once with the skills window open, so I can say which skill to level.",
+	"None of your build's skills is below level 3. Save it for later.",
+]
 expect {
 	wand = Item.parse("Item Class: Wands\nRarity: Rare\nDoom Song\nBone Wand")
 	for_wand = |is_worn| wand.map_ok(|gear| reason_words(ArtificerFor({ count: 2, gear, is_worn })))
-	[CutSkill("BoneCage"), LevelSkill({ skill: "BoneCage", to: 3 }), SeeSkills, NoneBelow(3)].map(reason_words) == [
-		"Cut Bone Cage from it.",
-		"Level Bone Cage to 3.",
-		"Look once with the skills window open, so I can say which skill to level.",
-		"None of your build's skills is below level 3. Save it for later.",
-	]
-		and [True, False].map(for_wand) == [Ok("You have 2. Use one on your wand, for a rune."), Ok("You have 2. Use one on Doom Song, for a rune.")]
+	[True, False].map(for_wand) == [Ok("You have 2. Use one on your wand, for a rune."), Ok("You have 2. Use one on Doom Song, for a rune.")]
 }
 
 waste_words : Verdict.Waste -> Str
@@ -1149,12 +1149,17 @@ expect {
 # cyan for stashing were 0.17 apart, which was too close.
 expect {
 	outlines = [Look.defaults.try_color, Look.defaults.salvage_color, tip_color, save_color, disenchant_color, sell_color, point_at_color]
-	squares = [0x090909, 0x2b0101, 0x00001c]
 	colour_blindness = [protanopia, deuteranopia, tritanopia]
 	apart = |one, other, vision| distance(oklab(one, vision), oklab(other, vision))
 	pairs = outlines.map_with_index(|one, index| outlines.drop_first(index + 1).map(|other| (one, other))).join()
 	pairs.all(|(one, other)| apart(one, other, normal_vision) >= 0.2 and colour_blindness.all(|vision| apart(one, other, vision) >= 0.05))
-		and outlines.all(|color| squares.all(|square| colour_blindness.append(normal_vision).all(|vision| apart(color, square, vision) >= 0.15)))
+}
+expect {
+	outlines = [Look.defaults.try_color, Look.defaults.salvage_color, tip_color, save_color, disenchant_color, sell_color, point_at_color]
+	squares = [0x090909, 0x2b0101, 0x00001c]
+	colour_blindness = [protanopia, deuteranopia, tritanopia]
+	apart = |one, other, vision| distance(oklab(one, vision), oklab(other, vision))
+	outlines.all(|color| squares.all(|square| colour_blindness.append(normal_vision).all(|vision| apart(color, square, vision) >= 0.15)))
 }
 
 ## Where a colour is in the Oklab colour space, as someone with a kind of colour blindness sees it.
@@ -1219,7 +1224,12 @@ expect {
 expect {
 	status = |look| Cards.status({ steps: [], to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }], not_for_build: 0, seen_now: Part, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look })
 	said = |shown| shown.lines.concat(shown.row).map(|line| (line.text, line.color))
-	said(status(Look.defaults)) == [("What to do next", plain), ("2 to sell", sell_color), ("1 to stash", save_color)] and said(status({ ..Look.defaults, color_key: False })) == [("What to do next", plain), ("You have 2 to sell and 1 to stash.", plain)]
+	said(status(Look.defaults)) == [("What to do next", plain), ("2 to sell", sell_color), ("1 to stash", save_color)]
+}
+expect {
+	status = |look| Cards.status({ steps: [], to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }], not_for_build: 0, seen_now: Part, level: 8, orbs: Verdict.no_orbs, play: Err(NothingPlanned), look })
+	said = |shown| shown.lines.concat(shown.row).map(|line| (line.text, line.color))
+	said(status({ ..Look.defaults, color_key: False })) == [("What to do next", plain), ("You have 2 to sell and 1 to stash.", plain)]
 }
 
 expect [True, False].map(|is_there| shown_as_status({ steps: [LevelUp({ level: 8, area: { level: 14, is_there, deaths: 0 }, level_to_reach: 11 })], to_do: [], not_for_build: 0, seen_now: Nothing }).last()) == [

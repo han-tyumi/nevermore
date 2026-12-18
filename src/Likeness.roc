@@ -136,7 +136,7 @@ expect {
 # Belts and rings have no room for a socket, so all of them counts.
 expect [{ columns: 2, rows: 1 }, { columns: 1, rows: 1 }].all(
 	|{ columns, rows }| {
-		read_again = |known| Item.parse("Item Class: Belts\nRarity: Normal\nRawhide Belt").map_ok(|item| Likeness.remember(known, { item, place: { column: 0, row: 0, columns, rows }, picture: List.repeat(0x101010, (columns * 8 - 4) * (rows * 8 - 3)), lookalikes: 1 })) ?? known
+		read_again = |known| Likeness.remember(known, { item: Fixture.item("Item Class: Belts\nRarity: Normal\nRawhide Belt"), place: { column: 0, row: 0, columns, rows }, picture: List.repeat(0x101010, (columns * 8 - 4) * (rows * 8 - 3)), lookalikes: 1 })
 		read_again(read_again([])).len() == 1
 	},
 )
@@ -149,5 +149,10 @@ expect after_reading([], "Item Class: Stackable Currency\nRarity: Currency\nRega
 expect {
 	others = List.repeat({ class: "Bows", is_unique: False, columns: 2, rows: 4, picture: [] }, 300)
 	known = after_reading(others, plain_buckler)
-	known.len() == most_known and known.last().map_ok(|{ class, .. }| class) == Ok("Bucklers")
+	known.len() == most_known
+}
+expect {
+	others = List.repeat({ class: "Bows", is_unique: False, columns: 2, rows: 4, picture: [] }, 300)
+	known = after_reading(others, plain_buckler)
+	known.last().map_ok(|{ class, .. }| class) == Ok("Bucklers")
 }

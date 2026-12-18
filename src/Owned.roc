@@ -66,7 +66,7 @@ Owned :: [].{
 }
 
 stack_of : Str, U64 -> List(Item)
-stack_of = |orb, count| ["Item Class: Stackable Currency\nRarity: Currency\n${orb}\n--------\nStack Size: ${count.to_str()}/40"].keep_oks(Item.parse)
+stack_of = |orb, count| ["Item Class: Stackable Currency\nRarity: Currency\n${orb}\n--------\nStack Size: ${count.to_str()}/40"].map(Fixture.item)
 
 no_signs : Owned.Signs
 no_signs = { tab: [], bag: [], stack: Err(NoStack), spent: Err(NoneSpent) }
@@ -93,10 +93,20 @@ expect Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.currency, s
 # Runes are remembered while another tab is open, until their own tab shows they're gone.
 expect {
 	after_runes = Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.runes })
+	after_runes.orbs == after_tab.orbs
+}
+expect {
+	after_runes = Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.runes })
+	[after_tab, after_runes].map(|{ in_stash, .. }| in_stash.has_seen_runes) == [False, True]
+}
+expect {
+	after_runes = Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.runes })
+	names = Stash.runes.map(|rune| rune.name)
+	Owned.update(after_runes, { ..no_signs, tab: Fixture.stash_tabs.currency }).in_stash.runes == names
+}
+expect {
+	after_runes = Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.runes })
 	without_desert = Fixture.stash_tabs.runes.map_with_index(|picture, index| if (index == 4) (Stash.slots.get(index).map_ok(|slot| slot.dimmed) ?? []).concat(picture.drop_first(12)) else picture)
 	names = Stash.runes.map(|rune| rune.name)
-	after_runes.orbs == after_tab.orbs
-		and [after_tab, after_runes].map(|{ in_stash, .. }| in_stash.has_seen_runes) == [False, True]
-		and Owned.update(after_runes, { ..no_signs, tab: Fixture.stash_tabs.currency }).in_stash.runes == names
-		and Owned.update(after_runes, { ..no_signs, tab: without_desert }).in_stash.runes == names.drop_first(1)
+	Owned.update(after_runes, { ..no_signs, tab: without_desert }).in_stash.runes == names.drop_first(1)
 }

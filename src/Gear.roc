@@ -187,11 +187,7 @@ test_profile : Verdict.Profile
 test_profile = { ..Fixture.profile, weights: [{ stat: "+# to maximum Life", weight: 1 }] }
 
 test_item : Str, Str -> Item
-test_item = |class, life|
-	match Item.parse("Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life") {
-		Ok(item) => item
-		Err(NotAnItem) => crash "This should be an item"
-	}
+test_item = |class, life| Fixture.item("Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life")
 
 ## A slot filled with one shade of grey.
 shown : Str, U32 -> Gear.SlotPicture
@@ -215,7 +211,12 @@ expect {
 	glowing = |{ slot, picture }| { slot, picture: picture.map_with_index(|color, index| if (index % 6 == 0 or index % 6 == 5 or index >= 30) color + 0x303030 else color) }
 	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [] }
 	pointed_at = Gear.sync(one_amulet, { read: Ok(test_item("Amulets", "5")), seen: [glowing(shown("amulet", 90))] }, test_profile)
-	look(pointed_at.remembered, [shown("amulet", 90)]).unsure_of == [] and look(one_amulet, [glowing(shown("amulet", 20))]).remembered.worn == []
+	look(pointed_at.remembered, [shown("amulet", 90)]).unsure_of == []
+}
+expect {
+	glowing = |{ slot, picture }| { slot, picture: picture.map_with_index(|color, index| if (index % 6 == 0 or index % 6 == 5 or index >= 30) color + 0x303030 else color) }
+	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [] }
+	look(one_amulet, [glowing(shown("amulet", 20))]).remembered.worn == []
 }
 expect look(in_boots, [shown("boots", 20)]) == { remembered: { worn: [], pictures: [] }, unsure_of: [] }
 expect look(in_boots, []) == { remembered: in_boots, unsure_of: [] }
@@ -231,7 +232,8 @@ expect look(one_ring, [shown("left ring", 90), shown("right ring", 20)]) == { re
 expect look(one_ring, [shown("left ring", 90), shown("right ring", 99)]).unsure_of == ["right ring"]
 expect look({ worn: [test_item("Rings", "5"), test_item("Rings", "7")], pictures: [shown("left ring", 90), shown("right ring", 99)] }, [shown("left ring", 90), shown("right ring", 20)]) == { remembered: { worn: [], pictures: [] }, unsure_of: ["left ring"] }
 expect Gear.visible_slots(5120, [{ left: 0, top: 0, right: 4000, bottom: 3200 }]).map(|entry| entry.slot) == ["off hand", "amulet", "right ring", "boots", "mana flask"]
-expect slots.all(|slot| Kind.all_slots.contains(slot.name)) and Kind.all_slots.all(|name| slots.any(|slot| slot.name == name))
+expect slots.all(|slot| Kind.all_slots.contains(slot.name))
+expect Kind.all_slots.all(|name| slots.any(|slot| slot.name == name))
 expect Gear.visible_slots(5120, []).find_first(|entry| entry.slot == "belt").map_ok(|entry| entry.frame) == Ok({ left: 3856, top: 1323, right: 4180, bottom: 1507 })
 
 gold_line : { text : Str, left : U32, top : U32, color : U32 }
