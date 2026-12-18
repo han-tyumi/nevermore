@@ -4,14 +4,14 @@
 Options := { lines : List(Str) }.{
 	is_eq : _
 
-	## What a line has to contain to be worth reading.
-	wanted : List(Str)
-	wanted = names.map(|name| "${name}=")
-
 	## Keeps the lines of the options that matter.
 	from_lines : List(Str) -> Options
 	from_lines = |lines|
 		{ lines: lines.keep_if(|line| wanted.any(|start| line.starts_with(start))) }
+
+	## What a line has to contain to be worth reading.
+	wanted : List(Str)
+	wanted = names.map(|name| "${name}=")
 
 	## The kept lines of the game's settings file, as they were read.
 	to_lines : Options -> List(Str)

@@ -47,6 +47,29 @@ Settings :: [].{
 		OutOfRange({ place : Str, found : U64, least : U64, most : U64 }),
 	]
 
+	## Anything left out keeps its default. Each section is read by itself, so adding one means
+	## adding it here, to Chosen and to section_names.
+	read : Str -> Try(Chosen, Problem)
+	read = |text| {
+		json : Try(Anything, [InvalidJson(Str)])
+		json = Json.parse(text)
+		_ = json ? |_| NotJson
+
+		sections : Try(Dict(Str, Anything), [InvalidJson(Str)])
+		sections = Json.parse(text)
+		names = sections ? |_| WrongType({ place: "everything", should_be: "inside { and }" })
+		Lenient.check_field_names(names.keys(), { needed: [], optional: section_names })?
+
+		Ok({
+			shortcuts: read_shortcuts(text)?,
+			look: read_look(text)?,
+			card_opacity: read_card_opacity(text)?,
+			records_presses: read_record_presses(text)?,
+			recording_space: read_recording_space(text)?,
+			text,
+		})
+	}
+
 	## What settings.json holds when there's no file, so every default applies.
 	without_file : Str
 	without_file = "{}"
@@ -74,47 +97,13 @@ Settings :: [].{
 		]
 		"{\n${Str.join_with(sections, ",\n")}\n}\n"
 	}
-
-	## Anything left out keeps its default. Each section is read by itself, so adding one means
-	## adding it here, to Chosen and to section_names.
-	read : Str -> Try(Chosen, Problem)
-	read = |text| {
-		json : Try(Anything, [InvalidJson(Str)])
-		json = Json.parse(text)
-		_ = json ? |_| NotJson
-
-		sections : Try(Dict(Str, Anything), [InvalidJson(Str)])
-		sections = Json.parse(text)
-		names = sections ? |_| WrongType({ place: "everything", should_be: "inside { and }" })
-		Lenient.check_field_names(names.keys(), { needed: [], optional: section_names })?
-
-		Ok({
-			shortcuts: read_shortcuts(text)?,
-			look: read_look(text)?,
-			card_opacity: read_card_opacity(text)?,
-			records_presses: read_record_presses(text)?,
-			recording_space: read_recording_space(text)?,
-			text,
-		})
-	}
 }
 
 section_names : List(Str)
 section_names = ["shortcuts", "filter", "cards", "record_presses", "recording_space_gb"]
 
-## F9 is on any keyboard, and the game doesn't use it.
-actions : List({ name : Str, message : Settings.Action, default_keys : List(Str) })
-actions = [
-	{ name: "look", message: LookAtScreen, default_keys: ["F9"] },
-	{ name: "status", message: ShowStatus, default_keys: [] },
-	{ name: "hide", message: Hide, default_keys: [] },
-	{ name: "judge_copy", message: JudgeCopy, default_keys: [] },
-	{ name: "wear_copy", message: WearCopy, default_keys: [] },
-	{ name: "mark_card", message: MarkCard, default_keys: [] },
-	{ name: "copy_search", message: CopySearch, default_keys: [] },
-	{ name: "update_filter", message: UpdateFilter, default_keys: [] },
-	{ name: "quit", message: Quit, default_keys: [] },
-]
+## The sections of settings.json, each with fields of one kind.
+Sections(field) : Try(Dict(Str, Lenient(Dict(Str, Lenient(field)))), [InvalidJson(Str)])
 
 read_shortcuts : Str -> Try(
 	List({ keys : Overlay.Keys, message : Settings.Action }),
@@ -161,101 +150,6 @@ read_keys = |keys, place|
 				NeededElsewhere => NeededElsewhere({ place, keys })
 			},
 	)
-
-## The fields of the filter section, with their defaults the way they're written in the file.
-default_look : List({ name : Str, value : Str })
-default_look = {
-	look = Look.defaults
-	color = |chosen| quoted(Look.color_text(chosen))
-	on_or_off = |flag| if (flag) "true" else "false"
-	[
-		{ name: "try_color", value: color(look.try_color) },
-		{ name: "salvage_color", value: color(look.salvage_color) },
-		{ name: "white_jewellery_color", value: color(look.white_jewellery_color) },
-		{ name: "background_color", value: color(look.background_color) },
-		{ name: "marker_color", value: quoted(look.marker_color) },
-		{ name: "beams", value: on_or_off(look.shows_beams) },
-		{ name: "map_icons", value: on_or_off(look.shows_map_icons) },
-		{ name: "sound", value: (look.sound ?? no_sound).to_str() },
-		{ name: "volume", value: look.volume.to_str() },
-		{ name: "high_tier_size", value: look.high_tier_size.to_str() },
-		{ name: "yellow_size", value: look.yellow_size.to_str() },
-		{ name: "blue_size", value: look.blue_size.to_str() },
-		{ name: "last_area_level", value: look.last_area_level.to_str() },
-		{ name: "color_key", value: on_or_off(look.shows_color_key) },
-	]
-}
-
-## What the file says for no sound at all.
-no_sound : U64
-no_sound = 0
-
-quoted : Str -> Str
-quoted = |text| "\"${text}\""
-
-read_record_presses : Str -> Try(Bool, Settings.Problem)
-read_record_presses = |text| {
-	flags : Try(Dict(Str, Lenient(Bool)), [InvalidJson(Str)])
-	flags = Json.parse(text)
-	match (flags ?? Dict.empty()).get("record_presses") {
-		Ok(flag) => Ok(
-			Lenient.usable(flag, { place: "record_presses", should_be: "true or false" })?,
-		)
-		Err(_) => Ok(False)
-	}
-}
-
-## About 450 presses, with a picture of 2560x1600 each, which is a few evenings of play.
-default_recording_space_gb : U64
-default_recording_space_gb = 2
-
-recording_space_limit : Look.Limit
-recording_space_limit = { least: 1, most: 1000 }
-
-## Gigabytes are counted the way Windows shows the folder's size.
-bytes_in_gigabyte : U64
-bytes_in_gigabyte = 1024 * 1024 * 1024
-
-read_recording_space : Str -> Try(U64, Settings.Problem)
-read_recording_space = |text| {
-	numbers : Try(Dict(Str, Lenient(U64)), [InvalidJson(Str)])
-	numbers = Json.parse(text)
-	place = "recording_space_gb"
-	gigabytes = match (numbers ?? Dict.empty()).get(place) {
-		Ok(raw) => read_between(recording_space_limit)(
-			Lenient.usable(raw, { place, should_be: "a whole number" })?,
-			place,
-		)?
-		Err(_) => default_recording_space_gb
-	}
-	Ok(gigabytes * bytes_in_gigabyte)
-}
-
-## Enough of the game shows through for the card to stay clear over a bright one.
-default_card_opacity : U64
-default_card_opacity = 75
-
-read_card_opacity : Str -> Try(U64, Settings.Problem)
-read_card_opacity = |text| {
-	anything : Sections(Anything)
-	anything = Json.parse(text)
-	numbers : Sections(U64)
-	numbers = Json.parse(text)
-	Lenient.check_field_names(
-		section_fields(anything, "cards")?.keys(),
-		{ needed: [], optional: ["opacity"] },
-	)?
-	place = "cards: opacity"
-	match section_fields(numbers, "cards")?.get("opacity") {
-		Ok(raw) => {
-			percent = Lenient.usable(raw, { place, should_be: "a whole number" })?
-			if (percent <= 100) Ok(percent) else Err(
-				OutOfRange({ place, found: percent, least: 0, most: 100 }),
-			)
-		}
-		Err(_) => Ok(default_card_opacity)
-	}
-}
 
 ## The filter section has text, numbers and true or false in it, so it's read once for each kind, to
 ## tell which value is the wrong kind.
@@ -321,20 +215,9 @@ read_look = |text| {
 	})
 }
 
-## The sections of settings.json, each with fields of one kind.
-Sections(field) : Try(Dict(Str, Lenient(Dict(Str, Lenient(field)))), [InvalidJson(Str)])
-
 ## The fields of the filter section, which are none when it's left out.
 filter_section : Sections(field) -> Try(Dict(Str, Lenient(field)), Settings.Problem)
 filter_section = |sections| section_fields(sections, "filter")
-
-## The fields of a section, which are none when it's left out.
-section_fields : Sections(field), Str -> Try(Dict(Str, Lenient(field)), Settings.Problem)
-section_fields = |sections, name|
-	match (sections ?? Dict.empty()).get(name) {
-		Ok(section) => Ok(Lenient.usable(section, { place: name, should_be: "an object" })?)
-		Err(_) => Ok(Dict.empty())
-	}
 
 ## Takes a field's value after checking it, or the default when it's left out.
 read_field :
@@ -363,11 +246,128 @@ read_color = |text, place| Look.color_from(text).map_err(|_| NotAColor({ place, 
 read_game_color : Str, Str -> Try(Str, Settings.Problem)
 read_game_color = |text, place| Look.named_color(text).map_err(|_| NotAGameColor({ place, text }))
 
+read_card_opacity : Str -> Try(U64, Settings.Problem)
+read_card_opacity = |text| {
+	anything : Sections(Anything)
+	anything = Json.parse(text)
+	numbers : Sections(U64)
+	numbers = Json.parse(text)
+	Lenient.check_field_names(
+		section_fields(anything, "cards")?.keys(),
+		{ needed: [], optional: ["opacity"] },
+	)?
+	place = "cards: opacity"
+	match section_fields(numbers, "cards")?.get("opacity") {
+		Ok(raw) => {
+			percent = Lenient.usable(raw, { place, should_be: "a whole number" })?
+			if (percent <= 100) Ok(percent) else Err(
+				OutOfRange({ place, found: percent, least: 0, most: 100 }),
+			)
+		}
+		Err(_) => Ok(default_card_opacity)
+	}
+}
+
+## The fields of a section, which are none when it's left out.
+section_fields : Sections(field), Str -> Try(Dict(Str, Lenient(field)), Settings.Problem)
+section_fields = |sections, name|
+	match (sections ?? Dict.empty()).get(name) {
+		Ok(section) => Ok(Lenient.usable(section, { place: name, should_be: "an object" })?)
+		Err(_) => Ok(Dict.empty())
+	}
+
+read_record_presses : Str -> Try(Bool, Settings.Problem)
+read_record_presses = |text| {
+	flags : Try(Dict(Str, Lenient(Bool)), [InvalidJson(Str)])
+	flags = Json.parse(text)
+	match (flags ?? Dict.empty()).get("record_presses") {
+		Ok(flag) => Ok(
+			Lenient.usable(flag, { place: "record_presses", should_be: "true or false" })?,
+		)
+		Err(_) => Ok(False)
+	}
+}
+
+read_recording_space : Str -> Try(U64, Settings.Problem)
+read_recording_space = |text| {
+	numbers : Try(Dict(Str, Lenient(U64)), [InvalidJson(Str)])
+	numbers = Json.parse(text)
+	place = "recording_space_gb"
+	gigabytes = match (numbers ?? Dict.empty()).get(place) {
+		Ok(raw) => read_between(recording_space_limit)(
+			Lenient.usable(raw, { place, should_be: "a whole number" })?,
+			place,
+		)?
+		Err(_) => default_recording_space_gb
+	}
+	Ok(gigabytes * bytes_in_gigabyte)
+}
+
 read_between : Look.Limit -> (U64, Str -> Try(U64, Settings.Problem))
 read_between = |{ least, most }|
 	|found, place| if (found >= least and found <= most) Ok(found) else Err(
 		OutOfRange({ place, found, least, most }),
 	)
+
+recording_space_limit : Look.Limit
+recording_space_limit = { least: 1, most: 1000 }
+
+## Gigabytes are counted the way Windows shows the folder's size.
+bytes_in_gigabyte : U64
+bytes_in_gigabyte = 1024 * 1024 * 1024
+
+## F9 is on any keyboard, and the game doesn't use it.
+actions : List({ name : Str, message : Settings.Action, default_keys : List(Str) })
+actions = [
+	{ name: "look", message: LookAtScreen, default_keys: ["F9"] },
+	{ name: "status", message: ShowStatus, default_keys: [] },
+	{ name: "hide", message: Hide, default_keys: [] },
+	{ name: "judge_copy", message: JudgeCopy, default_keys: [] },
+	{ name: "wear_copy", message: WearCopy, default_keys: [] },
+	{ name: "mark_card", message: MarkCard, default_keys: [] },
+	{ name: "copy_search", message: CopySearch, default_keys: [] },
+	{ name: "update_filter", message: UpdateFilter, default_keys: [] },
+	{ name: "quit", message: Quit, default_keys: [] },
+]
+
+## Enough of the game shows through for the card to stay clear over a bright one.
+default_card_opacity : U64
+default_card_opacity = 75
+
+## The fields of the filter section, with their defaults the way they're written in the file.
+default_look : List({ name : Str, value : Str })
+default_look = {
+	look = Look.defaults
+	color = |chosen| quoted(Look.color_text(chosen))
+	on_or_off = |flag| if (flag) "true" else "false"
+	[
+		{ name: "try_color", value: color(look.try_color) },
+		{ name: "salvage_color", value: color(look.salvage_color) },
+		{ name: "white_jewellery_color", value: color(look.white_jewellery_color) },
+		{ name: "background_color", value: color(look.background_color) },
+		{ name: "marker_color", value: quoted(look.marker_color) },
+		{ name: "beams", value: on_or_off(look.shows_beams) },
+		{ name: "map_icons", value: on_or_off(look.shows_map_icons) },
+		{ name: "sound", value: (look.sound ?? no_sound).to_str() },
+		{ name: "volume", value: look.volume.to_str() },
+		{ name: "high_tier_size", value: look.high_tier_size.to_str() },
+		{ name: "yellow_size", value: look.yellow_size.to_str() },
+		{ name: "blue_size", value: look.blue_size.to_str() },
+		{ name: "last_area_level", value: look.last_area_level.to_str() },
+		{ name: "color_key", value: on_or_off(look.shows_color_key) },
+	]
+}
+
+quoted : Str -> Str
+quoted = |text| "\"${text}\""
+
+## What the file says for no sound at all.
+no_sound : U64
+no_sound = 0
+
+## About 450 presses, with a picture of 2560x1600 each, which is a few evenings of play.
+default_recording_space_gb : U64
+default_recording_space_gb = 2
 
 shortcuts_in : Str -> Try(List({ keys : Str, message : Settings.Action }), Settings.Problem)
 shortcuts_in = |text|
@@ -384,7 +384,15 @@ expect shortcuts_in("{ \"shortcuts\": { \"quit\": [\"Ctrl+Alt+Q\"] } }") == Ok([
 
 # The file to start from has every setting in it, and reads back as the defaults.
 expect shortcuts_in(Settings.with_defaults) == shortcuts_in(Settings.without_file)
+
+look_in : Str -> Try(Look.Choices, Settings.Problem)
+look_in = |text| Settings.read(text).map_ok(|chosen| chosen.look)
+
 expect look_in(Settings.with_defaults) == Ok(Look.defaults)
+
+records : Str -> Try(Bool, Settings.Problem)
+records = |text| Settings.read(text).map_ok(|chosen| chosen.records_presses)
+
 expect records(Settings.with_defaults) == Ok(False)
 
 # Its settings are one to a line, with nothing after the comma between them.
@@ -462,16 +470,13 @@ expect shortcuts_in(
 	KeysUsedTwice({ keys: "alt+ctrl+d", first: "judge_copy", second: "wear_copy" }),
 )
 
-look_in : Str -> Try(Look.Choices, Settings.Problem)
-look_in = |text| Settings.read(text).map_ok(|chosen| chosen.look)
-
-filter_with : Str -> Str
-filter_with = |fields| "{ \"filter\": { ${fields} } }"
-
 # Without a file, or without a word on the filter in it, nothing about the look changes.
 expect look_in(Settings.without_file) == Ok(Look.defaults)
 expect look_in("{ \"shortcuts\": { \"look\": [\"F13\"] } }") == Ok(Look.defaults)
 expect look_in("{ \"filter\": {} }") == Ok(Look.defaults)
+
+filter_with : Str -> Str
+filter_with = |fields| "{ \"filter\": { ${fields} } }"
 
 # What's chosen replaces the default, and what isn't stays.
 expect {
@@ -562,9 +567,6 @@ expect look_in(filter_with("\"last_area_level\": 0")) == Err(
 expect look_in(filter_with("\"last_area_level\": 101")) == Err(
 	OutOfRange({ place: "filter: last_area_level", found: 101, least: 1, most: 100 }),
 )
-
-records : Str -> Try(Bool, Settings.Problem)
-records = |text| Settings.read(text).map_ok(|chosen| chosen.records_presses)
 
 # Nothing is recorded unless someone asks for it.
 expect records(Settings.without_file) == Ok(False)

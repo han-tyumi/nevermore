@@ -33,9 +33,34 @@ Search :: [].{
 	}
 }
 
-## The most the box takes, quotes and all.
-longest : U64
-longest = 250
+## Matches the line "Item Class: Wands" by its end.
+kinds_term : List(Str) -> Str
+kinds_term = |classes|
+	match classes {
+		[only] => quoted("s: ${only}")
+		_ => quoted("s: (${Str.join_with(classes, "|")})")
+	}
+
+## The start of a class's name that no other class starts with. It's at least two letters,
+## because "Requires: Level" also has "s: l" in it.
+short_class : Kind.Class -> Str
+short_class = |class| {
+	name = class.name().with_ascii_lowercased()
+	others = Kind.all_classes
+		.map(|other| other.name().with_ascii_lowercased())
+		.drop_if(|other| other == name)
+	unique_start(name, { others, length: 2 })
+}
+
+unique_start : Str, { others : List(Str), length : U64 } -> Str
+unique_start = |name, { others, length }| {
+	start = Str.from_utf8(name.to_utf8().take_first(length)) ?? name
+	if start == name or !others.any(|other| other.starts_with(start)) {
+		start
+	} else {
+		unique_start(name, { others, length: length + 1 })
+	}
+}
 
 ## The stats worth most a point. Those only flasks and charms have are left out, because their
 ## numbers are small, so a point of them is worth a lot, and they would push out the gear's.
@@ -64,21 +89,6 @@ is_flask_or_charm_stat = |stat| {
 	}
 }
 
-## Matches the line "Item Class: Wands" by its end.
-kinds_term : List(Str) -> Str
-kinds_term = |classes|
-	match classes {
-		[only] => quoted("s: ${only}")
-		_ => quoted("s: (${Str.join_with(classes, "|")})")
-	}
-
-search_text : Str, List(Str) -> Str
-search_text = |kinds, stats|
-	if (stats.is_empty()) kinds else "${kinds} ${quoted(Str.join_with(stats, "|"))}"
-
-quoted : Str -> Str
-quoted = |text| "\"${text}\""
-
 ## The last three words of a stat, after its number, such as "all spell skills" for "+# to Level
 ## of all Spell Skills". That tells most stats apart, in less room than the whole of it.
 words_of : Str -> Str
@@ -88,26 +98,16 @@ words_of = |stat| {
 	Str.join_with(words.take_last(3), " ").with_ascii_lowercased()
 }
 
-## The start of a class's name that no other class starts with. It's at least two letters,
-## because "Requires: Level" also has "s: l" in it.
-short_class : Kind.Class -> Str
-short_class = |class| {
-	name = class.name().with_ascii_lowercased()
-	others = Kind.all_classes
-		.map(|other| other.name().with_ascii_lowercased())
-		.drop_if(|other| other == name)
-	unique_start(name, { others, length: 2 })
-}
+search_text : Str, List(Str) -> Str
+search_text = |kinds, stats|
+	if (stats.is_empty()) kinds else "${kinds} ${quoted(Str.join_with(stats, "|"))}"
 
-unique_start : Str, { others : List(Str), length : U64 } -> Str
-unique_start = |name, { others, length }| {
-	start = Str.from_utf8(name.to_utf8().take_first(length)) ?? name
-	if start == name or !others.any(|other| other.starts_with(start)) {
-		start
-	} else {
-		unique_start(name, { others, length: length + 1 })
-	}
-}
+quoted : Str -> Str
+quoted = |text| "\"${text}\""
+
+## The most the box takes, quotes and all.
+longest : U64
+longest = 250
 
 expect words_of("+# to Level of all Spell Skills") == "all spell skills"
 expect words_of("Gain #% of Damage as Extra Fire Damage") == "extra fire damage"
@@ -120,9 +120,6 @@ expect {
 }
 
 expect short_class(LifeFlasks) == "li"
-
-with_weights : List(Verdict.Weight) -> Try(Search.Copied, [NoGear])
-with_weights = |weights| Search.for_build({ ..Fixture.wand_and_belt_profile, weights })
 
 expect {
 	copied = Search.for_build(Fixture.wand_and_belt_profile)?
@@ -137,6 +134,9 @@ expect {
 }
 
 expect Search.for_build(Fixture.profile) == Err(NoGear)
+
+with_weights : List(Verdict.Weight) -> Try(Search.Copied, [NoGear])
+with_weights = |weights| Search.for_build({ ..Fixture.wand_and_belt_profile, weights })
 
 # A stat with no weight, or less than none, isn't looked for.
 expect {

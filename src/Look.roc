@@ -41,9 +41,6 @@ Look :: [].{
 		shows_color_key : Bool,
 	}
 
-	## A range of numbers the game accepts.
-	Limit : { least : U64, most : U64 }
-
 	## The look when settings.json doesn't choose one.
 	defaults : Choices
 	defaults = {
@@ -62,6 +59,9 @@ Look :: [].{
 		last_area_level: 64,
 		shows_color_key: True,
 	}
+
+	## A range of numbers the game accepts.
+	Limit : { least : U64, most : U64 }
 
 	## The label sizes settings.json may choose, which the game allows.
 	size_limit : Limit
@@ -129,9 +129,6 @@ named_colors = [
 	"Purple",
 ]
 
-hex_digits : List(Str)
-hex_digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
-
 digit_value : U8 -> Try(U32, [NotAColor])
 digit_value = |digit|
 	if digit >= '0' and digit <= '9' {
@@ -143,6 +140,9 @@ digit_value = |digit|
 	} else {
 		Err(NotAColor)
 	}
+
+hex_digits : List(Str)
+hex_digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
 
 expect Look.color_from("#CD5AFF") == Ok(0xcd5aff)
 expect Look.color_from("#cd5aff") == Ok(0xcd5aff)

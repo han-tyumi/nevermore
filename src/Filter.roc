@@ -84,60 +84,6 @@ armour = |profile, look| {
 		.concat(gear_of(classes(worn.drop_if(|slot| slot.needs_energy_shield)), any_armour))
 }
 
-## White jewellery only gets an outline, and leaves what can be salvaged to the rest of the filter.
-white_jewellery : Verdict.Profile, Look.Choices -> List(Str)
-white_jewellery = |profile, look| {
-	white = {
-		name: "white jewellery",
-		conditions: ["Rarity Normal", "Sockets 0", "Quality 0"],
-		until: look.last_area_level,
-	}
-	outline = [
-		"SetFontSize 36",
-		"SetBorderColor ${Look.in_filter(look.white_jewellery_color)} 255",
-		"SetBackgroundColor 15 5 20 220",
-	]
-	gear_of(classes_worn(profile, Kind.is_jewellery), white)
-		.map(|gear| block("Try outline: ${gear.name}", conditions_of(gear).concat(outline)))
-}
-
-classes_worn : Verdict.Profile, (Kind.Class -> Bool) -> List(Kind.Class)
-classes_worn = |profile, is_kind| profile.slots.map(|slot| slot.class).keep_if(is_kind)
-
-## Nothing when there are no classes, since a rule without them would match every item.
-gear_of : List(Kind.Class), Gear -> List(Gear)
-gear_of = |classes, gear|
-	if classes.is_empty() {
-		[]
-	} else {
-		[{ ..gear, conditions: [class_is(classes)].concat(gear.conditions) }]
-	}
-
-class_is : List(Kind.Class) -> Str
-class_is = |classes| "Class == ${quoted(classes.map(|class| class.name()))}"
-
-conditions_of : Gear -> List(Str)
-conditions_of = |gear| gear.conditions.append("AreaLevel <= ${gear.until.to_str()}")
-
-to_rule : Look.Choices, { gear : Gear, leftover : Leftover, find : Find } -> Str
-to_rule = |look, { gear, leftover, find }|
-	block(
-		"Try: ${gear.name}, ${find.name}${leftover.note}",
-		find.conditions
-			.concat(leftover.conditions)
-			.concat(conditions_of(gear))
-			.concat([
-				"SetFontSize ${find.size.to_str()}",
-				"SetBackgroundColor ${Look.in_filter(look.background_color)} 255",
-				"SetBorderColor ${Look.in_filter(leftover.border)} 255",
-			])
-			.concat(find.signals),
-	)
-
-block : Str, List(Str) -> Str
-block = |name, lines|
-	["Show # ${name}"].concat(lines.map(|line| "\t${line}")) |> Str.join_with("\n")
-
 Leftover : { note : Str, conditions : List(Str), border : U32 }
 
 ## What an item is still good for when it's no use.
@@ -196,8 +142,86 @@ map_icon : Look.Choices, U64 -> List(Str)
 map_icon = |look, size|
 	if (look.shows_map_icons) ["MinimapIcon ${size.to_str()} ${look.marker_color} Diamond"] else []
 
+to_rule : Look.Choices, { gear : Gear, leftover : Leftover, find : Find } -> Str
+to_rule = |look, { gear, leftover, find }|
+	block(
+		"Try: ${gear.name}, ${find.name}${leftover.note}",
+		find.conditions
+			.concat(leftover.conditions)
+			.concat(conditions_of(gear))
+			.concat([
+				"SetFontSize ${find.size.to_str()}",
+				"SetBackgroundColor ${Look.in_filter(look.background_color)} 255",
+				"SetBorderColor ${Look.in_filter(leftover.border)} 255",
+			])
+			.concat(find.signals),
+	)
+
+## White jewellery only gets an outline, and leaves what can be salvaged to the rest of the filter.
+white_jewellery : Verdict.Profile, Look.Choices -> List(Str)
+white_jewellery = |profile, look| {
+	white = {
+		name: "white jewellery",
+		conditions: ["Rarity Normal", "Sockets 0", "Quality 0"],
+		until: look.last_area_level,
+	}
+	outline = [
+		"SetFontSize 36",
+		"SetBorderColor ${Look.in_filter(look.white_jewellery_color)} 255",
+		"SetBackgroundColor 15 5 20 220",
+	]
+	gear_of(classes_worn(profile, Kind.is_jewellery), white)
+		.map(|gear| block("Try outline: ${gear.name}", conditions_of(gear).concat(outline)))
+}
+
+## Nothing when there are no classes, since a rule without them would match every item.
+gear_of : List(Kind.Class), Gear -> List(Gear)
+gear_of = |classes, gear|
+	if classes.is_empty() {
+		[]
+	} else {
+		[{ ..gear, conditions: [class_is(classes)].concat(gear.conditions) }]
+	}
+
+class_is : List(Kind.Class) -> Str
+class_is = |classes| "Class == ${quoted(classes.map(|class| class.name()))}"
+
 quoted : List(Str) -> Str
 quoted = |names| names.map(|name| "\"${name}\"") |> Str.join_with(" ")
+
+classes_worn : Verdict.Profile, (Kind.Class -> Bool) -> List(Kind.Class)
+classes_worn = |profile, is_kind| profile.slots.map(|slot| slot.class).keep_if(is_kind)
+
+block : Str, List(Str) -> Str
+block = |name, lines|
+	["Show # ${name}"].concat(lines.map(|line| "\t${line}")) |> Str.join_with("\n")
+
+conditions_of : Gear -> List(Str)
+conditions_of = |gear| gear.conditions.append("AreaLevel <= ${gear.until.to_str()}")
+
+Drop : { class : Kind.Class, traits : List(Str), area_level : U64 }
+
+shown_as : Verdict.Profile, Drop -> Str
+shown_as = |profile, drop| shown_with(drop, { look: Look.defaults, profile })
+
+## The game uses the first rule that fits, so this finds the one a drop would get. A drop's traits
+## are the conditions it meets, besides its class and where it is.
+shown_with : Drop, { look : Look.Choices, profile : Verdict.Profile } -> Str
+shown_with = |{ class, traits, area_level }, { look, profile }| {
+	fits = |line|
+		if line.starts_with("Class == ") {
+			line.contains("\"${class.name()}\"")
+		} else if line.starts_with("AreaLevel <= ") {
+			area_level <= (U64.from_str(line.drop_prefix("AreaLevel <= ")) ?? 0)
+		} else {
+			is_shown = ["Show", "Set", "Play", "Minimap"].any(|start| line.starts_with(start))
+			is_shown or traits.contains(line)
+		}
+	rules(profile, look)
+		.find_first(|rule| rule.split_on("\n").all(|line| fits(line.trim())))
+		.map_ok(|rule| (rule.split_on("\n").first() ?? "").drop_prefix("Show # "))
+		?? "not shown"
+}
 
 test_profile : Verdict.Profile
 test_profile = {
@@ -220,41 +244,8 @@ test_profile = {
 	pure_energy_shield_after_level: Ok(16),
 }
 
-Drop : { class : Kind.Class, traits : List(Str), area_level : U64 }
-
-## The game uses the first rule that fits, so this finds the one a drop would get. A drop's traits
-## are the conditions it meets, besides its class and where it is.
-shown_with : Drop, { look : Look.Choices, profile : Verdict.Profile } -> Str
-shown_with = |{ class, traits, area_level }, { look, profile }| {
-	fits = |line|
-		if line.starts_with("Class == ") {
-			line.contains("\"${class.name()}\"")
-		} else if line.starts_with("AreaLevel <= ") {
-			area_level <= (U64.from_str(line.drop_prefix("AreaLevel <= ")) ?? 0)
-		} else {
-			is_shown = ["Show", "Set", "Play", "Minimap"].any(|start| line.starts_with(start))
-			is_shown or traits.contains(line)
-		}
-	rules(profile, look)
-		.find_first(|rule| rule.split_on("\n").all(|line| fits(line.trim())))
-		.map_ok(|rule| (rule.split_on("\n").first() ?? "").drop_prefix("Show # "))
-		?? "not shown"
-}
-
-shown_as : Verdict.Profile, Drop -> Str
-shown_as = |profile, drop| shown_with(drop, { look: Look.defaults, profile })
-
 yellow : Kind.Class, { traits : List(Str), area_level : U64 } -> Drop
 yellow = |class, { traits, area_level }| { class, traits: traits.append("Rarity Rare"), area_level }
-
-pure : List(Str)
-pure = ["BaseEnergyShield > 0", "BaseArmour 0", "BaseEvasion 0"]
-
-mixed : List(Str)
-mixed = ["BaseEnergyShield > 0", "BaseArmour 0"]
-
-unset : Verdict.Profile
-unset = { ..test_profile, pure_energy_shield_after_level: Err(NotSet) }
 
 # The best of a drop decides how it looks.
 expect shown_as(
@@ -284,6 +275,9 @@ expect shown_as(
 	{ class: Rings, traits: ["Rarity Normal", "Sockets 0", "Quality >= 1"], area_level: 64 },
 ) == "not shown"
 
+mixed : List(Str)
+mixed = ["BaseEnergyShield > 0", "BaseArmour 0"]
+
 # Mixed armour, and boots without energy shield, stop being worth a look after the level set.
 expect [16, 17, 64, 65].map(
 	|level| shown_as(test_profile, yellow(Helmets, { traits: mixed, area_level: level })),
@@ -294,6 +288,10 @@ expect [16, 17].map(
 		yellow(Boots, { traits: ["BaseArmour 0"], area_level: level }),
 	),
 ) == ["Try: any armour, yellow", "not shown"]
+
+pure : List(Str)
+pure = ["BaseEnergyShield > 0", "BaseArmour 0", "BaseEvasion 0"]
+
 expect [16, 17, 64, 65].map(
 	|level| shown_as(
 		test_profile,
@@ -308,6 +306,9 @@ expect shown_as(
 	test_profile,
 	yellow(Helmets, { traits: ["BaseArmour 0"], area_level: 1 }),
 ) == "not shown"
+
+unset : Verdict.Profile
+unset = { ..test_profile, pure_energy_shield_after_level: Err(NotSet) }
 
 # Without a level set, they never do. One set too high doesn't carry on past the other rules.
 expect [64, 65].map(
@@ -376,14 +377,14 @@ expect {
 	) == Ok(True)
 }
 
-lines_of : Str -> List(Str)
-lines_of = |rule| rule.split_on("\n").map(|line| line.trim())
-
 rule_named : Look.Choices, Str -> Str
 rule_named = |look, name| {
 	is_named = |rule| lines_of(rule).first() == Ok("Show # ${name}")
 	rules(test_profile, look).find_first(is_named) ?? ""
 }
+
+lines_of : Str -> List(Str)
+lines_of = |rule| rule.split_on("\n").map(|line| line.trim())
 
 # One choice of colour is written to every rule that means it, and the rest are left alone.
 expect {

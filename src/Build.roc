@@ -9,25 +9,6 @@ import Verdict
 ## The game's own build files, which can have a "nevermore" section with what items are worth.
 Build :: [].{
 
-	## What's wrong with the nevermore section, or why there's none to read. Places are worded
-	## the way the player wrote them, such as "slots entry 2: needs_energy_shield".
-	Problem : [
-		NoFile,
-		NotJson,
-		NoSection,
-		Missing(Lenient.Gap),
-		WrongType(Lenient.Mismatch),
-		UnknownClass({ place : Str, class : Str, meant : Try(Kind.Class, [NoGuess]) }),
-		UnknownField(Str),
-		UnweightedStat({ place : Str, stat : Str }),
-	]
-
-	## Why no build could be used.
-	Failure : [NoBuildPicked, Unusable({ file : Str, problem : Problem })]
-
-	## A picked build, with what's in its file.
-	File : { path : Str, character : Try(Str, [Unnamed]), text : Try(Str, [NotFound]) }
-
 	## Finds the files of the builds picked in the game, in its setting about them, with the
 	## character each is for when the setting says.
 	active_builds : Str -> List({ path : Str, character : Try(Str, [Unnamed]) })
@@ -45,6 +26,25 @@ Build :: [].{
 			)
 		}
 	}
+
+	## A picked build, with what's in its file.
+	File : { path : Str, character : Try(Str, [Unnamed]), text : Try(Str, [NotFound]) }
+
+	## What's wrong with the nevermore section, or why there's none to read. Places are worded
+	## the way the player wrote them, such as "slots entry 2: needs_energy_shield".
+	Problem : [
+		NoFile,
+		NotJson,
+		NoSection,
+		Missing(Lenient.Gap),
+		WrongType(Lenient.Mismatch),
+		UnknownClass({ place : Str, class : Str, meant : Try(Kind.Class, [NoGuess]) }),
+		UnknownField(Str),
+		UnweightedStat({ place : Str, stat : Str }),
+	]
+
+	## Why no build could be used.
+	Failure : [NoBuildPicked, Unusable({ file : Str, problem : Problem })]
 
 	## Takes the profile from the first build that has a usable one, with the character it is for.
 	## When none does, it reports the problem of the build that got furthest, since that's the one
@@ -70,6 +70,44 @@ Build :: [].{
 		Err($failure)
 	}
 }
+
+profile_from_file : Try(Str, [NotFound]) -> Try(Verdict.Profile, Build.Problem)
+profile_from_file = |file|
+	match file {
+		Ok(text) => profile_in(text)
+		Err(NotFound) => Err(NoFile)
+	}
+
+RawSlot : { class : Lenient(Str), needs_energy_shield : Lenient(Bool) }
+
+RawGrantedSkill : {
+	class : Lenient(Str),
+	skill : Lenient(Str),
+	bases : Lenient(List(Lenient(Str))),
+}
+
+RawWeight : { stat : Lenient(Str), weight : Lenient(Dec) }
+
+## The section as written, where each value can be wrong without hiding the rest.
+RawSection : {
+	slots : Lenient(List(Lenient(RawSlot))),
+	granted_skills : Lenient(List(Lenient(RawGrantedSkill))),
+	energy_shield_weight : Lenient(Dec),
+	weights : Lenient(List(Lenient(RawWeight))),
+}
+
+RawSource : { skill : Lenient(Str), from : Lenient(Str) }
+
+RawStep : { skill : Lenient(Str), how : Lenient(Str) }
+
+RawStage : {
+	from_level : Lenient(U64),
+	pack : Lenient(List(Lenient(RawStep))),
+	boss : Lenient(List(Lenient(RawStep))),
+}
+
+## How the build is played, which only builds that say so have.
+RawPlay : { sources : Lenient(List(Lenient(RawSource))), stages : Lenient(List(Lenient(RawStage))) }
 
 ## The JSON parser only says "Invalid JSON" or which field is missing, so this reads the text in
 ## steps, to tell where a mistake is. Adding a field to the section means adding it here, to
@@ -167,23 +205,8 @@ profile_in = |text| {
 	})
 }
 
-## The section as written, where each value can be wrong without hiding the rest.
-RawSection : {
-	slots : Lenient(List(Lenient(RawSlot))),
-	granted_skills : Lenient(List(Lenient(RawGrantedSkill))),
-	energy_shield_weight : Lenient(Dec),
-	weights : Lenient(List(Lenient(RawWeight))),
-}
-
-RawSlot : { class : Lenient(Str), needs_energy_shield : Lenient(Bool) }
-
-RawGrantedSkill : {
-	class : Lenient(Str),
-	skill : Lenient(Str),
-	bases : Lenient(List(Lenient(Str))),
-}
-
-RawWeight : { stat : Lenient(Str), weight : Lenient(Dec) }
+not_an_object : Build.Problem
+not_an_object = WrongType({ place: "nevermore", should_be: "an object" })
 
 needed_fields : List(Str)
 needed_fields = ["slots", "granted_skills", "energy_shield_weight", "weights"]
@@ -191,58 +214,40 @@ needed_fields = ["slots", "granted_skills", "energy_shield_weight", "weights"]
 optional_fields : List(Str)
 optional_fields = ["pure_energy_shield_after_level", "play", "level_order", "search"]
 
-## How the build is played, which only builds that say so have.
-RawPlay : { sources : Lenient(List(Lenient(RawSource))), stages : Lenient(List(Lenient(RawStage))) }
+read_slot : RawSlot, Str -> Try({ class : Kind.Class, needs_energy_shield : Bool }, Build.Problem)
+read_slot = |slot, place|
+	Ok({
+		class: read_class(slot.class, place)?,
+		needs_energy_shield: Lenient.usable(
+			slot.needs_energy_shield,
+			{ place: "${place}: needs_energy_shield", should_be: "true or false" },
+		)?,
+	})
 
-RawSource : { skill : Lenient(Str), from : Lenient(Str) }
-
-RawStage : {
-	from_level : Lenient(U64),
-	pack : Lenient(List(Lenient(RawStep))),
-	boss : Lenient(List(Lenient(RawStep))),
-}
-
-RawStep : { skill : Lenient(Str), how : Lenient(Str) }
-
-profile_from_file : Try(Str, [NotFound]) -> Try(Verdict.Profile, Build.Problem)
-profile_from_file = |file|
-	match file {
-		Ok(text) => profile_in(text)
-		Err(NotFound) => Err(NoFile)
-	}
-
-not_an_object : Build.Problem
-not_an_object = WrongType({ place: "nevermore", should_be: "an object" })
-
-## Builds that got further are closer to working, so their problems are the ones to show.
-how_far : Build.Problem -> U8
-how_far = |problem|
-	match problem {
-		NoFile => 1
-		NoSection => 2
-		NotJson => 3
-		Missing(_) | WrongType(_) | UnknownClass(_) | UnknownField(_) | UnweightedStat(_) => 4
-	}
-
-how_far_failed : Build.Failure -> U8
-how_far_failed = |failure|
-	match failure {
-		NoBuildPicked => 0
-		Unusable({ problem, .. }) => how_far(problem)
-	}
-
-file_name : Str -> Str
-file_name = |path| path.split_last("/").map_ok(|parts| parts.after) ?? path
+read_granted_skill : RawGrantedSkill, Str -> Try(Verdict.GrantedSkill, Build.Problem)
+read_granted_skill = |granted, place|
+	Ok({
+		class: read_class(granted.class, place)?,
+		skill: Lenient.usable(granted.skill, { place: "${place}: skill", should_be: "text" })?,
+		bases: Lenient.read_list(
+			granted.bases,
+			{ list: "${place}: bases", each_is: "text", read_entry: |base, _| Ok(base) },
+		)?,
+	})
 
 read_class : Lenient(Str), Str -> Try(Kind.Class, Build.Problem)
 read_class = |raw, place|
 	known_class(Lenient.usable(raw, { place: "${place}: class", should_be: "text" })?, place)
 
-known_class : Str, Str -> Try(Kind.Class, Build.Problem)
-known_class = |class, place|
-	Kind.find(class).map_err(
-		|_| UnknownClass({ place, class, meant: Kind.find_meant(class).map_err(|_| NoGuess) }),
-	)
+read_weight : RawWeight, Str -> Try(Verdict.Weight, Build.Problem)
+read_weight = |weighted, place|
+	Ok({
+		stat: Lenient.usable(weighted.stat, { place: "${place}: stat", should_be: "text" })?,
+		weight: Lenient.usable(
+			weighted.weight,
+			{ place: "${place}: weight", should_be: "a number" },
+		)?,
+	})
 
 read_play : RawPlay -> Try(Play.Plan, Build.Problem)
 read_play = |raw|
@@ -271,6 +276,12 @@ read_source = |source, place| {
 	})
 }
 
+known_class : Str, Str -> Try(Kind.Class, Build.Problem)
+known_class = |class, place|
+	Kind.find(class).map_err(
+		|_| UnknownClass({ place, class, meant: Kind.find_meant(class).map_err(|_| NoGuess) }),
+	)
+
 read_stage : RawStage, Str -> Try(Play.Stage, Build.Problem)
 read_stage = |stage, place|
 	Ok({
@@ -294,37 +305,6 @@ read_step = |step, place| {
 	how = Lenient.usable(step.how, { place: "${place}: how", should_be: "text" })?
 	Ok({ skill, how: if (how.is_empty()) Err(Unsaid) else Ok(how) })
 }
-
-read_slot : RawSlot, Str -> Try({ class : Kind.Class, needs_energy_shield : Bool }, Build.Problem)
-read_slot = |slot, place|
-	Ok({
-		class: read_class(slot.class, place)?,
-		needs_energy_shield: Lenient.usable(
-			slot.needs_energy_shield,
-			{ place: "${place}: needs_energy_shield", should_be: "true or false" },
-		)?,
-	})
-
-read_granted_skill : RawGrantedSkill, Str -> Try(Verdict.GrantedSkill, Build.Problem)
-read_granted_skill = |granted, place|
-	Ok({
-		class: read_class(granted.class, place)?,
-		skill: Lenient.usable(granted.skill, { place: "${place}: skill", should_be: "text" })?,
-		bases: Lenient.read_list(
-			granted.bases,
-			{ list: "${place}: bases", each_is: "text", read_entry: |base, _| Ok(base) },
-		)?,
-	})
-
-read_weight : RawWeight, Str -> Try(Verdict.Weight, Build.Problem)
-read_weight = |weighted, place|
-	Ok({
-		stat: Lenient.usable(weighted.stat, { place: "${place}: stat", should_be: "text" })?,
-		weight: Lenient.usable(
-			weighted.weight,
-			{ place: "${place}: weight", should_be: "a number" },
-		)?,
-	})
 
 ## A stat to search for has to be one the weights name, so a typo in it isn't searched for unseen.
 weighted_stat : Str, { place : Str, weights : List(Verdict.Weight) } -> Try(Str, Build.Problem)
@@ -412,6 +392,26 @@ plan_in = |text| {
 		length: planned.map_ok(|build| build.passives.len()) ?? 0,
 	}
 }
+
+how_far_failed : Build.Failure -> U8
+how_far_failed = |failure|
+	match failure {
+		NoBuildPicked => 0
+		Unusable({ problem, .. }) => how_far(problem)
+	}
+
+## Builds that got further are closer to working, so their problems are the ones to show.
+how_far : Build.Problem -> U8
+how_far = |problem|
+	match problem {
+		NoFile => 1
+		NoSection => 2
+		NotJson => 3
+		Missing(_) | WrongType(_) | UnknownClass(_) | UnknownField(_) | UnweightedStat(_) => 4
+	}
+
+file_name : Str -> Str
+file_name = |path| path.split_last("/").map_ok(|parts| parts.after) ?? path
 
 test_build : Str
 test_build =

@@ -30,21 +30,6 @@ Lenient(inner) := [Fine(inner), Broken(Str)].{
 	## Where a value is, and what it should be.
 	Mismatch : { place : Str, should_be : Str }
 
-	## Takes the value out, or says what's wrong with it. Places are worded the way they're written
-	## in the file, such as "slots entry 2: needs_energy_shield".
-	usable : Lenient(inner), Mismatch -> Try(inner, [Missing(Gap), WrongType(Mismatch)])
-	usable = |value, { place, should_be }|
-		match value {
-			Fine(inside) => Ok(inside)
-			Broken(message) =>
-				match message.split_first("Missing field: ") {
-					Ok({ after, .. }) => Err(
-						Missing({ place: "${place}: ${after}", found_instead: Err(NothingElse) }),
-					)
-					Err(NotFound) => Err(WrongType({ place, should_be }))
-				}
-		}
-
 	## Reads each entry of a list, or says which one is wrong.
 	read_list :
 		Lenient(List(Lenient(entry))),
@@ -67,6 +52,21 @@ Lenient(inner) := [Fine(inner), Broken(Str)].{
 		}
 		Ok($read)
 	}
+
+	## Takes the value out, or says what's wrong with it. Places are worded the way they're written
+	## in the file, such as "slots entry 2: needs_energy_shield".
+	usable : Lenient(inner), Mismatch -> Try(inner, [Missing(Gap), WrongType(Mismatch)])
+	usable = |value, { place, should_be }|
+		match value {
+			Fine(inside) => Ok(inside)
+			Broken(message) =>
+				match message.split_first("Missing field: ") {
+					Ok({ after, .. }) => Err(
+						Missing({ place: "${place}: ${after}", found_instead: Err(NothingElse) }),
+					)
+					Err(NotFound) => Err(WrongType({ place, should_be }))
+				}
+		}
 
 	## Finds a field that was left out or misspelled, which the parser wouldn't name.
 	check_field_names :
