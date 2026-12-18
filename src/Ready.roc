@@ -23,22 +23,54 @@ Ready :: [].{
 	## so the deaths before it don't count.
 	last_area : List(Str), Str -> Try(Area, [Unsure])
 	last_area = |lines, character| {
-		start : { area : Try({ level : U64, is_there : Bool }, [Unsure]), player : [Unnamed, Named, SomeoneElse], has_level : Bool, visit : { code : Str, deaths : U64 } }
-		start = { area: Err(Unsure), player: Unnamed, has_level: False, visit: { code: "", deaths: 0 } }
+		start : {
+			area : Try({ level : U64, is_there : Bool }, [Unsure]),
+			player : [Unnamed, Named, SomeoneElse],
+			has_level : Bool,
+			visit : { code : Str, deaths : U64 },
+		}
+		start = {
+			area: Err(Unsure),
+			player: Unnamed,
+			has_level: False,
+			visit: { code: "", deaths: 0 },
+		}
 		{ area, player, has_level, visit } = lines.fold(
 			start,
 			|known, line|
 				match (Trip.event_in(line), Level.level_up_in(line)) {
-					(Ok({ event: LoggedIn, .. }), _) => { ..known, area: Err(Unsure), player: Unnamed }
+					(Ok({ event: LoggedIn, .. }), _) => {
+						..known,
+						area: Err(Unsure),
+						player: Unnamed,
+					}
 					(Ok({ event: Entered({ place, level, code }), .. }), _) =>
 						match place {
-							Wild => { ..known, area: Ok({ level, is_there: True }), visit: if (code == known.visit.code) known.visit else { code, deaths: 0 } }
-							Home => { ..known, area: known.area.map_ok(|left| { ..left, is_there: False }) }
+							Wild => {
+								..known,
+								area: Ok({ level, is_there: True }),
+								visit: if (code == known.visit.code) known.visit else {
+									code,
+									deaths: 0,
+								},
+							}
+							Home => {
+								..known,
+								area: known.area.map_ok(|left| { ..left, is_there: False }),
+							}
 							Unfamiliar => { ..known, area: Err(Unsure) }
 						}
-					(_, Ok({ name, .. })) if name == character => { ..known, player: Named, has_level: True, visit: { ..known.visit, deaths: 0 } }
+					(_, Ok({ name, .. })) if name == character => {
+						..known,
+						player: Named,
+						has_level: True,
+						visit: { ..known.visit, deaths: 0 },
+					}
 					(_, Ok(_)) if known.player == Unnamed => { ..known, player: SomeoneElse }
-					_ if died_in(line) == Ok(character) => { ..known, visit: { ..known.visit, deaths: known.visit.deaths + 1 } }
+					_ if died_in(line) == Ok(character) => {
+						..known,
+						visit: { ..known.visit, deaths: known.visit.deaths + 1 },
+					}
 					_ => known
 				},
 		)
@@ -78,7 +110,8 @@ header : Str
 header = "2026/12/15 21:06:10 30892781 2caa05ff"
 
 entering : U64, Str -> Str
-entering = |level, code| "${header} [DEBUG Client 18028] Generating level ${level.to_str()} area \"${code}\" with seed 1"
+entering = |level, code|
+	"${header} [DEBUG Client 18028] Generating level ${level.to_str()} area \"${code}\" with seed 1"
 
 login : Str
 login = "${header} [INFO Client 18028] Connected to abc.login.pathofexile2.com in 16ms."
@@ -94,25 +127,58 @@ area_for_ann = |lines| Ready.last_area(lines, "Ann")
 
 ## The area and deaths after each of these lines, following a level-up.
 areas_after : List(Str) -> List(Try(Ready.Area, [Unsure]))
-areas_after = |lines| lines.map_with_index(|_, index| area_for_ann([level_up("Ann")].concat(lines.take_first(index + 1))))
+areas_after = |lines|
+	lines.map_with_index(
+		|_, index| area_for_ann([level_up("Ann")].concat(lines.take_first(index + 1))),
+	)
 
 # A town has a level too, which says nothing about where the character fights.
 expect {
-	lines = [login, level_up("Ann"), entering(15, "G9_town"), entering(14, "G9_4"), entering(15, "G9_town"), entering(65, "MapNine")]
-	[3, 4, 5, 6].map(|count| area_for_ann(lines.take_first(count))) == [Err(Unsure), Ok({ level: 14, is_there: True, deaths: 0 }), Ok({ level: 14, is_there: False, deaths: 0 }), Ok({ level: 65, is_there: True, deaths: 0 })]
+	lines = [
+		login,
+		level_up("Ann"),
+		entering(15, "G9_town"),
+		entering(14, "G9_4"),
+		entering(15, "G9_town"),
+		entering(65, "MapNine"),
+	]
+	[3, 4, 5, 6].map(|count| area_for_ann(lines.take_first(count))) == [
+		Err(Unsure),
+		Ok({ level: 14, is_there: True, deaths: 0 }),
+		Ok({ level: 14, is_there: False, deaths: 0 }),
+		Ok({ level: 65, is_there: True, deaths: 0 }),
+	]
 }
 
 # An unfamiliar place may not be one to fight in, even when it's back to town from there.
-expect [[], [entering(15, "G9_town")]].all(|after| area_for_ann([level_up("Ann"), entering(14, "G9_4"), entering(9, "SomeHub")].concat(after)) == Err(Unsure))
+expect [[], [entering(15, "G9_town")]].all(
+	|after| area_for_ann(
+		[level_up("Ann"), entering(14, "G9_4"), entering(9, "SomeHub")].concat(after),
+	) == Err(Unsure),
+)
 
 # Logging in can be as someone else, which shows once they level up. With both, they're in a party.
 expect {
-	after_login = |names| area_for_ann([level_up("Ann"), entering(30, "G9_5"), login, entering(14, "G9_4")].concat(names.map(level_up)))
+	after_login = |names|
+		area_for_ann(
+			[level_up("Ann"), entering(30, "G9_5"), login, entering(14, "G9_4")]
+				.concat(names.map(level_up)),
+		)
 	there = Ok({ level: 14, is_there: True, deaths: 0 })
-	[[], ["Ann"], ["Bea"], ["Bea", "Ann"], ["Ann", "Bea"]].map(after_login) == [there, there, Err(Unsure), there, there]
+	[[], ["Ann"], ["Bea"], ["Bea", "Ann"], ["Ann", "Bea"]].map(after_login) == [
+		there,
+		there,
+		Err(Unsure),
+		there,
+		there,
+	]
 }
 expect area_for_ann([level_up("Ann"), entering(14, "G9_4"), login]) == Err(Unsure)
-expect area_for_ann([level_up("Ann"), login, level_up("Bea"), login, entering(14, "G9_4")]) == Ok({ level: 14, is_there: True, deaths: 0 })
+expect area_for_ann([level_up("Ann"), login, level_up("Bea"), login, entering(14, "G9_4")]) == Ok({
+	level: 14,
+	is_there: True,
+	deaths: 0,
+})
 
 # The remembered level can be another character's when this one has none in the log.
 expect area_for_ann([login, entering(14, "G9_4")]) == Err(Unsure)
@@ -121,18 +187,59 @@ expect area_for_ann([login, entering(14, "G9_4")]) == Err(Unsure)
 # through that and logging out, until another area is entered.
 expect {
 	in_area = |is_there, deaths| Ok({ level: 14, is_there, deaths })
-	lines = [entering(14, "G9_4"), slain("Ann"), entering(14, "G9_4"), slain("Ann"), entering(15, "G9_town"), login, entering(15, "G9_town"), entering(14, "G9_4"), entering(13, "G9_3")]
-	areas_after(lines) == [in_area(True, 0), in_area(True, 1), in_area(True, 1), in_area(True, 2), in_area(False, 2), Err(Unsure), Err(Unsure), in_area(True, 2), Ok({ level: 13, is_there: True, deaths: 0 })]
+	lines = [
+		entering(14, "G9_4"),
+		slain("Ann"),
+		entering(14, "G9_4"),
+		slain("Ann"),
+		entering(15, "G9_town"),
+		login,
+		entering(15, "G9_town"),
+		entering(14, "G9_4"),
+		entering(13, "G9_3"),
+	]
+	areas_after(lines) == [
+		in_area(True, 0),
+		in_area(True, 1),
+		in_area(True, 1),
+		in_area(True, 2),
+		in_area(False, 2),
+		Err(Unsure),
+		Err(Unsure),
+		in_area(True, 2),
+		Ok({ level: 13, is_there: True, deaths: 0 }),
+	]
 }
 
 # Going back to an area after another one starts again.
-expect areas_after([entering(14, "G9_4"), slain("Ann"), entering(13, "G9_3"), entering(14, "G9_4")]).last() == Ok(Ok({ level: 14, is_there: True, deaths: 0 }))
+expect areas_after([entering(14, "G9_4"), slain("Ann"), entering(13, "G9_3"), entering(14, "G9_4")])
+	.last() == Ok(
+	Ok({ level: 14, is_there: True, deaths: 0 }),
+)
 
 # Reaching a level after dying makes the deaths before it not count.
-expect areas_after([entering(14, "G9_4"), slain("Ann"), slain("Ann"), level_up("Ann"), slain("Ann")]).map(|area| area.map_ok(|known| known.deaths)) == [Ok(0), Ok(1), Ok(2), Ok(0), Ok(1)]
+expect {
+	areas = areas_after([
+		entering(14, "G9_4"),
+		slain("Ann"),
+		slain("Ann"),
+		level_up("Ann"),
+		slain("Ann"),
+	])
+	areas.map(|area| area.map_ok(|known| known.deaths)) == [
+		Ok(0),
+		Ok(1),
+		Ok(2),
+		Ok(0),
+		Ok(1),
+	]
+}
 
 # Someone else in the party, or in chat, isn't this character.
 expect {
 	chat = "${header} [INFO Client 18028] #Mallory: ] : Ann has been slain."
-	areas_after([entering(14, "G9_4"), slain("Bea"), slain("Anna"), chat, slain("Ann Bea")]).last() == Ok(Ok({ level: 14, is_there: True, deaths: 0 }))
+	areas_after([entering(14, "G9_4"), slain("Bea"), slain("Anna"), chat, slain("Ann Bea")])
+		.last() == Ok(
+		Ok({ level: 14, is_there: True, deaths: 0 }),
+	)
 }

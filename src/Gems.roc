@@ -17,27 +17,42 @@ Gems :: [].{
 	## The rows in the text of the skills window. A name can be read apart from its level, and the
 	## digit 1 as "I".
 	rows_in : List(Tooltip.Line) -> List(Row)
-	rows_in = |lines|
-		lines.keep_oks(
+	rows_in = |lines| {
+		rows = lines.keep_oks(
 			|line| {
-				after_label = line.text.drop_prefix("LVL").trim_start().drop_prefix(":").trim_start()
+				after_label = line.text.drop_prefix("LVL")
+					.trim_start()
+					.drop_prefix(":")
+					.trim_start()
 				if after_label == line.text {
 					return Err(NotARow)
 				}
 				{ number, name } = match after_label {
-					"${number_text} ${name_text}" => { number: number_text, name: name_text.trim() }
+					"${number_text} ${name_text}" => {
+						number: number_text,
+						name: name_text.trim(),
+					}
 					_ => { number: after_label, name: "" }
 				}
-				level = U64.from_str(number.replace_each("I", "1").replace_each("l", "1").replace_each("O", "0")) ? |_| NotARow
+				level = U64.from_str(
+					number.replace_each("I", "1").replace_each("l", "1").replace_each("O", "0"),
+				) ? |_| NotARow
 				beside = if (name.is_empty()) name_beside(line, lines) else Err(NotFound)
 				Ok({
 					name: beside.map_ok(|other| other.text) ?? name,
 					level,
 					is_raised: is_blue(line.color),
-					area: { left: line.left, top: line.top, right: beside.map_ok(|other| other.right) ?? line.right, bottom: line.bottom },
+					area: {
+						left: line.left,
+						top: line.top,
+						right: beside.map_ok(|other| other.right) ?? line.right,
+						bottom: line.bottom,
+					},
 				})
 			},
-		).drop_if(|row| row.name.is_empty())
+		)
+		rows.drop_if(|row| row.name.is_empty())
+	}
 
 	## Keeps the level of a skill that wasn't read this time, which can be scrolled out of sight.
 	remember : Known, List(Row) -> Known
@@ -65,19 +80,33 @@ Gems :: [].{
 	## cut that the build uses by the character's level, or else one below the gem's level. A skill
 	## used from level 1 doesn't count as new, since it can come with the character. A raised level
 	## is taken to be one above the gem's own.
-	use_on : Uncut, { known : Known, level : U64, skills : List({ name : Str, from_level : U64, is_cut : Bool, ..others }) } -> Try(Use, [NotSeen, NoneBelow])
+	use_on :
+		Uncut,
+		{
+			known : Known,
+			level : U64,
+			skills : List({ name : Str, from_level : U64, is_cut : Bool, ..others }),
+		} -> Try(
+			Use,
+			[NotSeen, NoneBelow],
+		)
 	use_on = |{ gem, level: gem_level }, { known, level, skills }| {
 		if known.is_empty() {
 			return Err(NotSeen)
 		}
 		row_of = |skill| known.find_first(|row| Skill.is_named_in(skill.name, row.name))
-		fitting = skills.keep_if(|skill| skill.is_cut and Skill.cut_from(skill.name).map_ok(|cut| cut.gem == gem) ?? False)
+		is_cut_from_gem = |skill| Skill.cut_from(skill.name).map_ok(|cut| cut.gem == gem) ?? False
+		fitting = skills.keep_if(|skill| skill.is_cut and is_cut_from_gem(skill))
 		can_cut = |skill| Skill.cut_from(skill.name).map_ok(|cut| cut.level <= gem_level) ?? False
-		is_due = |skill| level != Verdict.unknown_level and skill.from_level > 1 and skill.from_level <= level and can_cut(skill)
+		is_level_known = level != Verdict.unknown_level
+		is_due = |skill|
+			is_level_known and skill.from_level > 1 and skill.from_level <= level and can_cut(skill)
 		match fitting.find_first(|skill| is_due(skill) and row_of(skill).is_err()) {
 			Ok(skill) => Ok(Cut(skill.name))
 			Err(NotFound) => {
-				below = fitting.find_first(|skill| row_of(skill).map_ok(|row| own_level(row) < gem_level) ?? False) ? |_| NoneBelow
+				below = fitting.find_first(
+					|skill| row_of(skill).map_ok(|row| own_level(row) < gem_level) ?? False,
+				) ? |_| NoneBelow
 				Ok(Level({ skill: below.name, to: gem_level }))
 			}
 		}
@@ -85,14 +114,20 @@ Gems :: [].{
 
 	## Where the skill's row is.
 	row_for : Str, List(Row) -> Try(Overlay.ScreenArea, [NotInSight])
-	row_for = |skill, rows| rows.find_first(|row| Skill.is_named_in(skill, row.name)).map_ok(|row| row.area).map_err(|_| NotInSight)
+	row_for = |skill, rows|
+		rows.find_first(|row| Skill.is_named_in(skill, row.name))
+			.map_ok(|row| row.area)
+			.map_err(|_| NotInSight)
 }
 
 ## The name on the same row, read apart from its level.
 name_beside : Tooltip.Line, List(Tooltip.Line) -> Try(Tooltip.Line, [NotFound])
 name_beside = |line, lines| {
 	middle = |other| (other.top + other.bottom) // 2
-	is_next = |other| other.left > line.right and other.left - line.right < (line.bottom - line.top) * 2 and middle(other) >= line.top and middle(other) <= line.bottom
+	is_close_after = |other|
+		other.left > line.right and other.left - line.right < (line.bottom - line.top) * 2
+	is_next = |other|
+		is_close_after(other) and middle(other) >= line.top and middle(other) <= line.bottom
 	lines.find_first(is_next)
 }
 
@@ -117,32 +152,79 @@ window = [
 	{ text: "SKILLS", left: 2478, top: 262, right: 2644, bottom: 310, color: 0xeaeabf },
 	{ text: "LVL:3 BONE BLAST", left: 558, top: 625, right: 986, bottom: 670, color: 0xa5a4ea },
 	{ text: "DPS:", left: 1518, top: 627, right: 1616, bottom: 665, color: 0xb8ac7a },
-	{ text: "LVL:I SKELETAL WARRIOR MINION", left: 558, top: 929, right: 1337, bottom: 974, color: 0xc9be94 },
+	{
+		text: "LVL:I SKELETAL WARRIOR MINION",
+		left: 558,
+		top: 929,
+		right: 1337,
+		bottom: 974,
+		color: 0xc9be94,
+	},
 	{ text: "LVL: 4", left: 558, top: 1841, right: 694, bottom: 1886, color: 0xa3a2ed },
 	{ text: "DPS: 110.3", left: 1518, top: 1842, right: 1755, bottom: 1888, color: 0xdbd7ca },
 	{ text: "BONE CAGE", left: 734, top: 1842, right: 976, bottom: 1879, color: 0xb6aa79 },
-	{ text: "SUPPORT GEM CAPACITY:", left: 793, top: 2603, right: 1387, bottom: 2643, color: 0xaeae8d },
+	{
+		text: "SUPPORT GEM CAPACITY:",
+		left: 793,
+		top: 2603,
+		right: 1387,
+		bottom: 2643,
+		color: 0xaeae8d,
+	},
 ]
 
 expect Gems.rows_in(window) == [
-	{ name: "BONE BLAST", level: 3, is_raised: True, area: { left: 558, top: 625, right: 986, bottom: 670 } },
-	{ name: "SKELETAL WARRIOR MINION", level: 1, is_raised: False, area: { left: 558, top: 929, right: 1337, bottom: 974 } },
-	{ name: "BONE CAGE", level: 4, is_raised: True, area: { left: 558, top: 1841, right: 976, bottom: 1886 } },
+	{
+		name: "BONE BLAST",
+		level: 3,
+		is_raised: True,
+		area: { left: 558, top: 625, right: 986, bottom: 670 },
+	},
+	{
+		name: "SKELETAL WARRIOR MINION",
+		level: 1,
+		is_raised: False,
+		area: { left: 558, top: 929, right: 1337, bottom: 974 },
+	},
+	{
+		name: "BONE CAGE",
+		level: 4,
+		is_raised: True,
+		area: { left: 558, top: 1841, right: 976, bottom: 1886 },
+	},
 ]
 
 # Another look can miss a row, or show it with a new level.
 expect {
 	known = Gems.remember([], Gems.rows_in(window))
-	later = Gems.remember(known, [{ name: "BONE CAGE", level: 5, is_raised: True, area: { left: 0, top: 0, right: 0, bottom: 0 } }])
+	later = Gems.remember(
+		known,
+		[
+			{
+				name: "BONE CAGE",
+				level: 5,
+				is_raised: True,
+				area: { left: 0, top: 0, right: 0, bottom: 0 },
+			},
+		],
+	)
 	later.map(|row| row.level) == [3, 1, 5]
 }
 
-expect ["Uncut Skill Gem (level 2)", "UNCUT SPIRIT GEM (LEVEL 10)", "Uncut Support Gem (level 1)", "Orb of Transmutation"].map(Gems.uncut_in) == [
-	Ok({ gem: SkillGem, level: 2 }),
-	Ok({ gem: SpiritGem, level: 10 }),
-	Err(NotUncut),
-	Err(NotUncut),
-]
+expect {
+	names = [
+		"Uncut Skill Gem (level 2)",
+		"UNCUT SPIRIT GEM (LEVEL 10)",
+		"Uncut Support Gem (level 1)",
+		"Orb of Transmutation",
+	]
+	names.map(Gems.uncut_in) == [
+		Ok({ gem: SkillGem, level: 2 }),
+		Ok({ gem: SpiritGem, level: 10 }),
+		Err(NotUncut),
+		Err(NotUncut),
+	]
+}
 
 test_skills : List({ name : Str, from_level : U64, is_cut : Bool })
 test_skills = [
@@ -154,11 +236,28 @@ test_skills = [
 ]
 
 # A skill that isn't cut from a gem can't be levelled with one either.
-expect use_at("Uncut Skill Gem (level 3)", { level: 8, rows: ["LVL:5 UNEARTH", "LVL:5 BONE CAGE", "LVL:2 EXSANGUINATE"] }) == Err(NoneBelow)
+expect use_at(
+	"Uncut Skill Gem (level 3)",
+	{ level: 8, rows: ["LVL:5 UNEARTH", "LVL:5 BONE CAGE", "LVL:2 EXSANGUINATE"] },
+) == Err(NoneBelow)
 
 use_at : Str, { level : U64, rows : List(Str) } -> Try(Gems.Use, [NotSeen, NoneBelow])
 use_at = |gem_name, { level, rows }| {
-	known = Gems.remember([], Gems.rows_in(rows.map(|text| { text, left: 558, top: 625, right: 986, bottom: 670, color: if (text.contains("BONE CAGE")) 0xa5a4ea else 0xd8d1b7 })))
+	known = Gems.remember(
+		[],
+		Gems.rows_in(
+			rows.map(
+				|text| {
+					text,
+					left: 558,
+					top: 625,
+					right: 986,
+					bottom: 670,
+					color: if (text.contains("BONE CAGE")) 0xa5a4ea else 0xd8d1b7,
+				},
+			),
+		),
+	)
 	uncut = Gems.uncut_in(gem_name) ? |_| NotSeen
 	Gems.use_on(uncut, { known, level, skills: test_skills })
 }
@@ -168,19 +267,44 @@ expect use_at("Uncut Skill Gem (level 3)", { level: 8, rows: [] }) == Err(NotSee
 
 # A new skill comes first once the build uses it and the gem can cut it, and a skill gem can't make
 # a spirit one.
-expect [5, 6].map(|level| use_at("Uncut Skill Gem (level 3)", { level, rows: ["LVL:2 UNEARTH"] })) == [Ok(Level({ skill: "Unearth", to: 3 })), Ok(Cut("BoneCage"))]
-expect use_at("Uncut Skill Gem (level 2)", { level: 6, rows: ["LVL:I UNEARTH"] }) == Ok(Level({ skill: "Unearth", to: 2 }))
+expect [5, 6]
+	.map(|level| use_at("Uncut Skill Gem (level 3)", { level, rows: ["LVL:2 UNEARTH"] })) == [
+	Ok(Level({ skill: "Unearth", to: 3 })),
+	Ok(Cut("BoneCage")),
+]
+expect use_at("Uncut Skill Gem (level 2)", { level: 6, rows: ["LVL:I UNEARTH"] }) == Ok(
+	Level({ skill: "Unearth", to: 2 }),
+)
 
 # A skill used from the start isn't new, even when it isn't in the window.
-expect use_at("Uncut Skill Gem (level 2)", { level: 3, rows: ["LVL:I BONE CAGE"] }) == Ok(Level({ skill: "BoneCage", to: 2 }))
-expect use_at("Uncut Spirit Gem (level 4)", { level: 10, rows: ["LVL:2 UNEARTH", "LVL:3 BONE CAGE"] }) == Ok(Cut("RavenousSwarm"))
+expect use_at("Uncut Skill Gem (level 2)", { level: 3, rows: ["LVL:I BONE CAGE"] }) == Ok(
+	Level({ skill: "BoneCage", to: 2 }),
+)
+expect use_at(
+	"Uncut Spirit Gem (level 4)",
+	{ level: 10, rows: ["LVL:2 UNEARTH", "LVL:3 BONE CAGE"] },
+) == Ok(Cut("RavenousSwarm"))
 
 # A skill at the gem's level or above it, or that comes with gear, is skipped. Gear raises Bone Cage
 # to 5 here, from 4.
-expect use_at("Uncut Skill Gem (level 5)", { level: 8, rows: ["LVL:5 UNEARTH", "LVL:I SKELETAL WARRIOR MINION", "LVL:5 BONE CAGE"] }) == Ok(Level({ skill: "BoneCage", to: 5 }))
-expect use_at("Uncut Skill Gem (level 4)", { level: 8, rows: ["LVL:5 UNEARTH", "LVL:I SKELETAL WARRIOR MINION", "LVL:5 BONE CAGE"] }) == Err(NoneBelow)
+expect use_at(
+	"Uncut Skill Gem (level 5)",
+	{ level: 8, rows: ["LVL:5 UNEARTH", "LVL:I SKELETAL WARRIOR MINION", "LVL:5 BONE CAGE"] },
+) == Ok(Level({ skill: "BoneCage", to: 5 }))
+expect use_at(
+	"Uncut Skill Gem (level 4)",
+	{ level: 8, rows: ["LVL:5 UNEARTH", "LVL:I SKELETAL WARRIOR MINION", "LVL:5 BONE CAGE"] },
+) == Err(NoneBelow)
 
 # The character's level isn't known yet.
-expect use_at("Uncut Skill Gem (level 3)", { level: Verdict.unknown_level, rows: ["LVL:3 UNEARTH"] }) == Err(NoneBelow)
+expect use_at(
+	"Uncut Skill Gem (level 3)",
+	{ level: Verdict.unknown_level, rows: ["LVL:3 UNEARTH"] },
+) == Err(NoneBelow)
 
-expect Gems.row_for("BoneCage", Gems.rows_in(window)) == Ok({ left: 558, top: 1841, right: 976, bottom: 1886 })
+expect Gems.row_for("BoneCage", Gems.rows_in(window)) == Ok({
+	left: 558,
+	top: 1841,
+	right: 976,
+	bottom: 1886,
+})

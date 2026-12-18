@@ -24,19 +24,30 @@ Worn :: [].{
 
 	## Whether it's clear which item has changed, once another one is seen in one of its slots.
 	is_place_clear : List(Item), { item : Item, profile : Verdict.Profile } -> Bool
-	is_place_clear = |worn, { item, profile }| Kind.slots_for(item.class).len() == 1 or Worn.holds(worn, { item, profile }) or before_orbs(worn, item).is_ok() or !worn.any(|other| other.class == item.class)
+	is_place_clear = |worn, { item, profile }|
+		Kind.slots_for(item.class)
+			.len() == 1 or Worn.holds(worn, { item, profile }) or before_orbs(worn, item)
+			.is_ok() or !worn.any(|other| other.class == item.class)
 
 	## Puts the latest reading of a worn item in place of one that didn't tell which of its stats
 	## can't be changed.
 	read_again : List(Item), { item : Item, profile : Verdict.Profile } -> List(Item)
 	read_again = |worn, { item, profile }| {
-		tells_more = |other| item.modifiers.len() < other.modifiers.len() and item.stats.len() == other.stats.len()
-		worn.map(|other| if (is_same_item(other, { item, profile }) and tells_more(other)) item else other)
+		tells_more = |other|
+			item.modifiers.len() < other.modifiers.len() and item.stats.len() == other.stats.len()
+		worn.map(
+			|other| if is_same_item(other, { item, profile }) and tells_more(other) {
+				item
+			} else {
+				other
+			},
+		)
 	}
 
 	## What to call a worn item in a sentence. Two rings can be worn, so a ring goes by its name.
 	your : Item -> Str
-	your = |item| if (Kind.slots_for(item.class).len() == 1) "your ${Kind.called(item.class)}" else item.name
+	your = |item|
+		if (Kind.slots_for(item.class).len() == 1) "your ${Kind.called(item.class)}" else item.name
 
 	## Rings have two slots, so a new one replaces the weaker.
 	replaced_by : List(Item), { item : Item, profile : Verdict.Profile } -> List(Item)
@@ -45,7 +56,12 @@ Worn :: [].{
 		has_two_slots = Kind.slots_for(item.class).len() == 2
 		match rivals {
 			[_] if has_two_slots => []
-			[first, second, ..] if has_two_slots => if (Verdict.score(second, profile) < Verdict.score(first, profile)) [second] else [first]
+			[first, second, ..] if has_two_slots =>
+				if Verdict.score(second, profile) < Verdict.score(first, profile) {
+					[second]
+				} else {
+					[first]
+				}
 			_ => rivals
 		}
 	}
@@ -59,7 +75,8 @@ Worn :: [].{
 
 	## The score of everything an item would replace, or 0 for an empty slot.
 	score_to_beat : List(Item), { item : Item, profile : Verdict.Profile } -> Dec
-	score_to_beat = |worn, { item, profile }| Worn.replaced_by(worn, { item, profile }).map(|other| Verdict.score(other, profile)).sum()
+	score_to_beat = |worn, { item, profile }|
+		Worn.replaced_by(worn, { item, profile }).map(|other| Verdict.score(other, profile)).sum()
 }
 
 ## The one of some items that surely became another one by using orbs on it.
@@ -72,12 +89,17 @@ before_orbs = |items, now|
 
 ## Copied text has more detail than the screen, so this compares what both have.
 is_same_item : Item, { item : Item, profile : Verdict.Profile } -> Bool
-is_same_item = |one, { item: other, profile }| one.class == other.class and one.name.caseless_ascii_equals(other.name) and Verdict.score(one, profile) == Verdict.score(other, profile) and shared_stats_match(one, other)
+is_same_item = |one, { item: other, profile }|
+	one.class == other.class and one.name.caseless_ascii_equals(other.name) and Verdict.score(
+		one,
+		profile,
+	) == Verdict.score(other, profile) and shared_stats_match(one, other)
 
 ## A stat that only one of them has can be one that was misread.
 shared_stats_match : Item, Item -> Bool
 shared_stats_match = |one, other| {
-	stats_of = |item| item.stats.concat(item.granted_skill.map_ok(|skill| [Item.stat_of(skill)]) ?? [])
+	stats_of = |item|
+		item.stats.concat(item.granted_skill.map_ok(|skill| [Item.stat_of(skill)]) ?? [])
 	stats_of(one).all(
 		|stat| {
 			shared = stats_of(other).keep_if(|known| Item.is_same_stat(known.pattern, stat.pattern))
@@ -90,13 +112,26 @@ test_profile : Verdict.Profile
 test_profile = { ..Fixture.profile, weights: [{ stat: "+# to maximum Life", weight: 1 }] }
 
 test_item : Str, Str -> Item
-test_item = |class, life| Fixture.item("Item Class: ${class}\nRarity: Magic\nThing\n--------\n+${life} to maximum Life")
+test_item = |class, life| Fixture.item(
+	\\Item Class: ${class}
+	\\Rarity: Magic
+	\\Thing
+	\\--------
+	\\+${life} to maximum Life
+)
 
 ring : Str -> Item
 ring = |life| test_item("Rings", life)
 
 sceptre : Str, Str -> Item
-sceptre = |skill_level, damage| Fixture.item("Item Class: Sceptres\nRarity: Magic\nCoercive Rattling Sceptre\n--------\nGrants Skill: Level ${skill_level} Skeletal Warrior Minion\nAllies in your Presence deal ${damage}% increased Damage")
+sceptre = |skill_level, damage| Fixture.item(
+	\\Item Class: Sceptres
+	\\Rarity: Magic
+	\\Coercive Rattling Sceptre
+	\\--------
+	\\Grants Skill: Level ${skill_level} Skeletal Warrior Minion
+	\\Allies in your Presence deal ${damage}% increased Damage
+)
 
 wand : Item
 wand = test_item("Wands", "3")
@@ -107,35 +142,107 @@ focus = test_item("Foci", "4")
 staff : Item
 staff = test_item("Staves", "6")
 
-expect Worn.wear([ring("5"), wand], { item: ring("9"), profile: test_profile }) == [ring("5"), wand, ring("9")]
-expect Worn.wear([ring("5"), ring("9")], { item: ring("7"), profile: test_profile }) == [ring("9"), ring("7")]
-expect Worn.wear([ring("5"), ring("9")], { item: ring("5"), profile: test_profile }) == [ring("9"), ring("5")]
-expect Worn.wear([wand, focus, ring("5")], { item: staff, profile: test_profile }) == [ring("5"), staff]
+expect Worn.wear([ring("5"), wand], { item: ring("9"), profile: test_profile }) == [
+	ring("5"),
+	wand,
+	ring("9"),
+]
+expect Worn.wear([ring("5"), ring("9")], { item: ring("7"), profile: test_profile }) == [
+	ring("9"),
+	ring("7"),
+]
+expect Worn.wear([ring("5"), ring("9")], { item: ring("5"), profile: test_profile }) == [
+	ring("9"),
+	ring("5"),
+]
+expect Worn.wear([wand, focus, ring("5")], { item: staff, profile: test_profile }) == [
+	ring("5"),
+	staff,
+]
 expect Worn.wear([staff], { item: wand, profile: test_profile }) == [wand]
-expect Worn.wear([wand, focus], { item: test_item("Targes", "2"), profile: test_profile }) == [wand, test_item("Targes", "2")]
-expect Worn.wear([ring("5"), wand], { item: Fixture.item("Item Class: Rings\nRarity: Magic\nTHING\n--------\n5 to Maximum Life"), profile: test_profile }).len() == 2
-expect Worn.wear([sceptre("2", "32")], { item: sceptre("3", "33"), profile: test_profile }) == [sceptre("3", "33")]
+expect Worn.wear([wand, focus], { item: test_item("Targes", "2"), profile: test_profile }) == [
+	wand,
+	test_item("Targes", "2"),
+]
+expect {
+	other_ring = Fixture.item(
+		\\Item Class: Rings
+		\\Rarity: Magic
+		\\THING
+		\\--------
+		\\5 to Maximum Life
+	)
+	Worn.wear([ring("5"), wand], { item: other_ring, profile: test_profile }).len() == 2
+}
+expect Worn.wear(
+	[sceptre("2", "32")],
+	{ item: sceptre("3", "33"), profile: test_profile },
+) == [sceptre("3", "33")]
 expect Worn.holds([sceptre("3", "33")], { item: sceptre("3", "33"), profile: test_profile })
 expect !Worn.holds([sceptre("3", "33")], { item: sceptre("2", "33"), profile: test_profile })
 expect !Worn.holds([sceptre("3", "33")], { item: sceptre("3", "32"), profile: test_profile })
-expect Worn.holds([sceptre("3", "33")], { item: Fixture.item("Item Class: Sceptres\nRarity: Magic\nCOERCIVE RATTLING SCEPTRE\n--------\n[O Grants Skill: Level 3 Skeletal Warrior Minion\nA1lies in your Presence deal 33% increased Damage"), profile: test_profile })
+expect Worn.holds(
+	[sceptre("3", "33")],
+	{
+		item: Fixture.item(
+			\\Item Class: Sceptres
+			\\Rarity: Magic
+			\\COERCIVE RATTLING SCEPTRE
+			\\--------
+			\\[O Grants Skill: Level 3 Skeletal Warrior Minion
+			\\A1lies in your Presence deal 33% increased Damage
+		),
+		profile: test_profile,
+	},
+)
 
 # Each stat of the worn item has to be among the new reading's, not the other way round.
 expect {
-	with_strength = |lines| Fixture.item("Item Class: Rings\nRarity: Magic\nThing\n--------\n${lines}")
-	Worn.holds([with_strength("+5 to Strength")], { item: with_strength("+5 to Strength\n+7 to Strength"), profile: test_profile })
+	with_strength = |lines| Fixture.item(
+		\\Item Class: Rings
+		\\Rarity: Magic
+		\\Thing
+		\\--------
+		\\${lines}
+	)
+	Worn.holds(
+		[with_strength("+5 to Strength")],
+		{ item: with_strength("+5 to Strength\n+7 to Strength"), profile: test_profile },
+	)
 }
 
 expect {
-	flask = |charges| Fixture.item("Item Class: Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nRecovers 90 Life over 5 Seconds\nCurrently has ${charges} Charges")
+	flask = |charges| Fixture.item(
+		\\Item Class: Life Flasks
+		\\Rarity: Normal
+		\\Medium Life Flask
+		\\--------
+		\\Recovers 90 Life over 5 Seconds
+		\\Currently has ${charges} Charges
+	)
 	Worn.holds([flask("65")], { item: flask("10"), profile: test_profile })
 }
 expect {
-	reforged = Fixture.item("Item Class: Wands\nRarity: Magic\nThing\n--------\n+3 to maximum Life (fractured)")
-	Worn.read_again([ring("5"), wand], { item: reforged, profile: test_profile }) == [ring("5"), reforged]
+	reforged = Fixture.item(
+		\\Item Class: Wands
+		\\Rarity: Magic
+		\\Thing
+		\\--------
+		\\+3 to maximum Life (fractured)
+	)
+	Worn.read_again([ring("5"), wand], { item: reforged, profile: test_profile }) == [
+		ring("5"),
+		reforged,
+	]
 }
 expect {
-	reforged = Fixture.item("Item Class: Wands\nRarity: Magic\nThing\n--------\n+3 to maximum Life (fractured)")
+	reforged = Fixture.item(
+		\\Item Class: Wands
+		\\Rarity: Magic
+		\\Thing
+		\\--------
+		\\+3 to maximum Life (fractured)
+	)
 	Worn.read_again([reforged], { item: wand, profile: test_profile }) == [reforged]
 }
 
@@ -156,11 +263,29 @@ expect {
 
 # Which of two rings was framed is only clear from the ring itself.
 expect {
-	places = [([ring("5"), wand], wand), ([ring("5"), ring("9")], ring("9")), ([wand], ring("5")), ([ring("5"), ring("9")], test_item("Rings", "7")), ([ring("5")], test_item("Rings", "7"))]
-	places.map(|(worn, item)| Worn.is_place_clear(worn, { item, profile: test_profile })) == [True, True, True, False, False]
+	places = [
+		([ring("5"), wand], wand),
+		([ring("5"), ring("9")], ring("9")),
+		([wand], ring("5")),
+		([ring("5"), ring("9")], test_item("Rings", "7")),
+		([ring("5")], test_item("Rings", "7")),
+	]
+	places.map(|(worn, item)| Worn.is_place_clear(worn, { item, profile: test_profile })) == [
+		True,
+		True,
+		True,
+		False,
+		False,
+	]
 }
-expect Worn.beside([ring("9"), ring("5"), wand], { item: ring("50"), profile: test_profile }) == { kept: [ring("9"), wand], replaced: [ring("5")] }
-expect Worn.score_to_beat([ring("9"), ring("5"), wand], { item: ring("50"), profile: test_profile }) == 5
+expect Worn.beside([ring("9"), ring("5"), wand], { item: ring("50"), profile: test_profile }) == {
+	kept: [ring("9"), wand],
+	replaced: [ring("5")],
+}
+expect Worn.score_to_beat(
+	[ring("9"), ring("5"), wand],
+	{ item: ring("50"), profile: test_profile },
+) == 5
 expect Worn.score_to_beat([ring("9"), wand], { item: ring("50"), profile: test_profile }) == 0
 expect Worn.score_to_beat([wand, focus, ring("5")], { item: staff, profile: test_profile }) == 7
 expect Worn.score_to_beat([staff], { item: wand, profile: test_profile }) == 6

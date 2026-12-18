@@ -19,36 +19,56 @@ Likeness :: [].{
 	remember = |known, { item, place: { columns, rows, .. }, picture: in_color, .. }| {
 		picture = Squares.without_background(in_color)
 		is_unique = item.rarity == Unique
-		is_same = |other| other.class == item.class and other.is_unique == is_unique and looks_like(other, picture)
+		is_same = |other|
+			other.class == item.class and other.is_unique == is_unique and looks_like(
+				other,
+				picture,
+			)
 		if item.rarity == Currency {
 			known
 		} else {
-			known.drop_if(is_same).append({ class: item.class, is_unique, columns, rows, picture }).take_last(most_known)
+			known.drop_if(is_same)
+				.append({ class: item.class, is_unique, columns, rows, picture })
+				.take_last(most_known)
 		}
 	}
 
 	## Where the unchecked items are that look like a kind of gear this build never uses, and like
 	## nothing else that was read. One that's partly covered isn't among them. The squares can be
 	## those of the bag, or of a seller's window or a stash tab.
-	not_for_build : List(Known), { squares : Squares.Picture, unchecked : List(Squares.Place), profile : Verdict.Profile } -> List(Squares.Place)
+	not_for_build :
+		List(Known),
+		{
+			squares : Squares.Picture,
+			unchecked : List(Squares.Place),
+			profile : Verdict.Profile,
+		} -> List(Squares.Place)
 	not_for_build = |known, { squares, unchecked, profile }| {
-		is_unused = |{ class, is_unique, .. }| !is_unique and Kind.is_gear(class) and !profile.slots.any(|slot| slot.class == class)
-		is_unchecked = |place| unchecked.count_if(|square| Squares.overlap(square, place)) == place.columns * place.rows
-		sizes = known.keep_if(is_unused).fold([], |found, { columns, rows, .. }| if (found.contains({ columns, rows })) found else found.append({ columns, rows }))
-		sizes.join_map(|{ columns, rows }| unchecked.map(|{ column, row, .. }| { column, row, columns, rows })).keep_if(is_unchecked).keep_if(
-			|place| {
-				picture = Squares.without_background(Squares.picture_of(squares, place))
-				alike = known.keep_if(|other| looks_like(other, picture))
-				!alike.is_empty() and alike.all(is_unused)
-			},
-		)
+		is_unused = |{ class, is_unique, .. }|
+			!is_unique and Kind.is_gear(class) and !profile.slots.any(|slot| slot.class == class)
+		is_unchecked = |place| {
+			overlapping = unchecked.count_if(|square| Squares.overlap(square, place))
+			overlapping == place.columns * place.rows
+		}
+		add_size = |found, { columns, rows, .. }|
+			if (found.contains({ columns, rows })) found else found.append({ columns, rows })
+		sizes = known.keep_if(is_unused).fold([], add_size)
+		places_of = |{ columns, rows }|
+			unchecked.map(|{ column, row, .. }| { column, row, columns, rows })
+		is_like_unused = |place| {
+			picture = Squares.without_background(Squares.picture_of(squares, place))
+			alike = known.keep_if(|other| looks_like(other, picture))
+			!alike.is_empty() and alike.all(is_unused)
+		}
+		sizes.join_map(places_of).keep_if(is_unchecked).keep_if(is_like_unused)
 	}
 }
 
 ## Two items of the same base are at most 2 apart, wherever they are in the bag, and any two others
 ## are over 6 apart in at least a fifth of the picture. A socket doesn't make it another base.
 looks_like : Likeness.Known, Squares.Picture -> Bool
-looks_like = |{ columns, rows, picture, .. }, other| Squares.matches(Squares.without_socket(picture, { columns, rows }), other, { tolerance: 6 })
+looks_like = |{ columns, rows, picture, .. }, other|
+	Squares.matches(Squares.without_socket(picture, { columns, rows }), other, { tolerance: 6 })
 
 ## Each takes up about half a kilobyte.
 most_known : U64
@@ -67,8 +87,13 @@ bag_with = |colors, { column, row, .. }|
 		|empty, index| {
 			across = index % 96
 			down = index // 96
-			is_inside = across >= column * 8 and across < column * 8 + 16 and down >= row * 8 and down < row * 8 + 16
-			if (is_inside) (colors.get((down - row * 8) * 16 + across - column * 8) ?? empty) else empty
+			is_across = across >= column * 8 and across < column * 8 + 16
+			is_down = down >= row * 8 and down < row * 8 + 16
+			if is_across and is_down {
+				colors.get((down - row * 8) * 16 + across - column * 8) ?? empty
+			} else {
+				empty
+			}
 		},
 	)
 
@@ -76,7 +101,18 @@ bag_with = |colors, { column, row, .. }|
 after_reading : List(Likeness.Known), Str -> List(Likeness.Known)
 after_reading = |known, text|
 	match Item.parse(text) {
-		Ok(item) => Likeness.remember(known, { item, place: first_place, picture: Squares.picture_of(bag_with(Fixture.boots.unusable, first_place), first_place), lookalikes: 1 })
+		Ok(item) => Likeness.remember(
+			known,
+			{
+				item,
+				place: first_place,
+				picture: Squares.picture_of(
+					bag_with(Fixture.boots.unusable, first_place),
+					first_place,
+				),
+				lookalikes: 1,
+			},
+		)
 		Err(NotAnItem) => known
 	}
 
@@ -98,54 +134,103 @@ wands_and_boots = {
 
 ## Which of them aren't for the build, when each of their squares is unchecked.
 found_in : Squares.Picture, List(Likeness.Known) -> List(Squares.Place)
-found_in = |squares, known| Likeness.not_for_build(known, { squares, unchecked: Squares.all_squares, profile: wands_and_boots })
+found_in = |squares, known|
+	Likeness.not_for_build(
+		known,
+		{ squares, unchecked: Squares.all_squares, profile: wands_and_boots },
+	)
 
 # One that's read on a red background is known on a blue one, and elsewhere in the bag.
-expect found_in(bag_with(Fixture.boots.usable, other_place), after_reading([], plain_buckler)) == [other_place]
+expect found_in(
+	bag_with(Fixture.boots.usable, other_place),
+	after_reading([], plain_buckler),
+) == [other_place]
 expect found_in(bag_with(Fixture.boots.usable, other_place), []) == []
 
 # A seller's window or a stash tab has more rows than the bag, and gear is found in all of them.
 expect {
 	taller = List.repeat(0x050505, 96 * 48).concat(bag_with(Fixture.boots.usable, other_place))
 	lower = Squares.all_squares.map(|square| { ..square, row: square.row + 6 })
-	Likeness.not_for_build(after_reading([], plain_buckler), { squares: taller, unchecked: lower, profile: wands_and_boots }) == [{ ..other_place, row: 8 }]
+	Likeness.not_for_build(
+		after_reading([], plain_buckler),
+		{ squares: taller, unchecked: lower, profile: wands_and_boots },
+	) == [{ ..other_place, row: 8 }]
 }
 
 # Gear that the build uses always has to be pointed at, and so does what isn't gear.
-expect ["Boots", "Quest Items", "Jewels"].all(|class| found_in(bag_with(Fixture.boots.usable, other_place), after_reading([], "Item Class: ${class}\nRarity: Normal\nThing")) == [])
+expect {
+	is_not_found = |class| {
+		known = after_reading([], "Item Class: ${class}\nRarity: Normal\nThing")
+		found_in(bag_with(Fixture.boots.usable, other_place), known) == []
+	}
+	["Boots", "Quest Items", "Jewels"].all(is_not_found)
+}
 
 # If something that matters was seen to look the same, there's no telling which it is.
-expect ["Item Class: Boots\nRarity: Normal\nThing", "Item Class: Bucklers\nRarity: Unique\nThing\nLeather Buckler"].all(|text| found_in(bag_with(Fixture.boots.usable, other_place), after_reading(after_reading([], plain_buckler), text)) == [])
+expect {
+	is_not_found = |text| {
+		known = after_reading(after_reading([], plain_buckler), text)
+		found_in(bag_with(Fixture.boots.usable, other_place), known) == []
+	}
+	plain_boots = "Item Class: Boots\nRarity: Normal\nThing"
+	unique_buckler = "Item Class: Bucklers\nRarity: Unique\nThing\nLeather Buckler"
+	[plain_boots, unique_buckler].all(is_not_found)
+}
 
 # Another item, or the game at another brightness, is just unknown.
 expect {
 	brighter = Fixture.boots.usable.map(|color| color + 0x080808)
-	with_mark = Fixture.boots.usable.map_with_index(|color, index| if (index // 16 >= 10 and index // 16 < 12 and index % 16 >= 6 and index % 16 < 10) 0xc8c8c8 else color)
-	[brighter, with_mark].all(|colors| found_in(bag_with(colors, other_place), after_reading([], plain_buckler)) == [])
+	is_mark = |index| index // 16 >= 10 and index // 16 < 12 and index % 16 >= 6 and index % 16 < 10
+	with_mark = Fixture.boots.usable.map_with_index(
+		|color, index| if (is_mark(index)) 0xc8c8c8 else color,
+	)
+	known = after_reading([], plain_buckler)
+	[brighter, with_mark].all(|colors| found_in(bag_with(colors, other_place), known) == [])
 }
 
 # One with a socket is still of the same base, whichever of the two was read.
 expect {
-	with_socket = Fixture.boots.usable.map_with_index(|color, index| if (index // 16 >= 5 and index // 16 < 11 and index % 16 >= 5 and index % 16 < 11) 0x090707 else color)
-	found_in(bag_with(with_socket, other_place), after_reading([], plain_buckler)) == [other_place]
+	is_socket = |index|
+		index // 16 >= 5 and index // 16 < 11 and index % 16 >= 5 and index % 16 < 11
+	with_socket = Fixture.boots.usable.map_with_index(
+		|color, index| if (is_socket(index)) 0x090707 else color,
+	)
+	known = after_reading([], plain_buckler)
+	found_in(bag_with(with_socket, other_place), known) == [other_place]
 }
 
 # A checked square, or one that a tooltip could be over, isn't part of an unchecked item.
 expect {
-	unchecked = Squares.all_squares.drop_if(|square| square == { column: 8, row: 2, columns: 1, rows: 1 })
-	Likeness.not_for_build(after_reading([], plain_buckler), { squares: bag_with(Fixture.boots.usable, other_place), unchecked, profile: wands_and_boots }) == []
+	unchecked = Squares.all_squares.drop_if(
+		|square| square == { column: 8, row: 2, columns: 1, rows: 1 },
+	)
+	squares = bag_with(Fixture.boots.usable, other_place)
+	known = after_reading([], plain_buckler)
+	Likeness.not_for_build(known, { squares, unchecked, profile: wands_and_boots }) == []
 }
 
 # Belts and rings have no room for a socket, so all of them counts.
 expect [{ columns: 2, rows: 1 }, { columns: 1, rows: 1 }].all(
 	|{ columns, rows }| {
-		read_again = |known| Likeness.remember(known, { item: Fixture.item("Item Class: Belts\nRarity: Normal\nRawhide Belt"), place: { column: 0, row: 0, columns, rows }, picture: List.repeat(0x101010, (columns * 8 - 4) * (rows * 8 - 3)), lookalikes: 1 })
+		read_again = |known|
+			Likeness.remember(
+				known,
+				{
+					item: Fixture.item("Item Class: Belts\nRarity: Normal\nRawhide Belt"),
+					place: { column: 0, row: 0, columns, rows },
+					picture: List.repeat(0x101010, (columns * 8 - 4) * (rows * 8 - 3)),
+					lookalikes: 1,
+				},
+			)
 		read_again(read_again([])).len() == 1
 	},
 )
 
 # Reading another one like it adds nothing, and a stack isn't remembered.
-expect after_reading(after_reading([], plain_buckler), "Item Class: Bucklers\nRarity: Magic\nLeather Buckler of Skill").len() == 1
+expect {
+	magic_buckler = "Item Class: Bucklers\nRarity: Magic\nLeather Buckler of Skill"
+	after_reading(after_reading([], plain_buckler), magic_buckler).len() == 1
+}
 expect after_reading([], "Item Class: Stackable Currency\nRarity: Currency\nRegal Orb") == []
 
 # The ones that were read last are kept.
