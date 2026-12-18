@@ -1,6 +1,8 @@
 import pf.Overlay
+import Bag
 import Build
 import Cards
+import Gear
 import Item
 import Judge
 import Look
@@ -9,6 +11,7 @@ import Options
 import Ready
 import Settings
 import Sight
+import Tooltip
 import "screens/character.json" as character_text : Str
 import "screens/linen_belt.json" as linen_belt_text : Str
 
@@ -38,18 +41,9 @@ Recording := [].{
 
 	from_text : Str -> Try(Press, [NotARecording])
 	from_text = |text| {
-		with_stacks = if (text.contains("\"stacks\":")) text else text.replace_first("\"bag\":{", "\"bag\":{\"stacks\":[],")
-		with_row = if (with_stacks.contains("\"row\":[")) with_stacks else with_stacks.replace_first("\"card\":{", "\"card\":{\"row\":[],")
-		with_deaths = if (with_row.contains("\"deaths\":")) with_row else with_row.replace_first("\"area\":{\"Ok\":{", "\"area\":{\"Ok\":{\"deaths\":0,")
-		read : Str -> Try(Press, [InvalidJson(Str)])
-		read = |fields| Json.parse(with_deaths.replace_first("{", "{${fields}"))
-
-		# Older recordings don't have the stacks in the bag, the game's options, the card's row, the
-		# area's level or the deaths there. The oldest don't say what the card is about either, because
-		# it was always what's in focus.
-		no_area = "\"area\":${Json.to_str(no_area_known)},"
-		missing = ["", no_area, "\"subject\":\"InFocus\",${no_area}"]
-		missing.concat(missing.map(|fields| "\"options\":[],${fields}")).keep_oks(read).first().map_err(|_| NotARecording)
+		parsed : Try(Saved, [InvalidJson(Str)])
+		parsed = Json.parse(text)
+		parsed.map_ok(press_from).map_err(|_| NotARecording)
 	}
 
 	## The card the press gives now, going by what was known then. What it read can be read again
@@ -107,6 +101,47 @@ Recording := [].{
 		}
 		$deleted
 	}
+}
+
+## A press as it's saved. Older recordings don't have the stacks in the bag, the game's options, the
+## card's row, the area's level or the deaths there. The oldest don't say what the card is about
+## either, because it was always what's in focus.
+Saved := {
+	subject : Judge.Subject ?? InFocus,
+	reading : [Showed({ width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : SavedBag, stash : List(Bag.Picture) }), Copied({ text : Str, puts_on : Bool })],
+	state : Str,
+	level : U64,
+	area : Try(SavedArea, [Unsure]) ?? Err(Unsure),
+	trip : Str,
+	options : List(Str) ?? [],
+	builds : List(Build.File),
+	settings : Str,
+	card : SavedCard,
+	milliseconds : { reading : U64, judging : U64 },
+}.{
+	parser_for : _
+}
+
+SavedBag := { squares : Bag.Picture, edges : Bag.Picture, stacks : List(Bag.Place) ?? [] }.{
+	parser_for : _
+}
+
+SavedArea := { level : U64, is_there : Bool, deaths : U64 ?? 0 }.{
+	parser_for : _
+}
+
+SavedCard := { lines : List(Overlay.Line), row : List(Overlay.Line) ?? [], outlines : List(Overlay.Outline), background : U32, border : U32, seconds : U32 }.{
+	parser_for : _
+}
+
+press_from : Saved -> Recording.Press
+press_from = |{ subject, reading, state, level, area, trip, options, builds, settings, card, milliseconds }| {
+	{ lines, row, outlines, background, border, seconds } = card
+	read = match reading {
+		Showed({ width, lines: texts, slots, bag: { squares, edges, stacks }, stash }) => Showed({ width, lines: texts, slots, bag: { squares, edges, stacks }, stash })
+		Copied(copied) => Copied(copied)
+	}
+	{ subject, reading: read, state, level, area: area.map_ok(|{ level: area_level, is_there, deaths }| { level: area_level, is_there, deaths }), trip, options, builds, settings, card: { lines, row, outlines, background, border, seconds }, milliseconds }
 }
 
 no_area_known : Try(Ready.Area, [Unsure])

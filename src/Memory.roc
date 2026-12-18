@@ -83,57 +83,61 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 	## Items are saved as the text they were read from, so they're read afresh each time.
 	to_saved : Memory -> Str
 	to_saved = |{ level, orbs, in_stash, worn, pictures, bag, likenesses, can_salvage, suggested, resistances, skill_levels, .. }| {
+		{ runes, is_counted, has_seen_runes, .. } = in_stash
 		saved : Saved
-		saved = { level, orbs, in_stash, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, likenesses, can_salvage, suggested, resistances, skill_levels }
+		saved = { level, orbs, in_stash: { orbs: in_stash.orbs, runes, is_counted, has_seen_runes }, worn: worn.map(|item| item.text), pictures, bag: { gold: bag.gold, trip: bag.trip, checked: bag.checked.map(|{ item, place, picture, lookalikes }| { text: item.text, place, picture, lookalikes }) }, likenesses, can_salvage, suggested, resistances, skill_levels }
 		Json.to_str(saved)
 	}
 
 	## Reads what was saved, or starts afresh.
 	from_saved : Str -> Memory
 	from_saved = |text| {
-		gear : Try({ level : U64, orbs : Verdict.Orbs, worn : List(Str) }, [InvalidJson(Str)])
-		gear = Json.parse(text)
-
-		# Older files don't have the rest.
-		with_pictures : Try({ pictures : List(Gear.SlotPicture) }, [InvalidJson(Str)])
-		with_pictures = Json.parse(text)
-		with_bag : Try({ bag : SavedBag }, [InvalidJson(Str)])
-		with_bag = Json.parse(text)
-		with_stash : Try({ in_stash : { orbs : Verdict.Orbs, runes : List(Str), is_counted : Bool } }, [InvalidJson(Str)])
-		with_stash = Json.parse(text)
-		with_seen_runes : Try({ in_stash : Owned.InStash }, [InvalidJson(Str)])
-		with_seen_runes = Json.parse(text)
-		with_likenesses : Try({ likenesses : List(Likeness.Known) }, [InvalidJson(Str)])
-		with_likenesses = Json.parse(text)
-		with_salvaging : Try({ can_salvage : Bool }, [InvalidJson(Str)])
-		with_salvaging = Json.parse(text)
-		with_suggested : Try({ suggested : List(Str) }, [InvalidJson(Str)])
-		with_suggested = Json.parse(text)
-		with_resistances : Try({ resistances : Resistances.Known }, [InvalidJson(Str)])
-		with_resistances = Json.parse(text)
-		with_skill_levels : Try({ skill_levels : Gems.Known }, [InvalidJson(Str)])
-		with_skill_levels = Json.parse(text)
-
-		{ level, orbs, worn } = gear.ok_or({ level: Verdict.unknown_level, orbs: { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }, worn: [] })
-		bag = match with_bag {
-			Ok({ bag: { gold, trip, checked } }) => { gold, trip, checked: checked.map(|entry| Item.parse(entry.text).map_ok(|item| { item, place: entry.place, picture: entry.picture, lookalikes: entry.lookalikes })).keep_oks(|entry| entry) }
-			Err(_) => Bag.nothing
-		}
-
-		# A count from before the two were told apart can be of the stack in the bag.
-		others = bag.checked.fold(orbs, |counts, { item, .. }| Verdict.with_count(counts, item.name, 0))
-		in_stash = match (with_seen_runes, with_stash) {
-			(Ok(known), _) => known.in_stash
-			(_, Ok({ in_stash: { orbs: stashed, runes, is_counted } })) => { orbs: stashed, runes, is_counted, has_seen_runes: !(runes.is_empty()) }
-			_ => { ..Owned.nothing.in_stash, orbs: others }
-		}
-		{ level, area: Err(Unsure), orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures: with_pictures.map_ok(|known| known.pictures).ok_or([]), bag, likenesses: with_likenesses.map_ok(|known| known.likenesses).ok_or([]), can_salvage: with_salvaging.map_ok(|known| known.can_salvage).ok_or(False), options: Options.unknown, suggested: with_suggested.map_ok(|known| known.suggested).ok_or([]), resistances: with_resistances.map_ok(|known| known.resistances).ok_or([]), skill_levels: with_skill_levels.map_ok(|known| known.skill_levels).ok_or([]) }
+		parsed : Try(Saved, [InvalidJson(Str)])
+		parsed = Json.parse(text)
+		remembered(parsed.ok_or(Saved.{}))
 	}
 }
 
-Saved : { level : U64, orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Str), pictures : List(Gear.SlotPicture), bag : SavedBag, likenesses : List(Likeness.Known), can_salvage : Bool, suggested : List(Str), resistances : Resistances.Known, skill_levels : Gems.Known }
+## What's saved. Older files lack what was added later.
+Saved := {
+	level : U64 ?? Verdict.unknown_level,
+	orbs : Verdict.Orbs ?? Verdict.no_orbs,
+	in_stash ?: { orbs : Verdict.Orbs, runes : List(Str), is_counted : Bool, has_seen_runes ?: Bool },
+	worn : List(Str) ?? [],
+	pictures : List(Gear.SlotPicture) ?? [],
+	bag ?: { gold : Str, trip ?: Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) },
+	likenesses : List(Likeness.Known) ?? [],
+	can_salvage : Bool ?? False,
+	suggested : List(Str) ?? [],
+	resistances : Resistances.Known ?? [],
+	skill_levels : Gems.Known ?? [],
+}.{
+	parser_for : _
+	encoder_for : _
+}
 
-SavedBag : { gold : Str, trip : Str, checked : List({ text : Str, place : Bag.Place, picture : Bag.Picture, lookalikes : U64 }) }
+remembered : Saved -> Memory
+remembered = |saved| {
+	{ level, orbs, worn, pictures, likenesses, can_salvage, suggested, resistances, skill_levels, .. } = saved
+
+	# A bag from before the trip was remembered is forgotten.
+	bag = match saved.?bag {
+		Ok({ gold, checked, .. } as known) =>
+			match known.?trip {
+				Ok(trip) => { gold, trip, checked: checked.map(|entry| Item.parse(entry.text).map_ok(|item| { item, place: entry.place, picture: entry.picture, lookalikes: entry.lookalikes })).keep_oks(|entry| entry) }
+				Err(_) => Bag.nothing
+			}
+		Err(_) => Bag.nothing
+	}
+
+	# A count from before the two were told apart can be of the stack in the bag.
+	others = bag.checked.fold(orbs, |counts, { item, .. }| Verdict.with_count(counts, item.name, 0))
+	in_stash = match saved.?in_stash {
+		Ok({ orbs: stashed, runes, is_counted, .. } as known) => { orbs: stashed, runes, is_counted, has_seen_runes: known.?has_seen_runes ?? !(runes.is_empty()) }
+		Err(_) => { ..Owned.nothing.in_stash, orbs: others }
+	}
+	{ level, area: Err(Unsure), orbs, in_stash, worn: worn.keep_oks(Item.parse), pictures, bag, likenesses, can_salvage, options: Options.unknown, suggested, resistances, skill_levels }
+}
 
 ## The numbers that could be read on the stacks of orbs in the bag while the currency tab was open.
 numbers_on_stacks : Memory, List(Bag.Picture) -> List({ place : Bag.Place, count : U64 })
