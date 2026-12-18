@@ -91,12 +91,17 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 
 	## Reads what was saved, or starts afresh.
 	from_saved : Str -> Memory
-	from_saved = |text| {
+	from_saved = |text| Memory.read_saved(text).ok_or(remembered(Saved.{}))
+
+	## Reads what was saved, or says why it can't.
+	read_saved : Str -> Try(Memory, [NotUnderstood(Str), Newer(U64)])
+	read_saved = |text| {
 		parsed : Try(Saved, [InvalidJson(Str)])
 		parsed = Json.parse(text)
 		match parsed {
-			Ok(saved) if saved.version <= saved_version => remembered(saved)
-			_ => remembered(Saved.{})
+			Ok(saved) if saved.version > saved_version => Err(Newer(saved.version))
+			Ok(saved) => Ok(remembered(saved))
+			Err(InvalidJson(problem)) => Err(NotUnderstood(problem))
 		}
 	}
 }
@@ -444,7 +449,16 @@ expect {
 	text = Memory.to_saved(after_belt)
 	newer = text.replace_first("\"version\":1", "\"version\":2")
 	older = text.replace_first(",\"version\":1", "")
-	newer != text and older != text and [text, older, newer].map(Memory.from_saved) == [after_belt, after_belt, new_memory]
+	newer != text and older != text and [text, older, newer].map(Memory.from_saved) == [after_belt, after_belt, new_memory] and Memory.read_saved(newer) == Err(Newer(2))
+}
+
+# A file that isn't what's saved says why, and so does one with a field that can't be read.
+expect {
+	is_not_understood = |text| match Memory.read_saved(text) {
+		Err(NotUnderstood(_)) => True
+		_ => False
+	}
+	[is_not_understood("{\"level\":8,"), is_not_understood("{\"level\":\"eight\"}"), is_not_understood("{\"level\":8}")] == [True, True, False]
 }
 
 # A file from before salvaging was remembered.

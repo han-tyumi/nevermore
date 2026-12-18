@@ -96,7 +96,7 @@ wait_for_shortcuts! = |{}|
 start! : Settings.Chosen => Running
 start! = |settings| {
 	Overlay.set_card_opacity!(settings.card_opacity.to_u8_wrap())
-	{ memory: load_memory!({}), settings, last_recording: Err(NoCardYet), first_reading: Err(NotRead) }
+	{ memory: start_memory!({}), settings, last_recording: Err(NoCardYet), first_reading: Err(NotRead) }
 }
 
 ## The second press of a key only has a first one to go by if pressing it once does something too.
@@ -356,8 +356,45 @@ file_name = |path| {
 expect file_name("C:\\Pictures\\one.two.png") == "one.two"
 expect file_name("shots/one") == "one"
 
+## What was saved, which a replay never changes.
 load_memory! : {} => Memory
-load_memory! = |{}| Memory.from_saved(Overlay.load!({ app_name: app_name }))
+load_memory! = |{}| Memory.from_saved(Overlay.load!({ app_name: app_name }).ok_or(""))
+
+## What was saved, or nothing at first. A file that can't be read is set aside, so that saving
+## doesn't replace it, and a card says so.
+start_memory! : {} => Memory
+start_memory! = |{}| {
+	why = match Overlay.load!({ app_name: app_name }) {
+		Err(NothingSaved) => {
+			return Memory.from_saved("")
+		}
+		Err(Unreadable) => "it can't be opened"
+		Ok(text) =>
+			match Memory.read_saved(text) {
+				Ok(memory) => {
+					return memory
+				}
+				Err(NotUnderstood(problem)) => "it isn't what I save (${problem})"
+				Err(Newer(version)) => "a newer Nevermore saved it, as version ${version.to_str()}"
+			}
+	}
+	kept = set_aside_state!({})
+	Overlay.log!("What I remembered couldn't be read, because ${why}. ${kept.map_ok(|name| "It's kept as ${name}.").ok_or("It couldn't be kept.")}")
+	card = Cards.message("I've started afresh", kept.map_ok(|name| "I couldn't read what I remembered. It's kept as ${name}.").ok_or("I couldn't read what I remembered, and it may be replaced."))
+	Overlay.show!({ ..card, seconds: 15 })
+	Memory.from_saved("")
+}
+
+## Keeps the file under a name of its own. One kept before isn't replaced, so a later one has the time
+## in its name.
+set_aside_state! : {} => Try(Str, [NotKept])
+set_aside_state! = |{}| {
+	set_aside_as! = |name| Overlay.set_aside!({ app_name: app_name, name }).map_ok(|{}| name)
+	match set_aside_as!("state.unreadable.json") {
+		Err(Taken) => set_aside_as!("state.unreadable.${Recording.name_at(Overlay.local_time!({}))}.json").map_err(|_| NotKept)
+		kept => kept.map_err(|_| NotKept)
+	}
+}
 
 update! : Running, Settings.Action => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 update! = |running, shortcut|

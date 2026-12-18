@@ -218,12 +218,27 @@ Overlay := [].{
 	app_folder! : { app_name : Str } => Str
 	app_folder! = |{ app_name }| "${Host.app_data_folder!({})}/${app_name}"
 
-	## Reads the text last given to `save!`, even by an earlier run. It's empty at first.
-	load! : { app_name : Str } => Str
-	load! = |{ app_name }| Host.read_file!(app_file!(app_name, "state.json")).ok_or("")
+	## Reads the text last given to `save!`, even by an earlier run. There's none at first.
+	load! : { app_name : Str } => Try(Str, [NothingSaved, Unreadable])
+	load! = |{ app_name }|
+		match Host.read_file!(app_file!(app_name, saved_file)) {
+			Ok(text) => Ok(text)
+			Err(NotFound) if is_in_app_folder!(app_name, saved_file) => Err(Unreadable)
+			Err(NotFound) => Err(NothingSaved)
+		}
 
 	save! : { app_name : Str, text : Str } => Try({}, [NotWritten])
-	save! = |{ app_name, text }| write_file!({ path: app_file!(app_name, "state.json"), text })
+	save! = |{ app_name, text }| write_file!({ path: app_file!(app_name, saved_file), text })
+
+	## Gives what `save!` keeps another name beside it, so the next `save!` starts a new file. A file
+	## that already has that name is never replaced.
+	set_aside! : { app_name : Str, name : Str } => Try({}, [Taken, NotRenamed])
+	set_aside! = |{ app_name, name }|
+		if is_in_app_folder!(app_name, name) {
+			Err(Taken)
+		} else {
+			rename_file!({ from: app_file!(app_name, saved_file), to: app_file!(app_name, name) })
+		}
 
 	## Reads settings.json, beside what `save!` keeps.
 	read_settings! : { app_name : Str } => Try(Str, [NotFound])
@@ -256,6 +271,12 @@ Overlay := [].{
 
 app_file! : Str, Str => Str
 app_file! = |app_name, file| "${Overlay.app_folder!({ app_name: app_name })}/${file}"
+
+is_in_app_folder! : Str, Str => Bool
+is_in_app_folder! = |app_name, file| Host.files_in!(Overlay.app_folder!({ app_name: app_name })).any(|listed| listed.name.caseless_ascii_equals(file))
+
+saved_file : Str
+saved_file = "state.json"
 
 numbers_in : Overlay.Keys -> { modifiers : U32, key : U32 }
 numbers_in = |{ modifiers, key, .. }| { modifiers, key }
