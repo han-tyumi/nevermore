@@ -104,15 +104,15 @@ Cards := [].{
 					Ok(least) if percent < least.percent => " Aim for ${least.percent.to_str()}% ${least.place}."
 					_ => ""
 				}
-				" Lowest: ${Verdict.joined(damages.map(|damage| damage.with_ascii_lowercased()))}.${aim}"
+				" Lowest: ${joined(damages.map(|damage| damage.with_ascii_lowercased()))}.${aim}"
 			}
 		}
 		{ ..shown, lines: shown.lines.append(body("Resistances: ${Str.join_with(percents, ", ")}.${lowest}", plain)) }
 	}
 
-	## Adds a line about something else on screen.
-	with_line : Overlay.Card, Str -> Overlay.Card
-	with_line = |shown, text| { ..shown, lines: shown.lines.append(body(text, plain)) }
+	## Adds a line on why to use another item on screen.
+	with_reason : Overlay.Card, { item : Str, reason : Verdict.Reason } -> Overlay.Card
+	with_reason = |shown, { item, reason }| { ..shown, lines: shown.lines.append(body("${item}: ${reason_words(reason)}", plain)) }
 
 	## How much of the gear and bag is on screen. A tooltip hides part of it.
 	SeenNow : [Everything({ free_squares : U64 }), Part, Nothing]
@@ -169,7 +169,7 @@ Cards := [].{
 		unless_empty = |list, otherwise| if (list.is_empty()) otherwise else list
 		{ title, detail } = match found {
 			Orbs(orbs) => { title: "I've counted your orbs", detail: unless_empty(counted(orbs), "You have none that I use.") }
-			Runes(runes) => { title: "I've seen your runes", detail: unless_empty(Verdict.joined(runes.map(|rune| rune.drop_suffix(" Rune"))), "You have none that I know.") }
+			Runes(runes) => { title: "I've seen your runes", detail: unless_empty(joined(runes.map(|rune| rune.drop_suffix(" Rune"))), "You have none that I know.") }
 			NothingKnown => { title: "", detail: "Point at an item in it, or in your bag, to check it." }
 		}
 		card([heading(if (is_new) title else "Nothing new in this tab"), body(detail, muted)].concat(steps.map(|step| step_line(step, look))))
@@ -206,7 +206,7 @@ Cards := [].{
 			[
 				headline(if (is_for_window) "${action_word(verdict_on_it.action)} here" else action_word(verdict_on_it.action), action_color(verdict_on_it.action, look)),
 				body(item.name, muted),
-				body(verdict_on_it.reason, plain),
+				body(reason_words(verdict_on_it.reason), plain),
 			]
 				.concat(verdict_on_it.good_stats.map(|stat| body(stat, stat_color)))
 				.append(body(if (item.is_identified and (verdict_on_it.score > 0 or verdict_on_it.worn_score > 0)) "Score ${short(verdict_on_it.score)}, yours ${short(verdict_on_it.worn_score)}${if (can_see_worn) "" else " from memory"}" else "", muted))
@@ -229,8 +229,8 @@ Cards := [].{
 		])
 	}
 
-	crafting : { orb : Str, item : Str, advice : { action : Verdict.Action, reason : Str } } -> Overlay.Card
-	crafting = |{ orb, item, advice }| Cards.advise("${orb} on ${item}", advice)
+	crafting : { orb : Str, item : Str, advice : { action : Verdict.Action, reason : Verdict.Reason } } -> Overlay.Card
+	crafting = |{ orb, item, advice }| Cards.advise("${orb} on ${item}", { action: advice.action, reason: reason_words(advice.reason) })
 
 	advise : Str, { action : Verdict.Action, reason : Str, .. } -> Overlay.Card
 	advise = |about, { action, reason, .. }|
@@ -368,7 +368,7 @@ step_line : Next.Step, Look.Choices -> Overlay.Line
 step_line = |step, look|
 	match step {
 		PointAtGear => point_at_gear
-		Wear(items) => body("Wear ${Verdict.joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color(Wear, look))
+		Wear(items) => body("Wear ${joined(items.map(name_to_wear))}. ${if (items.len() == 1) "It's" else "They're"} better than yours.", action_color(Wear, look))
 		CheckBag({ some_are_outlined }) => body(if (some_are_outlined) "Point at the bag items without an outline to check them." else "Point at the items in your bag to check them.", plain)
 		UseOrb({ orb, item, item_place, last_count, is_in_sight }) => {
 			which = if (is_in_sight) "the outlined ${short_orb(orb)}" else an_orb(orb)
@@ -403,7 +403,7 @@ step_line = |step, look|
 			what_to_do = match fix {
 				ReachLevel(level) => " Reach level ${level.to_str()} in lower-level areas before ${then}."
 				RaiseResistance({ damages, percent, target }) => {
-					names = Verdict.joined(damages.map(|damage| damage.with_ascii_lowercased()))
+					names = joined(damages.map(|damage| damage.with_ascii_lowercased()))
 					resistances = if (damages.len() > 1) "resistances" else "resistance"
 					" Raise your ${names} ${resistances} from ${percent.to_str()}% to ${target.to_str()}% before ${then}."
 				}
@@ -419,7 +419,7 @@ step_line = |step, look|
 you_have : List({ action : Verdict.Action, count : U64 }) -> Str
 you_have = |to_do| {
 	counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| "${count.to_str()} to ${action_word(action).with_ascii_lowercased()}")
-	if (counts.is_empty()) "" else "You have ${Verdict.joined(counts)}."
+	if (counts.is_empty()) "" else "You have ${joined(counts)}."
 }
 
 ## Every orb there's at least one of, such as "16 Transmutation, 13 Augmentation".
@@ -584,6 +584,147 @@ action_word = |action|
 # Each action is said in its own words, which the player reads first.
 expect [Wear, Keep, Identify, Use, Upgrade, Sell, Disenchant, Salvage, Stash, QuestItem, Buy, BuyToUpgrade, DontBuy, DontBuyYet, YourCall].map(action_word) == ["Wear", "Keep", "Identify", "Use", "Upgrade", "Sell", "Disenchant", "Salvage", "Stash", "Quest item", "Buy", "Buy to upgrade", "Don't buy", "Don't buy yet", "Your call"]
 expect [UseIt, SaveIt, CantUseIt, PickThis, DontPickOne, NotForThisBuild, WorseThanYours, WorthATry, TryAnotherFirst, LookAgain, CantTellYet].map(action_word) == ["Use it", "Save it", "Can't use it", "Pick this", "Don't pick one", "This build doesn't use it", "It's worse than yours", "Worth a try", "Try another first", "Look again", "Can't tell yet"]
+
+## Why to do what a verdict says.
+reason_words : Verdict.Reason -> Str
+reason_words = |reason|
+	match reason {
+		UsesSkill => "This build uses it."
+		NotForBuild => "This build doesn't use it."
+		ForQuest => "Keep it until its quest is done."
+		UnknownKind => "I can't judge this kind of item yet."
+		CouldSuit => "It could suit this build."
+		Recycle(waste) => waste_words(waste)
+		SalvageLater(waste) => "${waste_words(waste)} Salvage it once that's unlocked."
+		Needs({ missing, near }) => "It's better, but needs ${joined(missing.map(missing_words))}.${passive_words(near)}"
+		Better => "It's better than what you're wearing."
+		BetterIfYouKeep(attributes) => "It's better, if you still have ${joined(attributes.map(attribute_words))} without yours."
+		BetterButLoses({ attributes, also_gear }) => "It's better, but you'd lose ${joined(attributes.map(attribute_words))}. Check that your gems ${if (also_gear) "and other gear " else ""}still work."
+		UniqueToIdentify => "Uniques are always worth a look."
+		UniqueWithStats => "It's unique and has stats this build wants. Read its other effects before you wear it."
+		UniqueWithoutStats => "It's unique, but has no stats this build wants. Keep it for another character."
+		UncutSupport => "Make a support gem from your build."
+		UncutSkill => "Make or level up a skill from your build."
+		Shard(count) => "You have ${count.to_str()}. A full stack turns into an orb."
+		Stack({ name, count }) => "You have ${count.to_str()}. ${use_of(name)}".trim()
+		UselessRune => "It has no stats this build wants."
+		Rune(effects) => "${effects.map(|{ gear, stat }| "${gear}: ${stat}.") |> Str.join_with(" ")} It can't be taken back out, so use it on gear you'll keep."
+		NeedsGold(gold) => "It's better, but you need ${gold.to_str()} more gold."
+		BetterAtLevel(level) => "It's better than what you're wearing if you're level ${level.to_str()}."
+		CantTellWorth => "I can't tell if it's worth the gold."
+		Said(text) => text
+	}
+
+waste_words : Verdict.Waste -> Str
+waste_words = |waste|
+	match waste {
+		NotForBuild => "This build doesn't use it."
+		WantsSkill(skill) => "This build wants one with ${skill}."
+		Unreachable(attributes) => "This build won't reach ${joined(attributes.map(attribute_words))}."
+		Outgrown => "This build only wants pure energy shield armour by now."
+		SkillBeaten => "This build doesn't use its skill, and its stats are unlikely to beat yours."
+		NoBetter => "It's no better than what you're wearing."
+	}
+
+missing_words : Verdict.Missing -> Str
+missing_words = |missing|
+	match missing {
+		Level(level) => "level ${level.to_str()}"
+		Attribute(attribute) => attribute_words(attribute)
+	}
+
+attribute_words : Item.AttributeNeeded -> Str
+attribute_words = |{ name, amount, .. }| "${amount.to_str()} ${name}"
+
+## What would be enough when that's a passive or two, worded after the game's "+5 to any Attribute".
+## Whether it's worth it is up to the player, since the build may want another attribute there.
+passive_words : List({ name : Str, passives : U64 }) -> Str
+passive_words = |ways|
+	match ways {
+		[{ name, passives: 1 }] => " Picking ${name} on one more Attribute passive is enough."
+		[{ name, .. }] => " Picking ${name} on two more Attribute passives is enough."
+		[first, second] => " Picking ${first.name} on one more Attribute passive and ${second.name} on another is enough."
+		_ => ""
+	}
+
+## What a stack of currency is for, when it's one that the cards know.
+use_of : Str -> Str
+use_of = |name|
+	match name {
+		"Orb of Transmutation" => "Use them on white gear you'd wear."
+		"Orb of Augmentation" => "Use them on blue gear with room for another stat."
+		"Regal Orb" => "Use them on blue gear with two good stats."
+		"Exalted Orb" => "Save them for yellow gear with three good stats."
+		"Artificer's Orb" => "Save them for gear with two good stats."
+		"Blacksmith's Whetstone" => "They only improve martial weapons."
+		"Armourer's Scrap" => "They improve armour."
+		"Arcanist's Etcher" => "They improve a wand, staff or sceptre."
+		"Scroll of Wisdom" => "They identify items."
+		_ => ""
+	}
+
+## Names in a list, such as "level 8, 9 Strength and 12 Dexterity".
+joined : List(Str) -> Str
+joined = |names|
+	match names {
+		[.. as others, last] if !(others.is_empty()) => "${others |> Str.join_with(", ")} and ${last}"
+		_ => names |> Str.join_with(", ")
+	}
+
+# Each reason a verdict gives reads as the card says it.
+expect {
+	unmet = |amount, name| Attribute({ name, amount, is_unmet: True })
+	lost = |amount, name| { name, amount, is_unmet: False }
+	strength = { name: "Strength", passives: 1 }
+	[
+		Better,
+		Needs({ missing: [unmet(9, "Strength")], near: [strength] }),
+		Needs({ missing: [unmet(9, "Strength"), unmet(8, "Dexterity")], near: [strength, { name: "Dexterity", passives: 1 }] }),
+		Needs({ missing: [Level(20), unmet(9, "Strength")], near: [strength] }),
+		Needs({ missing: [unmet(16, "Strength")], near: [{ name: "Strength", passives: 2 }] }),
+		Needs({ missing: [unmet(30, "Strength")], near: [] }),
+		BetterIfYouKeep([lost(20, "Intelligence"), lost(9, "Strength")]),
+		BetterButLoses({ attributes: [lost(5, "Dexterity"), lost(12, "Intelligence")], also_gear: False }),
+		BetterButLoses({ attributes: [lost(12, "Intelligence")], also_gear: True }),
+		NeedsGold(340),
+		BetterAtLevel(8),
+		CantTellWorth,
+	].map(reason_words) == [
+		"It's better than what you're wearing.",
+		"It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough.",
+		"It's better, but needs 9 Strength and 8 Dexterity. Picking Strength on one more Attribute passive and Dexterity on another is enough.",
+		"It's better, but needs level 20 and 9 Strength. Picking Strength on one more Attribute passive is enough.",
+		"It's better, but needs 16 Strength. Picking Strength on two more Attribute passives is enough.",
+		"It's better, but needs 30 Strength.",
+		"It's better, if you still have 20 Intelligence and 9 Strength without yours.",
+		"It's better, but you'd lose 5 Dexterity and 12 Intelligence. Check that your gems still work.",
+		"It's better, but you'd lose 12 Intelligence. Check that your gems and other gear still work.",
+		"It's better, but you need 340 more gold.",
+		"It's better than what you're wearing if you're level 8.",
+		"I can't tell if it's worth the gold.",
+	]
+}
+
+# Something to get rid of says why, and to wait when it can't be salvaged yet.
+expect [Recycle(NoBetter), Recycle(Unreachable([{ name: "Strength", amount: 60, is_unmet: True }])), SalvageLater(WantsSkill("Skeletal Warrior")), Recycle(NotForBuild), Recycle(Outgrown), Recycle(SkillBeaten)].map(reason_words) == [
+	"It's no better than what you're wearing.",
+	"This build won't reach 60 Strength.",
+	"This build wants one with Skeletal Warrior. Salvage it once that's unlocked.",
+	"This build doesn't use it.",
+	"This build only wants pure energy shield armour by now.",
+	"This build doesn't use its skill, and its stats are unlikely to beat yours.",
+]
+
+# Currency says how many there are and what they're for, when that's known.
+expect [UncutSupport, UncutSkill, Shard(3), Stack({ name: "Orb of Transmutation", count: 10 }), Stack({ name: "Chaos Orb", count: 2 }), UselessRune, Rune([{ gear: "Wand or Staff", stat: "25% Increased Spell Damage" }, { gear: "Armour", stat: "+10% to Fire Resistance" }])].map(reason_words) == [
+	"Make a support gem from your build.",
+	"Make or level up a skill from your build.",
+	"You have 3. A full stack turns into an orb.",
+	"You have 10. Use them on white gear you'd wear.",
+	"You have 2.",
+	"It has no stats this build wants.",
+	"Wand or Staff: 25% Increased Spell Damage. Armour: +10% to Fire Resistance. It can't be taken back out, so use it on gear you'll keep.",
+]
 
 shown_by_build_failure : Build.Failure -> List(Str)
 shown_by_build_failure = |failure| Cards.build_failure(failure).lines.map(|line| line.text)

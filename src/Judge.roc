@@ -278,7 +278,7 @@ with_gem_to_use : Overlay.Card, Known -> Overlay.Card
 with_gem_to_use = |card, known| {
 	with_row = in_sight(known).keep_oks(|{ item, area, verdict, .. }| skill_row_for(item, known).first().map_ok(|row| { item, verdict, areas: [area, row] }))
 	match with_row.first() {
-		Ok({ item, verdict, areas }) => Cards.mark_use(Cards.with_line(card, "${item.name}: ${verdict.reason}"), areas)
+		Ok({ item, verdict, areas }) => Cards.mark_use(Cards.with_reason(card, { item: item.name, reason: verdict.reason }), areas)
 		Err(_) => card
 	}
 }
@@ -439,7 +439,7 @@ sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Str } -> Overlay.Card
 forgemark_card = |material, { target, action, reason }|
 	match target {
-		Ok(item) => Cards.crafting({ orb: material.name, item: item.name, advice: { action, reason } })
+		Ok(item) => Cards.crafting({ orb: material.name, item: item.name, advice: { action, reason: Said(reason) } })
 		Err(NoneFits) => Cards.advise(material.name, { action, reason })
 	}
 
@@ -460,7 +460,7 @@ picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { 
 ## The game already says when an orb can't be used at all.
 crafting_card : Memory, Item, { name : Str, refusal : Str }, Verdict.Profile -> Overlay.Card
 crafting_card = |memory, item, orb, profile| {
-	advice = if (orb.refusal.is_empty()) Advice.on_orb(Upgrade.menu_orb(orb.name), item, memory, profile) else { action: CantUseIt, reason: orb.refusal }
+	advice = if (orb.refusal.is_empty()) Advice.on_orb(Upgrade.menu_orb(orb.name), item, memory, profile) else { action: CantUseIt, reason: Said(orb.refusal) }
 	Cards.crafting({ orb: orb.name, item: item.name, advice })
 }
 
