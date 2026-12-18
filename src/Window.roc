@@ -35,11 +35,10 @@ Window :: [].{
 	## How many cells of a picture of all of a grid go across and down, as many to a square as in
 	## the bag.
 	cells : Grid -> { columns : U32, rows : U32 }
-	cells = |{ rows, .. }|
-		{
-			columns: (Squares.bag_columns * Squares.cells).to_u32_wrap(),
-			rows: (rows * Squares.cells).to_u32_wrap(),
-		}
+	cells = |{ rows, .. }| {
+		columns: (Squares.bag_columns * Squares.cells).to_u32_wrap(),
+		rows: (rows * Squares.cells).to_u32_wrap(),
+	}
 
 	## The edges of some squares of a grid on screen.
 	frame : Grid, Squares.Place -> Overlay.ScreenArea

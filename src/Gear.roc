@@ -226,23 +226,21 @@ slots = [
 ]
 
 from_side : Overlay.ScreenArea, U32 -> Overlay.ScreenArea
-from_side = |area, panel_side|
-	{
-		..area,
-		left: panel_side.minus_saturated(area.left),
-		right: panel_side.minus_saturated(area.right),
-	}
+from_side = |area, panel_side| {
+	..area,
+	left: panel_side.minus_saturated(area.left),
+	right: panel_side.minus_saturated(area.right),
+}
 
 Margin : { across : U32, down : U32 }
 
 widen : Overlay.ScreenArea, Margin -> Overlay.ScreenArea
-widen = |{ left, top, right, bottom }, { across, down }|
-	{
-		left: left.minus_saturated(across),
-		top: top.minus_saturated(down),
-		right: right + across,
-		bottom: bottom + down,
-	}
+widen = |{ left, top, right, bottom }, { across, down }| {
+	left: left.minus_saturated(across),
+	top: top.minus_saturated(down),
+	right: right + across,
+	bottom: bottom + down,
+}
 
 overlaps : Overlay.ScreenArea, Overlay.ScreenArea -> Bool
 overlaps = |one, other| {
