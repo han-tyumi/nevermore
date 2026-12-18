@@ -16,7 +16,15 @@ Next :: [].{
 		PointAtGear,
 		Wear(List({ name : Str, level_to_check : Try(U64, [LevelIsFine]) })),
 		CheckBag({ some_are_outlined : Bool }),
-		UseOrb({ orb : Verdict.Orb, item : Item, item_place : ItemPlace, last_count : U64, is_in_sight : Bool }),
+		UseOrb(
+			{
+				orb : Verdict.Orb,
+				item : Item,
+				item_place : ItemPlace,
+				last_count : U64,
+				is_in_sight : Bool,
+			},
+		),
 		UseRune({ rune : Item, item : Item, stat : Str, rune_place : RunePlace }),
 		LevelUp({ level : U64, area : Ready.Area, level_to_reach : U64 }),
 		Died({ area : Ready.Area, fix : DeathFix }),
@@ -33,7 +41,11 @@ Next :: [].{
 	RunePlace : [InSight, InBag, InStash]
 
 	## What could make the character strong enough for an area they keep dying in, if that's known.
-	DeathFix : [ReachLevel(U64), RaiseResistance({ damages : List(Resistances.Damage), percent : I64, target : I64 }), NothingKnown]
+	DeathFix : [
+		ReachLevel(U64),
+		RaiseResistance({ damages : List(Resistances.Damage), percent : I64, target : I64 }),
+		NothingKnown,
+	]
 
 	## The checked items are the ones in the bag. The orbs are counted once the stash has shown how
 	## many there are, even if that's none, and the runes are seen once it has shown which ones
@@ -64,20 +76,34 @@ Next :: [].{
 	steps = |known, profile| {
 		died = after_deaths(known)
 		better = better_items(known)
-		kept = Upgrade.staying(for_orbs(known, profile)).drop_if(|item| Next.is_unsure(item, known.unsure_of))
+		kept = Upgrade.staying(for_orbs(known, profile)).drop_if(
+			|item| Next.is_unsure(item, known.unsure_of),
+		)
 
 		# Someone whose stash has shown the one tab can be expected to have the other.
-		can_see_runes = known.has_counted_orbs and !known.has_seen_runes and Verdict.best_rune(Stash.runes, { worn: kept, level: known.level, profile }).is_ok()
+		best_rune = Verdict.best_rune(Stash.runes, { worn: kept, level: known.level, profile })
+		can_see_runes = known.has_counted_orbs and !known.has_seen_runes and best_rune.is_ok()
 		gear = if (known.unsure_of.is_empty()) [] else [PointAtGear]
-		wear = if (better.is_empty()) [] else [Wear(better.map(|item| { name: item.name, level_to_check: if (known.level == Verdict.unknown_level and item.level_needed > 0) Ok(item.level_needed) else Err(LevelIsFine) }))]
-		bag = if (known.has_unchecked) [CheckBag({ some_are_outlined: known.some_not_for_build or !known.checked.is_empty() })] else []
+		level_to_check = |item|
+			if known.level == Verdict.unknown_level and item.level_needed > 0 {
+				Ok(item.level_needed)
+			} else {
+				Err(LevelIsFine)
+			}
+		to_wear = better.map(|item| { name: item.name, level_to_check: level_to_check(item) })
+		wear = if (better.is_empty()) [] else [Wear(to_wear)]
+		is_outlined = known.some_not_for_build or !known.checked.is_empty()
+		bag = if (known.has_unchecked) [CheckBag({ some_are_outlined: is_outlined })] else []
+		would_use_orbs = !orb_uses({ ..known, orbs: a_few }, profile).is_empty()
+		can_count_orbs =
+			known.orbs == Verdict.no_orbs and !known.has_counted_orbs and would_use_orbs
 		died
 			.concat(gear)
 			.concat(wear)
 			.concat(bag)
 			.concat(improvement(known, { kept, profile }))
 			.concat(if (died.is_empty()) levelling(known) else [])
-			.concat(if (known.orbs == Verdict.no_orbs and !known.has_counted_orbs and !orb_uses({ ..known, orbs: a_few }, profile).is_empty()) [CountOrbs] else [])
+			.concat(if (can_count_orbs) [CountOrbs] else [])
 			.concat(if (can_see_runes) [SeeRunes] else [])
 			.concat(sellers(known))
 			.take_first(3)
@@ -96,9 +122,18 @@ Next :: [].{
 better_items : Next.Known -> List(Item)
 better_items = |{ checked, unsure_of, .. }|
 	checked
-		.keep_if(|{ item, verdict, .. }| verdict.action == Wear and !Next.is_unsure(item, unsure_of))
+		.keep_if(
+			|{ item, verdict, .. }| verdict.action == Wear and !Next.is_unsure(item, unsure_of),
+		)
 		.sort_by(|{ verdict, .. }| verdict.worn_score - verdict.score)
-		.fold([], |better, { item, .. }| if (better.any(|other| Kind.compete(item.class, other.class))) better else better.append(item))
+		.fold(
+			[],
+			|better, { item, .. }| if better.any(|other| Kind.compete(item.class, other.class)) {
+				better
+			} else {
+				better.append(item)
+			},
+		)
 
 ## A second death in the same area is a sign to get stronger before going on: by levelling, when the
 ## area is too far above the character, or else by raising the lowest resistance, when it's under
@@ -110,7 +145,11 @@ after_deaths = |{ level, area, resistances, .. }|
 			target = Resistances.target(last.level).percent
 			fix = match Resistances.lowest(resistances) {
 				_ if level < Ready.level_for(last.level) => ReachLevel(Ready.level_for(last.level))
-				Ok({ damages, percent }) if percent < target => RaiseResistance({ damages, percent, target })
+				Ok({ damages, percent }) if percent < target => RaiseResistance({
+					damages,
+					percent,
+					target,
+				})
 				_ => NothingKnown
 			}
 			[Died({ area: last, fix })]
@@ -122,7 +161,9 @@ after_deaths = |{ level, area, resistances, .. }|
 levelling : Next.Known -> List(Next.Step)
 levelling = |{ level, area, .. }|
 	match area {
-		Ok(last) if level < Ready.level_for(last.level) => [LevelUp({ level, area: last, level_to_reach: Ready.level_for(last.level) })]
+		Ok(last) if level < Ready.level_for(last.level) => [
+			LevelUp({ level, area: last, level_to_reach: Ready.level_for(last.level) }),
+		]
 		_ => []
 	}
 
@@ -147,11 +188,22 @@ improvement = |known, { kept, profile }| {
 	in_bag = checked.map(|{ item, is_in_sight, .. }| { rune: item, is_in_sight })
 	runes = in_bag.concat(stashed_runes)
 	rune_place = |rune| if (in_bag.any(|other| other.rune == rune)) InBag else InStash
-	match (orb_use_in_sight, best_rune(runes.keep_if(|{ is_in_sight, .. }| is_in_sight).map(|{ rune, .. }| rune)), uses.first(), best_rune(runes.map(|{ rune, .. }| rune))) {
-		(Ok({ orb, item, item_place, last_count }), _, _, _) => [UseOrb({ orb, item, item_place, last_count, is_in_sight: True })]
+	match (
+		orb_use_in_sight,
+		best_rune(runes.keep_if(|{ is_in_sight, .. }| is_in_sight).map(|{ rune, .. }| rune)),
+		uses.first(),
+		best_rune(runes.map(|{ rune, .. }| rune)),
+	) {
+		(Ok({ orb, item, item_place, last_count }), _, _, _) => [
+			UseOrb({ orb, item, item_place, last_count, is_in_sight: True }),
+		]
 		(_, Ok({ rune, item, stat }), _, _) => [UseRune({ rune, item, stat, rune_place: InSight })]
-		(_, _, Ok({ orb, item, item_place, last_count }), _) => [UseOrb({ orb, item, item_place, last_count, is_in_sight: False })]
-		(_, _, _, Ok({ rune, item, stat })) => [UseRune({ rune, item, stat, rune_place: rune_place(rune) })]
+		(_, _, Ok({ orb, item, item_place, last_count }), _) => [
+			UseOrb({ orb, item, item_place, last_count, is_in_sight: False }),
+		]
+		(_, _, _, Ok({ rune, item, stat })) => [
+			UseRune({ rune, item, stat, rune_place: rune_place(rune) }),
+		]
 		_ => []
 	}
 }
@@ -161,22 +213,27 @@ OrbUse : { orb : Verdict.Orb, item : Item, item_place : Next.ItemPlace, last_cou
 ## The best uses of the orbs, without those on gear that may have changed or that has to be put on
 ## first.
 orb_uses : Next.Known, Verdict.Profile -> List(OrbUse)
-orb_uses = |known, profile|
+orb_uses = |known, profile| {
+	is_left_out = |{ item, place, missing_stats, .. }|
+		Next.is_unsure(item, known.unsure_of) or (place != Worn and missing_stats == 0)
+	is_seen = |index| known.checked.get(index).map_ok(|found| found.is_in_sight) ?? False
 	Upgrade.uses(for_orbs(known, profile))
-		.drop_if(|{ item, place, missing_stats, .. }| Next.is_unsure(item, known.unsure_of) or (place != Worn and missing_stats == 0))
+		.drop_if(is_left_out)
 		.map(
 			|{ orb, item, place, .. }| {
 				item_place = match place {
 					Worn => Worn
-					Found(index) => if (known.checked.get(index).map_ok(|{ is_in_sight, .. }| is_in_sight) ?? False) InSight else InBag
+					Found(index) => if (is_seen(index)) InSight else InBag
 				}
 				{ orb, item, item_place, last_count: Verdict.count_of(known.orbs, orb) }
 			},
 		)
+}
 
 ## What `Upgrade` has to know.
 for_orbs : Next.Known, Verdict.Profile -> Upgrade.Known
-for_orbs = |{ worn, checked, level, orbs, .. }, profile| { worn, found: checked.map(|{ item, .. }| item), level, can_salvage: False, orbs, profile }
+for_orbs = |{ worn, checked, level, orbs, .. }, profile|
+	{ worn, found: checked.map(|{ item, .. }| item), level, can_salvage: False, orbs, profile }
 
 ## Enough to be worth counting, with the common ones going on almost anything.
 a_few : Verdict.Orbs
@@ -185,8 +242,13 @@ a_few = { transmutation: 3, augmentation: 3, regal: 2, exalted: 2 }
 test_profile : Verdict.Profile
 test_profile = {
 	..Fixture.profile,
-	slots: ["Boots", "Gloves", "Belts", "Rings", "Life Flasks"].map(|class| { class, needs_energy_shield: False }),
-	weights: [{ stat: "+# to maximum Life", weight: 1 }, { stat: "+#% to Fire Resistance", weight: 1 }],
+	slots: ["Boots", "Gloves", "Belts", "Rings", "Life Flasks"].map(
+		|class| { class, needs_energy_shield: False },
+	),
+	weights: [
+		{ stat: "+# to maximum Life", weight: 1 },
+		{ stat: "+#% to Fire Resistance", weight: 1 },
+	],
 }
 
 test_item : Str -> Item
@@ -196,7 +258,14 @@ boots : Item
 boots = test_item("Boots\nRarity: Magic\nBoots\n--------\n+5 to maximum Life")
 
 better_boots : Item
-better_boots = test_item("Boots\nRarity: Rare\nGood Boots\n--------\nRequires: Level 7\n+9 to maximum Life")
+better_boots = test_item(
+	\\Boots
+	\\Rarity: Rare
+	\\Good Boots
+	\\--------
+	\\Requires: Level 7
+	\\+9 to maximum Life
+)
 
 best_boots : Item
 best_boots = test_item("Boots\nRarity: Rare\nBest Boots\n--------\n+12 to maximum Life")
@@ -207,29 +276,82 @@ belt = test_item("Belts\nRarity: Normal\nBelt\n--------\nHas 1 Charm Slot")
 # What's in one hand can keep the other from being used, so a held item is unsure if either is.
 expect {
 	wand = test_item("Wands\nRarity: Normal\nWand")
-	[[OffHand], [Weapon], [Belt]].map(|unsure_of| Next.is_unsure(wand, unsure_of)) == [True, True, False]
+	[[OffHand], [Weapon], [Belt]].map(|unsure_of| Next.is_unsure(wand, unsure_of)) == [
+		True,
+		True,
+		False,
+	]
 }
 expect [[Boots], [Gloves]].map(|unsure_of| Next.is_unsure(boots, unsure_of)) == [True, False]
 
 life_flask : Item
-life_flask = test_item("Life Flasks\nRarity: Normal\nFlask\n--------\nRecovers 90 Life over 5 Seconds")
+life_flask = test_item(
+	\\Life Flasks
+	\\Rarity: Normal
+	\\Flask
+	\\--------
+	\\Recovers 90 Life over 5 Seconds
+)
 
 rare_gloves : Item
-rare_gloves = test_item("Gloves\nRarity: Rare\nGloves\n--------\nSockets: S\n+9 to maximum Life\n+8 to maximum Life")
+rare_gloves = test_item(
+	\\Gloves
+	\\Rarity: Rare
+	\\Gloves
+	\\--------
+	\\Sockets: S
+	\\+9 to maximum Life
+	\\+8 to maximum Life
+)
 
 rune : Item
-rune = test_item("Stackable Currency\nRarity: Currency\nDesert Rune\n--------\nArmour: +10% to Fire Resistance")
+rune = test_item(
+	\\Stackable Currency
+	\\Rarity: Currency
+	\\Desert Rune
+	\\--------
+	\\Armour: +10% to Fire Resistance
+)
 
 ## Nothing is left to do here.
 all_done : Next.Known
-all_done = { worn: [], unsure_of: [], checked: [], has_unchecked: False, some_not_for_build: False, level: 8, area: Err(Unsure), resistances: [], orbs: Verdict.no_orbs, has_counted_orbs: False, orbs_in_sight: [], stashed_runes: [], has_seen_runes: True, seller_seen_at: Ok(8) }
+all_done = {
+	worn: [],
+	unsure_of: [],
+	checked: [],
+	has_unchecked: False,
+	some_not_for_build: False,
+	level: 8,
+	area: Err(Unsure),
+	resistances: [],
+	orbs: Verdict.no_orbs,
+	has_counted_orbs: False,
+	orbs_in_sight: [],
+	stashed_runes: [],
+	has_seen_runes: True,
+	seller_seen_at: Ok(8),
+}
 
 next_steps : Next.Known -> List(Next.Step)
 next_steps = |known| Next.steps(known, test_profile)
 
 ## Checks some items in the bag while wearing nothing that scores.
 checked : List(Item) -> List({ item : Item, verdict : Verdict, is_in_sight : Bool })
-checked = |items| items.map(|item| { item, verdict: Verdict.decide(item, { worn_score: 0, profile: test_profile, player: { level: 8, can_salvage: False, gear: Reach.nothing_worn } }), is_in_sight: True })
+checked = |items|
+	items.map(
+		|item| {
+			item,
+			verdict: Verdict.decide(
+				item,
+				{
+					worn_score: 0,
+					profile: test_profile,
+					player: { level: 8, can_salvage: False, gear: Reach.nothing_worn },
+				},
+			),
+			is_in_sight: True,
+		},
+	)
 
 names : List(Next.Step) -> List(Str)
 names = |found|
@@ -251,41 +373,85 @@ names = |found|
 
 # With everything to do, only the most useful is said.
 busy : Next.Known
-busy = { ..all_done, worn: [boots, belt], unsure_of: [LeftRing], checked: checked([better_boots]), has_unchecked: True, orbs: a_few }
+busy = {
+	..all_done,
+	worn: [boots, belt],
+	unsure_of: [LeftRing],
+	checked: checked([better_boots]),
+	has_unchecked: True,
+	orbs: a_few,
+}
 
 expect names(next_steps(busy)) == ["gear", "wear Good Boots", "bag"]
-expect names(next_steps({ ..busy, unsure_of: [] })) == ["wear Good Boots", "bag", "Orb of Transmutation on Belt"]
-expect names(next_steps({ ..busy, unsure_of: [], checked: [], orbs: Verdict.no_orbs })) == ["bag", "count"]
+expect names(next_steps({ ..busy, unsure_of: [] })) == [
+	"wear Good Boots",
+	"bag",
+	"Orb of Transmutation on Belt",
+]
+expect names(next_steps({ ..busy, unsure_of: [], checked: [], orbs: Verdict.no_orbs })) == [
+	"bag",
+	"count",
+]
 expect next_steps(all_done) == []
 
 # Levelling comes after everything that can be done now, and before looking for more to do.
 expect {
 	behind = { ..busy, unsure_of: [], area: Ok({ level: 14, is_there: True, deaths: 0 }) }
-	[behind, { ..behind, checked: [] }, { ..behind, checked: [], has_unchecked: False, orbs: Verdict.no_orbs }].map(|known| names(next_steps(known))) == [
+	knowns = [
+		behind,
+		{ ..behind, checked: [] },
+		{ ..behind, checked: [], has_unchecked: False, orbs: Verdict.no_orbs },
+	]
+	knowns.map(|known| names(next_steps(known))) == [
 		["wear Good Boots", "bag", "Orb of Transmutation on Belt"],
 		["bag", "Orb of Augmentation on Boots", "reach 11"],
 		["reach 11", "count"],
 	]
 }
-expect [10, 11, Verdict.unknown_level].map(|level| names(next_steps({ ..all_done, level, seller_seen_at: Ok(level), area: Ok({ level: 14, is_there: False, deaths: 0 }) }))) == [["reach 11"], [], []]
+expect [10, 11, Verdict.unknown_level].map(
+	|level| names(
+		next_steps({
+			..all_done,
+			level,
+			seller_seen_at: Ok(level),
+			area: Ok({ level: 14, is_there: False, deaths: 0 }),
+		}),
+	),
+) == [["reach 11"], [], []]
 
 # A second death in an area comes before everything else, and says to level instead of a step of its
 # own.
 expect {
-	died = |deaths| names(next_steps({ ..busy, unsure_of: [], area: Ok({ level: 14, is_there: True, deaths }) }))
-	[died(1), died(2)] == [["wear Good Boots", "bag", "Orb of Transmutation on Belt"], ["died 2", "wear Good Boots", "bag"]]
+	died = |deaths|
+		names(
+			next_steps({ ..busy, unsure_of: [], area: Ok({ level: 14, is_there: True, deaths }) }),
+		)
+	[died(1), died(2)] == [
+		["wear Good Boots", "bag", "Orb of Transmutation on Belt"],
+		["died 2", "wear Good Boots", "bag"],
+	]
 }
 
 # At a level that's high enough, the lowest resistance is what to raise, if it's under what the area
 # needs.
 expect {
 	fix = |{ level, area_level, resistances }|
-		match next_steps({ ..all_done, level, resistances, seller_seen_at: Ok(level), area: Ok({ level: area_level, is_there: False, deaths: 3 }) }) {
+		match next_steps({
+			..all_done,
+			level,
+			resistances,
+			seller_seen_at: Ok(level),
+			area: Ok({ level: area_level, is_there: False, deaths: 3 }),
+		}) {
 			[Died({ fix: found, .. })] => Ok(found)
 			_ => Err(NoDeaths)
 		}
 	low = [{ damage: Fire, percent: 40 }, { damage: Lightning, percent: 0 }]
-	high = [{ damage: Fire, percent: 40 }, { damage: Lightning, percent: 30 }, { damage: Chaos, percent: -20 }]
+	high = [
+		{ damage: Fire, percent: 40 },
+		{ damage: Lightning, percent: 30 },
+		{ damage: Chaos, percent: -20 },
+	]
 	[
 		fix({ level: 8, area_level: 14, resistances: low }),
 		fix({ level: 12, area_level: 14, resistances: low }),
@@ -306,36 +472,56 @@ in_town : Next.Known
 in_town = { ..all_done, level: 12, area: Ok({ level: 10, is_there: False, deaths: 0 }) }
 
 # Sellers are worth a look once the character is higher than when one was last seen, or if none was.
-expect [Ok(10), Ok(11), Ok(12), Ok(14), Err(NeverSeen)].map(|seller_seen_at| names(next_steps({ ..in_town, seller_seen_at }))) == [["sellers"], ["sellers"], [], [], ["sellers"]]
+expect [Ok(10), Ok(11), Ok(12), Ok(14), Err(NeverSeen)].map(
+	|seller_seen_at| names(next_steps({ ..in_town, seller_seen_at })),
+) == [["sellers"], ["sellers"], [], [], ["sellers"]]
 
 # Only in a town or hideout, and only at a known level.
-expect [Ok({ level: 10, is_there: True, deaths: 0 }), Err(Unsure)].map(|area| next_steps({ ..in_town, area, seller_seen_at: Err(NeverSeen) })) == [[], []]
+expect [Ok({ level: 10, is_there: True, deaths: 0 }), Err(Unsure)].map(
+	|area| next_steps({ ..in_town, area, seller_seen_at: Err(NeverSeen) }),
+) == [[], []]
 expect next_steps({ ..in_town, level: Verdict.unknown_level, seller_seen_at: Err(NeverSeen) }) == []
 
 # It comes after what's owned, and makes way for it.
 expect {
 	owning = |known| names(next_steps({ ..known, level: 12, area: in_town.area }))
-	[owning({ ..busy, unsure_of: [], checked: [], orbs: Verdict.no_orbs }), owning(busy)] == [["bag", "count", "sellers"], ["gear", "wear Good Boots", "bag"]]
+	[owning({ ..busy, unsure_of: [], checked: [], orbs: Verdict.no_orbs }), owning(busy)] == [
+		["bag", "count", "sellers"],
+		["gear", "wear Good Boots", "bag"],
+	]
 }
 
 # What was read last could be another item by now.
-expect names(next_steps({ ..busy, unsure_of: [Boots], has_unchecked: False })) == ["gear", "Orb of Transmutation on Belt"]
+expect names(next_steps({ ..busy, unsure_of: [Boots], has_unchecked: False })) == [
+	"gear",
+	"Orb of Transmutation on Belt",
+]
 
-expect names(next_steps({ ..all_done, checked: checked([better_boots, best_boots]) })) == ["wear Best Boots"]
-expect [8, Verdict.unknown_level].map(|level| next_steps({ ..all_done, level, checked: checked([better_boots]) })) == [Err(LevelIsFine), Ok(7)].map(|level_to_check| [Wear([{ name: "Good Boots", level_to_check }])])
+expect names(
+	next_steps({ ..all_done, checked: checked([better_boots, best_boots]) }),
+) == ["wear Best Boots"]
+expect {
+	at_level = |level| next_steps({ ..all_done, level, checked: checked([better_boots]) })
+	wear_at = |level_to_check| [Wear([{ name: "Good Boots", level_to_check }])]
+	[8, Verdict.unknown_level].map(at_level) == [Err(LevelIsFine), Ok(7)].map(wear_at)
+}
 
 # The item with the most good stats is worth the most, unless only another one's orb is at hand.
 worn_gear : Next.Known
 worn_gear = { ..all_done, worn: [life_flask, belt, boots], orbs: a_few }
 
 expect names(next_steps(worn_gear)) == ["Orb of Augmentation on Boots"]
-expect names(next_steps({ ..worn_gear, orbs_in_sight: [Transmutation] })) == ["Orb of Transmutation on Belt"]
+expect names(next_steps({ ..worn_gear, orbs_in_sight: [Transmutation] })) == [
+	"Orb of Transmutation on Belt",
+]
 
 with_rune : Next.Known
 with_rune = { ..worn_gear, worn: worn_gear.worn.append(rare_gloves), checked: checked([rune]) }
 
 expect names(next_steps(with_rune)) == ["Desert Rune in Gloves"]
-expect names(next_steps({ ..with_rune, orbs_in_sight: [Augmentation] })) == ["Orb of Augmentation on Boots"]
+expect names(next_steps({ ..with_rune, orbs_in_sight: [Augmentation] })) == [
+	"Orb of Augmentation on Boots",
+]
 
 # Orbs that wouldn't be used don't need counting.
 expect names(next_steps({ ..worn_gear, orbs: Verdict.no_orbs })) == ["count"]
@@ -345,45 +531,122 @@ expect next_steps({ ..worn_gear, orbs: Verdict.no_orbs, has_counted_orbs: True }
 
 # A rune that isn't at hand comes last, because it's for good and has to be fetched.
 expect {
-	advice = |is_in_sight, orbs| names(next_steps({ ..worn_gear, worn: worn_gear.worn.append(rare_gloves), orbs, has_counted_orbs: True, stashed_runes: [{ rune, is_in_sight }] }))
-	[advice(True, a_few), advice(False, a_few), advice(False, Verdict.no_orbs)] == [["Desert Rune in Gloves"], ["Orb of Augmentation on Boots"], ["Desert Rune in Gloves"]]
+	advice = |is_in_sight, orbs|
+		names(
+			next_steps({
+				..worn_gear,
+				worn: worn_gear.worn.append(rare_gloves),
+				orbs,
+				has_counted_orbs: True,
+				stashed_runes: [{ rune, is_in_sight }],
+			}),
+		)
+	[advice(True, a_few), advice(False, a_few), advice(False, Verdict.no_orbs)] == [
+		["Desert Rune in Gloves"],
+		["Orb of Augmentation on Boots"],
+		["Desert Rune in Gloves"],
+	]
 }
 expect next_steps({ ..all_done, worn: [rare_gloves] }) == []
 
 # The same rune is in the bag here, where it's out of sight.
 expect {
 	hidden = checked([rune]).map(|entry| { ..entry, is_in_sight: False })
-	next_steps({ ..all_done, worn: [rare_gloves], checked: hidden }) == [UseRune({ rune, item: rare_gloves, stat: "+10% to Fire Resistance", rune_place: InBag })]
+	next_steps({ ..all_done, worn: [rare_gloves], checked: hidden }) == [
+		UseRune({ rune, item: rare_gloves, stat: "+10% to Fire Resistance", rune_place: InBag }),
+	]
 }
 
 # A rune is wasted on gear that's about to be replaced, even if that takes two more levels.
 expect {
-	gloves_at = |level| test_item("Gloves\nRarity: Rare\nMitts\n--------\nRequires: Level ${level.to_str()}\n+90 to maximum Life")
-	[10, 11].map(|level| names(next_steps({ ..all_done, worn: [rare_gloves], checked: checked([rune, gloves_at(level)]) }))) == [[], ["Desert Rune in Gloves"]]
+	gloves_at = |level| test_item(
+		\\Gloves
+		\\Rarity: Rare
+		\\Mitts
+		\\--------
+		\\Requires: Level ${level.to_str()}
+		\\+90 to maximum Life
+	)
+	[10, 11].map(
+		|level| names(
+			next_steps({
+				..all_done,
+				worn: [rare_gloves],
+				checked: checked([rune, gloves_at(level)]),
+			}),
+		),
+	) == [[], ["Desert Rune in Gloves"]]
 }
 
 # The rune tab is only worth opening for gear that a rune could go in.
-expect [rare_gloves, boots].map(|item| names(next_steps({ ..all_done, worn: [item], has_counted_orbs: True, has_seen_runes: False }))) == [["see runes"], []]
+expect [rare_gloves, boots].map(
+	|item| names(
+		next_steps({ ..all_done, worn: [item], has_counted_orbs: True, has_seen_runes: False }),
+	),
+) == [["see runes"], []]
 expect next_steps({ ..all_done, worn: [rare_gloves], has_seen_runes: False }) == []
 
 # An orb goes on what's worn before it goes on a find that could be better, unless only the find's
 # is at hand. Nothing is improved that may have been replaced.
 expect {
-	full = |class, life| test_item("${class}\nRarity: Magic\nThing of Life\n--------\n+${life} to maximum Life\n+1 to Accuracy")
+	full = |class, life| test_item(
+		\\${class}
+		\\Rarity: Magic
+		\\Thing of Life
+		\\--------
+		\\+${life} to maximum Life
+		\\+1 to Accuracy
+	)
 	mitts = test_item("Gloves\nRarity: Normal\nMitts")
 	dressed = { ..all_done, worn: [full("Gloves", "4"), full("Belts", "9")], orbs: a_few }
-	verdicts = Upgrade.judge({ worn: dressed.worn, found: [mitts], level: 8, can_salvage: False, orbs: a_few, profile: test_profile })
-	with_mitts = { ..dressed, checked: verdicts.map(|verdict| { item: mitts, verdict, is_in_sight: True }) }
+	verdicts = Upgrade.judge({
+		worn: dressed.worn,
+		found: [mitts],
+		level: 8,
+		can_salvage: False,
+		orbs: a_few,
+		profile: test_profile,
+	})
+	with_mitts = {
+		..dressed,
+		checked: verdicts.map(|verdict| { item: mitts, verdict, is_in_sight: True }),
+	}
 	with_boots = { ..with_mitts, worn: dressed.worn.append(boots) }
-	[with_mitts, with_boots, { ..with_boots, orbs_in_sight: [Transmutation] }, { ..with_mitts, unsure_of: [Gloves] }, { ..dressed, orbs: Verdict.no_orbs, checked: checked([mitts]) }].map(|known| names(next_steps(known))) == [["Orb of Transmutation on Mitts"], ["Orb of Augmentation on Boots"], ["Orb of Transmutation on Mitts"], ["gear"], ["count"]]
+	knowns = [
+		with_mitts,
+		with_boots,
+		{ ..with_boots, orbs_in_sight: [Transmutation] },
+		{ ..with_mitts, unsure_of: [Gloves] },
+		{ ..dressed, orbs: Verdict.no_orbs, checked: checked([mitts]) },
+	]
+	knowns.map(|known| names(next_steps(known))) == [
+		["Orb of Transmutation on Mitts"],
+		["Orb of Augmentation on Boots"],
+		["Orb of Transmutation on Mitts"],
+		["gear"],
+		["count"],
+	]
 }
 
 ## Some gloves, belts and rings to spend orbs on, worn or in the bag.
 blue_item : Str, { life : U64, others : Str } -> Item
-blue_item = |class, { life, others }| test_item("${class}\nRarity: Magic\nThing ${life.to_str()}\n--------\n${others}+${life.to_str()} to maximum Life")
+blue_item = |class, { life, others }| test_item(
+	\\${class}
+	\\Rarity: Magic
+	\\Thing ${life.to_str()}
+	\\--------
+	\\${others}+${life.to_str()} to maximum Life
+)
 
 full_item : Str, { life : U64 } -> Item
-full_item = |class, { life }| test_item("${class}\nRarity: Magic\nFull Thing ${life.to_str()} of Fire\n--------\n+${life.to_str()} to maximum Life\n+${life.to_str()}% to Fire Resistance")
+full_item = |class, { life }| test_item(
+	\\${class}
+	\\Rarity: Magic
+	\\Full Thing ${life.to_str()} of Fire
+	\\--------
+	\\+${life.to_str()} to maximum Life
+	\\+${life.to_str()}% to Fire Resistance
+)
 
 ## What the crafting menu lets an orb be used on.
 is_offered : Verdict.Orb, Item -> Bool
@@ -395,56 +658,101 @@ is_offered = |orb, item|
 		Exalted => item.rarity == Rare and item.has_room()
 	}
 
+## Whether every item's card, the crafting menu and the next step say the same about each orb.
+says_the_same : { worn : List(Item), found : List(Item), orbs : Verdict.Orbs } -> Bool
+says_the_same = |{ worn, found, orbs }| {
+	about = { worn, found, level: 8, can_salvage: False, orbs, profile: test_profile }
+	verdicts = Upgrade.judge(about)
+	worn_cards = worn.map(
+		|item| {
+			item,
+			orb: Upgrade.improve(item, about).map_ok(|tip| tip.orb),
+			is_put_on_first: False,
+		},
+	)
+	found_cards = List.map2(
+		found,
+		verdicts,
+		|item, { action, orb_tip, .. }| {
+			item,
+			orb: orb_tip.map_ok(|tip| tip.orb),
+			is_put_on_first: action == Wear,
+		},
+	)
+	cards = worn_cards.concat(found_cards)
+	agrees_on = |{ item, orb, .. }| {
+		others = { ..about, found: found.drop_if(|known| known == item) }
+		offered = Verdict.every_orb.keep_if(
+			|other| Verdict.count_of(orbs, other) > 0 and is_offered(other, item),
+		)
+		offered.all(
+			|other| {
+				crafted = Upgrade.craft(item, { orb: Counted(other), known: others })
+				(crafted.action == UseIt) == (orb == Ok(other))
+			},
+		)
+	}
+	menu_agrees = cards.all(agrees_on)
+	judged = List.map2(found, verdicts, |item, verdict| { item, verdict, is_in_sight: False })
+	steps = next_steps({ ..all_done, worn, orbs, checked: judged })
+	used = steps.keep_oks(
+		|step|
+			match step {
+				UseOrb({ orb, item, .. }) => Ok({ item, orb: Ok(orb), is_put_on_first: False })
+				PointAtGear
+				| Wear(_)
+				| CheckBag(_)
+				| UseRune(_)
+				| LevelUp(_)
+				| Died(_)
+				| CountOrbs
+				| SeeRunes
+				| LookAtSellers => Err(NoOrb)
+			},
+	)
+	has_orb_to_use = cards.any(|{ orb, is_put_on_first, .. }| orb.is_ok() and !is_put_on_first)
+	menu_agrees and used.all(|use| cards.contains(use)) and used.is_empty() == !has_orb_to_use
+}
+
 # Every item's card, the crafting menu and the next step say the same about each orb, however many
 # there are and whatever else could use them.
 expect {
 	worn_sets = [
-		[blue_item("Gloves", { life: 9, others: "" }), blue_item("Belts", { life: 12, others: "" }), full_item("Boots", { life: 10 })],
-		[full_item("Gloves", { life: 8 }), full_item("Boots", { life: 10 }), belt, full_item("Rings", { life: 7 }), full_item("Rings", { life: 9 })],
+		[
+			blue_item("Gloves", { life: 9, others: "" }),
+			blue_item("Belts", { life: 12, others: "" }),
+			full_item("Boots", { life: 10 }),
+		],
+		[
+			full_item("Gloves", { life: 8 }),
+			full_item("Boots", { life: 10 }),
+			belt,
+			full_item("Rings", { life: 7 }),
+			full_item("Rings", { life: 9 }),
+		],
 		[rare_gloves, boots, life_flask],
 	]
 	found_sets = [
 		[],
-		[blue_item("Gloves", { life: 30, others: "" }), blue_item("Belts", { life: 8, others: "" })],
-		[blue_item("Gloves", { life: 90, others: "Requires: Level 10\n" }), blue_item("Boots", { life: 14, others: "" }), blue_item("Boots", { life: 15, others: "" })],
-		[blue_item("Rings", { life: 40, others: "" }), test_item("Gloves\nRarity: Normal\nMitts"), full_item("Belts", { life: 3 })],
+		[
+			blue_item("Gloves", { life: 30, others: "" }),
+			blue_item("Belts", { life: 8, others: "" }),
+		],
+		[
+			blue_item("Gloves", { life: 90, others: "Requires: Level 10\n" }),
+			blue_item("Boots", { life: 14, others: "" }),
+			blue_item("Boots", { life: 15, others: "" }),
+		],
+		[
+			blue_item("Rings", { life: 40, others: "" }),
+			test_item("Gloves\nRarity: Normal\nMitts"),
+			full_item("Belts", { life: 3 }),
+		],
 	]
-	orb_sets = [1, 2, 3, 12].map(|count| { transmutation: count, augmentation: count, regal: count, exalted: count }).append({ ..Verdict.no_orbs, augmentation: 5 })
+	orb_sets = [1, 2, 3, 12]
+		.map(|count| { transmutation: count, augmentation: count, regal: count, exalted: count })
+		.append({ ..Verdict.no_orbs, augmentation: 5 })
 	orb_sets.all(
-		|orbs| worn_sets.all(
-			|worn| found_sets.all(
-				|found| {
-					about = { worn, found, level: 8, can_salvage: False, orbs, profile: test_profile }
-					verdicts = Upgrade.judge(about)
-					cards = worn.map(|item| { item, orb: Upgrade.improve(item, about).map_ok(|tip| tip.orb), is_put_on_first: False })
-						.concat(List.map2(found, verdicts, |item, { action, orb_tip, .. }| { item, orb: orb_tip.map_ok(|tip| tip.orb), is_put_on_first: action == Wear }))
-					menu_agrees = cards.all(
-						|{ item, orb, .. }| Verdict.every_orb.keep_if(|other| Verdict.count_of(orbs, other) > 0 and is_offered(other, item)).all(
-							|other| {
-								others = { ..about, found: found.drop_if(|known| known == item) }
-								(Upgrade.craft(item, { orb: Counted(other), known: others }).action == UseIt) == (orb == Ok(other))
-							},
-						),
-					)
-					steps = next_steps({ ..all_done, worn, orbs, checked: List.map2(found, verdicts, |item, verdict| { item, verdict, is_in_sight: False }) })
-					used = steps.keep_oks(
-						|step|
-							match step {
-								UseOrb({ orb, item, .. }) => Ok({ item, orb: Ok(orb), is_put_on_first: False })
-								PointAtGear
-								| Wear(_)
-								| CheckBag(_)
-								| UseRune(_)
-								| LevelUp(_)
-								| Died(_)
-								| CountOrbs
-								| SeeRunes
-								| LookAtSellers => Err(NoOrb)
-							},
-					)
-					menu_agrees and used.all(|use| cards.contains(use)) and used.is_empty() == !cards.any(|{ orb, is_put_on_first, .. }| orb.is_ok() and !is_put_on_first)
-				},
-			),
-		),
+		|orbs| worn_sets.all(|worn| found_sets.all(|found| says_the_same({ worn, found, orbs }))),
 	)
 }
