@@ -468,6 +468,7 @@ step_line = |step, look|
 		}
 		CountOrbs => body("Point at your orbs once, so I can say where to use them.", plain)
 		SeeRunes => body("Look once with the rune tab of your stash open, so I can say where to use one.", plain)
+		LookAtSellers => body("Sellers may have new things. Look at what they sell.", plain)
 	}
 
 ## How many checked items there are to do something with, such as "You have 2 to sell and 1 to stash."

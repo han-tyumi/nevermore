@@ -20,6 +20,7 @@ Next := [].{
 		Died({ area : Ready.Area, fix : DeathFix }),
 		CountOrbs,
 		SeeRunes,
+		LookAtSellers,
 	]
 
 	## Where the item to use an orb on is: it's worn, or it's in the bag, where it can be out of sight.
@@ -32,7 +33,8 @@ Next := [].{
 
 	## The checked items are the ones in the bag. The orbs are counted once the stash has shown how many
 	## there are, even if that's none, and the runes are seen once it has shown which ones there are. Some
-	## items are known not to be for the build without checking them.
+	## items are known not to be for the build without checking them. The level a seller's gear was last
+	## seen at says whether a seller may have something new.
 	Known : {
 		worn : List(Item),
 		unsure_of : List(Str),
@@ -47,11 +49,13 @@ Next := [].{
 		orbs_in_sight : List(Verdict.Orb),
 		stashed_runes : List({ rune : Item, is_in_sight : Bool }),
 		has_seen_runes : Bool,
+		seller_seen_at : Try(U64, [NeverSeen]),
 	}
 
 	## The most useful steps, with the best first. Dying again and again comes first, because it's what's
 	## most in the way. Each of the others relies on the ones before it: what's worn decides what's
-	## better, and orbs are wasted on gear that's about to be replaced.
+	## better, and orbs are wasted on gear that's about to be replaced. What sellers have comes last,
+	## after everything about what the character already owns.
 	steps : Known, Verdict.Profile -> List(Step)
 	steps = |known, profile| {
 		died = after_deaths(known)
@@ -71,6 +75,7 @@ Next := [].{
 			.concat(if (died.is_empty()) levelling(known) else [])
 			.concat(if (known.orbs == Verdict.no_orbs and !(known.has_counted_orbs) and !(orb_uses({ ..known, orbs: a_few }, profile).is_empty())) [CountOrbs] else [])
 			.concat(if (can_see_runes) [SeeRunes] else [])
+			.concat(sellers(known))
 			.take_first(3)
 	}
 
@@ -116,6 +121,16 @@ levelling = |{ level, area, .. }|
 		Ok(last) if level < Ready.level_for(last.level) => [LevelUp({ level, area: last, level_to_reach: Ready.level_for(last.level) })]
 		_ => []
 	}
+
+## Sellers can have new things at each level, so they're worth a look in a town or hideout once the
+## character is higher than when a seller's gear was last seen, or if it never was. Out in an area
+## there's no seller to look at, and where the character is isn't always known.
+sellers : Next.Known -> List(Next.Step)
+sellers = |{ level, area, seller_seen_at, .. }| {
+	is_home = area.map_ok(|last| !(last.is_there)) ?? False
+	has_levelled = seller_seen_at.map_ok(|seen_at| level > seen_at) ?? True
+	if (is_home and has_levelled and level != Verdict.unknown_level) [LookAtSellers] else []
+}
 
 ## One orb or rune to use. What's in sight comes first, because it can be used now. An orb comes
 ## before a rune, which can't be taken back out.
@@ -199,7 +214,7 @@ rune = test_item("Stackable Currency\nRarity: Currency\nDesert Rune\n--------\nA
 
 ## Nothing is left to do here.
 all_done : Next.Known
-all_done = { worn: [], unsure_of: [], checked: [], has_unchecked: False, some_not_for_build: False, level: 8, area: Err(Unsure), resistances: [], orbs: Verdict.no_orbs, has_counted_orbs: False, orbs_in_sight: [], stashed_runes: [], has_seen_runes: True }
+all_done = { worn: [], unsure_of: [], checked: [], has_unchecked: False, some_not_for_build: False, level: 8, area: Err(Unsure), resistances: [], orbs: Verdict.no_orbs, has_counted_orbs: False, orbs_in_sight: [], stashed_runes: [], has_seen_runes: True, seller_seen_at: Ok(8) }
 
 next_steps : Next.Known -> List(Next.Step)
 next_steps = |known| Next.steps(known, test_profile)
@@ -222,6 +237,7 @@ names = |found|
 				Died({ area, .. }) => "died ${area.deaths.to_str()}"
 				CountOrbs => "count"
 				SeeRunes => "see runes"
+				LookAtSellers => "sellers"
 			},
 	)
 
@@ -243,7 +259,7 @@ expect {
 		["reach 11", "count"],
 	]
 }
-expect [10, 11, Verdict.unknown_level].map(|level| names(next_steps({ ..all_done, level, area: Ok({ level: 14, is_there: False, deaths: 0 }) }))) == [["reach 11"], [], []]
+expect [10, 11, Verdict.unknown_level].map(|level| names(next_steps({ ..all_done, level, seller_seen_at: Ok(level), area: Ok({ level: 14, is_there: False, deaths: 0 }) }))) == [["reach 11"], [], []]
 
 # A second death in an area comes before everything else, and says to level instead of a step of its own.
 expect {
@@ -254,7 +270,7 @@ expect {
 # At a level that's high enough, the lowest resistance is what to raise, if it's under what the area needs.
 expect {
 	fix = |{ level, area_level, resistances }|
-		match next_steps({ ..all_done, level, resistances, area: Ok({ level: area_level, is_there: False, deaths: 3 }) }) {
+		match next_steps({ ..all_done, level, resistances, seller_seen_at: Ok(level), area: Ok({ level: area_level, is_there: False, deaths: 3 }) }) {
 			[Died({ fix: found, .. })] => Ok(found)
 			_ => Err(NoDeaths)
 		}
@@ -273,6 +289,23 @@ expect {
 		Ok(NothingKnown),
 		Ok(RaiseResistance({ damages: ["Lightning"], percent: 30, target: 75 })),
 	]
+}
+
+## Back in town at level 12, from an area of level 10.
+in_town : Next.Known
+in_town = { ..all_done, level: 12, area: Ok({ level: 10, is_there: False, deaths: 0 }) }
+
+# Sellers are worth a look once the character is higher than when one was last seen, or if none was.
+expect [Ok(10), Ok(11), Ok(12), Ok(14), Err(NeverSeen)].map(|seller_seen_at| names(next_steps({ ..in_town, seller_seen_at }))) == [["sellers"], ["sellers"], [], [], ["sellers"]]
+
+# Only in a town or hideout, and only at a known level.
+expect [Ok({ level: 10, is_there: True, deaths: 0 }), Err(Unsure)].map(|area| next_steps({ ..in_town, area, seller_seen_at: Err(NeverSeen) })) == [[], []]
+expect next_steps({ ..in_town, level: Verdict.unknown_level, seller_seen_at: Err(NeverSeen) }) == []
+
+# It comes after what's owned, and makes way for it.
+expect {
+	owning = |known| names(next_steps({ ..known, level: 12, area: in_town.area }))
+	[owning({ ..busy, unsure_of: [], checked: [], orbs: Verdict.no_orbs }), owning(busy)] == [["bag", "count", "sellers"], ["gear", "wear Good Boots", "bag"]]
 }
 
 # What was read last could be another item by now.

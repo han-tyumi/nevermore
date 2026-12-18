@@ -301,6 +301,7 @@ known_for_steps = |known| {
 		has_unchecked,
 		some_not_for_build: !(not_for_build.is_empty()) or !(with_empty_socket.is_empty()),
 		has_seen_runes: memory.in_stash.has_seen_runes,
+		seller_seen_at: memory.seller_seen_at,
 		area: memory.area,
 		resistances: memory.resistances,
 		level: memory.level,
@@ -1123,6 +1124,15 @@ expect {
 	full_bag = screen_from(Fixture.full_bag)
 	titled = |title| { ..full_bag, lines: full_bag.lines.append({ text: title, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff }) }
 	["YOUR OFFER", "Enter keywords here...", ""].map(|title| ask_status(dressed, titled(title)).card).all(|card| card == look(dressed, Fixture.full_bag).card)
+}
+
+# Back in town after levelling, sellers may have new things, until a seller's window is open.
+expect {
+	full_bag = screen_from(Fixture.full_bag)
+	dressed = { ..after_belt, worn: [copied_belt].keep_oks(Item.parse), pictures: full_bag.slots, in_stash: { ..after_belt.in_stash, is_counted: True } }
+	in_town = { ..dressed, level: 12, area: Ok({ level: 10, is_there: False, deaths: 0 }), seller_seen_at: Ok(10) }
+	says_sellers = |lines| texts(ask_status(in_town, with_text(full_bag, lines))).contains("Sellers may have new things. Look at what they sell.")
+	[says_sellers([]), says_sellers(["BUY OR SELL"])] == [True, False]
 }
 
 ## Wearing a yellow wand, which is what's in its slot on these screens.
