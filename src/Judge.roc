@@ -495,7 +495,7 @@ picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { 
 			frames = gear_frames
 				.keep_if(|{ slot, .. }| unsure_of.contains(slot) and Kind.slots_for(item.class).contains(slot))
 				.map(|{ frame, .. }| frame)
-			Cards.pick(item.name, Forgemark.pick({ effect, choices, worn_score: Worn.score_to_beat(worn, { item, profile }) }, item, profile)) |> Cards.point_out(frames)
+			Cards.pick(item.name, Forgemark.pick(item, { effect, choices, worn_score: Worn.score_to_beat(worn, { item, profile }), profile })) |> Cards.point_out(frames)
 		}
 	}
 
