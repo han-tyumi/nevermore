@@ -169,13 +169,19 @@ test "a file written in several steps is reported once, even in a folder that wa
 }
 
 /// Waits for the change that has already happened, so a test can't wait forever, and then until the
-/// folder is quiet.
+/// folder is quiet. Messages that other tests left are taken first, as the message loop does before it
+/// waits, because one of them can wake the wait before the change does.
 fn savesUntilQuiet(watch: *Watch) !u32 {
     const changed = win32.WaitForSingleObject(watch.signal(), 1000);
     try std.testing.expectEqual(win32.WAIT_OBJECT_0, changed);
     var saves: u32 = 0;
+    var is_noticed = false;
     while (true) {
+        var message: win32.MSG = undefined;
+        while (win32.PeekMessageW(&message, null, 0, 0, win32.PM_REMOVE) != 0) {}
         if (watch.waitForMessageOrSave()) saves += 1;
-        if (watch.settling.timeLeft(win32.GetTickCount64()) == null) return saves;
+        const is_waiting = watch.settling.timeLeft(win32.GetTickCount64()) != null;
+        if (is_noticed and !is_waiting) return saves;
+        is_noticed = is_noticed or is_waiting;
     }
 }
