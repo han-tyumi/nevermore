@@ -8,6 +8,7 @@ import Next
 import Play
 import Resistances
 import Settings
+import Upgrade
 import Verdict
 import Worn
 
@@ -229,8 +230,8 @@ Cards := [].{
 		])
 	}
 
-	crafting : { orb : Str, item : Str, advice : { action : Verdict.Action, reason : Verdict.Reason } } -> Overlay.Card
-	crafting = |{ orb, item, advice }| Cards.advise("${orb} on ${item}", { action: advice.action, reason: reason_words(advice.reason) })
+	crafting : { orb : Str, item : Str, advice : { action : Verdict.Action, reason : Upgrade.Reason } } -> Overlay.Card
+	crafting = |{ orb, item, advice }| Cards.advise("${orb} on ${item}", { action: advice.action, reason: craft_words(advice.reason) })
 
 	advise : Str, { action : Verdict.Action, reason : Str, .. } -> Overlay.Card
 	advise = |about, { action, reason, .. }|
@@ -598,6 +599,7 @@ reason_words = |reason|
 		SalvageLater(waste) => "${waste_words(waste)} Salvage it once that's unlocked."
 		Needs({ missing, near }) => "It's better, but needs ${joined(missing.map(missing_words))}.${passive_words(near)}"
 		Better => "It's better than what you're wearing."
+		WouldBeat(beaten) => would_beat_words(beaten)
 		BetterIfYouKeep(attributes) => "It's better, if you still have ${joined(attributes.map(attribute_words))} without yours."
 		BetterButLoses({ attributes, also_gear }) => "It's better, but you'd lose ${joined(attributes.map(attribute_words))}. Check that your gems ${if (also_gear) "and other gear " else ""}still work."
 		UniqueToIdentify => "Uniques are always worth a look."
@@ -725,6 +727,107 @@ expect [UncutSupport, UncutSkill, Shard(3), Stack({ name: "Orb of Transmutation"
 	"It has no stats this build wants.",
 	"Wand or Staff: 25% Increased Spell Damage. Armour: +10% to Fire Resistance. It can't be taken back out, so use it on gear you'll keep.",
 ]
+
+## Why to use an orb in the crafting menu or not.
+craft_words : Upgrade.Reason -> Str
+craft_words = |reason|
+	match reason {
+		NotForBuild => "This build doesn't use the item."
+		UnknownOrb => "I don't know this one yet."
+		Adds({ orb, good_stats }) => adds_words(orb, good_stats)
+		WouldBeat(beaten) => would_beat_words(beaten)
+		LastOne => "It's your last one."
+		TooFewGoodStats => "The item has too few good stats."
+		RoomForAugmentation => "The item still has room for an Augmentation."
+		BetterInBag => "There's a better one in your bag."
+		NeedsItMore(other) => "${needs(other)} it more."
+		NeedsTwoGoodStats => "Use it on an item with two good stats."
+		AddsSocket => "It adds a socket for a rune."
+		AsItIs(as_it_is) => reason_words(as_it_is)
+		Refused(refusal) => refusal
+	}
+
+adds_words : Verdict.Orb, U64 -> Str
+adds_words = |orb, good_stats|
+	match orb {
+		Transmutation => "It adds a first stat."
+		Augmentation => "It adds a second stat."
+		Regal if good_stats == 2 => "Both stats are good, and it adds a third."
+		_ => "It has ${good_stats.to_str()} good ${if (good_stats == 1) "stat" else "stats"}, and this adds another."
+	}
+
+would_beat_words : { missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) } -> Str
+would_beat_words = |{ missing_stats, level_to_check }| {
+	stats = if (missing_stats == 1) "One more good stat" else "Two more good stats"
+	match level_to_check {
+		Ok(level) => "${stats} would beat yours if you're level ${level.to_str()}."
+		Err(LevelIsFine) => "${stats} would beat yours."
+	}
+}
+
+## Calls an item that's worn by its slot, when it has only one.
+needs : { name : Str, class : Str, is_worn : Bool } -> Str
+needs = |{ name, class, is_worn }| {
+	called = Kind.called(class)
+	if !(is_worn) or Kind.slots_for(class).len() != 1 {
+		"${name} needs"
+	} else {
+		"Your ${called} ${if (class.caseless_ascii_equals(called)) "need" else "needs"}"
+	}
+}
+
+# Each reason the crafting menu gives reads as its card says it.
+expect {
+	beat = |missing_stats| WouldBeat({ missing_stats, level_to_check: Err(LevelIsFine) })
+	[
+		beat(1),
+		beat(2),
+		TooFewGoodStats,
+		Adds({ orb: Regal, good_stats: 1 }),
+		Adds({ orb: Exalted, good_stats: 3 }),
+		Adds({ orb: Regal, good_stats: 2 }),
+		Adds({ orb: Augmentation, good_stats: 1 }),
+		Adds({ orb: Transmutation, good_stats: 0 }),
+		LastOne,
+		RoomForAugmentation,
+		BetterInBag,
+		NeedsItMore({ name: "Thing of Skill", class: "Boots", is_worn: True }),
+		NeedsItMore({ name: "Thing of Skill", class: "Belts", is_worn: True }),
+		NeedsItMore({ name: "Thing of Skill", class: "Rings", is_worn: True }),
+		NeedsItMore({ name: "Thing of Skill", class: "Boots", is_worn: False }),
+		AddsSocket,
+		NeedsTwoGoodStats,
+		NotForBuild,
+		UnknownOrb,
+		AsItIs(Needs({ missing: [Attribute({ name: "Strength", amount: 9, is_unmet: True })], near: [{ name: "Strength", passives: 1 }] })),
+		Refused("Item is full"),
+	].map(craft_words) == [
+		"One more good stat would beat yours.",
+		"Two more good stats would beat yours.",
+		"The item has too few good stats.",
+		"It has 1 good stat, and this adds another.",
+		"It has 3 good stats, and this adds another.",
+		"Both stats are good, and it adds a third.",
+		"It adds a second stat.",
+		"It adds a first stat.",
+		"It's your last one.",
+		"The item still has room for an Augmentation.",
+		"There's a better one in your bag.",
+		"Your boots need it more.",
+		"Your belt needs it more.",
+		"Thing of Skill needs it more.",
+		"Thing of Skill needs it more.",
+		"It adds a socket for a rune.",
+		"Use it on an item with two good stats.",
+		"This build doesn't use the item.",
+		"I don't know this one yet.",
+		"It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough.",
+		"Item is full",
+	]
+}
+
+# Buying to upgrade says when the level has to be checked.
+expect reason_words(WouldBeat({ missing_stats: 1, level_to_check: Ok(8) })) == "One more good stat would beat yours if you're level 8."
 
 shown_by_build_failure : Build.Failure -> List(Str)
 shown_by_build_failure = |failure| Cards.build_failure(failure).lines.map(|line| line.text)

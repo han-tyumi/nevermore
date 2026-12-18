@@ -439,7 +439,7 @@ sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Verdict.Action, reason : Str } -> Overlay.Card
 forgemark_card = |material, { target, action, reason }|
 	match target {
-		Ok(item) => Cards.crafting({ orb: material.name, item: item.name, advice: { action, reason: Said(reason) } })
+		Ok(item) => Cards.advise("${material.name} on ${item.name}", { action, reason })
 		Err(NoneFits) => Cards.advise(material.name, { action, reason })
 	}
 
@@ -460,7 +460,7 @@ picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { 
 ## The game already says when an orb can't be used at all.
 crafting_card : Memory, Item, { name : Str, refusal : Str }, Verdict.Profile -> Overlay.Card
 crafting_card = |memory, item, orb, profile| {
-	advice = if (orb.refusal.is_empty()) Advice.on_orb(Upgrade.menu_orb(orb.name), item, memory, profile) else { action: CantUseIt, reason: Said(orb.refusal) }
+	advice = if (orb.refusal.is_empty()) Advice.on_orb(Upgrade.menu_orb(orb.name), item, memory, profile) else { action: CantUseIt, reason: Refused(orb.refusal) }
 	Cards.crafting({ orb: orb.name, item: item.name, advice })
 }
 

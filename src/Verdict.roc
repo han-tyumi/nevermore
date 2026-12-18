@@ -62,7 +62,8 @@ Verdict := {
 		CantTellYet,
 	]
 
-	## Why to do what the action says, for `Cards` to word. `Said` is for reasons that aren't tags yet.
+	## Why to do what the action says, for `Cards` to word. `Upgrade` says when an orb would make an item
+	## better than what's worn. `Said` is for reasons that aren't tags yet.
 	Reason : [
 		UsesSkill,
 		NotForBuild,
@@ -73,6 +74,7 @@ Verdict := {
 		SalvageLater(Waste),
 		Needs({ missing : List(Missing), near : List({ name : Str, passives : U64 }) }),
 		Better,
+		WouldBeat({ missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) }),
 		BetterIfYouKeep(List(Item.AttributeNeeded)),
 		BetterButLoses({ attributes : List(Item.AttributeNeeded), also_gear : Bool }),
 		UniqueToIdentify,

@@ -47,7 +47,7 @@ Advice := [].{
 	on_worn = |item, memory, profile| Upgrade.improve(item, Advice.known_to(memory, profile), profile)
 
 	## Whether to use an orb on an item in the crafting menu.
-	on_orb : Upgrade.MenuOrb, Item, Memory, Verdict.Profile -> { action : Verdict.Action, reason : Verdict.Reason }
+	on_orb : Upgrade.MenuOrb, Item, Memory, Verdict.Profile -> { action : Verdict.Action, reason : Upgrade.Reason }
 	on_orb = |orb, item, memory, profile| Upgrade.craft(orb, item, known_beside(item, memory, profile), profile)
 
 	## Which worn item to use a forgemark material on.
