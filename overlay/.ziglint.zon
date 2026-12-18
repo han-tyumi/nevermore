@@ -20,14 +20,16 @@
         // STYLE.md's lines of at most 100 characters, which ziglint counts in bytes.
         .Z024 = .{ .max_length = 100 },
 
+        // In STYLE.md, and the code doesn't meet it yet.
+        .Z039 = .{ .enabled = false },
+
         // Win32's own names, such as HRESULT, keep Win32's spelling.
         .Z032 = .{ .enabled = false },
 
-        // ziglint's own orders of parameters and imports, and its rule on private types in public
-        // signatures, which STYLE.md doesn't ask for.
+        // ziglint's own order of parameters, and its rule on private types in public signatures,
+        // which STYLE.md doesn't ask for.
         .Z012 = .{ .enabled = false },
         .Z023 = .{ .enabled = false },
-        .Z039 = .{ .enabled = false },
 
         // Off unless asked for: words like Data or Manager in a type's name.
         .Z033 = .{ .enabled = true },

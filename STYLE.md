@@ -1,18 +1,15 @@
 # Writing Roc and Zig here
 
 How the code in this repository is written, so that it reads the way each language's own authors
-write it. Each rule gives what to write, what not to, and where the rule comes from, so you can
-check it. Rules marked **Checked** are held by `mise run check`. The rest are for writing and
-review. Code that doesn't meet a rule yet is no reason to copy it.
+write it. Each rule gives what to write, what not to, and where the rule comes from. Rules marked
+**Checked** are held by `mise run check`. The rest are for writing and review. Code that doesn't
+meet a rule yet is no reason to copy it.
 
 ## Sources
 
 A rule follows what the language's own documents recommend, for the versions `mise.toml` pins.
 Where they don't, it follows what most of the language's authors' code does. Only where both are
-silent or split is a rule the owner's choice, marked **Ours** with the reason. A document that only
-allows something, such as one-letter names, is no reason to drop a rule that makes code easier to
-read. Counts of the authors' code are over `Builtin` and the compiler's other Roc programs, and over
-`std`.
+silent or split is a rule the owner's choice, marked **Ours** with the reason.
 
 - **Roc 0.1.0.** Paths are in the compiler's source, `mise where roc-source`, which is
   [roc-lang/roc at 0.1.0](https://github.com/roc-lang/roc/tree/0.1.0). `langref` is `docs/langref/`,
@@ -28,19 +25,19 @@ read. Counts of the authors' code are over `Builtin` and the compiler's other Ro
 ### Names explain the code
 
 Name a value for what it is, so it needs no comment. No one-letter names, not even for an index or
-a lambda's argument. There are no exceptions: a build script's `*std.Build` is `builder`, and a
-comptime type is named for what it holds.
+a lambda's argument. A `Bool`, or a function that gives one, reads as a statement that's true or
+false.
 
 ```roc
 total_gold = stashes.map(|stash| stash.gold).sum()   # This
 total = stashes.map(|s| s.gold).sum()   # Not this
+
+is_ring = |slot| …   # This, for a Bool
+ring = |slot| …   # Not this
 ```
 
-Source: Roc's langref `naming.md` › Type Variables: descriptive names "often make annotations
-easier to read than single letters do". Most names in the authors' code are words: 85% of lambda
-arguments in `Builtin` and 80% of parameters in `std`. Both languages allow one letter, so never
-using one is **Ours**, with no exceptions so the rule stays simple, even though `std` mostly writes
-`b: *std.Build` and `comptime T: type`.
+Source: langref `naming.md` › Type Variables, and Bools as `Builtin` and `std` name them. No
+one-letter names at all is **Ours**, to keep the rule simple.
 
 ### Two arguments, then an options record
 
@@ -52,11 +49,8 @@ decide = |item, { profile, worn, level }|   # This
 decide = |item, profile, worn, level|   # Not this
 ```
 
-Source: options last is how both standard libraries take them: `List.sublist(list, { start,
-len })` and `Dec.round_to` in `Builtin`, and 200 of the 212 public functions in `std` that take
-`options`. Neither language limits the count: 10% of `Builtin`'s functions and 23% of `std`'s
-public ones take more than two. The limit is **Ours**, because a record names each value where the
-function is called.
+Source: options last as `Builtin` and `std` take them. The limit is **Ours**: a record names each
+value where the function is called.
 
 ### Comments say what the code can't
 
@@ -70,13 +64,8 @@ blank line goes above it, unless it's the first line of a block.
 
 Not `# Was 0.17 apart before, which was too close.`
 
-Source: Zig's langref › Style Guide › Doc Comment Guidance: "Omit any information that is redundant
-based on the name". Roc's guide to its own reference, `docs/langref-style-guide.md`: "Describe the
-language as it is. Don't describe how it used to work." Most comments in both standard libraries
-start with a capital (69% to 87%), and most line comments have a blank line or the start of a block
-above them (about 72%). `roc fmt` takes out a blank line at the start of a block. A full stop on
-each is **Ours**: `Builtin`'s comments and `std`'s doc comments mostly end with one (71% and 72%),
-but `std`'s `//` comments mostly don't (38%).
+Source: Zig's langref › Style Guide › Doc Comment Guidance, and Roc's
+`docs/langref-style-guide.md` › Be Definitive. The full stop is **Ours**.
 
 ### Lines of at most 100 characters
 
@@ -91,9 +80,68 @@ const font = win32.CreateFontW(
 );
 ```
 
-Source: Zig's langref › Style Guide › Whitespace: "aim for 100", with four spaces to an indent.
-Roc sets no limit, but 96% of `Builtin`'s lines of code fit in 100 with a tab as four, and the Roc
-langref's examples indent by four spaces.
+Source: Zig's langref › Style Guide › Whitespace, and Roc as `Builtin` writes it.
+
+### A file reads from the top down
+
+A Roc file is its `##` doc comment, its imports, the module's type with what other modules use in
+its block, then the helpers and constants only it uses, then its tests. A Zig file is its `//!` doc
+comment, its imports, its fields, its other declarations, then its tests. A function comes before
+the functions it calls.
+
+```roc
+Level :: [].{
+	last_of = |lines, character| … Level.level_up_in(line) …   # This: the caller first
+	level_up_in = |line| …
+}
+
+is_digits = |text| …   # No other module uses it, so it's after the block.
+
+expect Level.level_up_in(line) == Ok(…)
+```
+
+Not a helper above the function that calls it, and not a definition in the block that no other
+module uses.
+
+Source: langref `modules.md` › Hiding implementation details, and fields and tests as `std` orders
+them. Callers first is **Ours**: the authors' code goes both ways, and it's the order the type and
+its helpers already have.
+
+### Imports in groups
+
+Imports come first, in groups with a blank line between: the standard library or the platform,
+other packages, then this project's files. Each group is sorted by what it imports, as
+`ziglint --fix` sorts Zig's.
+
+```zig
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+
+const win32 = @import("win32").everything;
+
+const files = @import("files.zig");
+const keys = @import("keys_windows.zig");
+```
+
+In Roc, the platform's `import pf.Overlay` is the first group.
+
+Source: `std` first, as `std` writes it. The rest is **Ours**, as ziglint's Z039 has it.
+
+### Named numbers and text
+
+A number or text whose meaning isn't plain where it's used is a named constant. Use zigwin32's
+names for Win32's constants and flags, and an `extern struct` with named fields for a file header.
+
+```zig
+if (shown_for < longest_tap_milliseconds) hideAfter(…)   // This
+if (shown_for < 311) hideAfter(…)   // Not this
+
+win32.TIMER_ALL_ACCESS   // This
+0x1F0003   // Not this
+```
+
+Source: zigwin32, and `std`'s `writeStruct`. **Ours** in Roc, where a top-level constant costs
+nothing (langref `naming.md` › Constants).
 
 ## Roc
 
@@ -102,7 +150,7 @@ langref's examples indent by four spaces.
 Run `mise run format`. `roc check` fails on any warning, including an unused name, a shadowed name,
 or a `var` without `$`.
 
-Source: langref `naming.md` › Unused Names, Shadowing, `$` prefix. **Checked**.
+Source: langref `naming.md`. **Checked**.
 
 ### Names follow the language
 
@@ -132,10 +180,8 @@ List.len(items)   # Not this
 Verdict.decide(item, profile)   # This: `decide` belongs to Verdict, and `item` is an Item
 ```
 
-Source: langref `static-dispatch.md` › Calling Methods, which allows both forms and says "the
-builtin types work the same way". The authors' code is split: `Builtin` mostly calls by the module's
-name, and the langref's examples mostly on the value. Using the method form for both is **Ours**:
-the langref treats them alike, and one form reads more easily than a mix.
+Source: langref `static-dispatch.md` › Calling Methods allows both. One form is **Ours**, as one
+reads more easily than a mix.
 
 ### A module of functions is `Name :: [].{`
 
@@ -147,8 +193,7 @@ Gear :: [].{   # This
 Gear := [].{   # Not this
 ```
 
-Source: langref `modules.md` › "Void" modules and Hosted type modules, and `records.md` › The Empty
-Record: for "just a namespace", use `[]` and not `{}`. `Builtin` is `Builtin :: [].{`.
+Source: langref `modules.md` › "Void" modules.
 
 ### Pass an error on with `?`
 
@@ -159,7 +204,7 @@ level = U64.from_str(text) ? |_| NotLevelUp   # This
 level = U64.from_str(text).map_err(|_| NotLevelUp)?   # Not this
 ```
 
-Source: langref `errors.md` › Returning Errors Early, and `operators.md` › `?` with a Handler.
+Source: langref `operators.md` › `?` with a Handler.
 
 ### A default with `??`
 
@@ -171,8 +216,7 @@ first = items.first() ?? 0   # This
 first = items.first().ok_or(0)   # Not this
 ```
 
-Source: langref `operators.md` › `??`. `Builtin` line 5870, on `ok_or`: "This function should be
-used sparingly, because it hides that an error happened".
+Source: langref `operators.md` › `??`, and `Builtin`'s doc comment on `ok_or`.
 
 ### Something missing is a `Try` or a tag
 
@@ -184,8 +228,7 @@ granted_skill : Try(Str, [NoSkill])   # This
 granted_skill : Str   # Not this, with "" for none
 ```
 
-Source: langref `errors.md` › `Try`: "A function's type always tells you how it can fail".
-`Builtin` returns a `Try` wherever a value can be missing, such as `List.first`.
+Source: langref `errors.md` › `Try`.
 
 ### A closed set is a tag union, matched in full
 
@@ -232,8 +275,7 @@ items.find_last(is_ring)   # Not items.keep_if(is_ring).last()
 items.sort_by_reversed(score)   # Not items.sort_by(|item| 20 - score(item))
 ```
 
-Source: `Builtin` lines 5722 (`max`), 5500 (`find_last`), 4850 (`keep_oks`), 4215
-(`sort_by_reversed`), 4019 (`join`), and 6038 (`on_err`), which tries something else after an error.
+Source: `Builtin`.
 
 ### No arguments is `||` and `()`
 
@@ -245,7 +287,7 @@ new : {} -> Counter   # Not this
 new = |{}| { value: 0 }
 ```
 
-Source: langref `static-dispatch.md` › Methods, and `expressions.md` › Types of Expressions.
+Source: langref `static-dispatch.md` › Methods.
 
 ### `!` without parentheses
 
@@ -258,8 +300,7 @@ an operator in it.
 !(level > 0 and is_known)   # These are needed
 ```
 
-Source: langref `operators.md` › Precedence. `Builtin` writes `!` without parentheses 253 times and
-with them 3 times, each around an `and`. The compiler's tests write 142 without and 23 with.
+Source: langref `operators.md` › Precedence, as `Builtin` writes it.
 
 ### A short `if` on one line, a longer one in blocks
 
@@ -269,8 +310,7 @@ with them 3 times, each around an `and`. The compiler's tests write 142 without 
 noun = if (count == 1) "item" else "items"
 ```
 
-Source: langref `if-else.md` › Branches Without Curly Braces, which allows both. `Builtin` writes 88
-on one line and 98 as blocks that would fit on one, so the choice is **Ours**, to keep lines short.
+Source: langref `if-else.md` allows both. **Ours**, to keep lines short.
 
 ### Annotate what a module exposes, and document it
 
@@ -286,9 +326,7 @@ level_up_in : Str -> Try({ name : Str, level : U64 }, [NotLevelUp])
 `##` above anything else, such as a record field, is an ordinary comment, and `roc docs` doesn't
 show it.
 
-Source: langref `comments-and-docs.md` › Doc Comments, Autolinks; `types.md` › Type Annotations,
-Type Aliases. `types.md` says "it's common to write them on top-level functions, as
-documentation", and `Builtin` annotates 99% of its top-level and associated definitions.
+Source: langref `comments-and-docs.md` › Doc Comments, and `types.md` › Type Annotations.
 
 ### `crash` only for the impossible
 
@@ -299,9 +337,9 @@ Source: langref `errors.md` › When to Crash.
 
 ### Tests sit beside the code and fail loudly
 
-A module's tests are top-level `expect`s at its end, after its type's block, with what only they
-use. Use `?` inside an `expect`, which fails it on an `Err`. One check per `expect`, because a
-failure shows only the whole expression. Put what several modules' tests share in `Fixture`.
+A module's tests are top-level `expect`s at its end, with what only they use. Use `?` inside an
+`expect`, which fails it on an `Err`. One check per `expect`, because a failure shows only the
+whole expression. Put what several modules' tests share in `Fixture`.
 
 ```roc
 expect {
@@ -313,10 +351,8 @@ expect {
 Not `[copied].keep_oks(Item.parse).all(|item| item.level == 8)`, which passes when the parse fails,
 and not `a == 1 and b == 2` in one `expect`.
 
-Source: langref `statements.md` › Top-level `expect`. Where tests go is **Ours**: the langref puts
-its one example under the function, and the compiler's larger test programs are split, 64 with
-their `expect`s at the end and 42 between definitions. At the end, the code reads without them, and
-tests share their setup. `Fixture` is **Ours** too, as Roc has no modules only for tests.
+Source: langref `statements.md` › Top-level `expect`. At the end, and `Fixture`, are **Ours**: the
+code reads without the tests.
 
 ## Zig
 
@@ -335,15 +371,15 @@ Source: langref › Style Guide › Whitespace. **Checked** by `zig fmt --check 
 
 `camelCase` for functions, `TitleCase` for types and for functions that return a type, `snake_case`
 for everything else, including a file with no top-level fields. Acronyms are words: `XmlParser`.
-Names from Win32 stay as Win32 spells them, like `HRESULT`.
+Names from Win32 stay as Win32 spells them, like `HRESULT`. An error set's name ends in `Error`.
 
 ```zig
 fn readShades(picture: Picture) []Line   // This
 fn read_shades(picture: Picture) []Line   // Not this
 ```
 
-Source: langref › Style Guide › Names, which keeps established names "such as ENOENT".
-**Checked** by ziglint.
+Source: langref › Style Guide › Names, and error sets as `std` names them. **Checked** by ziglint,
+apart from error sets.
 
 ### No redundant names, no underscore prefixes
 
@@ -355,8 +391,7 @@ programs.folder   // This
 programs.programFolder   // Not this
 ```
 
-Source: langref › Style Guide › Avoid Redundancy in Names, Avoid Redundant Names in
-Fully-Qualified Namespaces, Refrain from Underscore Prefixes.
+Source: langref › Style Guide › Avoid Redundancy in Names, and Refrain from Underscore Prefixes.
 **Checked** by ziglint, apart from namespaces.
 
 ### Handle errors where they can be told apart
@@ -374,7 +409,7 @@ const file = dir.openFile(io, path, .{}) catch |err| switch (err) {   // This
 if (err == error.FileNotFound) return null;   // Not this
 ```
 
-Source: langref › `errdefer`, `catch`, `switch`; `std` `Io/Dir.zig` line 701.
+Source: langref › `errdefer`, `catch`, `switch`.
 
 ### `orelse` where null can happen
 
@@ -388,6 +423,18 @@ const memory = bits.?;   // Not this
 
 Source: langref › Optionals, `orelse`.
 
+### Convert without a cast where nothing is lost
+
+When every value fits the new type, let it coerce, or use `@as`. `@intCast` is for a value that
+might not fit, and checks that it does.
+
+```zig
+const total: u64 = count;   // This, for a u32 count
+const total: u64 = @intCast(count);   // Not this
+```
+
+Source: langref › `@as`: "the preferred way to convert between types, whenever possible".
+
 ### Use the standard library as it is now
 
 A `std` declaration marked "Deprecated" in its doc comment will go. Use what the comment names
@@ -398,27 +445,14 @@ std.mem.findScalar(u8, text, ':')   // This
 std.mem.indexOfScalar(u8, text, ':')   // Not this
 ```
 
-Source: `std` `mem.zig` line 1283, `heap.zig` line 23, `fs.zig` line 5.
-
-### Named constants, not numbers
-
-Use zigwin32's names for Win32 constants and flags, and an `extern struct` with named fields for a
-file header.
-
-```zig
-win32.TIMER_ALL_ACCESS   // This
-0x1F0003   // Not this
-```
-
-Source: zigwin32, which the host calls Win32 through; `std` `Io/Writer.zig` line 963
-(`writeStruct`).
+Source: the doc comments in `std`.
 
 ### Allocators and `Io` are passed in
 
 A function that allocates takes an `Allocator`, and one that does I/O takes an `Io`. Start lists
 with `.empty`. Tests use `std.testing.allocator`, which fails a test that leaks.
 
-Source: langref › Choosing an Allocator; `std` `array_list.zig` line 656 (`empty`).
+Source: langref › Choosing an Allocator, and `std` `array_list.zig`.
 
 ### One test root that reaches every file
 
@@ -431,7 +465,7 @@ test {
 }
 ```
 
-Source: `std` `std.zig` line 243.
+Source: as `std.zig` does it.
 
 ### Doc comments
 
