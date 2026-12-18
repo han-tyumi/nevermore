@@ -194,7 +194,8 @@ Nevermore never changes a file that's there. Anything you leave out keeps its de
   "cards": {
     "opacity": 75
   },
-  "record_presses": false
+  "record_presses": false,
+  "recording_space_gb": 2
 }
 ```
 
@@ -290,8 +291,10 @@ recording's name. If the card is still up, it also takes a picture of how the ca
 over the game, and saves it beside the recording with `_card` at the end of its name.
 
 Recordings are in `%LOCALAPPDATA%/Nevermore/recordings`, named by date and time. Each is a `.json` file,
-with a `.png` file beside it if there's a picture, of about 5 MB at 2560x1600. Past 2 GB, the oldest are
-deleted, and marked ones only once no others are left. Nevermore deletes nothing else in that folder.
+with a `.png` file beside it if there's a picture, of about 4 MB at 2560x1600. `recording_space_gb` in
+the settings is how much space they may take, in GB as Windows shows the folder's size, from 1 to 1000.
+Past it, the oldest are deleted, and marked ones only once no others are left. The default of 2 holds
+about 450 presses. Nevermore deletes nothing else in that folder.
 
 Pictures show everything the game did, such as names and chat, and the files can have your character's
 and Windows account's names in them. Nothing leaves your computer, but look before you share one.

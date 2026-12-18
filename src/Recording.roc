@@ -78,10 +78,6 @@ Recording := [].{
 	card_picture : Str -> Str
 	card_picture = |name| "${name}${card_picture_end}"
 
-	## About 400 looks at a 2560x1600 screen, which take 5 MB each.
-	size_limit : U64
-	size_limit = 2_000_000_000
-
 	## The files to delete to stay within a limit, starting with the oldest. Marked ones only go
 	## once there's nothing else left, and any file that isn't a recording is left alone.
 	to_delete : List({ name : Str, bytes : U64 }), { limit : U64 } -> List(Str)

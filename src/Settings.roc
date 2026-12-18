@@ -10,8 +10,9 @@ Settings := [].{
 	Action : [LookAtScreen, ShowStatus, Hide, JudgeCopy, WearCopy, MarkCard, UpdateFilter, Quit]
 
 	## The text is the whole file, to keep with what was judged by it.
-	## The card opacity is how solid the background of a card is, in percent.
-	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }), look : Look.Choices, card_opacity : U64, record_presses : Bool, text : Str }
+	## The card opacity is how solid the background of a card is, in percent. The recording space is
+	## the most bytes recordings may take.
+	Chosen : { shortcuts : List({ keys : Overlay.Keys, message : Action }), look : Look.Choices, card_opacity : U64, record_presses : Bool, recording_space : U64, text : Str }
 
 	## Places are worded the way they're written in the file, such as "shortcuts: look entry 2".
 	Problem : [
@@ -36,7 +37,7 @@ Settings := [].{
 		section = |name, fields| "  \"${name}\": {\n${fields.map(|field| "    \"${field.name}\": ${field.value}") |> Str.join_with(",\n")}\n  }"
 		shortcuts = actions.map(|{ name, default_keys, .. }| { name, value: "[${default_keys.map(quoted) |> Str.join_with(", ")}]" })
 		cards = [{ name: "opacity", value: default_card_opacity.to_str() }]
-		"{\n${[section("shortcuts", shortcuts), section("filter", default_look), section("cards", cards), "  \"record_presses\": false"] |> Str.join_with(",\n")}\n}\n"
+		"{\n${[section("shortcuts", shortcuts), section("filter", default_look), section("cards", cards), "  \"record_presses\": false", "  \"recording_space_gb\": ${default_recording_space_gb.to_str()}"] |> Str.join_with(",\n")}\n}\n"
 	}
 
 	## Anything left out keeps its default. Each section is read by itself, so adding one means
@@ -52,12 +53,12 @@ Settings := [].{
 		names = sections ? |_| WrongType({ place: "everything", should_be: "inside { and }" })
 		Lenient.check_field_names(names.keys(), { needed: [], optional: section_names })?
 
-		Ok({ shortcuts: read_shortcuts(text)?, look: read_look(text)?, card_opacity: read_card_opacity(text)?, record_presses: read_record_presses(text)?, text })
+		Ok({ shortcuts: read_shortcuts(text)?, look: read_look(text)?, card_opacity: read_card_opacity(text)?, record_presses: read_record_presses(text)?, recording_space: read_recording_space(text)?, text })
 	}
 }
 
 section_names : List(Str)
-section_names = ["shortcuts", "filter", "cards", "record_presses"]
+section_names = ["shortcuts", "filter", "cards", "record_presses", "recording_space_gb"]
 
 ## F9 is on any keyboard, and the game doesn't use it.
 actions : List({ name : Str, message : Settings.Action, default_keys : List(Str) })
@@ -144,6 +145,29 @@ read_record_presses = |text| {
 		Ok(flag) => Ok(Lenient.usable(flag, { place: "record_presses", should_be: "true or false" })?)
 		Err(_) => Ok(False)
 	}
+}
+
+## About 450 presses, with a picture of 2560x1600 each, which is a few evenings of play.
+default_recording_space_gb : U64
+default_recording_space_gb = 2
+
+recording_space_limit : Look.Limit
+recording_space_limit = { least: 1, most: 1000 }
+
+## Gigabytes are counted the way Windows shows the folder's size.
+bytes_in_gigabyte : U64
+bytes_in_gigabyte = 1024 * 1024 * 1024
+
+read_recording_space : Str -> Try(U64, Settings.Problem)
+read_recording_space = |text| {
+	numbers : Try(Dict(Str, Lenient(U64)), [InvalidJson(Str)])
+	numbers = Json.parse(text)
+	place = "recording_space_gb"
+	gigabytes = match numbers.ok_or(Dict.empty()).get(place) {
+		Ok(raw) => read_between(recording_space_limit)(Lenient.usable(raw, { place, should_be: "a whole number" })?, place)?
+		Err(_) => default_recording_space_gb
+	}
+	Ok(gigabytes * bytes_in_gigabyte)
 }
 
 ## Enough of the game shows through for the card to stay clear over a bright one.
@@ -365,3 +389,17 @@ expect opacity_in("{ \"card\": { \"opacity\": 40 } }") == Err(UnknownField("card
 expect opacity_in("{ \"cards\": 40 }") == Err(WrongType({ place: "cards", should_be: "an object" }))
 expect ["\"40\"", "40.5", "-1"].all(|value| opacity_in("{ \"cards\": { \"opacity\": ${value} } }") == Err(WrongType({ place: "cards: opacity", should_be: "a whole number" })))
 expect opacity_in("{ \"cards\": { \"opacity\": 101 } }") == Err(OutOfRange({ place: "cards: opacity", found: 101, least: 0, most: 100 }))
+
+space_in : Str -> Try(U64, Settings.Problem)
+space_in = |text| Settings.read(text).map_ok(|chosen| chosen.recording_space)
+
+# Without a word on it, recordings may take a few gigabytes, counted as Windows counts them.
+expect space_in(Settings.without_file) == Ok(default_recording_space_gb * 1_073_741_824)
+expect space_in(Settings.with_defaults) == space_in(Settings.without_file) and Settings.with_defaults.contains("\n  \"recording_space_gb\": ")
+expect ["1", "10", "1000"].map(|gigabytes| space_in("{ \"recording_space_gb\": ${gigabytes} }")) == [Ok(1_073_741_824), Ok(10_737_418_240), Ok(1_073_741_824_000)]
+
+# It's misspelled, the wrong kind, nothing at all or more than a disk.
+expect space_in("{ \"recording_space\": 2 }") == Err(UnknownField("recording_space"))
+expect ["\"2 GB\"", "1.5", "-1"].all(|value| space_in("{ \"recording_space_gb\": ${value} }") == Err(WrongType({ place: "recording_space_gb", should_be: "a whole number" })))
+expect space_in("{ \"recording_space_gb\": 0 }") == Err(OutOfRange({ place: "recording_space_gb", found: 0, least: 1, most: 1000 }))
+expect space_in("{ \"recording_space_gb\": 1001 }") == Err(OutOfRange({ place: "recording_space_gb", found: 1001, least: 1, most: 1000 }))

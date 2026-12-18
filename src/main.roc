@@ -512,17 +512,18 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 			card: judged.card,
 			milliseconds: { reading: read_at - started, judging: judged_at - judged_from },
 		}
-		{ model: { ..running, memory: judged.memory, last_recording: record!(recording) }, card: Err(NoCard) }
+		{ model: { ..running, memory: judged.memory, last_recording: record!(recording, { limit: settings.recording_space }) }, card: Err(NoCard) }
 	} else {
 		{ model: { ..running, memory: judged.memory, last_recording: Err(NoCardYet) }, card: Ok(judged.card) }
 	}
 }
 
-## Saves a press with the picture it read, after making room for it. Returns its name.
-record! : Recording.Press => Try(Str, Cards.Unmarkable)
-record! = |recording| {
+## Saves a press with the picture it read, after making room for it within the limit in bytes.
+## Returns its name.
+record! : Recording.Press, { limit : U64 } => Try(Str, Cards.Unmarkable)
+record! = |recording, { limit }| {
 	folder = recordings_folder!({})
-	for old in Recording.to_delete(Overlay.files_in!(folder), { limit: Recording.size_limit }) {
+	for old in Recording.to_delete(Overlay.files_in!(folder), { limit: limit }) {
 		Overlay.delete_file!("${folder}/${old}")
 	}
 	name = Recording.name_at(Overlay.local_time!({}))
