@@ -2,8 +2,8 @@ import Bag
 import Color
 import Digits
 import Fixture
-import Gems
 import Gear
+import Gems
 import Item
 import Kind
 import Likeness

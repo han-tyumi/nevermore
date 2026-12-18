@@ -1,6 +1,6 @@
 import Crafting
-import Gems
 import Gear
+import Gems
 import Item
 import Panel
 import Resistances
