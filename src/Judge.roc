@@ -59,7 +59,10 @@ Judge :: [].{
 		} -> Judged
 	press = |before, reading, { subject, build, trip, look }|
 		match (reading, build) {
-			(NothingCopied(_), _) => { memory: before, card: Cards.nothing }
+			(NothingCopied(_), _) => {
+				memory: before,
+				card: Cards.finished(Cards.nothing, look),
+			}
 			(_, Err(failure)) => { memory: before, card: Cards.build_failure(failure) }
 			(Showed(shown), Ok(profile)) =>
 				judge_shown(before, shown, { subject, profile, trip, look })
@@ -87,7 +90,7 @@ judge_shown = |before, shown, { subject, profile, trip, look }| {
 		Ok(picking) => {
 			gear_frames = seen.gear_frames
 			picked = picking_card(before, picking, { slots: shown.slots, gear_frames, profile })
-			{ memory: before, card: Cards.with_key(picked, look) }
+			{ memory: before, card: Cards.finished(picked, look) }
 		}
 		Err(NotPicking) => {
 			looked = before.after_look(seen, { profile, trip })
@@ -109,12 +112,8 @@ judge_shown = |before, shown, { subject, profile, trip, look }| {
 				Skills => skills_card(known) |> with_gem_to_use(known)
 				WhatToDo => to_do_card(known) |> with_resistances(known)
 			}
-			suggested = if card.lines.contains(Cards.show_sockets) {
-				memory.suggested.append(Options.sockets_name)
-			} else {
-				memory.suggested
-			}
-			{ memory: { ..memory, suggested }, card: Cards.with_key(card, look) }
+			suggested = memory.suggested.concat(card.suggests)
+			{ memory: { ..memory, suggested }, card: Cards.finished(card, look) }
 		}
 	}
 }
@@ -124,7 +123,7 @@ judge_copied :
 	Memory, Str, { profile : Verdict.Profile, puts_on : Bool, look : Look.Choices } -> Judge.Judged
 judge_copied = |before, text, { profile, puts_on, look }|
 	match Item.parse(text) {
-		Err(NotAnItem) => { memory: before, card: Cards.not_an_item }
+		Err(NotAnItem) => { memory: before, card: Cards.finished(Cards.not_an_item, look) }
 		Ok(item) => {
 			memory = before.after_copy(item, { profile, puts_on })
 			card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
@@ -138,7 +137,7 @@ judge_copied = |before, text, { profile, puts_on, look }|
 					verdict_card(item, verdict, { look, window: Err(NoWindow), can_see_worn: True })
 				}
 			}
-			{ memory, card }
+			{ memory, card: Cards.finished(card, look) }
 		}
 	}
 
@@ -184,7 +183,7 @@ Known : {
 
 ## The card for the item that's pointed at. What to use, or to use it on, stands out when nothing
 ## else in the bag is outlined.
-item_card : Known -> Overlay.Card
+item_card : Known -> Cards.Draft
 item_card = |known| {
 	card = about_item(known) |> with_news(known) |> Cards.point_out(unsure_frames(known))
 	used = to_use_with_item(known)
@@ -198,7 +197,7 @@ item_card = |known| {
 	}
 }
 
-about_item : Known -> Overlay.Card
+about_item : Known -> Cards.Draft
 about_item = |known| {
 	{ before, seen, looked: { memory, unsure_of, .. }, profile, look, .. } = known
 
@@ -292,7 +291,7 @@ verdict_on = |item, { seen, looked, bag, profile, .. }|
 	}
 
 ## The card for the window that's open, which is only about what it's for.
-window_card : Verdict.Action, Known -> Overlay.Card
+window_card : Verdict.Action, Known -> Cards.Draft
 window_card = |action, known| {
 	{ looked: { has_unchecked, not_for_build, .. }, bag, look, .. } = known
 	with_socket = unchecked_with_socket(known)
@@ -323,7 +322,7 @@ window_card = |action, known| {
 }
 
 ## The card for the random item that's pointed at.
-random_item_card : Tooltip.Random, Known -> Overlay.Card
+random_item_card : Tooltip.Random, Known -> Cards.Draft
 random_item_card = |{ name, class, defences }, known| {
 	price = match known.seen.price {
 		Gold(amount) => Ok(amount)
@@ -337,7 +336,7 @@ random_item_card = |{ name, class, defences }, known| {
 }
 
 ## The card for a seller's random items, when none is pointed at.
-random_items_card : Known -> Overlay.Card
+random_items_card : Known -> Cards.Draft
 random_items_card = |known| {
 	{ looked: { unsure_of, has_unchecked, .. }, .. } = known
 	about = known_for_gamble(known)
@@ -357,7 +356,7 @@ known_for_gamble = |{ seen, looked: { memory, unsure_of, .. }, profile, .. }| {
 }
 
 ## The card for the stash tab that's open.
-stash_tab_card : Known -> Overlay.Card
+stash_tab_card : Known -> Cards.Draft
 stash_tab_card = |known| {
 	{ before, seen, looked: { memory, .. }, profile, look, .. } = known
 
@@ -378,7 +377,7 @@ stash_tab_card = |known| {
 
 ## The card for the skills to use at the character's level, or what to do next when the build
 ## doesn't say.
-skills_card : Known -> Overlay.Card
+skills_card : Known -> Cards.Draft
 skills_card = |known|
 	match (planned_now(known), known.looked.memory.level) {
 		(Ok(steps), Ok(level)) => Cards.skills_to_use(steps, level) |> with_news(known)
@@ -403,7 +402,7 @@ skill_row_for = |item, { seen, looked: { memory, .. }, profile, .. }| {
 }
 
 ## Says what to do with an uncut gem in the bag that levels a skill in sight, and outlines both.
-with_gem_to_use : Overlay.Card, Known -> Overlay.Card
+with_gem_to_use : Cards.Draft, Known -> Cards.Draft
 with_gem_to_use = |card, known| {
 	row_of = |{ item, area, verdict, .. }|
 		skill_row_for(item, known).first().map_ok(|row| { item, verdict, areas: [area, row] })
@@ -418,7 +417,7 @@ with_gem_to_use = |card, known| {
 }
 
 ## The card for what to do next, whatever is on screen.
-to_do_card : Known -> Overlay.Card
+to_do_card : Known -> Cards.Draft
 to_do_card = |known| {
 	{ seen, looked: { memory, still_there, not_for_build, .. }, bag, profile, look, .. } = known
 	steps = Next.steps(known_for_steps(known), profile)
@@ -527,7 +526,7 @@ to_use_in_steps = |steps, known, { needs_both }| {
 }
 
 ## Outlines the gear to point at, what to use, and the rest of the bag.
-outline_steps : Overlay.Card, { used : List(Overlay.ScreenArea), known : Known } -> Overlay.Card
+outline_steps : Cards.Draft, { used : List(Overlay.ScreenArea), known : Known } -> Cards.Draft
 outline_steps = |card, { used, known }| {
 	others = checked_in_sight(known).drop_if(|{ area, .. }| used.contains(area))
 	card
@@ -578,13 +577,13 @@ unsure_frames = |{ seen, looked, .. }|
 		.keep_if(|{ slot, .. }| looked.unsure_of.contains(slot))
 		.map(|{ frame, .. }| frame)
 
-mark_bag : Overlay.Card, List(InSight), { look : Look.Choices } -> Overlay.Card
+mark_bag : Cards.Draft, List(InSight), { look : Look.Choices } -> Cards.Draft
 mark_bag = |card, items, { look }| {
 	marks = items.map(|{ area, verdict, .. }| { area, action: verdict.action })
 	Cards.mark_checked(card, marks, { look: look })
 }
 
-mark_not_for_build : Overlay.Card, Known -> Overlay.Card
+mark_not_for_build : Cards.Draft, Known -> Cards.Draft
 mark_not_for_build = |card, known| {
 	{ seen, looked, look, .. } = known
 	Cards.mark_not_for_build(card, frames_in_bag(looked.not_for_build, seen))
@@ -610,7 +609,7 @@ frames_in_bag = |places, seen|
 
 ## Outlines the gear in a seller's window or a stash tab that this build never uses, as far as it's
 ## known without pointing at it.
-mark_unused_in_window : Overlay.Card, Known -> Overlay.Card
+mark_unused_in_window : Cards.Draft, Known -> Cards.Draft
 mark_unused_in_window = |card, { seen, looked, profile, .. }|
 	match seen.in_window {
 		Ok({ grid, squares, uncovered }) => {
@@ -622,7 +621,7 @@ mark_unused_in_window = |card, { seen, looked, profile, .. }|
 	}
 
 ## Adds the resistances, if the character screen shows them.
-with_resistances : Overlay.Card, Known -> Overlay.Card
+with_resistances : Cards.Draft, Known -> Cards.Draft
 with_resistances = |card, { seen, looked: { memory, .. }, .. }|
 	match seen.resistances {
 		Err(NotShown) => card
@@ -634,12 +633,12 @@ with_resistances = |card, { seen, looked: { memory, .. }, .. }|
 		}
 	}
 
-with_news : Overlay.Card, Known -> Overlay.Card
+with_news : Cards.Draft, Known -> Cards.Draft
 with_news = |card, { before, looked, .. }|
 	if (looked.memory.can_salvage and !before.can_salvage) Cards.note_salvaging(card) else card
 
 ## Once, when a rune is to go in a socket that may not be empty, and the game hides sockets.
-suggest_sockets : Overlay.Card, { steps : List(Next.Step), memory : Memory } -> Overlay.Card
+suggest_sockets : Cards.Draft, { steps : List(Next.Step), memory : Memory } -> Cards.Draft
 suggest_sockets = |card, { steps, memory: { options, suggested, .. } }| {
 	is_left_to_you = |step|
 		match step {
@@ -655,11 +654,7 @@ suggest_sockets = |card, { steps, memory: { options, suggested, .. } }| {
 			| LookAtSellers => False
 		}
 	can_suggest = options.sockets() == Hidden and !suggested.contains(Options.sockets_name)
-	if steps.any(is_left_to_you) and can_suggest {
-		{ ..card, lines: card.lines.append(Cards.show_sockets) }
-	} else {
-		card
-	}
+	if (steps.any(is_left_to_you) and can_suggest) Cards.suggest_sockets(card) else card
 }
 
 found_in_tab : List(Squares.Picture), Memory -> Cards.Found
@@ -672,7 +667,7 @@ found_in_tab = |stash, { orbs, in_stash, .. }|
 		NothingKnown
 	}
 
-worn_card : Memory, Item, { profile : Verdict.Profile, is_newly_worn : Bool } -> Overlay.Card
+worn_card : Memory, Item, { profile : Verdict.Profile, is_newly_worn : Bool } -> Cards.Draft
 worn_card = |memory, item, { profile, is_newly_worn }|
 	Cards.worn({
 		name: item.name,
@@ -687,7 +682,7 @@ verdict_card :
 		look : Look.Choices,
 		window : Try(Verdict.Action, [NoWindow]),
 		can_see_worn : Bool,
-	} -> Overlay.Card
+	} -> Cards.Draft
 verdict_card = |item, verdict, { look, window, can_see_worn }| {
 	is_for_window = window == Ok(verdict.action)
 	Cards.verdict(item, verdict, { look, is_for_window, can_see_worn })
@@ -710,7 +705,7 @@ sale_card :
 		profile : Verdict.Profile,
 		look : Look.Choices,
 		can_see_worn : Bool,
-	} -> Overlay.Card
+	} -> Cards.Draft
 sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 	cost = match price {
 		Gold(amount) => Ok(amount)
@@ -726,7 +721,7 @@ forgemark_card :
 		target : Try(Item, [NoneFits]),
 		action : Verdict.Action,
 		reason : Forgemark.Reason,
-	} -> Overlay.Card
+	} -> Cards.Draft
 forgemark_card = |material, { target, action, reason }|
 	Cards.forgemark({
 		material: material.name,
@@ -743,7 +738,7 @@ picking_card :
 		slots : List(Gear.SlotPicture),
 		gear_frames : List({ slot : Kind.Slot, frame : Overlay.ScreenArea }),
 		profile : Verdict.Profile,
-	} -> Overlay.Card
+	} -> Cards.Draft
 picking_card = |memory, picking, { slots, gear_frames, profile }| {
 	{ worn, pictures, .. } = memory
 	{ effect, item: picked_on, choices } = picking
@@ -764,7 +759,7 @@ picking_card = |memory, picking, { slots, gear_frames, profile }| {
 
 ## The game already says when an orb can't be used at all.
 crafting_card :
-	Memory, Item, { orb : Crafting.PickedOrb, profile : Verdict.Profile } -> Overlay.Card
+	Memory, Item, { orb : Crafting.PickedOrb, profile : Verdict.Profile } -> Cards.Draft
 crafting_card = |memory, item, { orb, profile }| {
 	advice = match orb.refusal {
 		Ok(refusal) => { action: CantUseIt, reason: Refused(refusal) }
@@ -1051,7 +1046,7 @@ gem_place : Squares.Place
 gem_place = { column: 0, row: 0, columns: 1, rows: 1 }
 
 ## The card once an uncut gem with this name is in the bag, in sight, with the skills window open.
-card_with_gem : Str -> Overlay.Card
+card_with_gem : Str -> Cards.Draft
 card_with_gem = |name| {
 	at_eight = { ..new_memory, level: Ok(8) }
 	looked = at_eight.after_look(skills_in_sight, { profile: bone_cage_profile, trip: Err(Untold) })
@@ -1398,7 +1393,8 @@ expect {
 			{ ..memory, options: Options.from_lines(["always_show_sockets=${shown}"]) },
 			{ worn: [worn] },
 		)
-	suggests = |memory, seen| texts(look_with(memory, seen)).contains(Cards.show_sockets.text)
+	suggests = |memory, seen|
+		texts(look_with(memory, seen)).any(|text| text.contains("Always Show Sockets"))
 	hidden = { shown: "false", worn: wand }
 	[
 		suggests(after_rune, hidden),
@@ -2473,7 +2469,7 @@ expect {
 		NothingCopied({ puts_on: True }),
 		{ subject: InFocus, build: Ok(Fixture.profile), trip: Err(Untold), look: Look.defaults },
 	)
-	pressed == { memory: worn, card: Cards.nothing }
+	pressed == { memory: worn, card: Cards.finished(Cards.nothing, Look.defaults) }
 }
 
 # The game's own reason an orb can't be used is the card's.

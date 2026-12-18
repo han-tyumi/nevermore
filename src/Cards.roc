@@ -2,6 +2,7 @@ import pf.Overlay
 
 import Build
 import Color
+import Fixture
 import Forgemark
 import Gamble
 import Item
@@ -9,6 +10,7 @@ import Kind
 import Level
 import Look
 import Next
+import Options
 import Play
 import Resistances
 import Settings
@@ -19,6 +21,37 @@ import Worn
 
 ## The wording and colours of the cards.
 Cards :: [].{
+
+	## What the colour of an outline stands for.
+	Meaning : [
+		ToWear,
+		ToKeep,
+		ToIdentify,
+		ToUse,
+		ToUpgrade,
+		ToSell,
+		ToDisenchant,
+		ToSalvage,
+		ToStash,
+		ToDecide,
+		ToPointAt,
+		NotForBuild,
+	]
+
+	## How many there are of what a colour stands for.
+	Count : { meaning : Meaning, count : U64, color : U32 }
+
+	## A card while it's made, for [Cards.finished] to turn into the one to show. It knows what its
+	## lines explain, what it outlines and which of the game's options it suggests, so nothing has
+	## to be found by its words. The counts are said even when nothing in sight is outlined for
+	## them.
+	Draft : {
+		lines : List(Overlay.Line),
+		explains : List(Meaning),
+		counts : List(Count),
+		outlines : List({ area : Overlay.ScreenArea, meaning : Meaning, color : U32 }),
+		suggests : List(Str),
+	}
 
 	## Says why no build can be used, in a way that shows how to fix it.
 	build_failure : Build.Failure -> Overlay.Card
@@ -159,8 +192,8 @@ Cards :: [].{
 		}
 
 	## For a press with nothing pointed at, and nothing else to say.
-	nothing : Overlay.Card
-	nothing = message("Nothing to judge", "Point at an item first.")
+	nothing : Draft
+	nothing = draft_message("Nothing to judge", "Point at an item first.")
 
 	## HDR changes the colours in a picture of the game, and those tell how rare an item is.
 	hdr_is_on : Overlay.Card
@@ -170,25 +203,28 @@ Cards :: [].{
 	)
 
 	## For copied text that isn't an item.
-	not_an_item : Overlay.Card
-	not_an_item = message("That isn't an item", "Point at an item first.")
+	not_an_item : Draft
+	not_an_item = draft_message("That isn't an item", "Point at an item first.")
 
 	## Why the item pointed at can't be read, and what to do about it.
-	unreadable : [ShowsRanges, Unclear] -> Overlay.Card
+	unreadable : [ShowsRanges, Unclear] -> Draft
 	unreadable = |problem|
 		match problem {
-			ShowsRanges => message("I can't read roll ranges", "Hide those first.")
-			Unclear => message("I can't read all of it", "Move off it and back, then try again.")
+			ShowsRanges => draft_message("I can't read roll ranges", "Hide those first.")
+			Unclear => draft_message(
+				"I can't read all of it",
+				"Move off it and back, then try again.",
+			)
 		}
 
 	## For an item in the crafting menu, while a modifier is being picked, that can't be read.
-	unreadable_to_pick : Overlay.Card
-	unreadable_to_pick = message("I can't read all of it", "Go back, then try again.")
+	unreadable_to_pick : Draft
+	unreadable_to_pick = draft_message("I can't read all of it", "Go back, then try again.")
 
 	## For an item in the bag that was last seen worn, when the gear in sight can't say if it still
 	## is.
-	last_worn : Overlay.Card
-	last_worn = message(
+	last_worn : Draft
+	last_worn = draft_message(
 		"You last had this on",
 		"If you took it off, point at what you're wearing now.",
 	)
@@ -236,23 +272,26 @@ Cards :: [].{
 		}
 
 	## For an item that's worn. A new one is remembered as worn from now on.
-	worn : { name : Str, is_new : Bool, orb_tip : Verdict.OrbTip } -> Overlay.Card
+	worn : { name : Str, is_new : Bool, orb_tip : Verdict.OrbTip } -> Draft
 	worn = |{ name, is_new, orb_tip }|
-		card([
-			heading(if (is_new) "Remembered as worn" else "You're wearing this"),
-			body(name, muted),
-			tip(use_orb(orb_tip)),
-		])
+		draft(
+			[
+				heading(if (is_new) "Remembered as worn" else "You're wearing this"),
+				body(name, muted),
+				tip(use_orb(orb_tip)),
+			],
+			explained_by_tip(orb_tip),
+		)
 
 	## Adds the resistances to a card, and which of fire, cold and lightning is lowest. One that
 	## couldn't be read now is the one last seen, with the same gear.
 	with_resistances :
-		Overlay.Card,
+		Draft,
 		{
 			known : Resistances.Known,
 			unread : List(Resistances.Damage),
 			target : Try({ percent : I64, place : Str }, [Unsure]),
-		} -> Overlay.Card
+		} -> Draft
 	with_resistances = |shown, { known, unread, target }| {
 		percents = Resistances.damage_types.map(
 			|damage| {
@@ -286,7 +325,7 @@ Cards :: [].{
 	}
 
 	## Adds a line on why to use another item on screen.
-	with_reason : Overlay.Card, { item : Str, reason : Verdict.Reason } -> Overlay.Card
+	with_reason : Draft, { item : Str, reason : Verdict.Reason } -> Draft
 	with_reason = |shown, { item, reason }|
 		{ ..shown, lines: shown.lines.append(body("${item}: ${reason_words(reason)}", plain)) }
 
@@ -305,26 +344,24 @@ Cards :: [].{
 		orbs : Verdict.Orbs,
 		play : Try(Planned, [NothingPlanned]),
 		look : Look.Choices,
-	} -> Overlay.Card
+	} -> Draft
 	status = |{ steps, to_do, not_for_build, seen_now, level, orbs, play, look }| {
 		in_bag = you_have(to_do)
 		if !steps.is_empty() or !in_bag.is_empty() or not_for_build > 0 {
 			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
-			shown = card(
+			to_count = |{ action, count }|
+				meaning_of(action).map_ok(
+					|meaning| { meaning, count, color: action_color(action, look) },
+				)
+			shown = draft(
 				[heading(title)]
 					.concat(steps.map(|step| step_line(step, look)))
 					.append(body(if (look.shows_color_key) "" else in_bag, plain))
 					.append(body(outlined_to_point_at(not_for_build), point_at_color)),
+				steps.join_map(explained_by_step)
+					.concat(if (not_for_build > 0) [ToPointAt] else []),
 			)
-
-			# With the key on, the counts are in the colours of their outlines, so they explain
-			# them.
-			count_line = |{ action, count }| {
-				word = action_word(action).with_ascii_lowercased()
-				key_line("${count.to_str()} to ${word}", action_color(action, look))
-			}
-			counts = to_do.drop_if(|{ count, .. }| count == 0).map(count_line)
-			if (look.shows_color_key) { ..shown, row: counts } else shown
+			{ ..shown, counts: to_do.drop_if(|{ count, .. }| count == 0).keep_oks(to_count) }
 		} else {
 			match seen_now {
 				Everything({ free_squares }) => {
@@ -333,7 +370,7 @@ Cards :: [].{
 						Ok(known) => "Level ${known.to_str()}"
 						Err(UnknownLevel) => "I'll know your level once you level up"
 					}
-					card(
+					draft(
 						[
 							heading("Nothing to do right now"),
 							body(
@@ -345,13 +382,14 @@ Cards :: [].{
 								muted,
 							),
 						].concat(play.map_ok(skills_in_short) ?? []),
+						[],
 					)
 				}
-				Part => message(
+				Part => draft_message(
 					"Nothing to do that I can see",
 					"The tooltip is over some of your gear and bag.",
 				)
-				Nothing => message(
+				Nothing => draft_message(
 					"Nothing to do that I know of",
 					"Look again with just your inventory open to be sure.",
 				)
@@ -363,7 +401,7 @@ Cards :: [].{
 	Planned : { pack : List(Play.Step), boss : List(Play.Step) }
 
 	## Says which skills to use, in order, and how.
-	skills_to_use : Planned, U64 -> Overlay.Card
+	skills_to_use : Planned, U64 -> Draft
 	skills_to_use = |{ pack, boss }, level| {
 		numbered_step = |{ skill, how }, index| {
 			said = how.map_ok(|words| ": ${words}") ?? ""
@@ -373,10 +411,11 @@ Cards :: [].{
 			shown = steps.map_with_index(numbered_step)
 			if (shown.is_empty()) [] else [body(title, muted)].concat(shown)
 		}
-		card(
+		draft(
 			[heading("Skills to use at level ${level.to_str()}")]
 				.concat(numbered("On a pack", pack))
 				.concat(numbered("On a boss", boss)),
+			[],
 		)
 	}
 
@@ -389,7 +428,7 @@ Cards :: [].{
 		is_new : Bool,
 		steps : List(Next.Step),
 		look : Look.Choices,
-	} -> Overlay.Card
+	} -> Draft
 	stash_tab = |{ found, is_new, steps, look }| {
 		unless_empty = |list, otherwise| if (list.is_empty()) otherwise else list
 		{ title, detail } = match found {
@@ -414,8 +453,9 @@ Cards :: [].{
 			Ok(found_title) => [heading(found_title)]
 			Err(NothingFound) => []
 		}
-		card(
+		draft(
 			headings.append(body(detail, muted)).concat(steps.map(|step| step_line(step, look))),
+			steps.join_map(explained_by_step),
 		)
 	}
 
@@ -429,7 +469,7 @@ Cards :: [].{
 		has_unchecked : Bool,
 		not_for_build : U64,
 		look : Look.Choices,
-	} -> Overlay.Card
+	} -> Draft
 	for_window = |window| {
 		{ action, count, for_others, has_more_to_check, .. } = window
 		{ has_unchecked, not_for_build, look, .. } = window
@@ -444,11 +484,14 @@ Cards :: [].{
 			"Nothing left to ${lowercase}"
 		}
 		others = you_have(for_others)
-		card([
-			{ ..heading(title), color: if (count > 0) action_color(action, look) else plain },
-			body(if (count > 0) "" else others, plain),
-			body(if (has_unchecked) unchecked_warning else could_go_here(not_for_build), plain),
-		])
+		draft(
+			[
+				{ ..heading(title), color: if (count > 0) action_color(action, look) else plain },
+				body(if (count > 0) "" else others, plain),
+				body(if (has_unchecked) unchecked_warning else could_go_here(not_for_build), plain),
+			],
+			if (count > 0) explained_by(action) else [],
+		)
 	}
 
 	## An item that's for the window that's open has to read differently from one for another. An
@@ -461,7 +504,7 @@ Cards :: [].{
 			look : Look.Choices,
 			is_for_window : Bool,
 			can_see_worn : Bool,
-		} -> Overlay.Card
+		} -> Draft
 	verdict = |item, verdict_on_it, { look, is_for_window, can_see_worn }| {
 		{ action, score, worn_score, .. } = verdict_on_it
 		title = if (is_for_window) "${action_word(action)} here" else action_word(action)
@@ -475,7 +518,10 @@ Cards :: [].{
 		]
 		stats = verdict_on_it.good_stats.map(|stat| body(stat, stat_color))
 		orb_tip = tip(use_orb(verdict_on_it.orb_tip))
-		card(said.concat(stats).append(body(scores, muted)).append(orb_tip))
+		draft(
+			said.concat(stats).append(body(scores, muted)).append(orb_tip),
+			explained_by(action).concat(explained_by_tip(verdict_on_it.orb_tip)),
+		)
 	}
 
 	## Says which uncut gem makes a skill in the build plan. When a skill gem is cut, the game lists
@@ -485,7 +531,7 @@ Cards :: [].{
 		uncut_gem : [SkillGem, SpiritGem],
 		level : U64,
 		note : Try(Str, [NoNote]),
-	} -> Overlay.Card
+	} -> Draft
 	planned_gem = |{ name, uncut_gem, level, note }| {
 		{ title, warning } = match uncut_gem {
 			SkillGem => { title: "Uncut Skill Gem", warning: "" }
@@ -494,12 +540,13 @@ Cards :: [].{
 				warning: " An Uncut Skill Gem lists it too, but can't make it.",
 			}
 		}
-		card(
+		draft(
 			[
 				headline(title, other_action_color(Use)),
 				body(name, muted),
 				body("Cut it from one of level ${level.to_str()} or higher.${warning}", plain),
 			].concat(note.map_ok(|said| [body(said, plain)]) ?? []),
+			[],
 		)
 	}
 
@@ -508,7 +555,7 @@ Cards :: [].{
 		orb : Str,
 		item : Str,
 		advice : { action : Verdict.Action, reason : Upgrade.Reason },
-	} -> Overlay.Card
+	} -> Draft
 	crafting = |{ orb, item, advice }|
 		advise("${orb} on ${item}", { action: advice.action, reason: craft_words(advice.reason) })
 
@@ -518,7 +565,7 @@ Cards :: [].{
 		target : Try(Str, [NoneFits]),
 		action : Verdict.Action,
 		reason : Forgemark.Reason,
-	} -> Overlay.Card
+	} -> Draft
 	forgemark = |{ material, target, action, reason }|
 		advise(
 			target.map_ok(|item| "${material} on ${item}") ?? material,
@@ -526,7 +573,7 @@ Cards :: [].{
 		)
 
 	## Which modifier to mark on an item, if any.
-	pick : Str, { action : Verdict.Action, reason : Forgemark.PickReason } -> Overlay.Card
+	pick : Str, { action : Verdict.Action, reason : Forgemark.PickReason } -> Draft
 	pick = |item, { action, reason }| advise(item, { action, reason: pick_words(reason) })
 
 	## Says whether a random item that's for sale is worth the gold.
@@ -536,13 +583,16 @@ Cards :: [].{
 			action : Verdict.Action,
 			reason : Gamble.Reason,
 			look : Look.Choices,
-		} -> Overlay.Card
+		} -> Draft
 	random_item = |name, { action, reason, look }|
-		card([
-			headline(action_word(action), action_color(action, look)),
-			body(name, muted),
-			body(gamble_words(reason), plain),
-		])
+		draft(
+			[
+				headline(action_word(action), action_color(action, look)),
+				body(name, muted),
+				body(gamble_words(reason), plain),
+			],
+			explained_by(action),
+		)
 
 	## Says which of a seller's random items is worth a try, if any. The prices can't be seen until
 	## one is pointed at.
@@ -551,101 +601,111 @@ Cards :: [].{
 		{
 			is_sure : Bool,
 			has_unchecked : Bool,
-		} -> Overlay.Card
+		} -> Draft
 	random_items = |found, { is_sure, has_unchecked }|
 		match found {
 			Ok({ weak, most_gold }) => {
 				price = "${most_gold.to_str()} gold or less"
-				card([
-					heading("One thing is worth a try"),
-					body("Buy ${a_random(weak.class)} if the price is ${price}.", plain),
-					body(worth_a_try(weak), muted),
-					body(if (has_unchecked) unchecked_warning else "", plain),
-				])
+				draft(
+					[
+						heading("One thing is worth a try"),
+						body("Buy ${a_random(weak.class)} if the price is ${price}.", plain),
+						body(worth_a_try(weak), muted),
+						body(if (has_unchecked) unchecked_warning else "", plain),
+					],
+					[],
+				)
 			}
-			Err(NoneWeak) if is_sure => message(
+			Err(NoneWeak) if is_sure => draft_message(
 				"Nothing is worth a try here",
 				"A random item isn't likely to beat what you're wearing.",
 			)
 			Err(NoneWeak) =>
-				message("Nothing is worth a try yet", "I have to know what you're wearing first.")
+				draft_message(
+					"Nothing is worth a try yet",
+					"I have to know what you're wearing first.",
+				)
 		}
 
 	## Adds that salvaging is something the cards will suggest.
-	note_salvaging : Overlay.Card -> Overlay.Card
+	note_salvaging : Draft -> Draft
 	note_salvaging = |shown|
 		{ ..shown, lines: shown.lines.append(tip("You can salvage, so I'll say when to.")) }
 
 	## For a card that leaves it to you whether a socket is empty, while the game hides sockets.
-	show_sockets : Overlay.Line
-	show_sockets = tip(
-		"To see if a socket is empty, turn on Always Show Sockets in the game's options.",
-	)
+	suggest_sockets : Draft -> Draft
+	suggest_sockets = |shown| {
+		..shown,
+		lines: shown.lines.append(show_sockets),
+		suggests: shown.suggests.append(Options.sockets_name),
+	}
 
 	## Outlines the gear that needs to be pointed at.
-	mark_gear : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
+	mark_gear : Draft, List(Overlay.ScreenArea) -> Draft
 	mark_gear = |shown, frames|
-		with_outlines(shown, frames, { word: "Point at", color: point_at_color })
+		with_outlines(shown, frames, { meaning: ToPointAt, color: point_at_color })
 
 	## Asks for that gear too, on a card about something else.
-	point_out : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
+	point_out : Draft, List(Overlay.ScreenArea) -> Draft
 	point_out = |shown, frames| {
-		pointed = { ..shown, lines: shown.lines.append(point_at_gear) }
+		pointed = {
+			..shown,
+			lines: shown.lines.append(point_at_gear),
+			explains: shown.explains.append(ToPointAt),
+		}
 		if (frames.is_empty()) shown else Cards.mark_gear(pointed, frames)
 	}
 
 	## Outlines something to use, and what to use it on.
-	mark_use : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
-	mark_use = |shown, areas| with_outlines(shown, areas, { word: "Use", color: tip_color })
+	mark_use : Draft, List(Overlay.ScreenArea) -> Draft
+	mark_use = |shown, areas| with_outlines(shown, areas, { meaning: ToUse, color: tip_color })
 
 	## Outlines what isn't for this build, when it isn't known what to do with it.
-	mark_not_for_build : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
+	mark_not_for_build : Draft, List(Overlay.ScreenArea) -> Draft
 	mark_not_for_build = |shown, areas|
-		with_outlines(shown, areas, { word: "Point at", color: point_at_color })
+		with_outlines(shown, areas, { meaning: ToPointAt, color: point_at_color })
 
 	## Outlines gear in a seller's window or a stash tab that this build never uses. Grey there
 	## doesn't mean to sell it.
-	mark_unused : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
+	mark_unused : Draft, List(Overlay.ScreenArea) -> Draft
 	mark_unused = |shown, areas|
-		with_outlines(shown, areas, { word: unused_word, color: sell_color })
+		with_outlines(shown, areas, { meaning: NotForBuild, color: sell_color })
 
 	## Outlines the checked items in the bag in the colour of what to do with them.
 	mark_checked :
-		Overlay.Card,
+		Draft,
 		List({ area : Overlay.ScreenArea, action : Verdict.Action }),
 		{
 			look : Look.Choices,
-		} -> Overlay.Card
+		} -> Draft
 	mark_checked = |shown, marks, { look }| {
-		outline = |so_far, { area, action }| {
-			color = action_color(action, look)
-			with_outlines(so_far, [area], { word: key_word(action), color })
-		}
-		marks.fold(shown, outline)
+		outline = |{ area, action }|
+			meaning_of(action).map_ok(
+				|meaning| { area, meaning, color: action_color(action, look) },
+			)
+		{ ..shown, outlines: shown.outlines.concat(marks.keep_oks(outline)) }
 	}
 
-	## Says how many outlines of each colour there are and what to do with them, such as "2 to sell"
-	## in grey, in the same order every time. What the card already says in a colour isn't said
-	## again.
-	with_key : Overlay.Card, Look.Choices -> Overlay.Card
-	with_key = |shown, look| {
-		written = shown.row.drop_if(|line| key_words.contains(line.text))
-		is_said = |{ text, color, .. }| {
-			lowercase = text.with_ascii_lowercased()
-			is_saying = |line|
-				line.color == color and line.text.with_ascii_lowercased().contains(lowercase)
-			shown.lines.concat(written).any(is_saying)
-		}
-		outlined = |word| {
-			count = shown.row.count_if(|other| other.text == word)
-			shown.row.find_first(|line| line.text == word).map_ok(|line| { line, count })
-		}
-		key = key_words.keep_oks(outlined)
-			.drop_if(|{ line, .. }| is_said(line))
-			.map(|{ line, count }| { ..line, text: "${count.to_str()} ${after_count(line.text)}" })
+	## The card to show. Its row says how many outlines of each colour there are and what to do with
+	## them, such as "2 to sell" in grey, in the same order every time. What the card already
+	## explains isn't said again.
+	finished : Draft, Look.Choices -> Overlay.Card
+	finished = |{ lines, explains, counts, outlines, .. }, look| {
+		key_entry = |meaning|
+			match counts.find_first(|count| count.meaning == meaning) {
+				Ok(count) => Ok(count)
+				Err(NotFound) if explains.contains(meaning) => Err(NothingToSay)
+				Err(NotFound) => {
+					outlined = outlines.keep_if(|outline| outline.meaning == meaning)
+					outlined.first()
+						.map_ok(|{ color, .. }| { meaning, count: outlined.len(), color })
+						.map_err(|_| NothingToSay)
+				}
+			}
 		{
-			..shown,
-			row: if (look.shows_color_key) written.concat(key).sort_by(place_in_key) else written,
+			..card(lines),
+			row: if (look.shows_color_key) meanings.keep_oks(key_entry).map(key_line) else [],
+			outlines: outlines.map(|{ area, color, .. }| { area, color }),
 		}
 	}
 }
@@ -654,13 +714,29 @@ Cards :: [].{
 message : Str, Str -> Overlay.Card
 message = |title, detail| card([heading(title), body(detail, muted)])
 
-advise : Str, { action : Verdict.Action, reason : Str, .. } -> Overlay.Card
+draft_message : Str, Str -> Cards.Draft
+draft_message = |title, detail| draft([heading(title), body(detail, muted)], [])
+
+## A card with these lines, which explain these meanings in their colours.
+draft : List(Overlay.Line), List(Cards.Meaning) -> Cards.Draft
+draft = |lines, explains| {
+	lines: card(lines).lines,
+	explains,
+	counts: [],
+	outlines: [],
+	suggests: [],
+}
+
+advise : Str, { action : Verdict.Action, reason : Str, .. } -> Cards.Draft
 advise = |about, { action, reason, .. }|
-	card([
-		headline(action_word(action), other_action_color(action)),
-		body(about, muted),
-		body(reason, plain),
-	])
+	draft(
+		[
+			headline(action_word(action), other_action_color(action)),
+			body(about, muted),
+			body(reason, plain),
+		],
+		explained_by(action),
+	)
 
 ## The skills to use, by name only.
 skills_in_short : Cards.Planned -> List(Overlay.Line)
@@ -672,38 +748,87 @@ skills_in_short = |{ pack, boss }| {
 	[in_order("On a pack", pack), in_order("On a boss", boss)]
 }
 
-## The words for what the outlines' colours mean, in the order they're said.
-key_words : List(Str)
-key_words = [Wear, Keep, Identify, Use, Upgrade, Sell, Disenchant, Salvage, Stash]
-	.map(action_word)
-	.concat(["Point at", unused_word])
+## Every meaning, in the order the key says them.
+meanings : List(Cards.Meaning)
+meanings = [
+	ToWear,
+	ToKeep,
+	ToIdentify,
+	ToUse,
+	ToUpgrade,
+	ToSell,
+	ToDisenchant,
+	ToSalvage,
+	ToStash,
+	ToDecide,
+	ToPointAt,
+	NotForBuild,
+]
 
-unused_word : Str
-unused_word = "Not for your build"
+## What an item is outlined for, going by what to do with it. Advice on what's for sale or in the
+## crafting menu isn't about an item in the bag.
+meaning_of : Verdict.Action -> Try(Cards.Meaning, [NotOutlined])
+meaning_of = |action|
+	match action {
+		Wear => Ok(ToWear)
+		Keep | QuestItem => Ok(ToKeep)
+		Identify => Ok(ToIdentify)
+		Use | UseIt => Ok(ToUse)
+		Upgrade => Ok(ToUpgrade)
+		Sell => Ok(ToSell)
+		Disenchant => Ok(ToDisenchant)
+		Salvage => Ok(ToSalvage)
+		Stash => Ok(ToStash)
+		YourCall => Ok(ToDecide)
+		Buy
+		| BuyToUpgrade
+		| DontBuy
+		| DontBuyYet
+		| SaveIt
+		| CantUseIt
+		| PickThis
+		| DontPickOne
+		| NotForThisBuild
+		| WorseThanYours
+		| WorthATry
+		| TryAnotherFirst
+		| LookAgain
+		| CantTellYet => Err(NotOutlined)
+	}
 
-## What follows the count in the key, such as "to sell".
-after_count : Str -> Str
-after_count = |word|
-	if (word == unused_word) "not for your build" else "to ${word.with_ascii_lowercased()}"
+## What a headline that says what to do explains.
+explained_by : Verdict.Action -> List(Cards.Meaning)
+explained_by = |action| meaning_of(action).map_ok(|meaning| [meaning]) ?? []
 
-## Where a count such as "2 to sell" goes in the row, so every card has them in the same order.
-place_in_key : Overlay.Line -> U64
-place_in_key = |line|
-	key_words
-		.map_with_index(|word, place| { word, place })
-		.find_first(|{ word, .. }| line.text.ends_with(" ${after_count(word)}"))
-		.map_ok(|{ place, .. }| place)
-		?? key_words.len()
+explained_by_tip : Verdict.OrbTip -> List(Cards.Meaning)
+explained_by_tip = |orb_tip| if (orb_tip.is_ok()) [ToUse] else []
 
-key_word : Verdict.Action -> Str
-key_word = |action| if (action == QuestItem) "Keep" else action_word(action)
+explained_by_step : Next.Step -> List(Cards.Meaning)
+explained_by_step = |step|
+	match step {
+		PointAtGear => [ToPointAt]
+		Wear(_) => [ToWear]
+		UseOrb(_) => [ToUse]
+		CheckBag(_)
+		| UseRune(_)
+		| LevelUp(_)
+		| Died(_)
+		| CountOrbs
+		| SeeRunes
+		| LookAtSellers => []
+	}
 
-with_outlines : Overlay.Card, List(Overlay.ScreenArea), { word : Str, color : U32 } -> Overlay.Card
-with_outlines = |shown, areas, { word, color }| {
+with_outlines :
+	Cards.Draft, List(Overlay.ScreenArea), { meaning : Cards.Meaning, color : U32 } -> Cards.Draft
+with_outlines = |shown, areas, { meaning, color }| {
 	..shown,
-	outlines: shown.outlines.concat(areas.map(|area| { area, color })),
-	row: shown.row.concat(areas.map(|_| key_line(word, color))),
+	outlines: shown.outlines.concat(areas.map(|area| { area, meaning, color })),
 }
+
+show_sockets : Overlay.Line
+show_sockets = tip(
+	"To see if a socket is empty, turn on Always Show Sockets in the game's options.",
+)
 
 describe : Build.Problem -> Str
 describe = |problem|
@@ -935,8 +1060,25 @@ body = |text, color| { text, color, size: 14, bold: False }
 tip : Str -> Overlay.Line
 tip = |text| { text, color: tip_color, size: 14, bold: True }
 
-key_line : Str, U32 -> Overlay.Line
-key_line = |text, color| { text, color, size: 14, bold: True }
+## A count in the key, such as "2 to sell".
+key_line : Cards.Count -> Overlay.Line
+key_line = |{ meaning, count, color }| {
+	what_for = match meaning {
+		ToWear => "to wear"
+		ToKeep => "to keep"
+		ToIdentify => "to identify"
+		ToUse => "to use"
+		ToUpgrade => "to upgrade"
+		ToSell => "to sell"
+		ToDisenchant => "to disenchant"
+		ToSalvage => "to salvage"
+		ToStash => "to stash"
+		ToDecide => "to decide on"
+		ToPointAt => "to point at"
+		NotForBuild => "not for your build"
+	}
+	{ text: "${count.to_str()} ${what_for}", color, size: 14, bold: True }
+}
 
 ## A number with at most one decimal.
 short : Dec -> Str
@@ -1624,7 +1766,7 @@ expect {
 	]
 }
 
-texts_of : Overlay.Card -> List(Str)
+texts_of : { lines : List(Overlay.Line), .. } -> List(Str)
 texts_of = |shown| shown.lines.map(|line| line.text)
 
 # The seller's card names the kind to buy, and which one of it.
@@ -1877,7 +2019,7 @@ expect {
 	marks = [Sell, Stash, Sell, QuestItem, Wear].map(|action| { area, action })
 	key = |shown, look| {
 		checked = Cards.mark_checked(shown, marks, { look: look })
-		row = Cards.with_key(Cards.mark_not_for_build(checked, [area]), look).row
+		row = Cards.finished(Cards.mark_not_for_build(checked, [area]), look).row
 		row.map(|line| (line.text, line.color))
 	}
 	sell = advise(
@@ -1906,6 +2048,110 @@ expect {
 	]
 }
 
+# What a card's lines explain goes by what they're about, so every way of saying it counts.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	belt = Fixture.item("Item Class: Belts\nRarity: Normal\nLinen Belt")
+	after_step = |step| {
+		status = Cards.status({
+			steps: [step],
+			to_do: [],
+			not_for_build: 0,
+			seen_now: Part,
+			level: Ok(8),
+			orbs: Verdict.no_orbs,
+			play: Err(NothingPlanned),
+			look: Look.defaults,
+		})
+		marks = [Wear, Use].map(|action| { area, action })
+		checked = Cards.mark_checked(status, marks, { look: Look.defaults })
+		Cards.finished(Cards.mark_gear(checked, [area]), Look.defaults).row.map(|line| line.text)
+	}
+	use_orb_on_belt = UseOrb({
+		orb: Augmentation,
+		item: belt,
+		item_place: Worn,
+		last_count: 1,
+		is_in_sight: True,
+	})
+	wear_belt = Wear([{ name: belt.name, level_to_check: Err(LevelIsFine) }])
+	[CountOrbs, PointAtGear, wear_belt, use_orb_on_belt].map(after_step) == [
+		["1 to wear", "1 to use", "1 to point at"],
+		["1 to wear", "1 to use"],
+		["1 to use", "1 to point at"],
+		["1 to wear", "1 to point at"],
+	]
+}
+
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	key = |shown| {
+		checked = Cards.mark_checked(
+			Cards.mark_gear(shown, [area]),
+			[Use, Sell].map(|action| { area, action }),
+			{ look: Look.defaults },
+		)
+		Cards.finished(checked, Look.defaults).row.map(|line| line.text)
+	}
+	for_window = |count| Cards.for_window({
+		action: Sell,
+		count,
+		for_others: [],
+		has_more_to_check: False,
+		has_unchecked: False,
+		not_for_build: 0,
+		look: Look.defaults,
+	})
+	status = |not_for_build| Cards.status({
+		steps: [CountOrbs],
+		to_do: [],
+		not_for_build,
+		seen_now: Part,
+		level: Ok(8),
+		orbs: Verdict.no_orbs,
+		play: Err(NothingPlanned),
+		look: Look.defaults,
+	})
+	worn = |orb_tip| Cards.worn({ name: "Linen Belt", is_new: False, orb_tip })
+	[
+		key(worn(Err(NoOrb))),
+		key(worn(Ok({ orb: Augmentation, last_count: 1 }))),
+		key(for_window(0)),
+		key(for_window(1)),
+		key(status(0)),
+		key(status(1)),
+	] == [
+		["1 to use", "1 to sell", "1 to point at"],
+		["1 to sell", "1 to point at"],
+		["1 to use", "1 to sell", "1 to point at"],
+		["1 to use", "1 to point at"],
+		["1 to use", "1 to sell", "1 to point at"],
+		["1 to use", "1 to sell"],
+	]
+}
+
+# The gear to point at is in words on a card that asks for it, and only asked for when there's any.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	[[], [area]].map(
+		|frames| {
+			shown = Cards.finished(Cards.point_out(Cards.nothing, frames), Look.defaults)
+			(shown.lines.len(), shown.row.len(), shown.outlines.len())
+		},
+	) == [(2, 0, 0), (3, 0, 1)]
+}
+
+# A material to use or to decide on is outlined too, so the key says so.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	marks = [UseIt, YourCall].map(|action| { area, action })
+	checked = Cards.mark_checked(Cards.nothing, marks, { look: Look.defaults })
+	Cards.finished(checked, Look.defaults).row.map(|line| line.text) == [
+		"1 to use",
+		"1 to decide on",
+	]
+}
+
 # The counts a card came with and the ones for its other outlines are in one order.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
@@ -1920,7 +2166,7 @@ expect {
 		look: Look.defaults,
 	})
 	checked = Cards.mark_checked(status, [{ area, action: QuestItem }], { look: Look.defaults })
-	Cards.with_key(checked, Look.defaults).row.map(|line| line.text) == [
+	Cards.finished(checked, Look.defaults).row.map(|line| line.text) == [
 		"1 to keep",
 		"2 to sell",
 		"1 to stash",
@@ -2083,7 +2329,8 @@ shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
 		play: Err(NothingPlanned),
 		look: Look.defaults,
 	})
-	shown.lines.concat(shown.row).map(|line| line.text)
+	{ lines, row, .. } = Cards.finished(shown, Look.defaults)
+	lines.concat(row).map(|line| line.text)
 }
 
 # The counts come last, and are enough by themselves. They're in the colours of their outlines.
@@ -2111,8 +2358,8 @@ expect {
 
 # Without the key, the counts are a sentence.
 expect {
-	status = |look|
-		Cards.status({
+	status = |look| {
+		shown = Cards.status({
 			steps: [],
 			to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }],
 			not_for_build: 0,
@@ -2122,6 +2369,8 @@ expect {
 			play: Err(NothingPlanned),
 			look,
 		})
+		Cards.finished(shown, look)
+	}
 	said = |shown| shown.lines.concat(shown.row).map(|line| (line.text, line.color))
 	said(status(Look.defaults)) == [
 		("What to do next", plain),
@@ -2130,8 +2379,8 @@ expect {
 	]
 }
 expect {
-	status = |look|
-		Cards.status({
+	status = |look| {
+		shown = Cards.status({
 			steps: [],
 			to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }],
 			not_for_build: 0,
@@ -2141,6 +2390,8 @@ expect {
 			play: Err(NothingPlanned),
 			look,
 		})
+		Cards.finished(shown, look)
+	}
 	said = |shown| shown.lines.concat(shown.row).map(|line| (line.text, line.color))
 	said(status({ ..Look.defaults, shows_color_key: False })) == [
 		("What to do next", plain),
@@ -2385,7 +2636,7 @@ expect {
 resistance_line : Resistances.Known -> Str
 resistance_line = |known| {
 	target = Ok({ percent: 30, place: "in the campaign" })
-	shown = Cards.with_resistances(card([]), { known, unread: [], target })
+	shown = Cards.with_resistances(draft([], []), { known, unread: [], target })
 	Str.join_with(texts_of(shown), "")
 }
 

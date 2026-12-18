@@ -272,7 +272,7 @@ recorded_with = |{ worn_belt, build, settings }| {
 			{ path: "one.build", character: Ok("Ann"), text: build },
 		],
 		settings,
-		card: Cards.nothing,
+		card: Cards.marked,
 		milliseconds: { reading: 700, judging: 30 },
 	}
 	{ ..unshown, card: Recording.judge_again(unshown, unshown.reading) }
@@ -454,7 +454,7 @@ expect {
 	}
 	suggests = |options|
 		Recording.judge_again({ ..press, options }, press.reading)
-			.lines.contains(Cards.show_sockets)
+			.lines.any(|line| line.text.contains("Always Show Sockets"))
 	[suggests(["always_show_sockets=false"]), suggests([])] == [True, False]
 }
 
@@ -484,10 +484,10 @@ expect {
 	state != recorded.state and read_back({ ..recorded, state }) == Err(NotARecording)
 }
 
-expect Recording.compare(recorded, Cards.nothing).first() == Ok(
+expect Recording.compare(recorded, Cards.marked).first() == Ok(
 	"The card that was shown was different:",
 )
-expect Recording.compare(recorded, Cards.nothing).get(1) == Ok("  Wear")
+expect Recording.compare(recorded, Cards.marked).get(1) == Ok("  Wear")
 expect Recording.compare(recorded, { ..recorded.card, outlines: [] }) == [
 	"The card that was shown had the same text, but other outlines or colours.",
 ]
