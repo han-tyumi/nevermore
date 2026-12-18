@@ -266,23 +266,15 @@ Cards :: [].{
 	}
 
 	crafting : { orb : Str, item : Str, advice : { action : Verdict.Action, reason : Upgrade.Reason } } -> Overlay.Card
-	crafting = |{ orb, item, advice }| Cards.advise("${orb} on ${item}", { action: advice.action, reason: craft_words(advice.reason) })
+	crafting = |{ orb, item, advice }| advise("${orb} on ${item}", { action: advice.action, reason: craft_words(advice.reason) })
 
 	## Where to use a forgemark material, or what to keep it for.
 	forgemark : { material : Str, target : Try(Str, [NoneFits]), action : Verdict.Action, reason : Forgemark.Reason } -> Overlay.Card
-	forgemark = |{ material, target, action, reason }| Cards.advise(target.map_ok(|item| "${material} on ${item}") ?? material, { action, reason: forgemark_words(reason) })
+	forgemark = |{ material, target, action, reason }| advise(target.map_ok(|item| "${material} on ${item}") ?? material, { action, reason: forgemark_words(reason) })
 
 	## Which modifier to mark on an item, if any.
 	pick : Str, { action : Verdict.Action, reason : Forgemark.PickReason } -> Overlay.Card
-	pick = |item, { action, reason }| Cards.advise(item, { action, reason: pick_words(reason) })
-
-	advise : Str, { action : Verdict.Action, reason : Str, .. } -> Overlay.Card
-	advise = |about, { action, reason, .. }|
-		card([
-			headline(action_word(action), other_action_color(action)),
-			body(about, muted),
-			body(reason, plain),
-		])
+	pick = |item, { action, reason }| advise(item, { action, reason: pick_words(reason) })
 
 	## Says whether a random item that's for sale is worth the gold.
 	random_item : Str, { action : Verdict.Action, reason : Gamble.Reason }, Look.Choices -> Overlay.Card
@@ -351,6 +343,14 @@ Cards :: [].{
 		{ ..shown, row: if (look.color_key) written.concat(key).sort_by(place_in_key) else written }
 	}
 }
+
+advise : Str, { action : Verdict.Action, reason : Str, .. } -> Overlay.Card
+advise = |about, { action, reason, .. }|
+	card([
+		headline(action_word(action), other_action_color(action)),
+		body(about, muted),
+		body(reason, plain),
+	])
 
 ## The skills to use, by name only.
 skills_in_short : Cards.Planned -> List(Overlay.Line)
@@ -1128,7 +1128,7 @@ expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
 	marks = [Sell, Stash, Sell, QuestItem, Wear].map(|action| { area, action })
 	key = |shown, look| Cards.with_key(Cards.mark_checked(shown, marks, { look: look }) |> Cards.mark_not_for_build([area]), look).row.map(|line| (line.text, line.color))
-	sell = Cards.advise("Linen Belt", { action: Sell, reason: "It's no better than what you're wearing." })
+	sell = advise("Linen Belt", { action: Sell, reason: "It's no better than what you're wearing." })
 	[key(Cards.nothing, Look.defaults), key(sell, Look.defaults), key(Cards.nothing, { ..Look.defaults, color_key: False })] == [
 		[("1 to wear", 0xcd5aff), ("1 to keep", 0xcd5aff), ("2 to sell", 0x808080), ("1 to stash", 0xff3344), ("1 to point at", 0xffffff)],
 		[("1 to wear", 0xcd5aff), ("1 to keep", 0xcd5aff), ("1 to stash", 0xff3344), ("1 to point at", 0xffffff)],

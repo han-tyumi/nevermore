@@ -73,10 +73,6 @@ Look :: [].{
 	area_level_limit : Limit
 	area_level_limit = { least: 1, most: 100 }
 
-	## The names the game knows for the colour of an effect or a map icon.
-	named_colors : List(Str)
-	named_colors = ["Red", "Green", "Blue", "Brown", "White", "Yellow", "Cyan", "Grey", "Orange", "Pink", "Purple"]
-
 	## Finds the game's name for a colour, however it's written.
 	named_color : Str -> Try(Str, [NotNamed])
 	named_color = |text| named_colors.find_first(|name| name.caseless_ascii_equals(text)).map_err(|_| NotNamed)
@@ -109,6 +105,10 @@ Look :: [].{
 		"${red.to_str()} ${green.to_str()} ${blue.to_str()}"
 	}
 }
+
+## The names the game knows for the colour of an effect or a map icon.
+named_colors : List(Str)
+named_colors = ["Red", "Green", "Blue", "Brown", "White", "Yellow", "Cyan", "Grey", "Orange", "Pink", "Purple"]
 
 hex_digits : List(Str)
 hex_digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]

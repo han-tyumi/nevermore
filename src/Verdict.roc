@@ -134,9 +134,6 @@ Verdict := {
 	orb_named : Str -> Try(Orb, [NotAnOrb])
 	orb_named = |name| Verdict.every_orb.find_first(|orb| Verdict.orb_name(orb) == name).map_err(|_| NotAnOrb)
 
-	no_orb_tip : OrbTip
-	no_orb_tip = Err(NoOrb)
-
 	## The gear is what's worn besides an item and what that replaces.
 	Player : { level : U64, can_salvage : Bool, gear : Reach.Gear }
 
@@ -197,7 +194,7 @@ Verdict := {
 			score: item_score,
 			worn_score,
 			good_stats: good_stats.map(|stat| shown_stat(stat, profile)),
-			orb_tip: Verdict.no_orb_tip,
+			orb_tip: no_orb_tip,
 		}
 	}
 
@@ -265,6 +262,9 @@ Verdict := {
 		$best.found
 	}
 }
+
+no_orb_tip : Verdict.OrbTip
+no_orb_tip = Err(NoOrb)
 
 ## What a stat adds to the item's score. One about the item's own energy shield is already in that
 ## number.

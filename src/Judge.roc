@@ -47,53 +47,53 @@ Judge :: [].{
 		match (reading, build) {
 			(Copied({ text: "", .. }), _) => { memory: before, card: Cards.nothing }
 			(_, Err(failure)) => { memory: before, card: Cards.build_failure(failure) }
-			(Showed(shown), Ok(profile)) => Judge.screen(before, shown, { subject, profile, trip, look })
-			(Copied({ text, puts_on }), Ok(profile)) => Judge.copy(before, text, { profile, puts_on, look })
+			(Showed(shown), Ok(profile)) => judge_shown(before, shown, { subject, profile, trip, look })
+			(Copied({ text, puts_on }), Ok(profile)) => judge_copied(before, text, { profile, puts_on, look })
 		}
+}
 
-	## Judges an item the game copied, which may be one that's being put on.
-	copy : Memory, Str, { profile : Verdict.Profile, puts_on : Bool, look : Look.Choices } -> Judged
-	copy = |before, text, { profile, puts_on, look }|
-		match Item.parse(text) {
-			Err(NotAnItem) => { memory: before, card: Cards.message("That isn't an item", "Point at an item first.") }
-			Ok(item) => {
-				memory = before.after_copy(item, { profile, puts_on })
-				card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
-					Ok(advice) => forgemark_card(item, advice)
-					Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: puts_on and Kind.is_gear(item.class) })
-					Err(NotAMaterial) => verdict_card(item, Advice.on_item(item, memory, { unsure_of: [], profile }), { look, window: Err(NoWindow), can_see_worn: True })
-				}
-				{ memory, card }
+## Brings everything remembered up to date with the screen, then makes the card. While a modifier
+## is being picked, nothing has changed yet, so it's all left as it was.
+judge_shown : Memory, Sight.Screen, { subject : Judge.Subject, profile : Verdict.Profile, trip : Str, look : Look.Choices } -> Judge.Judged
+judge_shown = |before, shown, { subject, profile, trip, look }| {
+	seen = Sight.of(shown)
+	match seen.picking {
+		Ok(_) if subject == Status => judge_shown(before, Sight.unreadable, { subject, profile, trip, look })
+		Ok(picking) => { memory: before, card: Cards.with_key(picking_card(before, picking, { slots: shown.slots, gear_frames: seen.gear_frames, profile }), look) }
+		Err(NotPicking) => {
+			looked = before.after_look(seen, { profile, trip })
+			{ memory, unsure_of, .. } = looked
+			known = { before, seen, looked, bag: Advice.on_bag(memory, { unsure_of, profile }), profile, look }
+			card = match topic(subject, seen) {
+				PointedAt => item_card(known) |> mark_unused_in_window(known)
+				PointedAtRandom(random) => random_item_card(random, known)
+				RandomItems => random_items_card(known)
+				OpenWindow(action) => window_card(action, known) |> mark_unused_in_window(known)
+				StashTab => stash_tab_card(known) |> mark_unused_in_window(known)
+				Skills => skills_card(known) |> with_gem_to_use(known)
+				WhatToDo => to_do_card(known) |> with_resistances(known)
 			}
-		}
-
-	## Brings everything remembered up to date with the screen, then makes the card. While a modifier
-	## is being picked, nothing has changed yet, so it's all left as it was.
-	screen : Memory, Sight.Screen, { subject : Subject, profile : Verdict.Profile, trip : Str, look : Look.Choices } -> Judged
-	screen = |before, shown, { subject, profile, trip, look }| {
-		seen = Sight.of(shown)
-		match seen.picking {
-			Ok(_) if subject == Status => Judge.screen(before, Sight.unreadable, { subject, profile, trip, look })
-			Ok(picking) => { memory: before, card: Cards.with_key(picking_card(before, picking, { slots: shown.slots, gear_frames: seen.gear_frames, profile }), look) }
-			Err(NotPicking) => {
-				looked = before.after_look(seen, { profile, trip })
-				{ memory, unsure_of, .. } = looked
-				known = { before, seen, looked, bag: Advice.on_bag(memory, { unsure_of, profile }), profile, look }
-				card = match topic(subject, seen) {
-					PointedAt => item_card(known) |> mark_unused_in_window(known)
-					PointedAtRandom(random) => random_item_card(random, known)
-					RandomItems => random_items_card(known)
-					OpenWindow(action) => window_card(action, known) |> mark_unused_in_window(known)
-					StashTab => stash_tab_card(known) |> mark_unused_in_window(known)
-					Skills => skills_card(known) |> with_gem_to_use(known)
-					WhatToDo => to_do_card(known) |> with_resistances(known)
-				}
-				suggested = if (card.lines.contains(Cards.show_sockets)) memory.suggested.append(Options.sockets_name) else memory.suggested
-				{ memory: { ..memory, suggested }, card: Cards.with_key(card, look) }
-			}
+			suggested = if (card.lines.contains(Cards.show_sockets)) memory.suggested.append(Options.sockets_name) else memory.suggested
+			{ memory: { ..memory, suggested }, card: Cards.with_key(card, look) }
 		}
 	}
 }
+
+## Judges an item the game copied, which may be one that's being put on.
+judge_copied : Memory, Str, { profile : Verdict.Profile, puts_on : Bool, look : Look.Choices } -> Judge.Judged
+judge_copied = |before, text, { profile, puts_on, look }|
+	match Item.parse(text) {
+		Err(NotAnItem) => { memory: before, card: Cards.message("That isn't an item", "Point at an item first.") }
+		Ok(item) => {
+			memory = before.after_copy(item, { profile, puts_on })
+			card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
+				Ok(advice) => forgemark_card(item, advice)
+				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, newly_worn: puts_on and Kind.is_gear(item.class) })
+				Err(NotAMaterial) => verdict_card(item, Advice.on_item(item, memory, { unsure_of: [], profile }), { look, window: Err(NoWindow), can_see_worn: True })
+			}
+			{ memory, card }
+		}
+	}
 
 ## What the card is about, out of everything on screen. Someone who points at a quest item isn't asking
 ## about it, because the cursor is often there when the bag opens.
@@ -485,7 +485,7 @@ screen_from : Str -> Sight.Screen
 screen_from = Fixture.read
 
 look : Memory, Str -> Judge.Judged
-look = |memory, text| Judge.screen(memory, screen_from(text), { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+look = |memory, text| judge_shown(memory, screen_from(text), { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 
 texts : Judge.Judged -> List(Str)
 texts = |judged| judged.card.lines.map(|line| line.text)
@@ -504,7 +504,7 @@ copied_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased 
 worn_linen_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n31% increased Mana Recovery from Flasks"
 
 wear : Memory, Str -> Judge.Judged
-wear = |memory, text| Judge.copy(memory, text, { profile: Fixture.wand_and_belt_profile, puts_on: True, look: Look.defaults })
+wear = |memory, text| judge_copied(memory, text, { profile: Fixture.wand_and_belt_profile, puts_on: True, look: Look.defaults })
 
 expect texts(look(new_memory, Fixture.worn_wand)) == ["Remembered as worn", "Apprentice's Bone Wand of Excitement", outline_reminder]
 expect texts(look(after_wand, Fixture.worn_wand)) == ["You're wearing this", "Apprentice's Bone Wand of Excitement", outline_reminder]
@@ -523,7 +523,7 @@ expect texts(look({ ..new_memory, level: 8, pictures: screen_from(Fixture.charac
 expect {
 	screen = screen_from(Fixture.worn_wand)
 	label = { text: "RESISTANCES", left: 448, top: 1270, right: 706, bottom: 1305, color: 0xdaceb0 }
-	shown = Judge.screen(after_wand, { ..screen, lines: screen.lines.append(label) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+	shown = judge_shown(after_wand, { ..screen, lines: screen.lines.append(label) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 	texts(shown) == texts(look(after_wand, Fixture.worn_wand))
 }
 
@@ -569,7 +569,7 @@ expect {
 		at("30 SPIRIT", (1769, 1296, 1988, 1342), 0xdedad0),
 	]
 	profile = { ..Fixture.wand_and_belt_profile, skills: [{ name: "RavenousSwarm", note: "Your first Spirit gem.", from_level: 10, is_cut: True }], play: test_play }
-	shown = |shown_lines| texts(Judge.screen({ ..new_memory, level: 12 }, { ..Sight.unreadable, width: 5120, lines: shown_lines }, { subject: InFocus, profile, trip: "", look: Look.defaults }))
+	shown = |shown_lines| texts(judge_shown({ ..new_memory, level: 12 }, { ..Sight.unreadable, width: 5120, lines: shown_lines }, { subject: InFocus, profile, trip: "", look: Look.defaults }))
 	gem = lines.drop_first(1)
 
 	# Elsewhere, as in the skills window, it's a gem like any other.
@@ -589,7 +589,7 @@ skills_window = { text: "SUPPORT GEM CAPACITY:", left: 793, top: 2603, right: 13
 # do next, and so does a look when the build doesn't say, or the level isn't known yet.
 expect {
 	window = { ..Sight.unreadable, width: 5120, lines: [skills_window] }
-	shown = |memory, { subject, profile }| texts(Judge.screen(memory, window, { subject, profile, trip: "", look: Look.defaults }))
+	shown = |memory, { subject, profile }| texts(judge_shown(memory, window, { subject, profile, trip: "", look: Look.defaults }))
 	at_twelve = { ..new_memory, level: 12 }
 	nothing_known = ["Nothing to do that I know of", "Look again with just your inventory open to be sure."]
 	with_play = { ..Fixture.wand_and_belt_profile, play: test_play }
@@ -611,7 +611,7 @@ expect {
 		at("CREATES A SKILL GEM OR LEVEL AN EXISTING GEM TO LEVEL 2", (968, 910, 2424, 952), 0xa3a3f2),
 	]
 	profile = { ..Fixture.wand_and_belt_profile, skills: [{ name: "BoneCage", note: "", from_level: 1, is_cut: True }] }
-	judged = |lines| Judge.screen({ ..new_memory, level: 8 }, { ..Sight.unreadable, width: 5120, lines }, { subject: InFocus, profile, trip: "", look: Look.defaults })
+	judged = |lines| judge_shown({ ..new_memory, level: 8 }, { ..Sight.unreadable, width: 5120, lines }, { subject: InFocus, profile, trip: "", look: Look.defaults })
 	in_window = judged(gem.concat([skills_window, bone_cage]))
 	elsewhere = judged(gem)
 	row = { left: 558, top: 1841, right: 981, bottom: 1880 }
@@ -673,7 +673,7 @@ expect {
 	judged = |title, { rows, shown }| {
 		screen = screen_from(shown)
 		lines = screen.lines.append({ text: title, left: 922, top: 592, right: 1300, bottom: 640, color: 0xaca082 })
-		Judge.screen(memory, { ..screen, lines, window_squares: squares_with(Fixture.boots.usable, { place: in_window, rows }) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults }).card
+		judge_shown(memory, { ..screen, lines, window_squares: squares_with(Fixture.boots.usable, { place: in_window, rows }) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults }).card
 	}
 	grey = |card| { outlines: card.outlines.keep_if(|outline| outline.color == 0x808080).map(|outline| outline.area), key: card.row.map(|line| line.text) }
 	in_seller = { left: 610, top: 2050, right: 930, bottom: 2370 }
@@ -685,7 +685,7 @@ expect {
 # Choosing the colour of gear worth trying changes the card and the outline in the bag with it.
 orange_look = { ..Look.defaults, try_color: 0xff8800 }
 
-orange_belt = Judge.screen(after_wand, screen_from(Fixture.linen_belt), { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: orange_look })
+orange_belt = judge_shown(after_wand, screen_from(Fixture.linen_belt), { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: orange_look })
 expect bag_outlines(orange_belt) == [{ area: belt_area, color: 0xff8800 }]
 expect orange_belt.card.lines.first().map_ok(|line| line.color) == look(after_wand, Fixture.linen_belt).card.lines.first().map_ok(|_| 0xff8800)
 
@@ -695,7 +695,7 @@ expect {
 	screen = screen_from(Fixture.linen_belt)
 	further_right = |area| { ..area, left: area.left + 348, right: area.right + 348 }
 	wide_screen = { ..screen, width: 5688, lines: screen.lines.map(further_right) }
-	outlines = |shown| Judge.screen(after_wand, shown, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults }).card.outlines
+	outlines = |shown| judge_shown(after_wand, shown, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults }).card.outlines
 	outlines(wide_screen) == outlines(screen).map(|outline| { ..outline, area: further_right(outline.area) })
 }
 
@@ -734,7 +734,7 @@ expect {
 	row = { text: "LVL:I BONE CAGE", left: 558, top: 1841, right: 981, bottom: 1880, color: 0xd9d4c0 }
 	screen = screen_from(Fixture.full_bag)
 	profile = { ..Fixture.wand_and_belt_profile, skills: [{ name: "BoneCage", note: "", from_level: 1, is_cut: True }] }
-	judged = Judge.screen(memory, { ..screen, lines: screen.lines.concat([skills_window, row]) }, { subject: InFocus, profile, trip: "", look: Look.defaults })
+	judged = judge_shown(memory, { ..screen, lines: screen.lines.concat([skills_window, row]) }, { subject: InFocus, profile, trip: "", look: Look.defaults })
 	texts(judged).contains("Uncut Skill Gem (level 2): Level Bone Cage to 2.") and [orb_area, { left: 558, top: 1841, right: 981, bottom: 1880 }].all(|area| judged.card.outlines.any(|outline| outline.area == area))
 }
 
@@ -749,7 +749,7 @@ after_stack = |text| {
 }
 
 look_at_belt : Memory, { bag : Squares.Seen, stash : List(Squares.Picture) } -> Judge.Judged
-look_at_belt = |memory, { bag, stash }| Judge.screen(memory, { ..screen_from(Fixture.linen_belt), bag, stash }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+look_at_belt = |memory, { bag, stash }| judge_shown(memory, { ..screen_from(Fixture.linen_belt), bag, stash }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 
 tooltip_over_orb = screen_from(Fixture.linen_belt).bag
 
@@ -761,7 +761,7 @@ expect {
 
 	# The tooltip is further left here, beside the bag.
 	lines = screen.lines.map(|line| if (line.top > 2780) line else { ..line, left: line.left.minus_saturated(1500), right: line.right.minus_saturated(1500) })
-	judged = Judge.screen(after_orb, { ..screen, lines, bag: screen_from(Fixture.full_bag).bag }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+	judged = judge_shown(after_orb, { ..screen, lines, bag: screen_from(Fixture.full_bag).bag }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 	bag_outlines(judged) == [{ area: orb_area, color: 0x78b4ff }]
 }
 expect bag_outlines(look_at_belt(after_orb, { bag: tooltip_over_orb, stash: [] })) == [{ area: belt_area, color: 0xcd5aff }]
@@ -814,7 +814,7 @@ expect {
 expect {
 	screen = screen_from(Fixture.character)
 	empty_bag = { ..screen.bag, squares: screen.bag.squares.map(|_| 0x060606) }
-	shown = |memory| texts(Judge.screen({ ..memory, pictures: screen.slots }, { ..screen, bag: empty_bag }, { subject: InFocus, profile: { ..Fixture.wand_and_belt_profile, play: test_play }, trip: "", look: Look.defaults }))
+	shown = |memory| texts(judge_shown({ ..memory, pictures: screen.slots }, { ..screen, bag: empty_bag }, { subject: InFocus, profile: { ..Fixture.wand_and_belt_profile, play: test_play }, trip: "", look: Look.defaults }))
 	[shown(new_memory), shown({ ..new_memory, level: 12 })] == [
 		["Nothing to do right now", "I'll know your level once you level up, 60 of 60 bag squares free", "Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning."],
 		["Nothing to do right now", "Level 12, 60 of 60 bag squares free", "On a pack: Contagion", "Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning."],
@@ -835,7 +835,7 @@ look_in_stash : Memory, List(Squares.Picture) -> Judge.Judged
 look_in_stash = |memory, stash| {
 	screen = screen_from(Fixture.full_bag)
 	lines = screen.lines.append({ text: "Enter keywords here...", left: 1388, top: 2862, right: 1947, bottom: 2921, color: 0x827663 })
-	Judge.screen({ ..memory, worn: [worn_linen_belt].keep_oks(Item.parse), pictures: screen.slots }, { ..screen, lines, stash }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+	judge_shown({ ..memory, worn: [worn_linen_belt].keep_oks(Item.parse), pictures: screen.slots }, { ..screen, lines, stash }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 }
 
 # Looking at the tab is enough, without pointing at the orbs in it.
@@ -852,7 +852,7 @@ expect {
 	screen = screen_from(Fixture.full_bag)
 	rune_area = Stash.find(Fixture.stash_tabs.runes, "Lesser Desert Rune")
 	advice = |stash| {
-		judged = Judge.screen({ ..memory, worn: [wand].keep_oks(Item.parse) }, { ..screen, stash }, { subject: InFocus, profile, trip: "", look: Look.defaults })
+		judged = judge_shown({ ..memory, worn: [wand].keep_oks(Item.parse) }, { ..screen, stash }, { subject: InFocus, profile, trip: "", look: Look.defaults })
 		{ text: texts(judged).last(), is_outlined: judged.card.outlines.any(|{ area, .. }| Ok(area) == rune_area) }
 	}
 	[Fixture.stash_tabs.runes, []].map(advice) == [
@@ -892,7 +892,7 @@ expect {
 	judged = look(after_orb, needing_belt)
 	in_bag = look_at_bag(judged.memory, { worn: [] })
 	screen = screen_from(needing_belt)
-	for_sale = Judge.screen(after_orb, { ..screen, lines: screen.lines.concat(sale_lines) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+	for_sale = judge_shown(after_orb, { ..screen, lines: screen.lines.concat(sale_lines) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 	texts(judged) == ["Stash", "Linen Belt", "It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough.", "31% increased Mana Recovery from Flasks", "Score 3.1, yours 0", outline_reminder]
 		and bag_outlines(judged) == [{ area: belt_area, color: 0xff3344 }]
 		and said(in_bag).contains("1 to stash")
@@ -905,7 +905,7 @@ expect {
 expect {
 	dressed = { ..after_wand, worn: [worn_linen_belt].keep_oks(Item.parse) }
 	screen = screen_from(Fixture.linen_belt)
-	first_text = |slots| texts(Judge.screen({ ..dressed, pictures: slots }, { ..screen, slots }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })).first()
+	first_text = |slots| texts(judge_shown({ ..dressed, pictures: slots }, { ..screen, slots }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })).first()
 	first_text([]) == Ok("You last had this on") and first_text(screen_from(Fixture.full_bag).slots) == Ok("Sell")
 }
 
@@ -917,7 +917,7 @@ look_with : Memory, Str, { line : Str } -> Judge.Judged
 look_with = |memory, text, { line }| {
 	screen = screen_from(text)
 	lines = screen.lines.append({ text: line, left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff })
-	Judge.screen(memory, { ..screen, lines }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+	judge_shown(memory, { ..screen, lines }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 }
 
 unchecked_warning = "Some items aren't checked. Point at them first, because one could be an upgrade."
@@ -943,7 +943,7 @@ look_at_unused_belt : Squares.Picture, { lines : List(Str), subject : Judge.Subj
 look_at_unused_belt = |squares, { lines, subject }| {
 	screen = screen_from(Fixture.full_bag)
 	before = Memory.from_saved({ ..after_belt, worn: [], pictures: screen.slots }.to_saved())
-	Judge.screen(before, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject, profile: unused_belt_profile, trip: "next", look: Look.defaults })
+	judge_shown(before, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject, profile: unused_belt_profile, trip: "next", look: Look.defaults })
 }
 
 full_squares : Squares.Picture
@@ -975,7 +975,7 @@ expect {
 	screen = screen_from(Fixture.linen_belt)
 	color_at = |across, down| screen.bag.squares.get(down * 96 + across) ?? 0
 	squares = screen.bag.squares.map_with_index(|color, index| if (index % 96 >= 80 and index // 96 >= 32) color_at(index % 96 - 80, index // 96 - 8) else color)
-	outlines_with = |lines| bag_outlines(Judge.screen(after_wand, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject: InFocus, profile: unused_belt_profile, trip: "", look: Look.defaults }))
+	outlines_with = |lines| bag_outlines(judge_shown(after_wand, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject: InFocus, profile: unused_belt_profile, trip: "", look: Look.defaults }))
 	other_area = Squares.frame({ column: 10, row: 4, columns: 2, rows: 1 }, 5120)
 	outlines_with([]) == [belt_area, other_area].map(|area| { area, color: 0xffffff }) and outlines_with(["YOUR OFFER"]) == []
 }
@@ -987,7 +987,7 @@ expect {
 		{ text: "OLD KEY", left: 2786, top: 1568, right: 3677, bottom: 1622, color: 0x46e734 },
 		{ text: "QUEST ITEM", left: 3089, top: 1687, right: 3370, bottom: 1738, color: 0xa3a3a3 },
 	]
-	first_text = |lines| texts(Judge.screen(after_belt, { ..screen, lines: screen.lines.concat(lines) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })).first()
+	first_text = |lines| texts(judge_shown(after_belt, { ..screen, lines: screen.lines.concat(lines) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })).first()
 	window = { text: "BUY OR SELL", left: 100, top: 1500, right: 400, bottom: 1540, color: 0xffffff }
 	[first_text(tooltip), first_text(tooltip.append(window))] == [first_text([]), first_text([window])]
 }
@@ -1034,7 +1034,7 @@ sale_lines = ["2,000", "Y Buy Item"].map_with_index(|text, index| { text, left: 
 # The belt is for sale here, though the cursor is still where it was.
 expect {
 	screen = screen_from(Fixture.linen_belt)
-	judged = Judge.screen(after_wand, { ..screen, lines: screen.lines.concat(sale_lines) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+	judged = judge_shown(after_wand, { ..screen, lines: screen.lines.concat(sale_lines) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 	texts(judged).take_first(3) == ["Don't buy yet", "Linen Belt", "It's better, but you need 1477 more gold."] and judged.memory.bag.checked == [] and judged.memory.worn == after_wand.worn
 }
 
@@ -1043,7 +1043,7 @@ expect {
 expect {
 	screen = screen_from(Fixture.linen_belt)
 	lines = screen.lines.map(|line| if (line.text == "523") { ..line, text: "8,001" } else line).concat(sale_lines)
-	judged = Judge.screen({ ..after_orb, worn: [copied_belt].keep_oks(Item.parse) }, { ..screen, lines }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+	judged = judge_shown({ ..after_orb, worn: [copied_belt].keep_oks(Item.parse) }, { ..screen, lines }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 	texts(judged).take_first(3) == ["Buy to upgrade", "Linen Belt", "One more good stat would beat yours."] and !judged.card.outlines.any(|outline| outline.color == 0x78b4ff)
 }
 
@@ -1061,7 +1061,7 @@ expect {
 	colors(False) == [0xff3344] and colors(True) == [0x46dc5f]
 }
 expect {
-	advice = |memory| texts(Judge.copy(memory, "Item Class: Bows\nRarity: Normal\nCrude Bow\n--------\nSockets: S", { profile: Fixture.wand_and_belt_profile, puts_on: False, look: Look.defaults })).first()
+	advice = |memory| texts(judge_copied(memory, "Item Class: Bows\nRarity: Normal\nCrude Bow\n--------\nSockets: S", { profile: Fixture.wand_and_belt_profile, puts_on: False, look: Look.defaults })).first()
 	[after_belt, after_bench].map(advice) == [Ok("Stash"), Ok("Salvage")]
 }
 
@@ -1079,9 +1079,9 @@ expect {
 	orb_rows = ["REGAL ORB", "UPGRADES A MAGIC ITEM TO A RARE ITEM, ADDING 1", "MODIFIER"]
 	orb_beside = { ..framed_menu, lines: framed_menu.lines.map(|line| if (orb_rows.contains(line.text)) { ..line, left: 600, right: 1200 } else line) }
 	next_step(before) == Ok("Use an Augmentation on your wand, then look at it again. You last had 1.")
-		and [InFocus, Status].all(|subject| next_step(Judge.screen(before, framed_menu, { subject, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults }).memory) != next_step(before))
+		and [InFocus, Status].all(|subject| next_step(judge_shown(before, framed_menu, { subject, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults }).memory) != next_step(before))
 		and !texts(ask_status(before, framed_menu)).any(|text| text.contains("Augmentation"))
-		and texts(Judge.screen(before, orb_beside, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })) == ["Use it", "Regal Orb on Apprentice's Bone Wand of Excitement", "Both stats are good, and it adds a third."]
+		and texts(judge_shown(before, orb_beside, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })) == ["Use it", "Regal Orb on Apprentice's Bone Wand of Excitement", "Both stats are good, and it adds a third."]
 }
 
 expect texts(wear(new_memory, copied_belt)).first() == Ok("Remembered as worn")
@@ -1089,7 +1089,7 @@ expect texts(wear(new_memory, "hello")) == ["That isn't an item", "Point at an i
 
 ## A look at a screen for the status, whatever the cursor is on.
 ask_status : Memory, Sight.Screen -> Judge.Judged
-ask_status = |memory, screen| Judge.screen(memory, screen, { subject: Status, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+ask_status = |memory, screen| judge_shown(memory, screen, { subject: Status, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 
 # Asking for the status remembers as much as looking does, and leaves picking a modifier alone.
 expect [Fixture.linen_belt, Fixture.worn_wand, Fixture.full_bag, Fixture.regal_orb, Fixture.forgemark_material, Fixture.picking_modifier].all(|text| ask_status(after_orb, screen_from(text)).memory == look(after_orb, text).memory)
@@ -1106,7 +1106,7 @@ expect {
 # says the same when there's nothing else to look at.
 expect {
 	dressed = { ..after_belt, worn: [copied_belt].keep_oks(Item.parse), in_stash: { ..after_belt.in_stash, is_counted: True } }
-	card_on = |trip, subject| Judge.screen(dressed, Sight.unreadable, { subject, profile: Fixture.wand_and_belt_profile, trip, look: Look.defaults })
+	card_on = |trip, subject| judge_shown(dressed, Sight.unreadable, { subject, profile: Fixture.wand_and_belt_profile, trip, look: Look.defaults })
 	[card_on("", Status), card_on("", InFocus), card_on("next", Status)].map(said) == [
 		["What to do next, from memory", "1 to sell"],
 		["What to do next, from memory", "1 to sell"],
@@ -1146,7 +1146,7 @@ expect {
 	worn = { ..with_yellow_wand("20% increased Mana Regeneration Rate"), level: 20 }
 	better_wand = Item.parse("Item Class: Wands\nRarity: Rare\nGale Song\nBone Wand\n--------\n30% increased Mana Regeneration Rate")
 	checked = [better_wand].keep_oks(|item| item).map(|item| { item, place: { column: 0, row: 0, columns: 1, rows: 3 }, picture: [], lookalikes: 1 })
-	names_wand = |memory| texts(Judge.copy(memory, material, { profile: Fixture.wand_and_belt_profile, puts_on: False, look: Look.defaults })).any(|line| line.contains("Doom Song"))
+	names_wand = |memory| texts(judge_copied(memory, material, { profile: Fixture.wand_and_belt_profile, puts_on: False, look: Look.defaults })).any(|line| line.contains("Doom Song"))
 	[worn, { ..worn, bag: { ..worn.bag, checked } }].map(names_wand) == [True, False]
 }
 
@@ -1158,7 +1158,7 @@ expect {
 
 ## A look at a screen of an unknown shape, where only the text can be read.
 look_at_unknown_shape : Memory, Str -> Judge.Judged
-look_at_unknown_shape = |memory, text| Judge.screen(memory, { ..Sight.unreadable, width: 7644, lines: screen_from(text).lines }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+look_at_unknown_shape = |memory, text| judge_shown(memory, { ..Sight.unreadable, width: 7644, lines: screen_from(text).lines }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 
 # There's no telling where the wand is there, or whether the belt that's remembered is still worn.
 expect {
@@ -1172,7 +1172,7 @@ expect {
 	advice = |memory| {
 		{ memory: after, .. } = look(memory, Fixture.forgemark_material)
 		screen = screen_from(Fixture.forgemark_material)
-		looked = Judge.screen(after, { ..screen, lines: screen.lines.keep_if(|line| line.top > 2780) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+		looked = judge_shown(after, { ..screen, lines: screen.lines.keep_if(|line| line.top > 2780) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 		bag_outlines(looked).map(|{ color, .. }| color)
 	}
 	[with_yellow_wand("20% increased Mana Regeneration Rate"), with_yellow_wand("+5 to Accuracy")].map(advice) == [[0x78b4ff], [0xff3344]]
@@ -1204,7 +1204,7 @@ look_at_random = |memory, { pointed_at }| {
 	with_gold = screen.lines.map(|line| if (line.text == "523") { ..line, text: "2,175" } else line)
 	window = [("OBSCURITIES", 592), ("Enter keywords here...", 2594)].map(|(text, top)| { text, left: 917, top, right: 1265, bottom: top + 50, color: 0xedd58f })
 	tooltip = pointed_at.map_with_index(|text, index| { text, left: 1547, top: 800 + index.to_u32_wrap() * 140, right: 1856, bottom: 847 + index.to_u32_wrap() * 140, color: 0xaca082 })
-	Judge.screen({ ..memory, pictures: screen.slots }, { ..screen, lines: with_gold.concat(window).concat(tooltip) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+	judge_shown({ ..memory, pictures: screen.slots }, { ..screen, lines: with_gold.concat(window).concat(tooltip) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 }
 
 with_plain_belt : Memory
@@ -1234,12 +1234,12 @@ expect {
 	screen = screen_from(Fixture.full_bag)
 	changed = { ..with_plain_belt, pictures: screen.slots.map(|entry| if (entry.slot == "belt") { ..entry, picture: entry.picture.map(|_| 0xffffff) } else entry) }
 	lines = screen.lines.append({ text: "OBSCURITIES", left: 917, top: 592, right: 1265, bottom: 642, color: 0xedd58f })
-	judged = Judge.screen(changed, { ..screen, lines }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
+	judged = judge_shown(changed, { ..screen, lines }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })
 	texts(judged) == ["Nothing is worth a try yet", "I have to know what you're wearing first.", outline_reminder]
 }
 
 # Asking for the status there is still about what to do next.
-expect texts(Judge.screen(with_plain_belt, { ..Sight.unreadable, lines: ["RANDOM BELT", "635", "Y Buy Item"].map_with_index(|text, index| { text, left: 1547, top: 800 + index.to_u32_wrap() * 140, right: 1856, bottom: 847 + index.to_u32_wrap() * 140, color: 0xaca082 }) }, { subject: Status, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })).first().map_ok(|text| text.contains("from memory")) == Ok(True)
+expect texts(judge_shown(with_plain_belt, { ..Sight.unreadable, lines: ["RANDOM BELT", "635", "Y Buy Item"].map_with_index(|text, index| { text, left: 1547, top: 800 + index.to_u32_wrap() * 140, right: 1856, bottom: 847 + index.to_u32_wrap() * 140, color: 0xaca082 }) }, { subject: Status, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults })).first().map_ok(|text| text.contains("from memory")) == Ok(True)
 
 ## Body armour that the build has no use for and that looks the same as one read before, alone in the
 ## bag but for some squares of something unknown, with something drawn around its middle.
@@ -1253,7 +1253,7 @@ look_at_armour = |middle, { memory, shown, lines, unknown }| {
 	known = { class: "Body Armours", is_unique: False, columns: 2, rows: 3, picture: Squares.without_background(Squares.picture_of(plain, place)) }
 	screen = screen_from(Fixture.full_bag)
 	before = { ..memory, worn: [], pictures: screen.slots, likenesses: [known], options: Options.from_lines(["always_show_sockets=${shown}"]) }
-	Judge.screen(before, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject: InFocus, profile: unused_belt_profile, trip: "next", look: Look.defaults })
+	judge_shown(before, with_text({ ..screen, bag: { ..screen.bag, squares } }, lines), { subject: InFocus, profile: unused_belt_profile, trip: "next", look: Look.defaults })
 }
 
 armour_area : Overlay.ScreenArea

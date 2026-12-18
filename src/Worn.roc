@@ -15,24 +15,16 @@ Worn :: [].{
 	wear : List(Item), Item, Verdict.Profile -> List(Item)
 	wear = |worn, item, profile| {
 		others = worn.drop_if(|other| is_same_item(other, item, profile))
-		replaced = match Worn.before_orbs(others, item) {
+		replaced = match before_orbs(others, item) {
 			Ok(old) if others.len() == worn.len() => [old]
 			_ => Worn.replaced_by(others, item, profile)
 		}
 		others.drop_if(|other| replaced.contains(other)).append(item)
 	}
 
-	## The one of some items that surely became another one by using orbs on it.
-	before_orbs : List(Item), Item -> Try(Item, [Unsure])
-	before_orbs = |items, now|
-		match items.keep_if(|item| item.is_before(now)) {
-			[old] => Ok(old)
-			_ => Err(Unsure)
-		}
-
 	## Whether it's clear which item has changed, once another one is seen in one of its slots.
 	is_place_clear : List(Item), Item, Verdict.Profile -> Bool
-	is_place_clear = |worn, item, profile| Kind.slots_for(item.class).len() == 1 or Worn.holds(worn, item, profile) or Worn.before_orbs(worn, item).is_ok() or !worn.any(|other| other.class == item.class)
+	is_place_clear = |worn, item, profile| Kind.slots_for(item.class).len() == 1 or Worn.holds(worn, item, profile) or before_orbs(worn, item).is_ok() or !worn.any(|other| other.class == item.class)
 
 	## Puts the latest reading of a worn item in place of one that didn't tell which of its stats can't
 	## be changed.
@@ -69,6 +61,14 @@ Worn :: [].{
 	score_to_beat : List(Item), Item, Verdict.Profile -> Dec
 	score_to_beat = |worn, item, profile| Worn.replaced_by(worn, item, profile).map(|other| Verdict.score(other, profile)).sum()
 }
+
+## The one of some items that surely became another one by using orbs on it.
+before_orbs : List(Item), Item -> Try(Item, [Unsure])
+before_orbs = |items, now|
+	match items.keep_if(|item| item.is_before(now)) {
+		[old] => Ok(old)
+		_ => Err(Unsure)
+	}
 
 ## Copied text has more detail than the screen, so this compares what both have.
 is_same_item : Item, Item, Verdict.Profile -> Bool

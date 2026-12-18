@@ -13,10 +13,6 @@ Search :: [].{
 	## The stats are the words looked for, most valuable first.
 	Copied : { text : Str, stats : List(Str) }
 
-	## The most the box takes, quotes and all.
-	longest : U64
-	longest = 250
-
 	## The skills that some kinds of gear have to come with go first, because those kinds are no
 	## use without them. Then come the stats the build names to search for, or else the ones it
 	## weighs most, as many as fit.
@@ -28,7 +24,7 @@ Search :: [].{
 		kinds = kinds_term(profile.slots.map(|slot| short_class(slot.class)))
 		skills = profile.granted_skills.map(|wanted| wanted.skill.with_ascii_lowercased())
 		searched = (profile.search ?? most_weighed(profile.weights)).map(words_of)
-		fits = |stats| search_text(kinds, stats).count_utf8_bytes() <= Search.longest
+		fits = |stats| search_text(kinds, stats).count_utf8_bytes() <= longest
 		stats = skills.concat(searched).fold(
 			[],
 			|kept, stat| if (fits(kept.append(stat))) kept.append(stat) else kept,
@@ -36,6 +32,10 @@ Search :: [].{
 		Ok({ text: search_text(kinds, stats), stats })
 	}
 }
+
+## The most the box takes, quotes and all.
+longest : U64
+longest = 250
 
 ## The stats worth most a point. Those only flasks and charms have are left out, because their
 ## numbers are small, so a point of them is worth a lot, and they would push out the gear's.
