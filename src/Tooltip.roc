@@ -24,13 +24,23 @@ Tooltip :: [].{
 		texts = text.split_on(" ")
 		words = List.map2(texts, word_colors, |word, word_color| { word, color: word_color })
 		marked = words.map_with_index(
-			|{ word, color: word_color }, index|
+			|{ word, color: word_color }, index| {
+				is_red_number = is_number(word) and is_unmet_red(word_color)
+				is_plain_attribute = |next| is_attribute(next.word) and !is_unmet_red(next.color)
 				match words.get(index + 1) {
-					Ok(next) if is_number(word) and is_attribute(next.word) and is_unmet_red(word_color) and !is_unmet_red(next.color) => "${word} (UNMET)"
+					Ok(next) if is_red_number and is_plain_attribute(next) => "${word} (UNMET)"
 					_ => word
-				},
+				}
+			},
 		)
-		{ text: if (texts.len() == word_colors.len()) Str.join_with(marked, " ") else text, left, top, right, bottom, color }
+		{
+			text: if (texts.len() == word_colors.len()) Str.join_with(marked, " ") else text,
+			left,
+			top,
+			right,
+			bottom,
+			color,
+		}
 	}
 
 	## Finds the item being pointed at, and the worn one, which can be the same. Comparing shows
@@ -55,9 +65,11 @@ Tooltip :: [].{
 		match rows.find_first(|row| Window.is_button(row.text, "Buy Item")) {
 			Err(_) => NotForSale
 			Ok(button) => {
-				above = rows.find_last(|row| row.bottom <= button.top and row.left < button.right and row.right > button.left)
+				is_over = |row| row.left < button.right and row.right > button.left
+				above = rows.find_last(|row| row.bottom <= button.top and is_over(row))
 				match above {
-					Ok(row) if is_number(row.text) => U64.from_str(row.text.replace_each(",", "")).map_ok(|gold| Gold(gold)) ?? Unclear
+					Ok(row) if is_number(row.text) => U64.from_str(row.text.replace_each(",", ""))
+						.map_ok(|gold| Gold(gold)) ?? Unclear
 					_ => Unclear
 				}
 			}
@@ -73,17 +85,33 @@ Tooltip :: [].{
 	random_item : List(Line) -> Try(Random, [NotRandom])
 	random_item = |lines| {
 		without_spaces = |text| text.with_ascii_uppercased().replace_each(" ", "")
-		title = lines.find_first(|line| without_spaces(line.text).starts_with("RANDOM")) ? |_| NotRandom
+		title =
+			lines.find_first(|line| without_spaces(line.text).starts_with("RANDOM")) ? |_| NotRandom
 		kind = without_spaces(title.text).drop_prefix("RANDOM")
-		defences = ["ARMOUR", "EVASION RATING", "ENERGY SHIELD"].keep_if(|defence| lines.any(|line| line.text.with_ascii_uppercased().starts_with("${defence}:") and line.top > title.top and is_below(line, title)))
+		defences = ["ARMOUR", "EVASION RATING", "ENERGY SHIELD"].keep_if(
+			|defence| lines.any(
+				|line| line.text.with_ascii_uppercased()
+					.starts_with("${defence}:") and line.top > title.top and is_below(
+					line,
+					title,
+				),
+			),
+		)
 		class = match (kind, defences) {
 			("SHIELD", ["ARMOUR"]) => Ok("Tower Shields")
 			("SHIELD", ["ARMOUR", "EVASION RATING"]) => Ok("Targes")
 			("SHIELD", ["ARMOUR", "ENERGY SHIELD"]) => Ok("Crest Shields")
 			_ => Kind.find_shown(|shown| without_spaces(shown) == kind).map_err(|_| UnknownKind)
 		}
-		is_random = Tooltip.price(lines) != NotForSale and (class.is_ok() or Window.sells_random(lines))
-		if (is_random) Ok({ name: class.map_ok(|known| "Random ${if (kind == "SHIELD") "Shield" else tidy(Kind.called(known))}") ?? tidy(title.text), class, defences }) else Err(NotRandom)
+		is_random =
+			Tooltip.price(lines) != NotForSale and (class.is_ok() or Window.sells_random(lines))
+		if (is_random) Ok({
+			name: class.map_ok(
+				|known| "Random ${if (kind == "SHIELD") "Shield" else tidy(Kind.called(known))}",
+			) ?? tidy(title.text),
+			class,
+			defences,
+		}) else Err(NotRandom)
 	}
 
 	## Where text is missing from the tooltips, and worth reading again.
@@ -96,10 +124,24 @@ Tooltip :: [].{
 				sides = { left: center.minus_saturated(reach), right: center + reach }
 				unclear = tooltip.details.drop_if(|row| is_whole(row, tooltip))
 				if lines.any(is_picking_title) {
-					unclear.map(before_row).concat(areas_between([tooltip.class_row].concat(tooltip.details), { sides, more_than: 106 }))
+					unclear.map(before_row).concat(
+						areas_between(
+							[tooltip.class_row].concat(tooltip.details),
+							{ sides, more_than: 106 },
+						),
+					)
 				} else {
 					unclear_names = tooltip.titles.drop_if(|row| is_name(row.text))
-					unclear_names.concat(unclear).map(|row| { left: sides.left, top: row.top.minus_saturated(16), right: sides.right, bottom: row.bottom + 16 }).concat(missing_rows(tooltip))
+					unclear_names.concat(unclear)
+						.map(
+							|row| {
+								left: sides.left,
+								top: row.top.minus_saturated(16),
+								right: sides.right,
+								bottom: row.bottom + 16,
+							},
+						)
+						.concat(missing_rows(tooltip))
 				}
 			},
 		)
@@ -111,15 +153,25 @@ Tooltip :: [].{
 		rows = join_rows(lines)
 		around_text = lines
 			.keep_if(|line| line.text.count_utf8_bytes() > 3)
-			.map(|line| { left: line.left.minus_saturated(text_margin), top: line.top.minus_saturated(text_margin), right: line.right + text_margin, bottom: line.bottom + text_margin })
-		boxes = find_tooltips(rows).map(|{ titles, details, center, .. }| { titles, details, center }).concat(find_other_boxes(rows))
+			.map(
+				|line| {
+					left: line.left.minus_saturated(text_margin),
+					top: line.top.minus_saturated(text_margin),
+					right: line.right + text_margin,
+					bottom: line.bottom + text_margin,
+				},
+			)
+		boxes = find_tooltips(rows)
+			.map(|{ titles, details, center, .. }| { titles, details, center })
+			.concat(find_other_boxes(rows))
 		boxes.map(|box| covered_by(box, rows)).concat(around_text)
 	}
 
 	## Swaps the lines in an area for the ones found by reading it again.
 	replace_area : List(Line), { area : Overlay.ScreenArea, found : List(Line) } -> List(Line)
 	replace_area = |lines, { area, found }| {
-		is_replaced = |line| line.top >= area.top and line.bottom <= area.bottom and line.left >= area.left and line.right <= area.right
+		is_across = |line| line.left >= area.left and line.right <= area.right
+		is_replaced = |line| line.top >= area.top and line.bottom <= area.bottom and is_across(line)
 		if (found.is_empty()) lines else lines.drop_if(is_replaced).concat(found)
 	}
 
@@ -128,11 +180,22 @@ Tooltip :: [].{
 	gem : List(Line) -> Try({ name : Str, level : U64, reserves_spirit : Bool }, [NoGem])
 	gem = |lines| {
 		rows = join_rows(lines)
-		name_row = find_tooltips(rows).find_first(|tooltip| tooltip.class == "Skill Gems").map_ok(|tooltip| tooltip.class_row) ? |_| NoGem
-		below = rows.keep_if(|row| row.top > name_row.bottom and row.top < name_row.bottom + 400 and apart(row.left, name_row.left) < 250)
+		name_row = find_tooltips(rows)
+			.find_first(|tooltip| tooltip.class == "Skill Gems")
+			.map_ok(|tooltip| tooltip.class_row) ? |_| NoGem
+		below = rows.keep_if(
+			|row| row.top > name_row.bottom and row.top < name_row.bottom + 400 and apart(
+				row.left,
+				name_row.left,
+			) < 250,
+		)
 		level_row = below.find_first(|row| row.text.starts_with("LEVEL:")) ? |_| NoGem
 		level = U64.from_str(level_row.text.drop_prefix("LEVEL:").trim()) ? |_| NoGem
-		Ok({ name: tidy(name_row.text), level, reserves_spirit: below.any(|row| row.text.starts_with("RESERVATION:")) })
+		Ok({
+			name: tidy(name_row.text),
+			level,
+			reserves_spirit: below.any(|row| row.text.starts_with("RESERVATION:")),
+		})
 	}
 
 	## The item of the first tooltip found, and the rows of its modifiers.
@@ -141,7 +204,9 @@ Tooltip :: [].{
 		tooltips = find_tooltips(rows_in(lines))
 		{
 			text: first_item_text(tooltips, []),
-			modifiers: tooltips.first().map_ok(|tooltip| tooltip.details.keep_if(is_modifier)) ?? [],
+			modifiers: tooltips.first().map_ok(
+				|tooltip| tooltip.details.keep_if(is_modifier),
+			) ?? [],
 		}
 	}
 
@@ -202,7 +267,11 @@ Tooltip :: [].{
 						"+I" => "+1"
 						_ => {
 							lowercase = word.with_ascii_lowercased()
-							if (index > 0 and small_words.contains(lowercase)) lowercase else capitalized(lowercase)
+							if index > 0 and small_words.contains(lowercase) {
+								lowercase
+							} else {
+								capitalized(lowercase)
+							}
 						}
 					},
 			)
@@ -216,7 +285,9 @@ text_margin = 120
 rows_in : List(Tooltip.Line) -> List(Tooltip.Line)
 rows_in = |lines|
 	if lines.any(Tooltip.is_picking_title) {
-		rows = Tooltip.join_rows(lines.drop_if(|line| line.text == "PREFIX" or line.text == "SUFFIX"))
+		rows = Tooltip.join_rows(
+			lines.drop_if(|line| line.text == "PREFIX" or line.text == "SUFFIX"),
+		)
 		rows.map(|row| mend_number(row, rows)).keep_if(has_letters)
 	} else {
 		Tooltip.join_rows(lines)
@@ -226,10 +297,18 @@ rows_in = |lines|
 ## percentage.
 mend_number : Tooltip.Line, List(Tooltip.Line) -> Tooltip.Line
 mend_number = |row, rows| {
-	is_before = |other| apart(other.top, row.top) < 16 and other.right <= row.left and row.left - other.right < 200
-	number_before = rows.keep_oks(|other| if (is_before(other)) number_with_range(other) else Err(NotANumber)).first()
+	is_before = |other|
+		apart(other.top, row.top) < 16 and other.right <= row.left and row.left - other.right < 200
+	number_before = rows.keep_oks(
+		|other| if (is_before(other)) number_with_range(other) else Err(NotANumber),
+	)
+		.first()
 	match number_before {
-		Ok({ left, digits }) if follows_percentage(row.text) => { ..row, left, text: "${digits}% ${row.text}" }
+		Ok({ left, digits }) if follows_percentage(row.text) => {
+			..row,
+			left,
+			text: "${digits}% ${row.text}",
+		}
 		_ => row
 	}
 }
@@ -246,23 +325,51 @@ has_letters : Tooltip.Line -> Bool
 has_letters = |row| row.text.to_utf8().any(is_letter)
 
 follows_percentage : Str -> Bool
-follows_percentage = |text| ["INCREASED ", "REDUCED ", "MORE ", "LESS "].any(|word| text.starts_with(word))
+follows_percentage = |text|
+	["INCREASED ", "REDUCED ", "MORE ", "LESS "].any(|word| text.starts_with(word))
 
 ## Where the number missing from the start of a row is. It's only found without the row, and is
 ## surest without its own end.
 before_row : Tooltip.Line -> Overlay.ScreenArea
-before_row = |row| { left: row.left.minus_saturated(428), top: row.top.minus_saturated(14), right: row.left.minus_saturated(128), bottom: row.bottom + 18 }
+before_row = |row| {
+	left: row.left.minus_saturated(428),
+	top: row.top.minus_saturated(14),
+	right: row.left.minus_saturated(128),
+	bottom: row.bottom + 18,
+}
 
 ## Where there's room for rows that weren't found, such as a skill the item grants that's dimmed.
-areas_between : List(Tooltip.Line), { sides : { left : U32, right : U32 }, more_than : U32 } -> List(Overlay.ScreenArea)
+areas_between :
+	List(Tooltip.Line),
+	{
+		sides : { left : U32, right : U32 },
+		more_than : U32,
+	} -> List(Overlay.ScreenArea)
 areas_between = |rows, { sides: { left, right }, more_than }|
 	List.map2(rows, rows.drop_first(1), |above, below| { above, below })
 		.keep_if(|{ above, below }| below.top > above.bottom + more_than)
-		.map(|{ above, below }| { left, top: above.bottom + 8, right, bottom: below.top.minus_saturated(8) })
+		.map(
+			|{ above, below }| {
+				left,
+				top: above.bottom + 8,
+				right,
+				bottom: below.top.minus_saturated(8),
+			},
+		)
 
 ## A tooltip that was found, and its rows. The next row is the first one below a gap where rows may
 ## not have been read.
-Found : { class : Str, rarity : Item.Rarity, center : U32, class_row : Tooltip.Line, titles : List(Tooltip.Line), details : List(Tooltip.Line), next_row : List(Tooltip.Line), is_worn : Bool, shows_ranges : Bool }
+Found : {
+	class : Str,
+	rarity : Item.Rarity,
+	center : U32,
+	class_row : Tooltip.Line,
+	titles : List(Tooltip.Line),
+	details : List(Tooltip.Line),
+	next_row : List(Tooltip.Line),
+	is_worn : Bool,
+	shows_ranges : Bool,
+}
 
 ## Rows centred on the same place, as a tooltip's are.
 Rows : { titles : List(Tooltip.Line), details : List(Tooltip.Line), center : U32 }
@@ -273,7 +380,10 @@ missing_rows : Found -> List(Overlay.ScreenArea)
 missing_rows = |{ class, center, class_row, titles, details, next_row, .. }| {
 	reach = reach_of(titles.concat(details), center) + 60
 	rows = [class_row].concat(details).concat(next_row)
-	if (is_gear(class)) areas_between(rows, { sides: { left: center.minus_saturated(reach), right: center + reach }, more_than: 75 }) else []
+	if (is_gear(class)) areas_between(
+		rows,
+		{ sides: { left: center.minus_saturated(reach), right: center + reach }, more_than: 75 },
+	) else []
 }
 
 ## Gems, currency and quest items say what they are by their name alone.
@@ -282,14 +392,16 @@ is_gear = |class| !["Stackable Currency", "Uncut Gems", "Skill Gems", "Quest Ite
 
 ## A line about what an item does, and not one such as "QUALITY: +5%" or the skill it grants.
 is_modifier : Tooltip.Line -> Bool
-is_modifier = |row| !row.text.contains(":") and (Tooltip.rarity_of(row.color) == Magic or is_fractured(row))
+is_modifier = |row|
+	!row.text.contains(":") and (Tooltip.rarity_of(row.color) == Magic or is_fractured(row))
 
 ## A reforged modifier is gold instead of blue.
 is_fractured : Tooltip.Line -> Bool
 is_fractured = |row| Tooltip.rarity_of(row.color) == Rare and Color.channels(row.color).green > 100
 
 find_tooltips : List(Tooltip.Line) -> List(Found)
-find_tooltips = |rows| rows.keep_oks(|row| tooltip_at(row, rows)).concat(rows.keep_oks(|row| gem_at(row, rows)))
+find_tooltips = |rows|
+	rows.keep_oks(|row| tooltip_at(row, rows)).concat(rows.keep_oks(|row| gem_at(row, rows)))
 
 first_item_text : List(Found), List(Str) -> Try(Str, Tooltip.Problem)
 first_item_text = |tooltips, sockets| {
@@ -301,7 +413,9 @@ first_item_text = |tooltips, sockets| {
 			["Item Class: ${tooltip.class}", "Rarity: ${Item.rarity_text(tooltip.rarity)}"]
 				.concat(tooltip.titles.map(|row| Tooltip.tidy(row.text)))
 				.append("--------")
-				.concat(tooltip.details.map(|row| "${Tooltip.tidy(row.text)}${tag_of(row, tooltip)}"))
+				.concat(
+					tooltip.details.map(|row| "${Tooltip.tidy(row.text)}${tag_of(row, tooltip)}"),
+				)
 				.concat(sockets)
 				|> Str.join_with("\n"),
 		)
@@ -313,21 +427,29 @@ first_item_text = |tooltips, sockets| {
 is_clear : Found -> Bool
 is_clear = |tooltip| {
 	{ class, rarity, titles, details, .. } = tooltip
-	has_own_name = titles.len() > 1 or ![Rare, Unique].contains(rarity) or details.any(|row| row.text == "UNIDENTIFIED")
-	is_complete = !is_gear(class) or (has_own_name and !details.is_empty() and titles.all(|row| is_name(row.text)))
+	is_unidentified = details.any(|row| row.text == "UNIDENTIFIED")
+	has_own_name = titles.len() > 1 or ![Rare, Unique].contains(rarity) or is_unidentified
+	is_named = titles.all(|row| is_name(row.text))
+	is_complete = !is_gear(class) or (has_own_name and !details.is_empty() and is_named)
 	is_complete and details.all(|row| is_whole(row, tooltip)) and missing_rows(tooltip).is_empty()
 }
 
 ## Names of gear have no digits or symbols in them, so those are letters that were misread.
 is_name : Str -> Bool
-is_name = |text| text.to_utf8().all(|byte| is_letter(byte) or byte >= 128 or [' ', '\'', '-'].contains(byte))
+is_name = |text|
+	text.to_utf8().all(|byte| is_letter(byte) or byte >= 128 or [' ', '\'', '-'].contains(byte))
 
 ## Marks what can't be changed the way copied text does, going by the colour and by the divider that
 ## keeps an item's own modifiers below the rest.
 tag_of : Tooltip.Line, Found -> Str
 tag_of = |row, { rarity, details, .. }| {
 	modifiers = details.keep_if(is_modifier)
-	has_divider_below = List.map2(modifiers, modifiers.drop_first(1), |above, below| above.top >= row.top and below.top > above.bottom + 36).any(|found| found)
+	has_divider_below = List.map2(
+		modifiers,
+		modifiers.drop_first(1),
+		|above, below| above.top >= row.top and below.top > above.bottom + 36,
+	)
+		.any(|found| found)
 	if ![Magic, Rare].contains(rarity) or !is_modifier(row) {
 		""
 	} else if is_fractured(row) {
@@ -351,7 +473,12 @@ find_other_boxes = |rows|
 		.map(
 			|row| {
 				center = center_of(row)
-				below = rows.keep_if(|lower| lower.top > row.bottom and lower.top < row.bottom + 300 and apart(center_of(lower), center) <= off_center_limit)
+				below = rows.keep_if(
+					|lower| lower.top > row.bottom and lower.top < row.bottom + 300 and apart(
+						center_of(lower),
+						center,
+					) <= off_center_limit,
+				)
 				{ titles: [row], details: below, center }
 			},
 		)
@@ -359,18 +486,27 @@ find_other_boxes = |rows|
 
 covered_by : Rows, List(Tooltip.Line) -> Overlay.ScreenArea
 covered_by = |tooltip, rows| {
-	reach = (reach_of(tooltip.titles.concat(tooltip.details), tooltip.center) + 150).max(widest_plain_reach)
+	own_reach = reach_of(tooltip.titles.concat(tooltip.details), tooltip.center) + 150
+	reach = own_reach.max(widest_plain_reach)
 	top = tooltip.titles.map(|row| row.top).min() ?? 0
+	is_near = |row| row.left < tooltip.center + reach and row.right + reach > tooltip.center
 	bottom = rows
-		.keep_if(|row| row.top >= top and row.left < tooltip.center + reach and row.right + reach > tooltip.center)
+		.keep_if(|row| row.top >= top and is_near(row))
 		.fold(top, |lowest, row| if (row.top < lowest + 240) lowest.max(row.bottom) else lowest)
-	{ left: tooltip.center.minus_saturated(reach), top: top.minus_saturated(80), right: tooltip.center + reach, bottom: bottom + 130 }
+	{
+		left: tooltip.center.minus_saturated(reach),
+		top: top.minus_saturated(80),
+		right: tooltip.center + reach,
+		bottom: bottom + 130,
+	}
 }
 
 ## Gems don't show a class, so they're known by their name or its colour.
 gem_at : Tooltip.Line, List(Tooltip.Line) -> Try(Found, [NotFound])
 gem_at = |name_row, rows| {
-	has_level = rows.any(|row| row.text.starts_with("LEVEL:") and row.top > name_row.bottom and row.top < name_row.bottom + 300 and apart(row.left, name_row.left) < 250)
+	is_below_name = |row| row.top > name_row.bottom and row.top < name_row.bottom + 300
+	is_level_row = |row| row.text.starts_with("LEVEL:") and apart(row.left, name_row.left) < 250
+	has_level = rows.any(|row| is_level_row(row) and is_below_name(row))
 	gem = if name_row.text.starts_with("UNCUT") and name_row.text.contains(" GEM") {
 		{ class: "Uncut Gems", rarity: Currency }
 	} else if Tooltip.rarity_of(name_row.color) == Gem and has_level {
@@ -395,25 +531,35 @@ gem_at = |name_row, rows| {
 tooltip_at : Tooltip.Line, List(Tooltip.Line) -> Try(Found, [NotFound, ListWasEmpty])
 tooltip_at = |class_row, rows| {
 	center = center_of(class_row)
-	above = rows.keep_if(|row| row.bottom <= class_row.top + 8 and apart(center_of(row), center) <= off_center_limit)
+	above = rows.keep_if(
+		|row| row.bottom <= class_row.top + 8 and apart(center_of(row), center) <= off_center_limit,
+	)
 	name_row = above.last()?
 	if class_row.top > name_row.bottom + 110 {
 		return Err(NotFound)
 	}
-	is_forgemark = class_row.text == "QUEST ITEM" and rows.any(|row| row.top > class_row.bottom and row.top < class_row.bottom + 300 and apart(center_of(row), center) <= off_center_limit and row.text.contains("FORGEMARK"))
+	is_forgemark = class_row.text == "QUEST ITEM" and rows.any(
+		|row| row.top > class_row.bottom and row.top < class_row.bottom + 300 and apart(
+			center_of(row),
+			center,
+		) <= off_center_limit and row.text.contains("FORGEMARK"),
+	)
 	class = if (is_forgemark) "Stackable Currency" else class_named(class_row, name_row.text)?
 	rarity = if (class == "Stackable Currency") Currency else Tooltip.rarity_of(name_row.color)
 
 	# Rare and unique items show their own name above the name of their base.
 	given_name = if rarity == Rare or rarity == Unique {
-		above.drop_last(1).keep_if(|row| row.bottom + 40 > name_row.top and Tooltip.rarity_of(row.color) == rarity)
+		above.drop_last(1).keep_if(
+			|row| row.bottom + 40 > name_row.top and Tooltip.rarity_of(row.color) == rarity,
+		)
 	} else {
 		[]
 	}
 
 	titles = given_name.append(name_row)
 	title_reach = reach_of(titles, center)
-	is_inside = |row| (row.left < center and row.right > center) or reach_of([row], center) <= title_reach
+	is_inside = |row|
+		(row.left < center and row.right > center) or reach_of([row], center) <= title_reach
 
 	is_story = |row| rarity == Unique and Tooltip.rarity_of(row.color) == Unique
 
@@ -426,18 +572,22 @@ tooltip_at = |class_row, rows| {
 	longest_gap = if (rows.any(Tooltip.is_picking_title)) 400 else 110
 	for row in inside {
 		$is_worn = $is_worn or row.text.starts_with("EQUIPPED")
-		is_after = row.text.starts_with("EQUIPPED") or row.text.starts_with("CRAFTING TARGET") or is_button_hint(row.text) or is_story(row) or is_worth(row, inside)
+		is_label = ["EQUIPPED", "CRAFTING TARGET"].any(|start| row.text.starts_with(start))
+		is_after = is_label or is_button_hint(row.text) or is_story(row) or is_worth(row, inside)
 		if is_after {
 			break
 		}
 		if row.top > $bottom + longest_gap {
-			is_below_missing_row = row.top < $bottom + 180 and apart(center_of(row), center) <= off_center_limit
+			is_centered = apart(center_of(row), center) <= off_center_limit
+			is_below_missing_row = row.top < $bottom + 180 and is_centered
 			$next_row = if (is_below_missing_row) [row] else []
 			break
 		}
 
 		# Besides what it does, currency explains how to use it. A quest item only has a story.
-		if !["Stackable Currency", "Quest Items"].contains(class) or Tooltip.rarity_of(row.color) == Magic or ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start)) {
+		is_explained = ["Stackable Currency", "Quest Items"].contains(class)
+		is_requirement = ["MAXIMUM ITEM LEVEL", "REQUIRES"].any(|start| row.text.starts_with(start))
+		if !is_explained or Tooltip.rarity_of(row.color) == Magic or is_requirement {
 			$details = $details.append(row)
 		}
 		$bottom = row.bottom
@@ -459,17 +609,28 @@ tooltip_at = |class_row, rows| {
 ## Whether a row starts what the item can be turned into: a price, or what's left of it. A price is
 ## the number right above the button that pays it.
 is_worth : Tooltip.Line, List(Tooltip.Line) -> Bool
-is_worth = |row, inside| row.text.ends_with("S FOR:") or (is_number(row.text) and next_below(row, inside).map_ok(|lower| is_button_hint(lower.text)) ?? False)
+is_worth = |row, inside|
+	row.text.ends_with("S FOR:") or (
+		is_number(row.text) and next_below(row, inside).map_ok(
+			|lower| is_button_hint(lower.text),
+		) ?? False
+	)
 
 ## Beside a seller, what's worn shows what they'd pay for it.
 is_price_of_worn : Tooltip.Line, List(Tooltip.Line) -> Bool
-is_price_of_worn = |row, inside| is_number(row.text) and next_below(row, inside).map_ok(|lower| lower.text.starts_with("EQUIPPED")) ?? False
+is_price_of_worn = |row, inside|
+	is_number(row.text) and next_below(row, inside).map_ok(
+		|lower| lower.text.starts_with("EQUIPPED"),
+	) ?? False
 
 next_below : Tooltip.Line, List(Tooltip.Line) -> Try(Tooltip.Line, [NotFound])
 next_below = |row, others| others.find_first(|lower| lower.top > row.bottom)
 
 is_attribute : Str -> Bool
-is_attribute = |word| ["STR", "DEX", "INT", "STRENGTH", "DEXTERITY", "INTELLIGENCE"].contains(word.drop_suffix(",").with_ascii_uppercased())
+is_attribute = |word|
+	["STR", "DEX", "INT", "STRENGTH", "DEXTERITY", "INTELLIGENCE"].contains(
+		word.drop_suffix(",").with_ascii_uppercased(),
+	)
 
 ## Whether a word is surely in the red of a requirement that isn't met. Anything dimmed, or with
 ## something else showing through, isn't.
@@ -519,7 +680,9 @@ has_clear_value = |row, gear|
 			}
 		Ok({ name: "STACK SIZE", value }) =>
 			match value.split_on("/") {
-				[count, most] => ![count, most].any(|number| number.is_empty() or !is_number(number))
+				[count, most] => ![count, most].any(
+					|number| number.is_empty() or !is_number(number),
+				)
 				_ => False
 			}
 		Ok(_) => True
@@ -530,7 +693,12 @@ has_clear_value = |row, gear|
 is_garbled : Str -> Bool
 is_garbled = |text| {
 	bytes = text.to_utf8()
-	has_stray_capital = List.map2(bytes, bytes.drop_first(1), |letter, next| is_letter(letter) and letter >= 'a' and is_letter(next) and next <= 'Z').contains(True)
+	has_stray_capital = List.map2(
+		bytes,
+		bytes.drop_first(1),
+		|letter, next| is_letter(letter) and letter >= 'a' and is_letter(next) and next <= 'Z',
+	)
+		.contains(True)
 	has_stray_capital or bytes.count_if(is_letter) < 4
 }
 
@@ -544,7 +712,8 @@ is_requirement = |text|
 
 ## How far some rows spread from the middle of the tooltip.
 reach_of : List(Tooltip.Line), U32 -> U32
-reach_of = |rows, center| rows.fold(0, |reach, row| reach.max(apart(row.left, center).max(apart(row.right, center))))
+reach_of = |rows, center|
+	rows.fold(0, |reach, row| reach.max(apart(row.left, center).max(apart(row.right, center))))
 
 center_of : Tooltip.Line -> U32
 center_of = |row| (row.left + row.right) // 2
@@ -556,7 +725,9 @@ apart = |one, other| one.abs_diff(other)
 is_button_hint : Str -> Bool
 is_button_hint = |text| {
 	bytes = text.to_utf8()
-	bytes.count_if(|byte| byte >= 'a' and byte <= 'z') > bytes.count_if(|byte| byte >= 'A' and byte <= 'Z')
+	bytes.count_if(|byte| byte >= 'a' and byte <= 'z') > bytes.count_if(
+		|byte| byte >= 'A' and byte <= 'Z',
+	)
 }
 
 ## Tooltips name the class of one item, and don't say what a flask is for. Their small capitals
@@ -576,7 +747,8 @@ class_named = |row, name| {
 		_ => {
 			# Some gear names its makers too, as in "Ezomyte Gloves". Item names end the same way,
 			# but only a plain one is grey, and that has no other name above it.
-			is_class = |shown| shown == class or (class.ends_with(" ${shown}") and !is_button_hint(row.text) and Tooltip.rarity_of(row.color) == Normal)
+			is_plain_maker = !is_button_hint(row.text) and Tooltip.rarity_of(row.color) == Normal
+			is_class = |shown| shown == class or (class.ends_with(" ${shown}") and is_plain_maker)
 			Kind.find_shown(is_class)
 		}
 	}
@@ -585,14 +757,17 @@ class_named = |row, name| {
 ## Writes the name of a property the way it should be. Inspecting an item draws a box around one
 ## term, which can hide its first and last letters.
 mend_property : Tooltip.Line -> Tooltip.Line
-mend_property = |row| { ..row, text: property_in(row).map_ok(|{ name, value }| "${name}: ${value}") ?? row.text }
+mend_property = |row|
+	{ ..row, text: property_in(row).map_ok(|{ name, value }| "${name}: ${value}") ?? row.text }
 
 ## The property a row gives the value of, if most letters of its name were read. The colon can be
 ## missing. A modifier can end with a row that's only such a name.
 property_in : Tooltip.Line -> Try({ name : Str, value : Str }, [NotAProperty])
 property_in = |row| {
 	bytes = row.text.with_ascii_uppercased().to_utf8()
-	name_length = bytes.find_first_index(|byte| Digits.is_digit(byte) or byte == ':' or byte == '+') ?? bytes.len()
+	name_length = bytes.find_first_index(
+		|byte| Digits.is_digit(byte) or byte == ':' or byte == '+',
+	) ?? bytes.len()
 	letters = bytes.take_first(name_length).keep_if(is_letter)
 	is_meant = |known| {
 		known_letters = known.to_utf8().keep_if(is_letter)
@@ -610,7 +785,17 @@ count_shared_in_order = |one, other| {
 	for letter in one {
 		before = $counts
 		var $row = [0]
-		for (index, (candidate, diagonal)) in List.map2(other, before, |candidate, diagonal| (candidate, diagonal)).map_with_index(|pair, index| (index, pair)) {
+		for (index, (candidate, diagonal)) in List.map2(
+			other,
+			before,
+			|candidate, diagonal| (candidate, diagonal),
+		)
+			.map_with_index(
+				|pair, index| (
+					index,
+					pair,
+				),
+			) {
 			beside = $row.last() ?? 0
 			above = before.get(index + 1) ?? 0
 			$row = $row.append(if (candidate == letter) diagonal + 1 else beside.max(above))
@@ -621,15 +806,40 @@ count_shared_in_order = |one, other| {
 }
 
 properties : List(Str)
-properties = ["ARMOUR", "ENERGY SHIELD", "EVASION RATING", "QUALITY", "REQUIRES", "SPIRIT", "STACK SIZE"]
+properties = [
+	"ARMOUR",
+	"ENERGY SHIELD",
+	"EVASION RATING",
+	"QUALITY",
+	"REQUIRES",
+	"SPIRIT",
+	"STACK SIZE",
+]
 
 small_words : List(Str)
-small_words = ["a", "and", "as", "by", "for", "from", "in", "of", "on", "or", "over", "per", "the", "to", "with"]
+small_words = [
+	"a",
+	"and",
+	"as",
+	"by",
+	"for",
+	"from",
+	"in",
+	"of",
+	"on",
+	"or",
+	"over",
+	"per",
+	"the",
+	"to",
+	"with",
+]
 
 capitalized : Str -> Str
 capitalized = |word|
 	match word.to_utf8() {
-		[first, .. as rest] if first >= 'a' and first <= 'z' => Str.from_utf8([first - 32].concat(rest)) ?? word
+		[first, .. as rest] if first >= 'a' and first <= 'z' =>
+			Str.from_utf8([first - 32].concat(rest)) ?? word
 		_ => word
 	}
 
@@ -701,14 +911,50 @@ orbs =
 	\\2000|500|2500|548|170|158|130|ORB OF TRANSMUTATION
 	\\2050|613|2450|653|163|163|163|STACK SIZE: 3/40
 
-expect read_test(gloves) == Ok("Item Class: Gloves\nRarity: Magic\nHale Suede Bracers of the Seal\n--------\nEvasion Rating: 10\n+10 to Maximum Life\n+8% to Cold Resistance")
-expect read_test(flask) == Ok("Item Class: Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nRecovers 90 Life over 5 Seconds\nConsumes 10 of 65 Charges on Use")
-expect read_test(helmet) == Ok("Item Class: Helmets\nRarity: Normal\nBrimmed Helm\n--------\nArmour: 26\nSockets: S")
+expect read_test(gloves) == Ok(
+	\\Item Class: Gloves
+	\\Rarity: Magic
+	\\Hale Suede Bracers of the Seal
+	\\--------
+	\\Evasion Rating: 10
+	\\+10 to Maximum Life
+	\\+8% to Cold Resistance
+)
+expect read_test(flask) == Ok(
+	\\Item Class: Life Flasks
+	\\Rarity: Normal
+	\\Medium Life Flask
+	\\--------
+	\\Recovers 90 Life over 5 Seconds
+	\\Consumes 10 of 65 Charges on Use
+)
+expect read_test(helmet) == Ok(
+	\\Item Class: Helmets
+	\\Rarity: Normal
+	\\Brimmed Helm
+	\\--------
+	\\Armour: 26
+	\\Sockets: S
+)
 expect read_test("${gloves}\n${helmet}") == read_test(helmet)
 expect Tooltip.read(Fixture.lines("${gloves}\n${helmet}")).worn == read_test(gloves)
 expect Tooltip.read(Fixture.lines(helmet)).worn == Err(NoTooltip)
-expect Tooltip.covered_areas(Fixture.lines(helmet)).first() == Ok({ left: 1279, top: 928, right: 2909, bottom: 1642 })
-expect Tooltip.covered_areas(Fixture.lines("2901|1418|3405|1466|70|230|70|CRIMSON COPPER\n3009|1531|3290|1582|150|150|150|RELIC\n2842|1597|3464|1642|150|150|150|MAXIMUM ITEM LEVEL: 35")).first() == Ok({ left: 2338, top: 1338, right: 3968, bottom: 1772 })
+expect Tooltip.covered_areas(Fixture.lines(helmet)).first() == Ok({
+	left: 1279,
+	top: 928,
+	right: 2909,
+	bottom: 1642,
+})
+expect {
+	covered = Tooltip.covered_areas(
+		Fixture.lines(
+			\\2901|1418|3405|1466|70|230|70|CRIMSON COPPER
+			\\3009|1531|3290|1582|150|150|150|RELIC
+			\\2842|1597|3464|1642|150|150|150|MAXIMUM ITEM LEVEL: 35
+		),
+	)
+	covered.first() == Ok({ left: 2338, top: 1338, right: 3968, bottom: 1772 })
+}
 uncut_gem : Str
 uncut_gem =
 	\\2283|575|2463|608|230|224|159|UNCUT
@@ -768,15 +1014,54 @@ unique =
 	\\2724|1640|3468|1686|162|162|241|50% INCREASED STUN BUILDUP
 	\\2476|1770|3736|1821|200|113|34|"YOU THINK US SAVAGES?" MUSED THE RED WOLF, AS
 
-expect read_test(unique) == Ok("Item Class: Gloves\nRarity: Unique\nFacebreaker\nStocky Mitts\n--------\nArmour: 15\n50% Increased Stun Buildup")
-expect read_test(greaves_to_disenchant) == Ok("Item Class: Boots\nRarity: Magic\nRough Greaves of the Newt\n--------\nArmour: 22\n1.2 Life Regeneration per Second")
-expect read_test(staff_to_buy).map_ok(|text| text.ends_with("\n17% More Spell Damage\n+46 to Maximum Mana")) == Ok(True)
-expect [staff_to_buy, staff_to_buy.replace_first("|597", "|1,597"), staff_to_buy.replace_first("|597", "|S97"), greaves_to_disenchant].map(|text| Tooltip.price(Fixture.lines(text))) == [Gold(597), Gold(1597), Unclear, NotForSale]
+expect read_test(unique) == Ok(
+	\\Item Class: Gloves
+	\\Rarity: Unique
+	\\Facebreaker
+	\\Stocky Mitts
+	\\--------
+	\\Armour: 15
+	\\50% Increased Stun Buildup
+)
+expect read_test(greaves_to_disenchant) == Ok(
+	\\Item Class: Boots
+	\\Rarity: Magic
+	\\Rough Greaves of the Newt
+	\\--------
+	\\Armour: 22
+	\\1.2 Life Regeneration per Second
+)
+expect {
+	ending = "\n17% More Spell Damage\n+46 to Maximum Mana"
+	read_test(staff_to_buy).map_ok(|text| text.ends_with(ending)) == Ok(True)
+}
+expect {
+	texts = [
+		staff_to_buy,
+		staff_to_buy.replace_first("|597", "|1,597"),
+		staff_to_buy.replace_first("|597", "|S97"),
+		greaves_to_disenchant,
+	]
+	prices = texts.map(|text| Tooltip.price(Fixture.lines(text)))
+	prices == [Gold(597), Gold(1597), Unclear, NotForSale]
+}
 
 # A number is only a price right above a button. Anywhere else, the rest of its line is missing.
-expect read_test(staff_to_buy.replace_first("426|834|1047|880|162|162|241|17% MORE SPELL DAMAGE", "426|834|500|880|162|162|241|17")) == Err(Unclear)
+expect read_test(
+	staff_to_buy.replace_first(
+		"426|834|1047|880|162|162|241|17% MORE SPELL DAMAGE",
+		"426|834|500|880|162|162|241|17",
+	),
+) == Err(Unclear)
 expect read_test(trap).map_ok(|text| text.split_on("\n").first()) == Ok(Ok("Item Class: Traps"))
-expect read_test(Fixture.regal_lines) == Ok("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 1/20\nUpgrades a Magic Item to a Rare Item, Adding 1 Modifier")
+expect read_test(Fixture.regal_lines) == Ok(
+	\\Item Class: Stackable Currency
+	\\Rarity: Currency
+	\\Regal Orb
+	\\--------
+	\\Stack Size: 1/20
+	\\Upgrades a Magic Item to a Rare Item, Adding 1 Modifier
+)
 
 # The level that a rune needs is kept, unlike how to use it. Only the row with the level is made up.
 expect {
@@ -788,10 +1073,23 @@ expect {
 		\\1290|1440|1671|1480|223|220|210|REQUIRES: LEVEL 15
 		\\1070|1484|1886|1534|162|162|241|ALL EQUIPMENT: +6 TO STRENGTH
 		\\894|1576|2082|1617|163|163|163|PLACE INTO AN EMPTY AUGMENT SOCKET IN ANY
-	read_test(rune) == Ok("Item Class: Stackable Currency\nRarity: Currency\nLesser Robust Rune\n--------\nStack Size: 1/10\nRequires: Level 15\nAll Equipment: +6 to Strength")
+	read_test(rune) == Ok(
+		\\Item Class: Stackable Currency
+		\\Rarity: Currency
+		\\Lesser Robust Rune
+		\\--------
+		\\Stack Size: 1/10
+		\\Requires: Level 15
+		\\All Equipment: +6 to Strength
+	)
 }
 
-expect read_test(uncut_gem) == Ok("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)\n--------")
+expect read_test(uncut_gem) == Ok(
+	\\Item Class: Uncut Gems
+	\\Rarity: Currency
+	\\Uncut Skill Gem (level 2)
+	\\--------
+)
 expect read_test(skill_gem) == Ok("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper\n--------")
 
 ## A skill in the build plan. Its level and what it reserves are each read in two parts.
@@ -805,11 +1103,25 @@ planned_gem =
 	\\1417|1297|1747|1337|113|158|155|RESERVATION:
 	\\1417|1378|2066|1427|224|222|210|REQUIRES: LEVEL 10, 21 INT
 
-expect Tooltip.gem(Fixture.lines(planned_gem)) == Ok({ name: "Ravenous Swarm", level: 4, reserves_spirit: True })
-expect Tooltip.gem(Fixture.lines(planned_gem.replace_each("30 SPIRIT", "").replace_each("RESERVATION:", ""))).map_ok(|gem| gem.reserves_spirit) == Ok(False)
+expect Tooltip.gem(Fixture.lines(planned_gem)) == Ok({
+	name: "Ravenous Swarm",
+	level: 4,
+	reserves_spirit: True,
+})
+expect {
+	unreserved = planned_gem.replace_each("30 SPIRIT", "").replace_each("RESERVATION:", "")
+	Tooltip.gem(Fixture.lines(unreserved)).map_ok(|gem| gem.reserves_spirit) == Ok(False)
+}
 expect Tooltip.gem(Fixture.lines(skill_gem)) == Err(NoGem)
 expect Tooltip.gem(Fixture.lines(Fixture.augmenting_lines)) == Err(NoGem)
-expect read_test(Fixture.augmenting_lines) == Ok("Item Class: Wands\nRarity: Magic\nApprentice's Bone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n21% More Spell Damage")
+expect read_test(Fixture.augmenting_lines) == Ok(
+	\\Item Class: Wands
+	\\Rarity: Magic
+	\\Apprentice's Bone Wand of Excitement
+	\\--------
+	\\Grants Skill: Level 2 Bone Blast
+	\\21% More Spell Damage
+)
 expect {
 	worn_beside_seller =
 		\\3614|344|4980|392|120|149|243|DENSE MEDIUM MANA FLASK OF THE CONSTANT
@@ -818,7 +1130,13 @@ expect {
 		\\4329|660|4374|694|202|174|88|21
 		\\4196|772|4394|814|223|198|128|EQUIPPED
 	read = Tooltip.read(Fixture.lines(worn_beside_seller))
-	read.worn == Ok("Item Class: Mana Flasks\nRarity: Magic\nDense Medium Mana Flask of the Constant\n--------\n41% Increased Recovery Rate")
+	read.worn == Ok(
+		\\Item Class: Mana Flasks
+		\\Rarity: Magic
+		\\Dense Medium Mana Flask of the Constant
+		\\--------
+		\\41% Increased Recovery Rate
+	)
 }
 expect {
 	worn_beside_seller =
@@ -830,7 +1148,15 @@ expect {
 	read = Tooltip.read(Fixture.lines(worn_beside_seller))
 	read.pointed_at == read.worn
 }
-expect read_test(robe_with_ranges) == Ok("Item Class: Body Armours\nRarity: Magic\nThorny Feathered Robe\n--------\nEnergy Shield: 35\nRequires: Level 5, 11 Int\n1(1-2) to 3(3-4) Physical Thorns Damage")
+expect read_test(robe_with_ranges) == Ok(
+	\\Item Class: Body Armours
+	\\Rarity: Magic
+	\\Thorny Feathered Robe
+	\\--------
+	\\Energy Shield: 35
+	\\Requires: Level 5, 11 Int
+	\\1(1-2) to 3(3-4) Physical Thorns Damage
+)
 expect read_test(Fixture.wand_with_ranges) == Err(ShowsRanges)
 
 ## The line of a requirement, with the colours of its words written like "228,0,0".
@@ -841,7 +1167,15 @@ requirement = |text, colors| {
 			[red, green, blue] => red * 0x10000 + green * 0x100 + blue
 			_ => 0
 		}
-	Tooltip.mark_unmet({ text, left: 487, top: 1734, right: 1238, bottom: 1783, color: 0xdfc6bc, word_colors: colors.map(color_of) })
+	Tooltip.mark_unmet({
+		text,
+		left: 487,
+		top: 1734,
+		right: 1238,
+		bottom: 1783,
+		color: 0xdfc6bc,
+		word_colors: colors.map(color_of),
+	})
 }
 
 grey : Str
@@ -852,15 +1186,30 @@ white = "220,217,207"
 
 # These are the colours the game showed, with one requirement lacking, then both, and then none.
 expect [
-	requirement("REQUIRES: LEVEL 5, 9 STR, 8 INT", [grey, "224,222,211", "218,215,205", "228,0,0", white, "220,218,207", "223,220,210"]),
-	requirement("REQUIRES: 9 STRENGTH, 8 DEX", ["163,164,164", "228,0,0", "222,220,209", "229,0,0", "222,219,209"]),
-	requirement("REQUIRES: LEVEL 5, 11 INT", [grey, "224,221,211", "218,215,205", "220,218,207", "223,221,210"]),
-].map(|line| line.text) == ["REQUIRES: LEVEL 5, 9 (UNMET) STR, 8 INT", "REQUIRES: 9 (UNMET) STRENGTH, 8 (UNMET) DEX", "REQUIRES: LEVEL 5, 11 INT"]
+	requirement(
+		"REQUIRES: LEVEL 5, 9 STR, 8 INT",
+		[grey, "224,222,211", "218,215,205", "228,0,0", white, "220,218,207", "223,220,210"],
+	),
+	requirement(
+		"REQUIRES: 9 STRENGTH, 8 DEX",
+		["163,164,164", "228,0,0", "222,220,209", "229,0,0", "222,219,209"],
+	),
+	requirement(
+		"REQUIRES: LEVEL 5, 11 INT",
+		[grey, "224,221,211", "218,215,205", "220,218,207", "223,221,210"],
+	),
+].map(|line| line.text) == [
+	"REQUIRES: LEVEL 5, 9 (UNMET) STR, 8 INT",
+	"REQUIRES: 9 (UNMET) STRENGTH, 8 (UNMET) DEX",
+	"REQUIRES: LEVEL 5, 11 INT",
+]
 
 # These are the colours of a refusal, of a unique item's name and of red mixed with white, and the
 # red dimmed as much as a skill that can't be picked. With any of them, or all of it red, it isn't
 # clear.
-expect ["210,91,91", "237,104,21", "224,136,129", "87,0,0"].all(|color| requirement("REQUIRES: 9 STR", [grey, color, white]).text == "REQUIRES: 9 STR")
+expect ["210,91,91", "237,104,21", "224,136,129", "87,0,0"].all(
+	|color| requirement("REQUIRES: 9 STR", [grey, color, white]).text == "REQUIRES: 9 STR",
+)
 expect requirement("REQUIRES: 9 STR", List.repeat("228,0,0", 3)).text == "REQUIRES: 9 STR"
 
 # Other red text isn't about an attribute, and one colour too few says nothing.
@@ -869,7 +1218,11 @@ expect requirement("9 CHARGES", ["228,0,0", white]).text == "9 CHARGES"
 expect requirement("REQUIRES: 9 STR", [grey, "228,0,0"]).text == "REQUIRES: 9 STR"
 
 # It's read the way copied text is written.
-expect read_test(robe_with_ranges.replace_first("LEVEL 5, 11 INT", "LEVEL 5, 11 (UNMET) INT")).map_ok(|text| text.contains("\nRequires: Level 5, 11 (unmet) Int\n")) == Ok(True)
+expect {
+	unmet = robe_with_ranges.replace_first("LEVEL 5, 11 INT", "LEVEL 5, 11 (UNMET) INT")
+	requirement_line = "\nRequires: Level 5, 11 (unmet) Int\n"
+	read_test(unmet).map_ok(|text| text.contains(requirement_line)) == Ok(True)
+}
 expect read_test(crown) == Err(Unclear)
 
 robe : Str
@@ -881,10 +1234,21 @@ robe =
 	\\860|1414|1499|1456|164|165|243|+12 TO MAXIMUM MANA
 
 # A property is known by most of its name, because losing it would change what the item is worth.
-expect ["NERGY SHIEL : 35", "ENERGY SHIELD 35", "ERC,Y SHIELD: 35"].map(|text| read_test(robe.replace_first("ENERGY SHIELD: 35", text))) == List.repeat(read_test(robe), 3)
-expect read_test(robe).map_ok(|text| text.contains("\nEnergy Shield: 35\nRequires: Level 5, 11 Int\n+12 to Maximum Mana")) == Ok(True)
-expect read_test(robe.replace_first("165|165|165|ENERGY SHIELD: 35", "163|163|242|QUAI +8%")).map_ok(|text| text.contains("\nQuality: +8%\n")) == Ok(True)
-expect read_test("${robe}\n1020|1480|1339|1522|164|165|243|ENERGY SHIELD").map_ok(|text| text.ends_with("\nEnergy Shield")) == Ok(True)
+expect ["NERGY SHIEL : 35", "ENERGY SHIELD 35", "ERC,Y SHIELD: 35"].map(
+	|text| read_test(robe.replace_first("ENERGY SHIELD: 35", text)),
+) == List.repeat(read_test(robe), 3)
+expect {
+	shown = "\nEnergy Shield: 35\nRequires: Level 5, 11 Int\n+12 to Maximum Mana"
+	read_test(robe).map_ok(|text| text.contains(shown)) == Ok(True)
+}
+expect {
+	misread = robe.replace_first("165|165|165|ENERGY SHIELD: 35", "163|163|242|QUAI +8%")
+	read_test(misread).map_ok(|text| text.contains("\nQuality: +8%\n")) == Ok(True)
+}
+expect {
+	more = "${robe}\n1020|1480|1339|1522|164|165|243|ENERGY SHIELD"
+	read_test(more).map_ok(|text| text.ends_with("\nEnergy Shield")) == Ok(True)
+}
 
 # Nothing is said about an item when what its verdict goes by can't be made out.
 expect [
@@ -908,13 +1272,48 @@ expect [
 ].map(read_test) == List.repeat(Err(Unclear), 3)
 
 # The place of a missing line is read again first.
-expect Tooltip.unclear_areas(Fixture.lines(robe.replace_first("960|1231|1399|1270|165|165|165|ENERGY SHIELD: 35", ""))) == [{ left: 753, top: 1212, right: 1605, bottom: 1314 }]
+expect Tooltip.unclear_areas(
+	Fixture.lines(robe.replace_first("960|1231|1399|1270|165|165|165|ENERGY SHIELD: 35", "")),
+) == [
+	{
+		left: 753,
+		top: 1212,
+		right: 1605,
+		bottom: 1314,
+	},
+]
 expect Tooltip.unclear_areas(Fixture.lines(crown)) == [armour_area]
-expect Tooltip.read(reread_crown).pointed_at == Ok("Item Class: Helmets\nRarity: Magic\nBlessed Iron Crown of the Newt\n--------\nArmour: 41\nEnergy Shield: 19")
-expect read_test(bow) == Ok("Item Class: Bows\nRarity: Normal\nSuperior Shortbow\n--------\nQuality: +8%")
-expect read_test(ring) == Ok("Item Class: Rings\nRarity: Rare\nHavoc Loop\nIron Ring\n--------\n+1 to Maximum Life")
+expect Tooltip.read(reread_crown).pointed_at == Ok(
+	\\Item Class: Helmets
+	\\Rarity: Magic
+	\\Blessed Iron Crown of the Newt
+	\\--------
+	\\Armour: 41
+	\\Energy Shield: 19
+)
+expect read_test(bow) == Ok(
+	\\Item Class: Bows
+	\\Rarity: Normal
+	\\Superior Shortbow
+	\\--------
+	\\Quality: +8%
+)
+expect read_test(ring) == Ok(
+	\\Item Class: Rings
+	\\Rarity: Rare
+	\\Havoc Loop
+	\\Iron Ring
+	\\--------
+	\\+1 to Maximum Life
+)
 expect read_test(orbs.replace_first("3/40", "B/40")) == Err(Unclear)
-expect read_test(orbs) == Ok("Item Class: Stackable Currency\nRarity: Currency\nOrb of Transmutation\n--------\nStack Size: 3/40")
+expect read_test(orbs) == Ok(
+	\\Item Class: Stackable Currency
+	\\Rarity: Currency
+	\\Orb of Transmutation
+	\\--------
+	\\Stack Size: 3/40
+)
 expect read_test("2404|262|2720|310|235|235|192|INVENTORY") == Err(NoTooltip)
 
 reforged_wand : Str
@@ -929,11 +1328,20 @@ reforged_wand =
 	\\2080|1204|2576|1246|223|198|128|EQUIPPED: WEAPON SET
 
 # A modifier that's locked is told by its colour, and one of the base by the divider below it.
-expect read_test(reforged_wand).map_ok(|text| text.split_on("\n").take_last(2)) == Ok(["+2 to Level of All Physical Spell Skills (fractured)", "Gain 6 Life per Enemy Killed"])
+expect read_test(reforged_wand).map_ok(|text| text.split_on("\n").take_last(2)) == Ok([
+	"+2 to Level of All Physical Spell Skills (fractured)",
+	"Gain 6 Life per Enemy Killed",
+])
 expect {
-	yellow_ring = ring.replace_each("2200|764|2600|806|162|162|242|+I TO MAXIMUM LIFE", "2200|764|2600|806|162|162|242|+9% TO FIRE RESISTANCE\n2200|855|2600|897|162|162|242|+5 TO MAXIMUM LIFE\n2200|921|2600|963|162|162|242|+6 TO STRENGTH")
+	stats =
+		\\2200|764|2600|806|162|162|242|+9% TO FIRE RESISTANCE
+		\\2200|855|2600|897|162|162|242|+5 TO MAXIMUM LIFE
+		\\2200|921|2600|963|162|162|242|+6 TO STRENGTH
+	yellow_ring = ring.replace_each("2200|764|2600|806|162|162|242|+I TO MAXIMUM LIFE", stats)
 	blue_ring = yellow_ring.replace_each("255|255|119", "120|149|243")
-	[yellow_ring, blue_ring].map(|shown| read_test(shown).map_ok(|text| text.split_on("\n").take_last(3))) == List.repeat(Ok(["+9% to Fire Resistance (implicit)", "+5 to Maximum Life", "+6 to Strength"]), 2)
+	last_three = |shown| read_test(shown).map_ok(|text| text.split_on("\n").take_last(3))
+	read = Ok(["+9% to Fire Resistance (implicit)", "+5 to Maximum Life", "+6 to Strength"])
+	[yellow_ring, blue_ring].map(last_three) == [read, read]
 }
 
 copper : Str
@@ -946,16 +1354,32 @@ copper =
 	\\2650|1820|3646|1862|163|163|242|THE MODIFIER AT THE REFORGING BENCH
 	\\2600|1917|3806|1959|163|169|158|TO USE, THEN A ONA RARE WEAPON TO APPLY/T.
 
-expect read_test(copper) == Ok("Item Class: Stackable Currency\nRarity: Currency\nCrimson Copper\n--------\nMaximum Item Level: 35\nApply An Upgrading Forgemark to a Modifier of Your Choice\nOn a Weapon or Quiver, Allowing You to Upgrade the Tier of\nThe Modifier At the Reforging Bench")
+expect read_test(copper) == Ok(
+	\\Item Class: Stackable Currency
+	\\Rarity: Currency
+	\\Crimson Copper
+	\\--------
+	\\Maximum Item Level: 35
+	\\Apply An Upgrading Forgemark to a Modifier of Your Choice
+	\\On a Weapon or Quiver, Allowing You to Upgrade the Tier of
+	\\The Modifier At the Reforging Bench
+)
 
 # Any other quest item is known by its name. Its story is left out, however it was read.
 expect {
-	old_key = "2786|1568|3677|1622|70|231|52|OLD KEY\n3089|1687|3370|1738|163|163|163|QUEST ITEM\n2520|1760|3786|1794|199|113|34|/T OPENS A DOOR.\n3057|1862|3445|1918|61|111|226|X Show Quest"
+	old_key =
+		\\2786|1568|3677|1622|70|231|52|OLD KEY
+		\\3089|1687|3370|1738|163|163|163|QUEST ITEM
+		\\2520|1760|3786|1794|199|113|34|/T OPENS A DOOR.
+		\\3057|1862|3445|1918|61|111|226|X Show Quest
 	read_test(old_key) == Ok("Item Class: Quest Items\nRarity: Normal\nOld Key\n--------")
 }
 
 # What's missing is the number before a row, and the skill that's dimmed because it can't be picked.
-expect Tooltip.unclear_areas(Fixture.lines(Fixture.picking_lines)) == [{ left: 2440, top: 1936, right: 2740, bottom: 2010 }, { left: 2417, top: 1733, right: 3867, bottom: 1872 }]
+expect Tooltip.unclear_areas(Fixture.lines(Fixture.picking_lines)) == [
+	{ left: 2440, top: 1936, right: 2740, bottom: 2010 },
+	{ left: 2417, top: 1733, right: 3867, bottom: 1872 },
+]
 
 ## A seller's random item, with its price above the button.
 random_tooltip : Str -> List(Tooltip.Line)
@@ -966,19 +1390,28 @@ random_tooltip = |name| [
 	{ text: "Y Buy Item", left: 1547, top: 1080, right: 1856, bottom: 1136, color: 0xdfd33f },
 ]
 
-expect ["RANDOM SCEPTRE", "RANDOM CROSSBOW", "RAN DOM BODY ARMOUR", "RANDOM HAT"].map(|name| Tooltip.random_item(random_tooltip(name)).map_ok(|random| random.class)) == [Ok(Ok("Sceptres")), Ok(Ok("Crossbows")), Ok(Ok("Body Armours")), Err(NotRandom)]
+expect ["RANDOM SCEPTRE", "RANDOM CROSSBOW", "RAN DOM BODY ARMOUR", "RANDOM HAT"].map(
+	|name| Tooltip.random_item(random_tooltip(name)).map_ok(|random| random.class),
+) == [Ok(Ok("Sceptres")), Ok(Ok("Crossbows")), Ok(Ok("Body Armours")), Err(NotRandom)]
 
 # An unknown kind has to be in the window for random items, because an orb can be about random
 # modifiers.
 expect {
 	window = { text: "OBSCURITIES", left: 917, top: 592, right: 1265, bottom: 642, color: 0xedd58f }
-	Tooltip.random_item(random_tooltip("RANDOM HAT").append(window)) == Ok({ name: "Random Hat", class: Err(UnknownKind), defences: [] })
+	Tooltip.random_item(random_tooltip("RANDOM HAT").append(window)) == Ok({
+		name: "Random Hat",
+		class: Err(UnknownKind),
+		defences: [],
+	})
 }
 
 # Only the defences in its own tooltip count. The "?" isn't always read.
 expect {
 	defence = |text, left| { text, left, top: 870, right: left + 413, bottom: 911, color: 0xdddad0 }
-	read = |name, defences| Tooltip.random_item(random_tooltip(name).concat(defences)).map_ok(|random| (random.name, random.class, random.defences))
+	read = |name, defences|
+		Tooltip.random_item(random_tooltip(name).concat(defences)).map_ok(
+			|random| (random.name, random.class, random.defences),
+		)
 	energy_shield = defence("ENERGY SHIELD: ?", 1478)
 	[
 		read("RANDOM HELMET", [energy_shield, defence("ARMOUR: 20", 2600)]),
@@ -994,7 +1427,8 @@ expect {
 		Ok(("Random Shield", Ok("Targes"), ["ARMOUR", "EVASION RATING"])),
 	]
 }
-expect Tooltip.random_item(random_tooltip("RANDOM AMULET")).map_ok(|random| random.name) == Ok("Random Amulet")
+expect Tooltip.random_item(random_tooltip("RANDOM AMULET"))
+	.map_ok(|random| random.name) == Ok("Random Amulet")
 expect Tooltip.price(random_tooltip("RANDOM AMULET")) == Gold(3914)
 
 # Anything else that starts this way isn't for sale.
@@ -1003,13 +1437,23 @@ expect Tooltip.random_item(random_tooltip("RANDOM SCEPTRE").drop_last(1)) == Err
 ## The rows of the screen for picking a modifier, where a number was read apart from the rest.
 picked_rows : Str -> List({ text : Str, left : U32 })
 picked_rows = |number| {
-	lines = Fixture.lines("2660|1330|3622|1389|236|221|149|Select the modifier you wish to upgrade\n2480|2020|2600|2074|163|163|242|${number}\n2720|2020|3779|2074|163|163|242|INCREASED SPELL DAMAGE")
+	lines = Fixture.lines(
+		\\2660|1330|3622|1389|236|221|149|Select the modifier you wish to upgrade
+		\\2480|2020|2600|2074|163|163|242|${number}
+		\\2720|2020|3779|2074|163|163|242|INCREASED SPELL DAMAGE
+	)
 	rows_in(lines).map(|row| { text: row.text, left: row.left })
 }
 
 picking_title_row : { text : Str, left : U32 }
 picking_title_row = { text: "Select the modifier you wish to upgrade", left: 2660 }
 
-expect picked_rows("+17(10-19)") == [picking_title_row, { text: "17% INCREASED SPELL DAMAGE", left: 2480 }]
+expect picked_rows("+17(10-19)") == [
+	picking_title_row,
+	{ text: "17% INCREASED SPELL DAMAGE", left: 2480 },
+]
 expect picked_rows("17") == [picking_title_row, { text: "INCREASED SPELL DAMAGE", left: 2720 }]
-expect picked_rows("1.5(1-2)") == [picking_title_row, { text: "INCREASED SPELL DAMAGE", left: 2720 }]
+expect picked_rows("1.5(1-2)") == [
+	picking_title_row,
+	{ text: "INCREASED SPELL DAMAGE", left: 2720 },
+]
