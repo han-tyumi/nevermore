@@ -1151,7 +1151,7 @@ expect {
 	squares = [0x090909, 0x2b0101, 0x00001c]
 	colour_blindness = [protanopia, deuteranopia, tritanopia]
 	apart = |one, other, vision| distance(oklab(one, vision), oklab(other, vision))
-	pairs = outlines.map_with_index(|one, index| outlines.drop_first(index + 1).map(|other| (one, other))).join_map(|some| some)
+	pairs = outlines.map_with_index(|one, index| outlines.drop_first(index + 1).map(|other| (one, other))).join()
 	pairs.all(|(one, other)| apart(one, other, normal_vision) >= 0.2 and colour_blindness.all(|vision| apart(one, other, vision) >= 0.05))
 		and outlines.all(|color| squares.all(|square| colour_blindness.append(normal_vision).all(|vision| apart(color, square, vision) >= 0.15)))
 }

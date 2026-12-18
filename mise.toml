@@ -80,4 +80,5 @@ run = "zig build test"
 run = [
   'git grep --untracked -nE "^[A-Za-z]+ := \[\]\.\{" -- src overlay/platform ":!overlay/platform/Host.roc" && exit /b 1 || exit /b 0',
   'git grep --untracked -nE "(^|[^]A-Za-z0-9_)!])!\([A-Za-z_$][A-Za-z0-9_.$!]*(\([^()]*\))?\)" -- src overlay/platform && exit /b 1 || exit /b 0',
+  'git grep --untracked -nE -e "join_map\(\|([a-z_]+)\| \1\)" -e "\.map\(.*\)\.keep_oks\(\|([a-z_]+)\| \1\)" -e "fold\(0, U[0-9]+\.max\)" -- src overlay/platform && exit /b 1 || exit /b 0',
 ]

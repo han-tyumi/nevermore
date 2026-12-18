@@ -115,7 +115,7 @@ what_shortcuts_do = |shortcuts|
 
 expect {
 	messages = |names| {
-		shortcuts = names.map(Overlay.parse_keys).keep_oks(|keys| keys).map(|keys| { keys, message: ShowStatus })
+		shortcuts = names.keep_oks(Overlay.parse_keys).map(|keys| { keys, message: ShowStatus })
 		what_shortcuts_do(shortcuts).map(|shortcut| shortcut.message)
 	}
 	messages(["F13", "F13 twice"]) == [Act(ShowStatus), ActOnSecondPress(ShowStatus)] and messages(["F9", "F13 twice"]) == [Act(ShowStatus), Act(ShowStatus)]
@@ -609,7 +609,7 @@ game_files! = || "${Overlay.documents_folder!({})}/My Games/Path of Exile 2"
 read_setting! : Str => Try(Str, [NotFound])
 read_setting! = |name| {
 	lines = Overlay.lines_with!({ path: game_settings_file!(), texts: ["${name}="] })
-	lines.keep_if(|line| line.starts_with("${name}=")).last().map_ok(|line| line.drop_prefix("${name}=")).map_err(|_| NotFound)
+	lines.find_last(|line| line.starts_with("${name}=")).map_ok(|line| line.drop_prefix("${name}="))
 }
 
 ## Reads the game's options that change what's on screen, and nothing else, in one go.

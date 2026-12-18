@@ -136,9 +136,8 @@ best_to_swap : List(Item), Verdict.Profile -> Try({ item : Item, modifier : Str 
 best_to_swap = |items, profile|
 	items
 		.keep_if(|item| Verdict.is_keeper(item, profile))
-		.sort_by(|item| 20 - Verdict.count_good_stats(item, profile).to_i64_wrap())
-		.map(|item| safest_to_lose(item.modifiers, item, profile).map_ok(|{ modifier, .. }| { item, modifier }))
-		.keep_oks(|found| found)
+		.sort_by_reversed(|item| Verdict.count_good_stats(item, profile))
+		.keep_oks(|item| safest_to_lose(item.modifiers, item, profile).map_ok(|{ modifier, .. }| { item, modifier }))
 		.first()
 		.map_err(|_| NoneFits)
 

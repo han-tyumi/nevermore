@@ -264,7 +264,7 @@ gear_to_keep = |{ worn, .. }, replacements, profile| {
 	gear = staying_beside(replacements, worn, profile)
 		.map(|item| { item, place: Worn })
 		.concat(about_to_be_worn)
-		.sort_by(|{ item, .. }| -(Verdict.worth_of_own(item, profile)))
+		.sort_by_reversed(|{ item, .. }| Verdict.worth_of_own(item, profile))
 	gear.drop_if(|{ item, .. }| Kind.is_flask(item.class)).concat(gear.keep_if(|{ item, .. }| Kind.is_flask(item.class)))
 }
 

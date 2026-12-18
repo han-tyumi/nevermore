@@ -147,7 +147,7 @@ Item := {
 		rarity = property(header, "Rarity").map_ok(rarity_named) ? |_| NotAnItem
 		titles = header.drop_if(|line| is_property(line))
 		name = titles.first() ? |_| NotAnItem
-		lines = sections.drop_first(1).join_map(|section| section)
+		lines = sections.drop_first(1).join()
 		level_needed = property(lines, "Requires").map_ok(required_level).ok_or(0)
 		effects = lines.drop_if(|line| is_property(line) or is_note(line))
 
@@ -288,14 +288,13 @@ required_attributes : Str -> List(Item.AttributeNeeded)
 required_attributes = |requirements|
 	requirements
 		.split_on(", ")
-		.map(
+		.keep_oks(
 			|requirement| {
 				shown_name = requirement.split_on(" ").last().ok_or("").with_ascii_lowercased()
 				known = [("str", "Strength"), ("dex", "Dexterity"), ("int", "Intelligence")].find_first(|(start, _)| shown_name.starts_with(start))
 				known.map_ok(|(_, name)| { name, amount: first_number(requirement).to_u64_wrap(), is_unmet: requirement.contains("(unmet)") })
 			},
 		)
-		.keep_oks(|attribute| attribute)
 
 first_number : Str -> Dec
 first_number = |text| to_stat(text).value

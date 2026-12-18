@@ -19,7 +19,7 @@ Play :: [].{
 	## place is known and doesn't grant them.
 	now : Plan, { level : U64, worn : List(Item) } -> Try({ pack : List(Step), boss : List(Step) }, [NothingPlanned])
 	now = |{ sources, stages }, { level, worn }| {
-		stage = stages.keep_if(|planned| planned.from_level <= level).sort_by(|planned| planned.from_level).last() ? |_| NothingPlanned
+		stage = stages.sort_by(|planned| planned.from_level).find_last(|planned| planned.from_level <= level) ? |_| NothingPlanned
 		is_had = |{ skill, .. }|
 			match sources.find_first(|source| Skill.is_same(source.skill, skill)) {
 				Ok({ from: Gear(class), .. }) => worn.any(|item| Skill.is_named_in(skill, item.granted_skill)) or !worn.any(|item| Kind.compete(item.class, class))

@@ -355,10 +355,10 @@ in_sight = |{ seen, looked, bag, .. }|
 ## Where an orb or rune can be seen, in the bag or the stash.
 find : Str, Known -> Try(Overlay.ScreenArea, [NotInSight])
 find = |name, known|
-	match in_sight(known).find_first(|{ item, .. }| item.name == name) {
-		Ok({ area, .. }) => Ok(area)
-		Err(_) => Stash.find(known.seen.stash, name)
-	}
+	in_sight(known)
+		.find_first(|{ item, .. }| item.name == name)
+		.map_ok(|{ area, .. }| area)
+		.on_err(|_| Stash.find(known.seen.stash, name))
 
 ## The slot a worn item is in, if it can only be in one and that can be seen.
 frames_of : Item, Known -> List(Overlay.ScreenArea)

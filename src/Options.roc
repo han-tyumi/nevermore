@@ -45,7 +45,7 @@ names = ["hdr", "user_input_mode", "auto_input_method_switching", Options.socket
 
 ## The last value the file gives an option.
 value : Options, Str -> Try(Str, [NotFound])
-value = |{ lines }, name| lines.keep_oks(|line| line.split_first("=")).keep_if(|{ before, .. }| before == name).last().map_ok(|{ after, .. }| after).map_err(|_| NotFound)
+value = |{ lines }, name| lines.keep_oks(|line| line.split_first("=")).find_last(|{ before, .. }| before == name).map_ok(|{ after, .. }| after)
 
 options_of : List(Str) -> Options
 options_of = Options.from_lines

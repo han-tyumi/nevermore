@@ -277,6 +277,8 @@ items.sort_by_reversed(score)   # Not items.sort_by(|item| 20 - score(item))
 ```
 
 Source: `Builtin`.
+**Checked** for `map(…).keep_oks` and `join_map` with a lambda that returns its argument, and
+for `fold(0, U64.max)`.
 
 ### No arguments is `||` and `()`
 

@@ -52,7 +52,7 @@ Tooltip :: [].{
 		match rows.find_first(|row| Window.is_button(row.text, "Buy Item")) {
 			Err(_) => NotForSale
 			Ok(button) => {
-				above = rows.keep_if(|row| row.bottom <= button.top and row.left < button.right and row.right > button.left).last()
+				above = rows.find_last(|row| row.bottom <= button.top and row.left < button.right and row.right > button.left)
 				match above {
 					Ok(row) if is_number(row.text) => U64.from_str(row.text.replace_each(",", "")).map_ok(|gold| Gold(gold)).ok_or(Unclear)
 					_ => Unclear
@@ -268,7 +268,7 @@ is_modifier = |row| !row.text.contains(":") and (Tooltip.rarity_of(row.color) ==
 is_fractured : Tooltip.Line -> Bool
 is_fractured = |row| Tooltip.rarity_of(row.color) == "Rare" and Color.channels(row.color).green > 100
 
-find_tooltips = |rows| rows.map(|row| tooltip_at(row, rows)).concat(rows.map(|row| gem_at(row, rows))).keep_oks(|tooltip| tooltip)
+find_tooltips = |rows| rows.keep_oks(|row| tooltip_at(row, rows)).concat(rows.keep_oks(|row| gem_at(row, rows)))
 
 first_item_text = |tooltips, sockets| {
 	tooltip = tooltips.first() ? |_| NoTooltip

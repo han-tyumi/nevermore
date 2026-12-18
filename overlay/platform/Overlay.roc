@@ -335,7 +335,7 @@ expect ["D", "7", "Shift+D", "Ctrl+C"].all(|name| numbers_of(name) == Err(Needed
 
 # Only what changed is let go of or asked for, so a shortcut that stays can't be lost on the way.
 expect {
-	keys_named = |names| names.map(Overlay.parse_keys).keep_oks(|keys| keys)
+	keys_named = |names| names.keep_oks(Overlay.parse_keys)
 	missing = |known, others| missing_from(keys_named(known), keys_named(others)).map(|keys| keys.name)
 	before = ["F9", "Ctrl+Alt+Q"]
 	after = ["F13", "alt+ctrl+q", "Shift+F9"]
@@ -344,7 +344,7 @@ expect {
 
 # Windows only knows a shortcut that's pressed twice as the same one, so it's only asked for once.
 expect {
-	keys_named = |names| names.map(Overlay.parse_keys).keep_oks(|keys| keys)
+	keys_named = |names| names.keep_oks(Overlay.parse_keys)
 	missing = |known, others| missing_from(keys_named(known), keys_named(others)).map(|keys| keys.name)
 	both = ["F13", "F13 twice"]
 	[missing([], both), missing(["F13"], both), missing(both, ["F13"]), missing(["F13 twice"], [])] == [["F13"], [], [], []]

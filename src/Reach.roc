@@ -69,7 +69,7 @@ least_owned : Str, Reach.Gear, Reach.Plan -> U64
 least_owned = |name, { kept, replaced }, { ascendancy, .. }| {
 	given_by = |items| items.map(|item| item.given(name)).sum()
 	met = kept.concat(replaced).join_map(|item| item.attributes_needed).keep_if(|needed| needed.name == name and !needed.is_unmet).map(|needed| needed.amount)
-	met.fold(0, U64.max).minus_saturated(given_by(replaced)).max(start_with(name, ascendancy) + given_by(kept))
+	(met.max() ?? 0).minus_saturated(given_by(replaced)).max(start_with(name, ascendancy) + given_by(kept))
 }
 
 ## The classes start with 15 of their own attribute or 11 of each of two, and 7 of the others. An
@@ -223,7 +223,7 @@ expect [("Strength", "Warrior2"), ("Strength", "Druid1"), ("Strength", "Witch2")
 
 ## Something worn, with what it needs and gives.
 worn : Str, Str -> List(Item)
-worn = |requirements, stats| [Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\nRequires: ${requirements}\n--------\n${stats}")].keep_oks(|item| item)
+worn = |requirements, stats| ["Item Class: Rings\nRarity: Rare\nThing\n--------\nRequires: ${requirements}\n--------\n${stats}"].keep_oks(Item.parse)
 
 # Gear that stays on counts for what it gives and what it needs, whichever proves more. What comes off
 # no longer gives anything.

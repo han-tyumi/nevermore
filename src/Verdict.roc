@@ -447,7 +447,7 @@ is_outgrown = |item, profile, level| {
 is_beaten_for_its_skill : Item, Dec, Verdict.Profile -> Bool
 is_beaten_for_its_skill = |item, worn_score, profile| {
 	level_weights = profile.weights.keep_if(|entry| entry.stat.starts_with("+# to Level of ")).map(|entry| entry.weight)
-	great_stat = 2 * level_weights.fold(0, |highest, weight| if (weight > highest) weight else highest)
+	great_stat = 2 * (level_weights.max() ?? 0)
 	item.rarity == Magic and !item.granted_skill.is_empty() and skill_score(item, profile) == 0 and great_stat > 0 and Verdict.score(item, profile) + 2 * great_stat <= worn_score
 }
 
@@ -700,8 +700,8 @@ expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nAlchemist's Boon").acti
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Warrior Minion").action == Keep
 expect {
 	weighted = { ..test_profile, weights: [{ stat: "Level # Bone Blast", weight: 15 }] }
-	skills = ["Bone Blast", "Bone Storm"].map(|name| Item.parse("Item Class: Skill Gems\nRarity: Gem\n${name}"))
-	skills.keep_oks(|skill| skill).map(|skill| Verdict.decide(skill, 0, weighted, test_player).action) == [Keep, Stash]
+	skills = ["Bone Blast", "Bone Storm"].keep_oks(|name| Item.parse("Item Class: Skill Gems\nRarity: Gem\n${name}"))
+	skills.map(|skill| Verdict.decide(skill, 0, weighted, test_player).action) == [Keep, Stash]
 }
 expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)").action == Use
 expect verdict_for("Item Class: Uncut Gems\nRarity: Currency\nUNCUT SUPPORT GEM (LEVEL 1)").reason == UncutSupport

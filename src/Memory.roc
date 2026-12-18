@@ -140,7 +140,7 @@ remembered = |saved| {
 	bag = match saved.?bag {
 		Ok({ gold, checked, .. } as known) =>
 			match known.?trip {
-				Ok(trip) => { gold, trip, checked: checked.map(|entry| Item.parse(entry.text).map_ok(|item| { item, place: entry.place, picture: entry.picture, lookalikes: entry.lookalikes })).keep_oks(|entry| entry) }
+				Ok(trip) => { gold, trip, checked: checked.keep_oks(|entry| Item.parse(entry.text).map_ok(|item| { item, place: entry.place, picture: entry.picture, lookalikes: entry.lookalikes })) }
 				Err(_) => Bag.nothing
 			}
 		Err(_) => Bag.nothing
@@ -366,8 +366,8 @@ other_wand = "Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Life"
 after_crafting : { worn : Str, in_bag : List({ text : Str, place : Squares.Place }) }, { framed : [Weapon, SquaresInBag, Nothing] } -> { worn : List(Str), in_bag : List(Str), orbs : (U64, U64) }
 after_crafting = |{ worn, in_bag }, framed| {
 	wand = |text| Item.parse("Item Class: Wands\nRarity: ${text}")
-	checked = in_bag.map(|{ text, place }| wand(text).map_ok(|item| { item, place, picture: [], lookalikes: 1 })).keep_oks(|entry| entry)
-	before = { ..new_memory, orbs: { ..Verdict.no_orbs, transmutation: 3, augmentation: 3 }, worn: [wand(worn)].keep_oks(|item| item), bag: { ..Bag.nothing, checked } }
+	checked = in_bag.keep_oks(|{ text, place }| wand(text).map_ok(|item| { item, place, picture: [], lookalikes: 1 }))
+	before = { ..new_memory, orbs: { ..Verdict.no_orbs, transmutation: 3, augmentation: 3 }, worn: [worn].keep_oks(wand), bag: { ..Bag.nothing, checked } }
 	screen = crafting_screen(framed)
 	after = look_at(look_at(before, screen), screen)
 	names = |items| items.map(|item| item.name)
@@ -406,7 +406,7 @@ expect look_at(after_wand, crafting_screen({ framed: Weapon })).pictures == []
 expect {
 	screen = crafting_screen({ framed: Weapon })
 	lines = screen.lines.map(|line| if (line.text == "WAND") { ..line, text: "RING" } else line)
-	rings = ["Iron Ring", "Ruby Ring"].map(|name| Item.parse("Item Class: Rings\nRarity: Magic\n${name} of Skill\n--------\n9% increased Cast Speed")).keep_oks(|item| item)
+	rings = ["Iron Ring", "Ruby Ring"].keep_oks(|name| Item.parse("Item Class: Rings\nRarity: Magic\n${name} of Skill\n--------\n9% increased Cast Speed"))
 	worn_after = |worn| look_at({ ..new_memory, worn }, { ..screen, lines }).worn.map(|item| item.name)
 	[worn_after(rings), worn_after([])] == [["Iron Ring of Skill", "Ruby Ring of Skill"], [improved]]
 }

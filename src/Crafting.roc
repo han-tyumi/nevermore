@@ -174,7 +174,7 @@ expect {
 		[0x010000, 0x010000, 0x060502, 0x2b272c, 0x383331],
 		[0x010100, 0x010000, 0x050402, 0x0a0811, 0x0a0811],
 	]
-	target_of(plain_side, plain_side, covered_lines.join_map(|line| line)) == InBag({ column: 8, row: 3, columns: 2, rows: 1 })
+	target_of(plain_side, plain_side, covered_lines.join()) == InBag({ column: 8, row: 3, columns: 2, rows: 1 })
 }
 
 # A recording from before the frame was looked for has no colours.

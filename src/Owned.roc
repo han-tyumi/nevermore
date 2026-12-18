@@ -66,7 +66,7 @@ Owned :: [].{
 }
 
 stack_of : Str, U64 -> List(Item)
-stack_of = |orb, count| [Item.parse("Item Class: Stackable Currency\nRarity: Currency\n${orb}\n--------\nStack Size: ${count.to_str()}/40")].keep_oks(|item| item)
+stack_of = |orb, count| ["Item Class: Stackable Currency\nRarity: Currency\n${orb}\n--------\nStack Size: ${count.to_str()}/40"].keep_oks(Item.parse)
 
 no_signs : Owned.Signs
 no_signs = { tab: [], bag: [], stack: Err(NoStack), spent: Err(NoneSpent) }
