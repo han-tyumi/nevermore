@@ -7,8 +7,15 @@ import Host
 ## as many quick presses. Pressing a shortcut twice can do something else than pressing it once.
 Overlay :: [].{
 
+	## A shortcut, with the numbers Windows has for it, and whether it has to be pressed twice
+	## quickly.
+	Keys : { name : Str, modifiers : U32, key : U32, is_double : Bool }
+
 	## Colours are written as 0xRRGGBB, and sizes in pixels at 100% display scaling.
 	Line : { text : Str, color : U32, size : U32, bold : Bool }
+
+	## Part of the screen, measured as a [Overlay.ScreenLine] is.
+	ScreenArea : { left : U32, top : U32, right : U32, bottom : U32 }
 
 	## A box drawn around part of what [Overlay.read_screen!] just saw, for as long as the card
 	## shows.
@@ -24,37 +31,6 @@ Overlay :: [].{
 		border : U32,
 		seconds : U32,
 	}
-
-	## A shortcut, with the numbers Windows has for it, and whether it has to be pressed twice
-	## quickly.
-	Keys : { name : Str, modifiers : U32, key : U32, is_double : Bool }
-
-	## Reads a shortcut such as "F9", "Ctrl+Alt+D" or "F9 twice". No other program gets the keys of
-	## a shortcut, so a letter or digit needs Ctrl or Alt, and Ctrl+C is left for
-	## [Overlay.copy_from!].
-	parse_keys : Str -> Try(Keys, [UnknownKeys, NeededElsewhere])
-	parse_keys = |name| {
-		lowercase = name.with_ascii_lowercased().trim()
-		is_double = lowercase.ends_with(" twice")
-		parts = lowercase.drop_suffix(" twice").split_on("+").map(|part| part.trim())
-		held = parts.drop_last(1)
-		if held.any(|part| !["alt", "ctrl", "shift"].contains(part)) {
-			return Err(UnknownKeys)
-		}
-		last_part = parts.last() ? |_| UnknownKeys
-		{ key, is_for_typing } = key_named(last_part) ? |_| UnknownKeys
-		modifier = |part, number| if (held.contains(part)) number else 0
-		modifiers = modifier("alt", 1) + modifier("ctrl", 2) + modifier("shift", 4)
-		is_typed = is_for_typing and (modifiers == 0 or modifiers == 4)
-		is_copy = modifiers == 2 and key == 67
-		if (is_typed or is_copy) Err(NeededElsewhere) else Ok({ name, modifiers, key, is_double })
-	}
-
-	## Whether two shortcuts are the same, however they're written. One key can be used both ways,
-	## once and twice.
-	is_same_keys : Keys, Keys -> Bool
-	is_same_keys = |one, other|
-		numbers_in(one) == numbers_in(other) and one.is_double == other.is_double
 
 	## Makes a model, then waits for shortcuts, and for choices from the menu of an icon in the
 	## notification area. Each one's message goes to [Overlay.update!]. However long a shortcut is
@@ -141,6 +117,38 @@ Overlay :: [].{
 	show! : Card => {}
 	show! = |card| if (Overlay.is_pressed_twice!()) {} else Host.show_card!(card)
 
+	## Whether the shortcut that's being handled has been pressed again, and there's a message for
+	## that. What's left to do for the first press can be skipped then.
+	is_pressed_twice! : () => Bool
+	is_pressed_twice! = || Host.is_pressed_twice!()
+
+	## Reads a shortcut such as "F9", "Ctrl+Alt+D" or "F9 twice". No other program gets the keys of
+	## a shortcut, so a letter or digit needs Ctrl or Alt, and Ctrl+C is left for
+	## [Overlay.copy_from!].
+	parse_keys : Str -> Try(Keys, [UnknownKeys, NeededElsewhere])
+	parse_keys = |name| {
+		lowercase = name.with_ascii_lowercased().trim()
+		is_double = lowercase.ends_with(" twice")
+		parts = lowercase.drop_suffix(" twice").split_on("+").map(|part| part.trim())
+		held = parts.drop_last(1)
+		if held.any(|part| !["alt", "ctrl", "shift"].contains(part)) {
+			return Err(UnknownKeys)
+		}
+		last_part = parts.last() ? |_| UnknownKeys
+		{ key, is_for_typing } = key_named(last_part) ? |_| UnknownKeys
+		modifier = |part, number| if (held.contains(part)) number else 0
+		modifiers = modifier("alt", 1) + modifier("ctrl", 2) + modifier("shift", 4)
+		is_typed = is_for_typing and (modifiers == 0 or modifiers == 4)
+		is_copy = modifiers == 2 and key == 67
+		if (is_typed or is_copy) Err(NeededElsewhere) else Ok({ name, modifiers, key, is_double })
+	}
+
+	## Whether two shortcuts are the same, however they're written. One key can be used both ways,
+	## once and twice.
+	is_same_keys : Keys, Keys -> Bool
+	is_same_keys = |one, other|
+		numbers_in(one) == numbers_in(other) and one.is_double == other.is_double
+
 	## Takes the card, its outlines and the sign off the screen at once. A shortcut that's held no
 	## longer keeps the card up.
 	hide! : () => {}
@@ -150,11 +158,6 @@ Overlay :: [].{
 	## Their text and border, and the outlines, stay solid. It's solid until this is used.
 	set_card_opacity! : U8 => {}
 	set_card_opacity! = |percent| Host.set_card_opacity!(percent)
-
-	## Whether the shortcut that's being handled has been pressed again, and there's a message for
-	## that. What's left to do for the first press can be skipped then.
-	is_pressed_twice! : () => Bool
-	is_pressed_twice! = || Host.is_pressed_twice!()
 
 	## Waits until a key is down, or until it's up. It only looks at the key, so it doesn't matter
 	## which program uses it.
@@ -221,9 +224,6 @@ Overlay :: [].{
 	save_with_card! : { title : Str, path : Str } => {}
 	save_with_card! = |picture| Host.save_with_card!(picture)
 
-	## Part of the screen, measured as a [Overlay.ScreenLine] is.
-	ScreenArea : { left : U32, top : U32, right : U32, bottom : U32 }
-
 	## Looks again at part of what [Overlay.read_screen!] just saw, which finds short words it
 	## missed.
 	read_area! : ScreenArea => List(ScreenLine)
@@ -246,14 +246,6 @@ Overlay :: [].{
 	## Reads a whole file as text.
 	read_file! : Str => Try(Str, [NotFound])
 	read_file! = |path| Host.read_file!(path)
-
-	## Replaces a file in one step, so it's never left half written.
-	write_file! : { path : Str, text : Str } => Try({}, [NotWritten])
-	write_file! = |file| if (Host.write_file!(file)) Ok({}) else Err(NotWritten)
-
-	## Waits for pictures that are still being saved, in case it's one of those.
-	rename_file! : { from : Str, to : Str } => Try({}, [NotRenamed])
-	rename_file! = |names| if (Host.rename_file!(names)) Ok({}) else Err(NotRenamed)
 
 	## Deletes a file, if it's there.
 	delete_file! : Str => {}
@@ -286,6 +278,10 @@ Overlay :: [].{
 	save! : { app_name : Str, text : Str } => Try({}, [NotWritten])
 	save! = |{ app_name, text }| write_file!({ path: app_file!(app_name, saved_file), text })
 
+	## Replaces a file in one step, so it's never left half written.
+	write_file! : { path : Str, text : Str } => Try({}, [NotWritten])
+	write_file! = |file| if (Host.write_file!(file)) Ok({}) else Err(NotWritten)
+
 	## Gives what [Overlay.save!] keeps another name beside it, so the next [Overlay.save!] starts a
 	## new file. A file that already has that name is never replaced.
 	set_aside! : { app_name : Str, name : Str } => Try({}, [Taken, NotRenamed])
@@ -296,9 +292,9 @@ Overlay :: [].{
 			rename_file!({ from: app_file!(app_name, saved_file), to: app_file!(app_name, name) })
 		}
 
-	## Where settings.json is, beside what [Overlay.save!] keeps.
-	settings_file! : { app_name : Str } => Str
-	settings_file! = |{ app_name }| app_file!(app_name, "settings.json")
+	## Waits for pictures that are still being saved, in case it's one of those.
+	rename_file! : { from : Str, to : Str } => Try({}, [NotRenamed])
+	rename_file! = |names| if (Host.rename_file!(names)) Ok({}) else Err(NotRenamed)
 
 	## Reads settings.json.
 	read_settings! : { app_name : Str } => Try(Str, [NotFound])
@@ -312,6 +308,10 @@ Overlay :: [].{
 		_ = Host.create_file!({ path, text: to_start_from })
 		if (Host.open_file!(path)) Ok({}) else Err(NotOpened)
 	}
+
+	## Where settings.json is, beside what [Overlay.save!] keeps.
+	settings_file! : { app_name : Str } => Str
+	settings_file! = |{ app_name }| app_file!(app_name, "settings.json")
 
 	## The date and time where this computer is, such as "2026-12-15 21:06:10.042".
 	local_time! : () => Str
@@ -329,21 +329,6 @@ Overlay :: [].{
 	log! : Str => {}
 	log! = |message| Host.log!(message)
 }
-
-app_file! : Str, Str => Str
-app_file! = |app_name, file| "${Overlay.app_folder!({ app_name: app_name })}/${file}"
-
-is_in_app_folder! : Str, Str => Bool
-is_in_app_folder! = |app_name, file| {
-	listed = Host.files_in!(Overlay.app_folder!({ app_name: app_name }))
-	listed.any(|entry| entry.name.caseless_ascii_equals(file))
-}
-
-saved_file : Str
-saved_file = "state.json"
-
-numbers_in : Overlay.Keys -> { modifiers : U32, key : U32 }
-numbers_in = |{ modifiers, key, .. }| { modifiers, key }
 
 ## The shortcuts in the second list that aren't in the first, however they're written. One that's
 ## used both once and twice is only there once.
@@ -382,6 +367,21 @@ other_keys = [
 	{ name: "delete", key: 0x2E },
 	{ name: "scrolllock", key: 0x91 },
 ]
+
+numbers_in : Overlay.Keys -> { modifiers : U32, key : U32 }
+numbers_in = |{ modifiers, key, .. }| { modifiers, key }
+
+is_in_app_folder! : Str, Str => Bool
+is_in_app_folder! = |app_name, file| {
+	listed = Host.files_in!(Overlay.app_folder!({ app_name: app_name }))
+	listed.any(|entry| entry.name.caseless_ascii_equals(file))
+}
+
+saved_file : Str
+saved_file = "state.json"
+
+app_file! : Str, Str => Str
+app_file! = |app_name, file| "${Overlay.app_folder!({ app_name: app_name })}/${file}"
 
 numbers_of : Str -> Try((U32, U32), [UnknownKeys, NeededElsewhere])
 numbers_of = |name| Overlay.parse_keys(name).map_ok(|keys| (keys.modifiers, keys.key))
