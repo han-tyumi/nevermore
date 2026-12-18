@@ -25,7 +25,7 @@ Owned :: [].{
 	## Adds what was last seen in the stash to the stacks in the bag, for every orb there's news of.
 	update : Known, Signs -> Known
 	update = |before, { tab, bag, stack, spent }| {
-		in_tab = Stash.count_orbs(tab).keep_oks(|{ orb, count }| Verdict.orb_named(orb).map_ok(|known| { orb: known, count }))
+		in_tab = Stash.count_orbs(tab)
 		read = match stack {
 			Ok({ item, .. }) => Verdict.orb_named(item.name).map_ok(|orb| [{ orb, count: item.stack_size }]) ?? []
 			Err(NoStack) => []
