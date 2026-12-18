@@ -762,7 +762,7 @@ fn makeSeeThrough(colors: [][4]u8, shape: Shape) void {
     const half_width = @as(f32, @floatFromInt(shape.width)) / 2;
     const half_height = @as(f32, @floatFromInt(height)) / 2;
     const thickness = shape.border_thickness;
-    const opacity: f32 = @floatFromInt(shape.opacity);
+    const opacity: f32 = shape.opacity;
     const card: RoundedBox = .{
         .half_width = half_width,
         .half_height = half_height,
@@ -782,8 +782,8 @@ fn makeSeeThrough(colors: [][4]u8, shape: Shape) void {
         const on_border = within_card - within_border;
         const solidity = if (is_drawn) within_card else on_border + within_border * opacity / 255;
         for (color[0..3], border) |*channel, border_channel| {
-            const drawn: f32 = @floatFromInt(channel.*);
-            const border_value: f32 = @floatFromInt(border_channel);
+            const drawn: f32 = channel.*;
+            const border_value: f32 = border_channel;
             const mixed = if (is_drawn)
                 drawn * within_card
             else

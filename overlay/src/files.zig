@@ -90,7 +90,7 @@ pub fn linesWith(
     // In a longer file, the byte before the search tells whether its first line is whole.
     const is_cut = length > largest_search;
     const start = if (is_cut) length - largest_search - 1 else 0;
-    const buffer = try allocator.alloc(u8, @intCast(length - start));
+    const buffer = try allocator.alloc(u8, length - start);
     defer allocator.free(buffer);
     var searched = buffer[0..try file.readPositionalAll(io, buffer, start)];
     if (is_cut) {
