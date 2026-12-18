@@ -38,6 +38,7 @@ ring = |slot| …   # Not this
 
 Source: langref `naming.md` › Type Variables, and Bools as `Builtin` and `std` name them. No
 one-letter names at all is **Ours**, to keep the rule simple.
+**Checked** in Roc for one-letter names.
 
 ### Two arguments, then an options record
 

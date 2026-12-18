@@ -33,8 +33,9 @@ fn isOn(rule: Rule) bool {
         .tests_last,
         .comment_spacing,
         .comment_ending,
+        .one_letter_name,
         => true,
-        .line_length, .one_letter_name => false,
+        .line_length => false,
     };
 }
 
