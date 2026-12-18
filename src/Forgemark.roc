@@ -123,7 +123,8 @@ Forgemark :: [].{
 			_ => Err(NoneFits)
 		}
 		score = Verdict.score(item, profile)
-		warning = if !Verdict.suits(item, profile) {
+		is_used = Verdict.suits(item, profile) or Verdict.used_from(item, profile).is_ok()
+		warning = if !is_used {
 			Ok({ problem: NotForThisBuild, scores: Err(NotShown) })
 		} else if score < worn_score {
 			Ok({ problem: WorseThanYours, scores: Ok({ score, worn_score }) })
@@ -461,4 +462,17 @@ expect {
 		{ effect: Swaps, choices, worn_score: 0, profile: test_profile },
 	)
 	picking.reason == Pick({ modifier: "+5 to Strength", why: Useless({ may_take_another: True }) })
+}
+
+# An item the build only wears from a later level is still one of its own to reforge.
+expect {
+	slot = { class: Staves, needs_energy_shield: False }
+	later = { ..test_profile, later_slots: [{ slot, from_level: 31 }] }
+	staff = test_item("Staves\nRarity: Rare\nDoom Song\nStaff\n--------\n9% increased Cast Speed")
+	action = |profile|
+		Forgemark.pick(
+			staff,
+			{ effect: Upgrades, choices: staff.modifiers, worn_score: 0, profile },
+		).action
+	[test_profile, later].map(action) == [NotForThisBuild, PickThis]
 }

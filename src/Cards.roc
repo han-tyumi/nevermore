@@ -528,6 +528,7 @@ Cards :: [].{
 			headline(title, action_color(action, look)),
 			body(item.name, muted),
 			body(reason_words(verdict_on_it.reason), plain),
+			body(taking_off(verdict_on_it.takes_off), plain),
 		]
 		stats = verdict_on_it.good_stats.map(|stat| body(stat, stat_color))
 		orb_tip = tip(use_orb(verdict_on_it.orb_tip))
@@ -924,6 +925,19 @@ could_go_here = |count|
 				.concat(" Point at each to see if it goes here.")
 	}
 
+## What comes off for an item that takes the place of another kind.
+taking_off : Verdict.TakesOff -> Str
+taking_off = |{ gear, skills }| {
+	replaced = "It takes the place of your ${joined(gear.map(Kind.called))}"
+	if gear.is_empty() {
+		""
+	} else if skills.is_empty() {
+		"${replaced}."
+	} else {
+		"${replaced}, so you'd lose ${joined(skills)}."
+	}
+}
+
 ## A number with at most one decimal.
 short : Dec -> Str
 short = |number| ((number * 10).round() / 10).to_str().drop_suffix(".0")
@@ -963,6 +977,7 @@ craft_words : Upgrade.Reason -> Str
 craft_words = |reason|
 	match reason {
 		NotForBuild => "This build doesn't use the item."
+		UsedFrom(level) => "This build only uses it from level ${level.to_str()}."
 		UnknownOrb => "I don't know this one yet."
 		Adds({ orb, good_stats }) => adds_words(orb, good_stats)
 		WouldBeat(beaten) => would_beat_words(beaten)
@@ -1014,6 +1029,8 @@ reason_words = |reason|
 		Needs({ missing, near }) =>
 			"It's better, but needs ${joined(missing.map(missing_words))}.${passive_words(near)}"
 		Better => "It's better than what you're wearing."
+		BetterFrom(level) =>
+			"It's better, but this build only uses it from level ${level.to_str()}."
 		WouldBeat(beaten) => would_beat_words(beaten)
 		BetterIfYouKeep(attributes) => {
 			kept = joined(attributes.map(attribute_words))
@@ -1072,14 +1089,6 @@ waste_words = |waste|
 		Outgrown => "This build only wants pure energy shield armour by now."
 		SkillBeaten => "This build doesn't use its skill, and its stats are unlikely to beat yours."
 		NoBetter => "It's no better than what you're wearing."
-	}
-
-## Names in a list, such as "level 8, 9 Strength and 12 Dexterity".
-joined : List(Str) -> Str
-joined = |names|
-	match names {
-		[.. as others, last] if !others.is_empty() => "${others |> Str.join_with(", ")} and ${last}"
-		_ => names |> Str.join_with(", ")
 	}
 
 missing_words : Verdict.Missing -> Str
@@ -1248,8 +1257,10 @@ gamble_words : Gamble.Reason -> Str
 gamble_words = |reason|
 	match reason {
 		NotUsed => "This build doesn't use it."
+		UsedFrom(level) => "This build only uses it from level ${level.to_str()}."
 		NeedsSkill(skill) =>
 			"This build wants one with ${skill}, and a random one can come with another skill."
+		LosesSkills(skills) => "You'd lose ${joined(skills)}, which come with what you're wearing."
 		HasBetter => "There's a better one in your bag."
 		WearsUnique => "I can't compare it with the unique item you're wearing there."
 		Unsure => "Point at what you're wearing there first, so I can compare."
@@ -1266,6 +1277,14 @@ gamble_words = |reason|
 		Weak(weak) => weakness_words(weak)
 		UnreadPrice => "I couldn't read the price or your gold."
 		UnknownKind => "I don't know this kind of item yet."
+	}
+
+## Names in a list, such as "level 8, 9 Strength and 12 Dexterity".
+joined : List(Str) -> Str
+joined = |names|
+	match names {
+		[.. as others, last] if !others.is_empty() => "${others |> Str.join_with(", ")} and ${last}"
+		_ => names |> Str.join_with(", ")
 	}
 
 ## What a headline that says what to do explains.
@@ -1624,6 +1643,7 @@ expect {
 		BetterButLoses({ attributes: [lost(12, Intelligence)], is_needed_by_gear: True }),
 		NeedsGold(340),
 		BetterAtLevel(8),
+		BetterFrom(31),
 		CantTellWorth,
 	].map(reason_words) == [
 		"It's better than what you're wearing.",
@@ -1644,6 +1664,7 @@ expect {
 			.concat(" Check that your gems and other gear still work."),
 		"It's better, but you need 340 more gold.",
 		"It's better than what you're wearing if you're level 8.",
+		"It's better, but this build only uses it from level 31.",
 		"I can't tell if it's worth the gold.",
 	]
 }
@@ -1716,6 +1737,7 @@ expect {
 		AddsSocket,
 		NeedsTwoGoodStats,
 		NotForBuild,
+		UsedFrom(31),
 		UnknownOrb,
 		AsItIs(
 			Needs({
@@ -1743,6 +1765,7 @@ expect {
 		"It adds a socket for a rune.",
 		"Use it on an item with two good stats.",
 		"This build doesn't use the item.",
+		"This build only uses it from level 31.",
 		"I don't know this one yet.",
 		"It's better, but needs 9 Strength."
 			.concat(" Picking Strength on one more Attribute passive is enough."),
@@ -1760,7 +1783,9 @@ expect {
 	weak = |good_stats| Weak({ class: Boots, good_stats, needs_only_energy_shield: False })
 	reasons = [
 		NotUsed,
+		UsedFrom(31),
 		NeedsSkill("Skeletal Warrior"),
+		LosesSkills(["Bone Blast", "Skeletal Warrior"]),
 		HasBetter,
 		WearsUnique,
 		Unsure,
@@ -1778,7 +1803,9 @@ expect {
 	]
 	reasons.map(gamble_words) == [
 		"This build doesn't use it.",
+		"This build only uses it from level 31.",
 		"This build wants one with Skeletal Warrior, and a random one can come with another skill.",
+		"You'd lose Bone Blast and Skeletal Warrior, which come with what you're wearing.",
 		"There's a better one in your bag.",
 		"I can't compare it with the unique item you're wearing there.",
 		"Point at what you're wearing there first, so I can compare.",
@@ -2758,3 +2785,14 @@ expect {
 		.concat(" What I learn now is forgotten when Nevermore closes.")
 	texts_of(Cards.started_afresh(Err(NotKept))) == ["I've started afresh", why]
 }
+
+# An item that takes the place of another kind says what comes off, and what goes with it.
+expect [
+	{ gear: [Wands, Sceptres], skills: ["Bone Blast", "Skeletal Warrior"] },
+	{ gear: [Staves], skills: [] },
+	{ gear: [], skills: [] },
+].map(taking_off) == [
+	"It takes the place of your wand and sceptre, so you'd lose Bone Blast and Skeletal Warrior.",
+	"It takes the place of your staff.",
+	"",
+]

@@ -270,6 +270,16 @@ Kind :: [].{
 		Wands,
 	]
 
+	## The slots where nothing else can be while it's worn, or where one of two rings can. A bow
+	## leaves room for a quiver.
+	takes_up : Kind.Class -> List(Kind.Slot)
+	takes_up = |class|
+		if needs_both_hands(class) and class != Bows {
+			[Weapon, OffHand]
+		} else {
+			Kind.slots_for(class)
+		}
+
 	## The slots it can go in. A weapon that needs both hands is only shown in the first.
 	slots_for : Kind.Class -> List(Kind.Slot)
 	slots_for = |class|
@@ -427,6 +437,12 @@ expect !Kind.compete(Bows, Quivers)
 expect Kind.compete(Quarterstaves, Quivers)
 expect !Kind.compete(Staves, Rings)
 expect !Kind.compete(Jewels, Jewels)
+expect [Staves, Bows, Wands, Sceptres].map(Kind.takes_up) == [
+	[Weapon, OffHand],
+	[Weapon],
+	[Weapon],
+	[OffHand],
+]
 expect Kind.find("Body Armours") == Ok(BodyArmours)
 expect Kind.find("Body Armour") == Err(NotFound)
 

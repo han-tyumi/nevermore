@@ -31,7 +31,9 @@ Gamble :: [].{
 	## Why to buy a random item or not, for `Cards` to word.
 	Reason : [
 		NotUsed,
+		UsedFrom(U64),
 		NeedsSkill(Str),
+		LosesSkills(List(Str)),
 		HasBetter,
 		WearsUnique,
 		Unsure,
@@ -55,7 +57,9 @@ Gamble :: [].{
 	advise = |class, { defences, price, known }|
 		match look_at_slot(class, known) {
 			NotUsed => { action: DontBuy, reason: NotUsed }
+			UsedFrom(level) => { action: DontBuyYet, reason: UsedFrom(level) }
 			NeedsSkill(skill) => { action: DontBuy, reason: NeedsSkill(skill) }
+			LosesSkills(skills) => { action: DontBuy, reason: LosesSkills(skills) }
 			HasBetter => { action: DontBuy, reason: HasBetter }
 			WearsUnique => { action: YourCall, reason: WearsUnique }
 			Unsure => { action: CantTellYet, reason: Unsure }
@@ -109,7 +113,9 @@ look_at_slot :
 	Kind.Class,
 	Gamble.Known -> [
 		NotUsed,
+		UsedFrom(U64),
 		NeedsSkill(Str),
+		LosesSkills(List(Str)),
 		HasBetter,
 		WearsUnique,
 		Unsure,
@@ -129,9 +135,11 @@ look_at_slot = |class, { gear, unsure_of, seen_slots, .. }| {
 				needs_only_energy_shield: Kind.is_armour(class) and wants_energy_shield,
 			}
 			has_better = Upgrade.replacements(gear).any(|other| Kind.compete(other.class, class))
-			is_slot_seen = Kind.slots_for(class).all(|slot| seen_slots.contains(slot))
+			{ skills: lost_skills, .. } = Verdict.takes_off(class, { replaced, profile })
+			is_slot_seen = Kind.takes_up(class).all(|slot| seen_slots.contains(slot))
 			match needed_skill(class, { replaced, profile }) {
 				Ok(skill) => NeedsSkill(skill)
+				_ if !lost_skills.is_empty() => LosesSkills(lost_skills)
 				_ if has_better => HasBetter
 				_ if Next.is_unsure(item, unsure_of) => Unsure
 				_ if replaced.is_empty() and !is_slot_seen => Unsure
@@ -140,7 +148,10 @@ look_at_slot = |class, { gear, unsure_of, seen_slots, .. }| {
 				_ => Weak(weak)
 			}
 		}
-		_ => NotUsed
+		_ =>
+			profile.later_slots.find_first(|{ slot, .. }| slot.class == class)
+				.map_ok(|{ from_level, .. }| UsedFrom(from_level))
+				?? NotUsed
 	}
 }
 
@@ -152,8 +163,8 @@ random_item = |class| Item.parse(
 	\\Random ${Kind.called(class)}
 )
 
-## The skill that this kind of item has to come with, or that the worn one does. Which skill a
-## random one has is up to chance.
+## The skill that this kind of item has to come with, or that a worn one of its kind does. Which
+## skill a random one has is up to chance.
 needed_skill :
 	Kind.Class, { replaced : List(Item), profile : Verdict.Profile } -> Try(Str, [NoneNeeded])
 needed_skill = |class, { replaced, profile }| {
@@ -166,7 +177,7 @@ needed_skill = |class, { replaced, profile }| {
 			}
 			_ => Err(NotWorthIt)
 		}
-	from_worn = replaced.keep_oks(worth_granting).first()
+	from_worn = replaced.keep_if(|item| item.class == class).keep_oks(worth_granting).first()
 	match (wanted, from_worn) {
 		(Ok(skill), _) | (_, Ok(skill)) => Ok(skill)
 		_ => Err(NoneNeeded)
@@ -443,4 +454,38 @@ expect {
 expect {
 	known = known_with([worn_with(Gloves, 0)], { instead_of: [Gloves], gold: 2000 })
 	Gamble.best(known) == Ok({ class: Gloves, good_stats: Ok(0), needs_only_energy_shield: True })
+}
+
+# A random staff waits for the level the build changes to staves. From then on, it has to have both
+# hands in sight, and isn't worth the skills that come with a wand and a sceptre.
+expect {
+	slot = { class: Staves, needs_energy_shield: False }
+	later = { ..test_profile, later_slots: [{ slot, from_level: 31 }] }
+	granting = |class, skill|
+		\\Item Class: ${class}
+		\\Rarity: Normal
+		\\Thing
+		\\--------
+		\\Grants Skill: ${skill}
+	reason_at = |level, others| {
+		known = known_with(others, { instead_of: [Wands, Sceptres], gold: 2000 })
+		gear = { ..known.gear, profile: Verdict.at_level(later, Ok(level)) }
+		without_off_hand = known.seen_slots.drop_if(|seen| seen == OffHand)
+		[known.seen_slots, without_off_hand].map(
+			|seen_slots| Gamble.advise(
+				Staves,
+				{ defences: [], price: Ok(1), known: { ..known, gear, seen_slots } },
+			).reason,
+		)
+	}
+	held = [
+		granting("Wands", "Level 3 Bone Blast"),
+		granting("Sceptres", "Level 3 Skeletal Warrior Minion"),
+	]
+	empty = Weak({ class: Staves, good_stats: Err(EmptySlot), needs_only_energy_shield: False })
+	[reason_at(30, held), reason_at(31, held), reason_at(31, [])] == [
+		[UsedFrom(31), UsedFrom(31)],
+		List.repeat(LosesSkills(["Bone Blast", "Skeletal Warrior"]), 2),
+		[empty, Unsure],
+	]
 }

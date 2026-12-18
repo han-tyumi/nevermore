@@ -15,7 +15,7 @@ Search :: [].{
 
 	## The skills that some kinds of gear have to come with go first, because those kinds are no
 	## use without them. Then come the stats the build names to search for, or else the ones it
-	## weighs most, as many as fit.
+	## weighs most, as many as fit. Gear the build only wears from a later level is left out.
 	for_build : Verdict.Profile -> Try(Copied, [NoGear])
 	for_build = |profile| {
 		if profile.slots.is_empty() {
@@ -41,12 +41,14 @@ kinds_term = |classes|
 		_ => quoted("s: (${Str.join_with(classes, "|")})")
 	}
 
-## The start of a class's name that no other class starts with. It's at least two letters,
+## The start of a class's name that no other class starts with, not even that of runes, which can
+## have the same stats as gear. It's at least two letters,
 ## because "Requires: Level" also has "s: l" in it.
 short_class : Kind.Class -> Str
 short_class = |class| {
 	name = class.name().with_ascii_lowercased()
 	others = Kind.all_classes
+		.append(StackableCurrency)
 		.map(|other| other.name().with_ascii_lowercased())
 		.drop_if(|other| other == name)
 	unique_start(name, { others, length: 2 })
@@ -231,3 +233,17 @@ expect {
 
 # A stat that starts with such a word has nothing before it to say whose it is.
 expect is_flask_or_charm_stat("Recovery applied Instantly")
+
+# "Stackable Currency" starts like "Staves", and runes can have the same stats.
+expect short_class(Staves) == "stav"
+
+# Gear for a later level isn't searched for until then.
+expect {
+	slot = { class: Staves, needs_energy_shield: False }
+	profile = { ..Fixture.wand_and_belt_profile, later_slots: [{ slot, from_level: 31 }] }
+	kinds_at = |level| {
+		copied = Search.for_build(Verdict.at_level(profile, level))
+		copied.map_ok(|{ text, .. }| text.split_first("\" ").map_ok(|parts| parts.before))
+	}
+	[Ok(30), Ok(31)].map(kinds_at) == [Ok(Ok("\"s: (wa|be)")), Ok(Ok("\"s: (wa|be|stav)"))]
+}

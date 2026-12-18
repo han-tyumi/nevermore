@@ -12,6 +12,7 @@ Verdict := {
 	score : Dec,
 	worn_score : Dec,
 	good_stats : List(Str),
+	takes_off : TakesOff,
 	orb_tip : OrbTip,
 }.{
 
@@ -86,6 +87,7 @@ Verdict := {
 		Rune(List({ gear : Str, stat : Str })),
 		NeedsGold(U64),
 		BetterAtLevel(U64),
+		BetterFrom(U64),
 		CantTellWorth,
 		CutSkill(Str),
 		LevelSkill({ skill : Str, to : U64 }),
@@ -102,15 +104,26 @@ Verdict := {
 	## since.
 	OrbTip : Try({ orb : Orb, last_count : U64 }, [NoOrb])
 
+	## The kinds of gear that another kind takes the place of, and the skills this build wants that
+	## go with them. A staff takes the place of what's in both hands.
+	TakesOff : { gear : List(Kind.Class), skills : List(Str) }
+
 	## A kind of item that has to come with a skill, and the bases that do.
 	GrantedSkill : { class : Kind.Class, skill : Str, bases : List(Str) }
 
 	## How much a build wants each point of a stat, named as in the build file.
 	Weight : { stat : Str, weight : Dec }
 
+	## A kind of gear the build wears.
+	Slot : { class : Kind.Class, needs_energy_shield : Bool }
+
 	## What a build wants, from its build file.
 	Profile : {
-		slots : List({ class : Kind.Class, needs_energy_shield : Bool }),
+		slots : List(Verdict.Slot),
+
+		## The gear the build only wears from a level on, until [Verdict.at_level] finds it's
+		## reached.
+		later_slots : List({ slot : Verdict.Slot, from_level : U64 }),
 
 		## The skill some kinds of item have to come with, and the items that do.
 		granted_skills : List(Verdict.GrantedSkill),
@@ -136,6 +149,19 @@ Verdict := {
 
 	## The gear is what's worn besides an item and what that replaces.
 	Player : { level : Level.Known, can_salvage : Bool, gear : Reach.Gear }
+
+	## What the build wants at a level. Gear it wears from that level or below counts like the rest.
+	## While the level isn't known, none of that does.
+	at_level : Profile, Level.Known -> Profile
+	at_level = |profile, level| {
+		has_started = |{ from_level, .. }| level.map_ok(|now| now >= from_level) ?? False
+		started = profile.later_slots.keep_if(has_started).map(|{ slot, .. }| slot)
+		{
+			..profile,
+			slots: profile.slots.concat(started),
+			later_slots: profile.later_slots.drop_if(has_started),
+		}
+	}
 
 	## Whether an item for sale is worth its price. What to do with it otherwise only matters once
 	## it's owned, so this doesn't say.
@@ -201,7 +227,22 @@ Verdict := {
 			score: item_score,
 			worn_score,
 			good_stats: good_stats.map(|stat| shown_stat(stat, profile)),
+			takes_off: if action == Wear {
+				Verdict.takes_off(item.class, { replaced: player.gear.replaced, profile })
+			} else {
+				{ gear: [], skills: [] }
+			},
 			orb_tip: no_orb_tip,
+		}
+	}
+
+	## What wearing a kind of gear takes off, besides another of its kind.
+	takes_off : Kind.Class, { replaced : List(Item), profile : Profile } -> TakesOff
+	takes_off = |class, { replaced, profile }| {
+		others = replaced.drop_if(|other| other.class == class)
+		{
+			gear: others.map(|other| other.class),
+			skills: others.keep_oks(|other| wanted_skill(other, profile)),
 		}
 	}
 
@@ -341,13 +382,22 @@ Verdict := {
 	count_good_stats = |item, profile|
 		item.own_stats.count_if(|stat| worth_to(stat, { item, profile }) > 0)
 
+	## The level this build uses an item from, if it's still below that.
+	used_from : Item, Profile -> Try(U64, [NotLater])
+	used_from = |item, profile| {
+		levels = profile.later_slots.keep_if(|{ slot, .. }| fits(item, slot))
+			.map(|{ from_level, .. }| from_level)
+		if Verdict.suits(item, profile) or missing_skill(item, profile).is_ok() {
+			Err(NotLater)
+		} else {
+			levels.min().map_err(|_| NotLater)
+		}
+	}
+
 	## Whether this build uses the item.
 	suits : Item, Profile -> Bool
-	suits = |item, profile| {
-		has_shield = |slot| !slot.needs_energy_shield or item.energy_shield > 0
-		fits = |slot| slot.class == item.class and has_shield(slot)
-		profile.slots.any(fits) and missing_skill(item, profile).is_err()
-	}
+	suits = |item, profile|
+		profile.slots.any(|slot| fits(item, slot)) and missing_skill(item, profile).is_err()
 }
 
 choose : {
@@ -368,6 +418,7 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 			profile,
 		) > 0,
 	)
+	used_from = Verdict.used_from(item, profile)
 	reach = Reach.judge(unmet, profile.plan, { gear: player.gear, level: player.level, wanted })
 	if item.rarity == Unique {
 		unique_advice(item, profile)
@@ -384,7 +435,7 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 	} else if !Kind.is_gear(item.class) {
 		# Nothing else is ever recommended for recycling, so a jewel is safe.
 		{ action: Keep, reason: UnknownKind }
-	} else if !Verdict.suits(item, profile) {
+	} else if !Verdict.suits(item, profile) and used_from.is_err() {
 		recycle(
 			item,
 			{
@@ -403,13 +454,18 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 		{ action: Identify, reason: CouldSuit }
 	} else if item_score <= worn_score {
 		recycle(item, { player, waste: NoBetter })
-	} else if !Verdict.missing_for(item, player.level).is_empty() {
-		{
-			action: Stash,
-			reason: Needs({ missing: Verdict.missing_for(item, player.level), near: near(reach) }),
-		}
 	} else {
-		{ action: Wear, reason: better_reason(item, player.gear) }
+		match used_from {
+			Ok(level) => { action: Stash, reason: BetterFrom(level) }
+			Err(NotLater) if !Verdict.missing_for(item, player.level).is_empty() => {
+				action: Stash,
+				reason: Needs({
+					missing: Verdict.missing_for(item, player.level),
+					near: near(reach),
+				}),
+			}
+			Err(NotLater) => { action: Wear, reason: better_reason(item, player.gear) }
+		}
 	}
 }
 
@@ -460,9 +516,6 @@ uses_skill = |name, profile| {
 		profile,
 	) > 0
 }
-
-contains_name : Str, Str -> Bool
-contains_name = |longer, name| longer.with_ascii_lowercased().contains(name.with_ascii_lowercased())
 
 recycle :
 	Item,
@@ -583,12 +636,7 @@ skill_score = |item, profile|
 	match item.granted_skill {
 		Ok(skill) => {
 			{ pattern, value } = Item.stat_of(skill)
-			granted = skill.with_ascii_lowercased()
-			is_wanted = profile.granted_skills.any(
-				|wanted| wanted.class == item.class and granted.contains(
-					wanted.skill.with_ascii_lowercased(),
-				),
-			)
+			is_wanted = named_skill(skill, { class: item.class, profile }).is_ok()
 			value * (
 				profile.weights.find_first(
 					|entry| Item.is_same_stat(entry.stat, pattern),
@@ -597,6 +645,31 @@ skill_score = |item, profile|
 		}
 		Err(NoSkill) => 0
 	}
+
+## The skill an item grants that's worth something to this build, as the build spells it.
+wanted_skill : Item, Verdict.Profile -> Try(Str, [NoneWanted])
+wanted_skill = |item, profile| {
+	skill = item.granted_skill ? |_| NoneWanted
+	{ pattern, .. } = Item.stat_of(skill)
+	is_weighed = |entry| entry.weight > 0 and Item.is_same_stat(entry.stat, pattern)
+	named_skill(skill, { class: item.class, profile }).on_err(
+		|_| profile.weights.find_first(is_weighed)
+			.map_ok(|entry| entry.stat.drop_prefix("Level # "))
+			.map_err(|_| NoneWanted),
+	)
+}
+
+## The one of the skills that the build wants from a class of item that this is.
+named_skill :
+	Str, { class : Kind.Class, profile : Verdict.Profile } -> Try(Str, [NoneWanted])
+named_skill = |skill, { class, profile }|
+	profile.granted_skills
+		.find_first(|wanted| wanted.class == class and contains_name(skill, wanted.skill))
+		.map_ok(|wanted| wanted.skill)
+		.map_err(|_| NoneWanted)
+
+contains_name : Str, Str -> Bool
+contains_name = |longer, name| longer.with_ascii_lowercased().contains(name.with_ascii_lowercased())
 
 ## The orb that makes one item into another, if any. Orbs keep every stat and add one or more. A
 ## rune adds a stat too, so an item with a socket could have had either.
@@ -675,6 +748,10 @@ halves_of = |pattern|
 		Err(_) => []
 	}
 
+fits : Item, Verdict.Slot -> Bool
+fits = |item, { class, needs_energy_shield }|
+	class == item.class and (!needs_energy_shield or item.energy_shield > 0)
+
 ## The skill this build wants from this kind of item, when the item grants a different one.
 missing_skill : Item, Verdict.Profile -> Try(Str, [NoneMissing])
 missing_skill = |item, profile| {
@@ -704,6 +781,7 @@ test_profile = {
 		{ class: Gloves, needs_energy_shield: True },
 		{ class: Sceptres, needs_energy_shield: False },
 	],
+	later_slots: [],
 	granted_skills: [{ class: Sceptres, skill: "Skeletal Warrior", bases: ["Rattling Sceptre"] }],
 	energy_shield_weight: 0.5,
 	pure_energy_shield_after_level: Ok(16),
@@ -1501,4 +1579,132 @@ expect {
 		\\--------
 		\\+9 to maximum Life
 	spent_between(before, "${before}\n+6 to Strength") == Err(NoOrb)
+}
+
+## A staff's action and reason at a level, next to a score to beat.
+staff_at : Level.Known, { text : Str, worn_score : Dec } -> (Verdict.Action, Verdict.Reason)
+staff_at = |level, { text, worn_score }| {
+	profile = Verdict.at_level(staves_later, level)
+	player = { ..test_player, level }
+	{ action, reason, .. } = Verdict.decide(test_item(text), { worn_score, profile, player })
+	(action, reason)
+}
+
+## A build that changes to staves at level 31.
+staves_later : Verdict.Profile
+staves_later = {
+	..test_profile,
+	later_slots: [{ slot: { class: Staves, needs_energy_shield: False }, from_level: 31 }],
+	weights: test_profile.weights.append({ stat: "Level # Bone Blast", weight: 15 }),
+}
+
+yellow_staff : Str
+yellow_staff =
+	\\Item Class: Staves
+	\\Rarity: Rare
+	\\Doom Song
+	\\Voltaic Staff
+	\\--------
+	\\Requires: Level 2
+	\\--------
+	\\Grants Skill: Level 3 Lightning Bolt
+	\\--------
+	\\50% increased Spell Damage
+
+# A staff isn't something to wear until the build changes to it, but a better one is worth keeping.
+expect [Err(UnknownLevel), Ok(30), Ok(31), Ok(32)].map(
+	|level| staff_at(level, { text: yellow_staff, worn_score: 49 }),
+) == [
+	(Stash, BetterFrom(31)),
+	(Stash, BetterFrom(31)),
+	(Wear, Better),
+	(Wear, Better),
+]
+
+# One that's no better isn't kept, whatever the level.
+expect [Err(UnknownLevel), Ok(30), Ok(31)].map(
+	|level| staff_at(level, { text: yellow_staff, worn_score: 50 }),
+) == List.repeat((Disenchant, Recycle(NoBetter)), 3)
+
+# Its stats have to be known to tell.
+expect {
+	text = yellow_staff.replace_first("50% increased Spell Damage", "Unidentified")
+	staff_at(Ok(30), { text, worn_score: 49 }) == (Identify, CouldSuit)
+}
+
+# A seller's staff waits for that level too.
+expect {
+	player = { ..test_player, level: Ok(30) }
+	for_sale = Verdict.buy(
+		test_item(yellow_staff),
+		{ worn_score: 0, profile: staves_later, player, missing_gold: 0 },
+	)
+	(for_sale.action, for_sale.reason) == (DontBuyYet, BetterFrom(31))
+}
+
+# Only what the slot takes is used from its level: here, gloves with energy shield.
+expect {
+	slot = { class: Gloves, needs_energy_shield: True }
+	profile = { ..test_profile, slots: [], later_slots: [{ slot, from_level: 31 }] }
+	gloves = |defence| test_item("Item Class: Gloves\nRarity: Rare\nThing\n--------\n${defence}")
+	["Energy Shield: 9", "Armour: 9"].map(
+		|defence| Verdict.used_from(gloves(defence), profile),
+	) == [Ok(31), Err(NotLater)]
+}
+
+# The first level it's used from is the one that counts, and once that's reached, none does.
+expect {
+	slot = { class: Staves, needs_energy_shield: False }
+	later = {
+		..staves_later,
+		later_slots: [45, 31].map(|from_level| { slot, from_level }),
+	}
+	[Ok(30), Ok(31), Ok(45)].map(
+		|level| {
+			now = Verdict.at_level(later, level)
+			(Verdict.used_from(test_item(yellow_staff), now), now.later_slots.len())
+		},
+	) == [(Ok(31), 2), (Err(NotLater), 1), (Err(NotLater), 0)]
+}
+
+# One that lacks the skill the build wants isn't used from any level.
+expect {
+	slot = { class: Sceptres, needs_energy_shield: False }
+	profile = { ..test_profile, slots: [], later_slots: [{ slot, from_level: 31 }] }
+	sceptre = |skill| test_item(
+		\\Item Class: Sceptres
+		\\Rarity: Normal
+		\\Stoic Sceptre
+		\\--------
+		\\Grants Skill: Level 3 ${skill}
+	)
+	["Skeletal Warrior Minion", "Discipline"].map(
+		|skill| Verdict.used_from(sceptre(skill), profile),
+	) == [Ok(31), Err(NotLater)]
+}
+
+## A wand or sceptre with a skill, as worn.
+granting : Str, Str -> Item
+granting = |class, skill| test_item(
+	\\Item Class: ${class}
+	\\Rarity: Normal
+	\\Thing
+	\\--------
+	\\Grants Skill: Level 3 ${skill}
+)
+
+# The skills this build wants go with the weapons a staff takes the place of. One it has no use for
+# isn't missed, and another wand takes nothing else off.
+expect {
+	replaced = [granting("Wands", "Bone Blast"), granting("Sceptres", "Skeletal Warrior Minion")]
+	useless = [granting("Wands", "Mana Drain")]
+	[
+		Verdict.takes_off(Staves, { replaced, profile: staves_later }),
+		Verdict.takes_off(Staves, { replaced: useless, profile: staves_later }),
+		Verdict.takes_off(Wands, { replaced: useless, profile: staves_later }),
+	] == [
+		{ gear: [Wands, Sceptres], skills: ["Bone Blast", "Skeletal Warrior"] },
+		{ gear: [Wands], skills: [] },
+		{ gear: [], skills: [] },
+	]
 }

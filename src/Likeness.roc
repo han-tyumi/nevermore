@@ -50,8 +50,9 @@ Likeness :: [].{
 			profile : Verdict.Profile,
 		} -> List(Squares.Place)
 	not_for_build = |known, { squares, unchecked, profile }| {
+		used = profile.slots.concat(profile.later_slots.map(|{ slot, .. }| slot))
 		is_unused = |{ class, is_unique, .. }|
-			!is_unique and Kind.is_gear(class) and !profile.slots.any(|slot| slot.class == class)
+			!is_unique and Kind.is_gear(class) and !used.any(|slot| slot.class == class)
 		is_unchecked = |place| {
 			overlapping = unchecked.count_if(|square| Squares.overlap(square, place))
 			overlapping == place.columns * place.rows
@@ -91,6 +92,7 @@ found_in = |squares, known|
 wands_and_boots : Verdict.Profile
 wands_and_boots = {
 	slots: [Wands, Boots].map(|class| { class, needs_energy_shield: False }),
+	later_slots: [],
 	granted_skills: [],
 	energy_shield_weight: 0,
 	pure_energy_shield_after_level: Err(NotSet),
@@ -250,4 +252,17 @@ expect {
 	others = List.repeat({ class: Bows, is_unique: False, columns: 2, rows: 4, picture: [] }, 300)
 	known = after_reading(others, plain_buckler)
 	known.last().map_ok(|{ class, .. }| class) == Ok(Bucklers)
+}
+
+# Gear the build only wears from a later level can be worth keeping, so it has to be pointed at.
+expect {
+	slot = { class: Bucklers, needs_energy_shield: False }
+	Likeness.not_for_build(
+		after_reading([], plain_buckler),
+		{
+			squares: bag_with(Fixture.boots.usable, other_place),
+			unchecked: Squares.all_squares,
+			profile: { ..wands_and_boots, later_slots: [{ slot, from_level: 31 }] },
+		},
+	) == []
 }

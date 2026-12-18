@@ -59,7 +59,7 @@ Judge :: [].{
 			look : Look.Choices,
 		} -> Judged
 	press = |before, reading, { subject, build, trip, look }|
-		match (reading, build) {
+		match (reading, build.map_ok(|profile| Verdict.at_level(profile, before.level))) {
 			(NothingCopied(_), _) => {
 				memory: before,
 				card: Cards.finished(Cards.nothing, look),
@@ -136,7 +136,7 @@ picking_card = |memory, picking, { slots, gear_frames, profile }| {
 		Ok(item) => {
 			seen = Gear.without_empty(slots)
 			synced = Gear.sync({ worn, pictures }, { read: Err(NothingRead), seen, profile })
-			fitting = Kind.slots_for(item.class)
+			fitting = Kind.takes_up(item.class)
 			is_in_doubt = |{ slot, .. }| synced.unsure_of.contains(slot) and fitting.contains(slot)
 			frames = gear_frames.keep_if(is_in_doubt).map(|{ frame, .. }| frame)
 			worn_score = Worn.score_to_beat(worn, { item, profile })
@@ -2603,4 +2603,66 @@ expect {
 		"Orb of Augmentation on Apprentice's Bone Wand of Excitement",
 		"Item has no space for more Mods.",
 	]
+}
+
+## A build that changes to staves at level 31, with a skill it wants from its wand.
+staves_later : Verdict.Profile
+staves_later = {
+	..Fixture.wand_and_belt_profile,
+	later_slots: [{ slot: { class: Staves, needs_energy_shield: False }, from_level: 31 }],
+	weights: [
+		{ stat: "Level # Bone Blast", weight: 1 },
+		{ stat: "#% more Spell Damage", weight: 1 },
+	],
+}
+
+# Each press goes by the level the character has then.
+expect {
+	staff =
+		\\Item Class: Staves
+		\\Rarity: Rare
+		\\Doom Song
+		\\Voltaic Staff
+		\\--------
+		\\Grants Skill: Level 3 Lightning Bolt
+		\\--------
+		\\50% more Spell Damage
+	says_at = |level| {
+		pressed = Judge.press(
+			{ ..after_wand, level },
+			Copied({ text: staff, puts_on: False }),
+			{ subject: InFocus, build: Ok(staves_later), trip: Err(Untold), look: Look.defaults },
+		)
+		[0, 2, 3].keep_oks(|line| texts(pressed).get(line))
+	}
+	later = [
+		"Stash",
+		"It's better, but this build only uses it from level 31.",
+		"50% more Spell Damage",
+	]
+	[Err(UnknownLevel), Ok(30), Ok(31)].map(says_at) == [
+		later,
+		later,
+		[
+			"Wear",
+			"It's better than what you're wearing.",
+			"It takes the place of your wand, so you'd lose Bone Blast.",
+		],
+	]
+}
+
+# What's in the other hand has to be known before a modifier is picked on a staff.
+expect {
+	screen = screen_from(Fixture.picking_modifier)
+	picks_on = |kind| {
+		lines = screen.lines.map(
+			|line| { ..line, text: line.text.replace_first("WAND: ", "${kind}: ") },
+		)
+		slots = [{ slot: OffHand, picture: List.repeat(0x606060, 36) }]
+		texts(judge_shown(new_memory, { ..screen, lines, slots }, usual_press)).last()
+	}
+	(picks_on("STAFF") == Ok(outline_reminder), picks_on("WAND") == Ok(outline_reminder)) == (
+		True,
+		False,
+	)
 }

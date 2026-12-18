@@ -194,6 +194,7 @@ Fixture :: [].{
 	profile : Verdict.Profile
 	profile = {
 		slots: [],
+		later_slots: [],
 		granted_skills: [],
 		energy_shield_weight: 0,
 		pure_energy_shield_after_level: Err(NotSet),

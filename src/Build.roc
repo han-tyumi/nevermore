@@ -136,6 +136,18 @@ profile_in = |text| {
 		nevermore.slots,
 		{ list: "slots", each_is: "an object", read_entry: read_slot },
 	)?
+	starts : Try(
+		{ nevermore : { slots : Lenient(List(Lenient(Dict(Str, Lenient(U64))))) } },
+		[InvalidJson(Str)],
+	)
+	starts = Json.parse(text)
+	{ nevermore: { slots: slot_fields } } = starts ? |_| not_an_object
+	from_levels = Lenient.read_list(
+		slot_fields,
+		{ list: "slots", each_is: "an object", read_entry: read_from_level },
+	)?
+	by_level = List.map2(slots, from_levels, |slot, from_level| { slot, from_level })
+	is_from_start = |{ from_level, .. }| from_level <= 1
 	granted_skills = Lenient.read_list(
 		nevermore.granted_skills,
 		{ list: "granted_skills", each_is: "an object", read_entry: read_granted_skill },
@@ -196,7 +208,8 @@ profile_in = |text| {
 		},
 	)
 	Ok({
-		slots,
+		slots: by_level.keep_if(is_from_start).map(|{ slot, .. }| slot),
+		later_slots: by_level.drop_if(is_from_start),
 		granted_skills,
 		energy_shield_weight,
 		pure_energy_shield_after_level,
@@ -224,7 +237,7 @@ optional_fields = [
 	"search",
 ]
 
-read_slot : RawSlot, Str -> Try({ class : Kind.Class, needs_energy_shield : Bool }, Build.Problem)
+read_slot : RawSlot, Str -> Try(Verdict.Slot, Build.Problem)
 read_slot = |slot, place|
 	Ok({
 		class: read_class(slot.class, place)?,
@@ -233,6 +246,23 @@ read_slot = |slot, place|
 			{ place: "${place}: needs_energy_shield", should_be: "true or false" },
 		)?,
 	})
+
+## The level a slot counts from, which is 1 when it doesn't say.
+read_from_level : Dict(Str, Lenient(U64)), Str -> Try(U64, Build.Problem)
+read_from_level = |fields, place| {
+	known = ["class", "needs_energy_shield", "from_level"]
+	match (fields.keys().find_first(|name| !known.contains(name)), fields.get("from_level")) {
+		(Ok(unknown), _) => Err(UnknownField("${place}: ${unknown}"))
+		(_, Ok(level)) =>
+			Ok(
+				Lenient.usable(
+					level,
+					{ place: "${place}: from_level", should_be: "a whole number" },
+				)?,
+			)
+		_ => Ok(1)
+	}
+}
 
 read_granted_skill : RawGrantedSkill, Str -> Try(Verdict.GrantedSkill, Build.Problem)
 read_granted_skill = |granted, place|
@@ -469,6 +499,7 @@ expect profile_in(test_build) == Ok({
 		{ class: Helmets, needs_energy_shield: True },
 		{ class: Boots, needs_energy_shield: False },
 	],
+	later_slots: [],
 	granted_skills: [],
 	energy_shield_weight: 0.3,
 	pure_energy_shield_after_level: Err(NotSet),
@@ -778,4 +809,34 @@ expect profile_in(with_optional("\"search\": [\"+# to maximum Lif\"]")) == Err(
 )
 expect profile_in(with_optional("\"search\": \"+# to maximum Life\"")) == Err(
 	WrongType({ place: "search", should_be: "a list" }),
+)
+
+## The test build with another field in the slot for boots.
+boots_with : Str -> Str
+boots_with = |field|
+	test_build.replace_each(
+		"\"needs_energy_shield\": false",
+		"\"needs_energy_shield\": false, ${field}",
+	)
+
+# A slot can say the level it counts from. One from level 1 is like one that doesn't say.
+expect {
+	slots_from = |level|
+		profile_in(boots_with("\"from_level\": ${level}")).map_ok(
+			|{ slots, later_slots, .. }| (slots.len(), later_slots),
+		)
+	boots = { class: Boots, needs_energy_shield: False }
+	["1", "2", "31"].map(slots_from) == [
+		Ok((2, [])),
+		Ok((1, [{ slot: boots, from_level: 2 }])),
+		Ok((1, [{ slot: boots, from_level: 31 }])),
+	]
+}
+expect profile_in(boots_with("\"from_level\": \"31\"")) == Err(
+	WrongType({ place: "slots entry 2: from_level", should_be: "a whole number" }),
+)
+
+# Without its right name, the slot would count from level 1.
+expect profile_in(boots_with("\"starts_at\": 31")) == Err(
+	UnknownField("slots entry 2: starts_at"),
 )

@@ -26,16 +26,37 @@ end_marker = "# NEVERMORE END"
 
 ## Everything the build wears or holds, shown with the border colour of gear worth trying.
 rules : Verdict.Profile, Look.Choices -> List(Str)
-rules = |profile, look|
-	weapons(profile, look)
-		.concat(jewellery(profile, look))
-		.concat(armour(profile, look))
+rules = |profile, look| {
+	worth_trying = |worn|
+		weapons(worn, look).concat(jewellery(worn, look)).concat(armour(worn, look))
+	with_later(profile, worth_trying)
 		.join_map(
 			|gear| leftovers(look).join_map(
 				|leftover| finds(look).map(|find| to_rule(look, { gear, leftover, find })),
 			),
 		)
-		.concat(white_jewellery(profile, look))
+		.concat(
+			with_later(profile, |worn| white_jewellery(worn, look)).map(
+				|gear| outline_rule(look, gear),
+			),
+		)
+}
+
+## Some of the build's gear, and then the same of what it only wears from a level on. A filter can't
+## read the player's level, so that goes by the area's, which is close. Until then, the rest of the
+## filter decides how those look.
+with_later : Verdict.Profile, (Verdict.Profile -> List(Gear)) -> List(Gear)
+with_later = |profile, gear_for|
+	gear_for(profile).concat(
+		profile.later_slots.join_map(
+			|{ slot, from_level }| gear_for({ ..profile, slots: [slot] }).map(
+				|gear| {
+					..gear,
+					conditions: gear.conditions.append("AreaLevel >= ${from_level.to_str()}"),
+				},
+			),
+		),
+	)
 
 ## Some of the build's gear, and the last area level where it's worth trying.
 Gear : { name : Str, conditions : List(Str), until : U64 }
@@ -157,22 +178,29 @@ to_rule = |look, { gear, leftover, find }|
 			.concat(find.signals),
 	)
 
-## White jewellery only gets an outline, and leaves what can be salvaged to the rest of the filter.
-white_jewellery : Verdict.Profile, Look.Choices -> List(Str)
-white_jewellery = |profile, look| {
-	white = {
-		name: "white jewellery",
-		conditions: ["Rarity Normal", "Sockets 0", "Quality 0"],
-		until: look.last_area_level,
-	}
-	outline = [
-		"SetFontSize 36",
-		"SetBorderColor ${Look.in_filter(look.white_jewellery_color)} 255",
-		"SetBackgroundColor 15 5 20 220",
-	]
-	gear_of(classes_worn(profile, Kind.is_jewellery), white)
-		.map(|gear| block("Try outline: ${gear.name}", conditions_of(gear).concat(outline)))
-}
+## White jewellery leaves what can be salvaged to the rest of the filter.
+white_jewellery : Verdict.Profile, Look.Choices -> List(Gear)
+white_jewellery = |profile, look|
+	gear_of(
+		classes_worn(profile, Kind.is_jewellery),
+		{
+			name: "white jewellery",
+			conditions: ["Rarity Normal", "Sockets 0", "Quality 0"],
+			until: look.last_area_level,
+		},
+	)
+
+## White gear only gets an outline.
+outline_rule : Look.Choices, Gear -> Str
+outline_rule = |look, gear|
+	block(
+		"Try outline: ${gear.name}",
+		conditions_of(gear).concat([
+			"SetFontSize 36",
+			"SetBorderColor ${Look.in_filter(look.white_jewellery_color)} 255",
+			"SetBackgroundColor 15 5 20 220",
+		]),
+	)
 
 ## Nothing when there are no classes, since a rule without them would match every item.
 gear_of : List(Kind.Class), Gear -> List(Gear)
@@ -213,6 +241,8 @@ shown_with = |{ class, traits, area_level }, { look, profile }| {
 			line.contains("\"${class.name()}\"")
 		} else if line.starts_with("AreaLevel <= ") {
 			area_level <= (U64.from_str(line.drop_prefix("AreaLevel <= ")) ?? 0)
+		} else if line.starts_with("AreaLevel >= ") {
+			area_level >= (U64.from_str(line.drop_prefix("AreaLevel >= ")) ?? 0)
 		} else {
 			is_shown = ["Show", "Set", "Play", "Minimap"].any(|start| line.starts_with(start))
 			is_shown or traits.contains(line)
@@ -562,5 +592,25 @@ expect {
 		"Try: pure energy shield armour, yellow",
 		"Try: pure energy shield armour, yellow",
 		"not shown",
+	]
+}
+
+# Gear for a later level is shown from areas of that level on, and the rest as before.
+expect {
+	staves = { class: Staves, needs_energy_shield: False }
+	amulets = { class: Amulets, needs_energy_shield: False }
+	profile = {
+		..test_profile,
+		later_slots: [staves, amulets].map(|slot| { slot, from_level: 31 }),
+	}
+	white = { class: Amulets, traits: ["Rarity Normal", "Sockets 0", "Quality 0"], area_level: 0 }
+	shown_at = |area_level| [
+		shown_as(profile, yellow(Staves, { traits: [], area_level })),
+		shown_as(profile, { ..white, area_level }),
+		shown_as(profile, yellow(Wands, { traits: [], area_level })),
+	]
+	[30, 31].map(shown_at) == [
+		["not shown", "not shown", "Try: weapons, yellow"],
+		["Try: weapons, yellow", "Try outline: white jewellery", "Try: weapons, yellow"],
 	]
 }

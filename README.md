@@ -350,6 +350,13 @@ come with, plus the items that do. The weights are what a point of each stat is 
 level of a skill that an item grants can have one too, such as `Level # Bone Blast`. Without it, each
 level of a skill from `granted_skills` is worth 1.
 
+A slot can say the level it counts from, when the build only changes to that gear later, such as
+`{ "class": "Staves", "needs_energy_shield": false, "from_level": 31 }`. Before that, and while your level
+isn't known, the card says to stash one that's already better than what you're wearing, and treats any
+other like gear that's no better. From that level, it's judged like the rest. A staff takes both hands, so it
+has to beat your wand and sceptre together, and the card names the skills you'd lose with them. The filter
+goes by the area's level.
+
 `pure_energy_shield_after_level` is for a build that moves to energy shield. After that level, a body
 armour, helmet, gloves or boots are only worth a look if their base has energy shield and no armour
 or evasion, whatever their slot says. The filter goes by the area's level. The cards go by yours, and

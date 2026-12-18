@@ -119,6 +119,7 @@ Upgrade :: [].{
 	## as it is can be the reason. The game says why it refuses an orb.
 	Reason : [
 		NotForBuild,
+		UsedFrom(U64),
 		UnknownOrb,
 		Adds({ orb : Verdict.Orb, good_stats : U64 }),
 		WouldBeat({ missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) }),
@@ -138,7 +139,11 @@ Upgrade :: [].{
 	craft = |item, { orb: in_menu, known }| {
 		profile = known.profile
 		if !Verdict.suits(item, profile) {
-			return { action: SaveIt, reason: NotForBuild }
+			return {
+				action: SaveIt,
+				reason: Verdict.used_from(item, profile).map_ok(|level| UsedFrom(level))
+					?? NotForBuild,
+			}
 		}
 		match in_menu {
 			Artificers => add_socket(item, known)
@@ -466,7 +471,8 @@ staying_beside = |replacements, { worn, profile, .. }|
 next_worn : Upgrade.Known, List({ item : Item, verdict : Verdict }) -> List(Replacement)
 next_worn = |known, judged| {
 	level = known.level.map_ok(|now| now + levels_ahead)
-	is_wearable_soon = |item| judge_alone(item, { ..known, level }).action == Wear
+	soon = { ..known, level, profile: Verdict.at_level(known.profile, level) }
+	is_wearable_soon = |item| judge_alone(item, soon).action == Wear
 	is_taken = |best, item| best.any(|other| Kind.compete(item.class, other.item.class))
 	judged
 		.map_with_index(
@@ -1153,4 +1159,45 @@ expect {
 		{ action: SaveIt, reason: BetterInBag },
 		{ action: SaveIt, reason: NeedsTwoGoodStats },
 	]
+}
+
+## A build that changes to staves at level 31.
+staves_later : Verdict.Profile
+staves_later = {
+	..test_profile,
+	slots: test_profile.slots.append({ class: Sceptres, needs_energy_shield: False }),
+	later_slots: [{ slot: { class: Staves, needs_energy_shield: False }, from_level: 31 }],
+}
+
+# A staff is judged against the wand and sceptre together: 19 life doesn't beat 10 and 9.
+expect {
+	held = [blue("Wands", life(10)), blue("Sceptres", life(9))]
+	profile = Verdict.at_level(staves_later, Ok(31))
+	about = { ..known, worn: held, level: Ok(31), orbs: Verdict.no_orbs, profile }
+	[19, 20].map(|amount| Upgrade.decide(yellow("Staves", life(amount)), about).action) == [
+		Disenchant,
+		Wear,
+	]
+}
+
+# No orb goes on a staff before its level, and the menu says why.
+expect {
+	staff = blue("Staves", life(5))
+	about = { ..known, orbs: ten_each, profile: staves_later }
+	crafted = Upgrade.craft(staff, { orb: Counted(Augmentation), known: about })
+	(Upgrade.decide(staff, about).orb_tip, crafted) == (
+		Err(NoOrb),
+		{ action: SaveIt, reason: UsedFrom(31) },
+	)
+}
+
+# Two levels before, what a better staff takes the place of isn't worth anything that can't be
+# undone.
+expect {
+	held = [blue("Wands", life(10)), blue("Sceptres", life(9))]
+	staying = |level| {
+		found = [yellow("Staves", life(20))]
+		Upgrade.staying({ ..known, worn: held, found, level: Ok(level), profile: staves_later })
+	}
+	[28, 29].map(staying) == [held, []]
 }

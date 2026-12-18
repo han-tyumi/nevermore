@@ -221,7 +221,7 @@ update! = |running, shortcut|
 		JudgeCopy => use_copy!(running, { puts_on: False })
 		WearCopy => use_copy!(running, { puts_on: True })
 		MarkCard => mark_card!(running)
-		CopySearch => { model: running, card: Ok(copy_search!()) }
+		CopySearch => { model: running, card: Ok(copy_search!(running.memory)) }
 		UpdateFilter =>
 			match update_filter!() {
 				Ok(card) | Err(card) => { model: running, card: Ok(card) }
@@ -317,13 +317,10 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 	build = Build.profile_of(builds)
 	log = logged!(Trip.line_parts.concat([Level.line_part, Ready.line_part]))
 
-	# Without a level-up in the log for the character of the build, the saved level stays.
-	{ level, area } = match build {
-		Ok({ character: Ok(name), .. }) => {
-			level: Level.last_of(log, name).on_err(|_| memory.level),
-			area: Ready.last_area(log, name),
-		}
-		_ => { level: memory.level, area: Err(Unsure) }
+	level = level_in(log, { build, remembered: memory.level })
+	area = match build {
+		Ok({ character: Ok(name), .. }) => Ready.last_area(log, name)
+		_ => Err(Unsure)
 	}
 	trip = match reading {
 		Showed(_) => Trip.current(log)
@@ -373,14 +370,6 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 		}
 	}
 }
-
-## The lines in the game's log with any of these texts in them.
-logged! : List(Str) => List(Str)
-logged! = |texts|
-	match Overlay.program_folder!(game_title) {
-		Ok(game_folder) => Overlay.lines_with!({ path: "${game_folder}/logs/Client.txt", texts })
-		Err(NotRunning) => []
-	}
 
 ## Saves a press with the picture it read, after making room for it within the limit in bytes.
 ## Returns its name.
@@ -447,16 +436,15 @@ mark_card! = |running|
 		}
 	}
 
-game_title : Str
-game_title = "Path of Exile 2"
-
 ## Puts a search made from the build on the clipboard, in place of what was copied before.
-copy_search! : () => Overlay.Card
-copy_search! = ||
-	match read_profile!() {
+copy_search! : Memory => Overlay.Card
+copy_search! = |memory| {
+	build = Build.profile_of(read_builds!())
+	level = level_in(logged!([Level.line_part]), { build, remembered: memory.level })
+	match build {
 		Err(failure) => Cards.build_failure(failure)
-		Ok(profile) =>
-			match Search.for_build(profile) {
+		Ok({ profile, .. }) =>
+			match Search.for_build(Verdict.at_level(profile, level)) {
 				Err(NoGear) => Cards.search_failure(NoGear)
 				Ok({ text, stats }) =>
 					match Overlay.put_on_clipboard!(text) {
@@ -464,6 +452,34 @@ copy_search! = ||
 						Err(NotCopied) => Cards.search_failure(NotCopied)
 					}
 			}
+	}
+}
+
+## The lines in the game's log with any of these texts in them.
+logged! : List(Str) => List(Str)
+logged! = |texts|
+	match Overlay.program_folder!(game_title) {
+		Ok(game_folder) => Overlay.lines_with!({ path: "${game_folder}/logs/Client.txt", texts })
+		Err(NotRunning) => []
+	}
+
+game_title : Str
+game_title = "Path of Exile 2"
+
+## The level the log tells of the character of the build. Without one, the remembered level stays.
+level_in :
+	List(Str),
+	{
+		build : Try(
+			{ profile : Verdict.Profile, character : Try(Str, [Unnamed]) },
+			Build.Failure,
+		),
+		remembered : Level.Known,
+	} -> Level.Known
+level_in = |log, { build, remembered }|
+	match build {
+		Ok({ character: Ok(name), .. }) => Level.last_of(log, name).on_err(|_| remembered)
+		_ => remembered
 	}
 
 ## Brings the item filter picked in the game up to date with the build, and says how it went.

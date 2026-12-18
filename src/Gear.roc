@@ -38,7 +38,14 @@ Gear :: [].{
 			Err(NothingRead) => before
 			Ok(item) => remember(before, { item, seen, profile })
 		}
-		filled = Gear.without_empty(seen)
+
+		# The off hand shows nothing that can be pointed at while a weapon takes both hands.
+		is_taken_up = |slot|
+			after_reading.worn.any(
+				|{ class, .. }| Kind.takes_up(class).contains(slot)
+					and !Kind.slots_for(class).contains(slot),
+			)
+		filled = Gear.without_empty(seen).drop_if(|entry| is_taken_up(entry.slot))
 		empty = seen.keep_if(|entry| is_empty(entry.picture))
 
 		# With more items than slots left for them, something came off. When one of two rings is
@@ -52,7 +59,9 @@ Gear :: [].{
 		missing = after_reading.worn.map(|item| item.class).keep_if(came_off)
 		worn = after_reading.worn.drop_if(|item| missing.contains(item.class))
 		is_in_missing_slot = |known| missing.any(|class| Kind.slots_for(class).contains(known.slot))
-		is_gone = |known| empty.any(|entry| entry.slot == known.slot) or is_in_missing_slot(known)
+		is_gone = |known|
+			empty.any(|entry| entry.slot == known.slot) or is_in_missing_slot(known)
+				or is_taken_up(known.slot)
 		kept = after_reading.pictures.drop_if(is_gone)
 
 		# A slot seen for the first time is taken to hold the item remembered for it.
@@ -490,3 +499,23 @@ expect Gear.is_shown(
 	5120,
 )
 expect Gear.without_empty([shown(Boots, 90), shown(Belt, 20)]) == [shown(Boots, 90)]
+
+# The other hand has nothing to point at while a staff is worn, whatever its slot looks like, and
+# what was in it is forgotten. A quiver goes with a bow.
+expect {
+	holding = |class| {
+		before = { worn: [test_item("Sceptres", "5")], pictures: [shown(OffHand, 90)] }
+		seen = [shown(Weapon, 120), shown(OffHand, 70)]
+		Gear.sync(before, { read: Ok(test_item(class, "9")), seen, profile: test_profile })
+	}
+	staff = holding("Staves")
+	(staff.remembered.pictures, staff.unsure_of, holding("Bows").unsure_of) == (
+		[shown(Weapon, 120)],
+		[],
+		[OffHand],
+	)
+}
+expect {
+	in_staff = { worn: [test_item("Staves", "5")], pictures: [shown(Weapon, 120)] }
+	look(in_staff, [shown(Weapon, 90), shown(OffHand, 70)]).unsure_of == [Weapon]
+}
