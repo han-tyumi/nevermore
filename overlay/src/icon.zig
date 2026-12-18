@@ -93,12 +93,12 @@ fn writeBitmap(output: *std.Io.Writer, size: u32) !void {
 fn pixel(column: usize, row: usize, size: u32) [4]u8 {
     var in_tile: f32 = 0;
     var in_letter: f32 = 0;
-    for (0..samples) |down| {
-        for (0..samples) |across| {
-            const x = place(column, across, size);
-            const y = place(row, down, size);
-            if (isInTile(x, y)) in_tile += 1;
-            if (isInLetter(x, y)) in_letter += 1;
+    for (0..samples) |sample_row| {
+        for (0..samples) |sample_column| {
+            const from_left = place(column, sample_column, size);
+            const from_top = place(row, sample_row, size);
+            if (isInTile(from_left, from_top)) in_tile += 1;
+            if (isInLetter(from_left, from_top)) in_letter += 1;
         }
     }
     if (in_tile == 0) return @splat(0);
@@ -118,19 +118,22 @@ fn place(pixel_index: usize, sample: usize, size: u32) f32 {
     return pixels * grid / @as(f32, @floatFromInt(size));
 }
 
-fn isInTile(x: f32, y: f32) bool {
+fn isInTile(from_left: f32, from_top: f32) bool {
     const from_center = grid / 2 - corner_radius;
-    const beyond_x = @max(0, @abs(x - grid / 2) - from_center);
-    const beyond_y = @max(0, @abs(y - grid / 2) - from_center);
-    return beyond_x * beyond_x + beyond_y * beyond_y <= corner_radius * corner_radius;
+    const beyond_across = @max(0, @abs(from_left - grid / 2) - from_center);
+    const beyond_down = @max(0, @abs(from_top - grid / 2) - from_center);
+    const beyond_squared = beyond_across * beyond_across + beyond_down * beyond_down;
+    return beyond_squared <= corner_radius * corner_radius;
 }
 
-fn isInLetter(x: f32, y: f32) bool {
-    if (x < letter.left or x > letter.right or y < letter.top or y > letter.bottom) return false;
-    if (x < letter.left + letter.stem or x > letter.right - letter.stem) return true;
-    const along = (y - letter.top) / (letter.bottom - letter.top);
+fn isInLetter(from_left: f32, from_top: f32) bool {
+    if (from_left < letter.left or from_left > letter.right) return false;
+    if (from_top < letter.top or from_top > letter.bottom) return false;
+    const on_stem = from_left < letter.left + letter.stem or from_left > letter.right - letter.stem;
+    if (on_stem) return true;
+    const along = (from_top - letter.top) / (letter.bottom - letter.top);
     const diagonal_left = letter.left + along * (letter.right - letter.left - letter.diagonal);
-    return x >= diagonal_left and x <= diagonal_left + letter.diagonal;
+    return from_left >= diagonal_left and from_left <= diagonal_left + letter.diagonal;
 }
 
 test "each picture's entry says where its bitmap is and how long it is" {

@@ -238,7 +238,7 @@ fn programFolder(title: abi.RocStr) callconv(.c) abi.HostProgram_folderResult {
     defer title.decref(&roc_host);
     var result = std.mem.zeroes(abi.HostProgram_folderResult);
     result.tag = .Err;
-    if (programs.programFolder(allocator, title.asSlice())) |folder| {
+    if (programs.folder(allocator, title.asSlice())) |folder| {
         result.payload = .{ .ok = handOver(folder) };
         result.tag = .Ok;
     } else |_| {}

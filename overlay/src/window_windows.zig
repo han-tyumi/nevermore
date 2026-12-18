@@ -40,6 +40,7 @@ const sign_background = 0x101010;
 const sign_color = 0xa0a0a0;
 
 const LineStyle = struct { color: u32, size: u32, bold: bool, in_row: bool = false };
+
 /// The area is where the line was put the last time the card was laid out.
 const Line = struct { text: [:0]const u16, style: LineStyle, area: Rect = undefined };
 const Outline = struct { area: Rect, color: u32 };

@@ -76,7 +76,7 @@ fn keyInput(key: win32.VIRTUAL_KEY, direction: enum { down, up }) win32.INPUT {
     } } };
 }
 
-pub fn programFolder(allocator: Allocator, title: []const u8) ![]u8 {
+pub fn folder(allocator: Allocator, title: []const u8) ![]u8 {
     const owner = try findWindow(allocator, title) orelse return error.NotRunning;
     var process_id: u32 = 0;
     _ = win32.GetWindowThreadProcessId(owner, &process_id);
@@ -121,17 +121,17 @@ fn start(file: [*:0]const u16, arguments: ?[*:0]const u16) bool {
 }
 
 pub fn documentsFolder(allocator: Allocator) ![]u8 {
-    var folder: ?[*:0]u16 = null;
-    defer win32.CoTaskMemFree(folder);
+    var path: ?[*:0]u16 = null;
+    defer win32.CoTaskMemFree(path);
     if (win32.SHGetKnownFolderPath(
         &win32.FOLDERID_Documents,
         win32.KF_FLAG_DEFAULT,
         null,
-        &folder,
+        &path,
     ).failed) return error.NoDocumentsFolder;
     return std.unicode.utf16LeToUtf8Alloc(
         allocator,
-        std.mem.span(folder orelse return error.NoDocumentsFolder),
+        std.mem.span(path orelse return error.NoDocumentsFolder),
     );
 }
 
@@ -174,8 +174,8 @@ fn findWindow(allocator: Allocator, title: []const u8) !?win32.HWND {
 test "the documents folder is one that's there" {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
-    const folder = try documentsFolder(allocator);
-    defer allocator.free(folder);
-    var opened = try std.Io.Dir.openDirAbsolute(io, folder, .{});
+    const documents = try documentsFolder(allocator);
+    defer allocator.free(documents);
+    var opened = try std.Io.Dir.openDirAbsolute(io, documents, .{});
     opened.close(io);
 }
