@@ -13,7 +13,7 @@ Next := [].{
 		PointAtGear,
 		Wear(List({ name : Str, level_to_check : Try(U64, [LevelIsFine]) })),
 		CheckBag({ some_are_outlined : Bool }),
-		UseOrb({ orb : Str, item : Item, item_place : ItemPlace, last_count : U64, is_in_sight : Bool }),
+		UseOrb({ orb : Verdict.Orb, item : Item, item_place : ItemPlace, last_count : U64, is_in_sight : Bool }),
 		UseRune({ rune : Item, item : Item, stat : Str, rune_place : RunePlace }),
 		LevelUp({ level : U64, area : Ready.Area, level_to_reach : U64 }),
 		Died({ area : Ready.Area, fix : DeathFix }),
@@ -43,7 +43,7 @@ Next := [].{
 		resistances : Resistances.Known,
 		orbs : Verdict.Orbs,
 		has_counted_orbs : Bool,
-		orbs_in_sight : List(Str),
+		orbs_in_sight : List(Verdict.Orb),
 		stashed_runes : List({ rune : Item, is_in_sight : Bool }),
 		has_seen_runes : Bool,
 	}
@@ -136,7 +136,7 @@ improvement = |known, kept, profile| {
 	}
 }
 
-OrbUse : { orb : Str, item : Item, item_place : Next.ItemPlace, last_count : U64 }
+OrbUse : { orb : Verdict.Orb, item : Item, item_place : Next.ItemPlace, last_count : U64 }
 
 ## The best uses of the orbs, without those on gear that may have changed or that has to be put on first.
 orb_uses : Next.Known, Verdict.Profile -> List(OrbUse)
@@ -220,7 +220,7 @@ names = |found|
 				PointAtGear => "gear"
 				Wear(items) => "wear ${items.map(|item| item.name) |> Str.join_with(", ")}"
 				CheckBag(_) => "bag"
-				UseOrb({ orb, item, .. }) => "${orb} on ${item.name}"
+				UseOrb({ orb, item, .. }) => "${Verdict.orb_name(orb)} on ${item.name}"
 				UseRune({ rune: used, item, .. }) => "${used.name} in ${item.name}"
 				LevelUp({ level_to_reach, .. }) => "reach ${level_to_reach.to_str()}"
 				Died({ area, .. }) => "died ${area.deaths.to_str()}"
@@ -290,13 +290,13 @@ worn_gear : Next.Known
 worn_gear = { ..all_done, worn: [life_flask, belt, boots], orbs: a_few }
 
 expect names(next_steps(worn_gear)) == ["Orb of Augmentation on Boots"]
-expect names(next_steps({ ..worn_gear, orbs_in_sight: ["Orb of Transmutation"] })) == ["Orb of Transmutation on Belt"]
+expect names(next_steps({ ..worn_gear, orbs_in_sight: [Transmutation] })) == ["Orb of Transmutation on Belt"]
 
 with_rune : Next.Known
 with_rune = { ..worn_gear, worn: worn_gear.worn.append(rare_gloves), checked: checked([rune]) }
 
 expect names(next_steps(with_rune)) == ["Desert Rune in Gloves"]
-expect names(next_steps({ ..with_rune, orbs_in_sight: ["Orb of Augmentation"] })) == ["Orb of Augmentation on Boots"]
+expect names(next_steps({ ..with_rune, orbs_in_sight: [Augmentation] })) == ["Orb of Augmentation on Boots"]
 
 # Orbs that wouldn't be used don't need counting.
 expect names(next_steps({ ..worn_gear, orbs: Verdict.no_orbs })) == ["count"]
@@ -336,7 +336,7 @@ expect {
 	verdicts = Upgrade.judge({ worn: dressed.worn, found: [mitts], level: 8, can_salvage: False, orbs: a_few }, test_profile)
 	with_mitts = { ..dressed, checked: verdicts.map(|verdict| { item: mitts, verdict, is_in_sight: True }) }
 	with_boots = { ..with_mitts, worn: dressed.worn.append(boots) }
-	[with_mitts, with_boots, { ..with_boots, orbs_in_sight: ["Orb of Transmutation"] }, { ..with_mitts, unsure_of: ["gloves"] }, { ..dressed, orbs: Verdict.no_orbs, checked: checked([mitts]) }].map(|known| names(next_steps(known))) == [["Orb of Transmutation on Mitts"], ["Orb of Augmentation on Boots"], ["Orb of Transmutation on Mitts"], ["gear"], ["count"]]
+	[with_mitts, with_boots, { ..with_boots, orbs_in_sight: [Transmutation] }, { ..with_mitts, unsure_of: ["gloves"] }, { ..dressed, orbs: Verdict.no_orbs, checked: checked([mitts]) }].map(|known| names(next_steps(known))) == [["Orb of Transmutation on Mitts"], ["Orb of Augmentation on Boots"], ["Orb of Transmutation on Mitts"], ["gear"], ["count"]]
 }
 
 ## Some gloves, belts and rings to spend orbs on, worn or in the bag.
@@ -347,13 +347,13 @@ full_item : Str, { life : U64 } -> Item
 full_item = |class, { life }| test_item("${class}\nRarity: Magic\nFull Thing ${life.to_str()} of Fire\n--------\n+${life.to_str()} to maximum Life\n+${life.to_str()}% to Fire Resistance")
 
 ## What the crafting menu lets an orb be used on.
-is_offered : Str, Item -> Bool
+is_offered : Verdict.Orb, Item -> Bool
 is_offered = |orb, item|
 	match orb {
-		"Orb of Transmutation" => item.rarity == Normal
-		"Orb of Augmentation" => item.rarity == Magic and Item.has_room(item)
-		"Regal Orb" => item.rarity == Magic
-		_ => item.rarity == Rare and Item.has_room(item)
+		Transmutation => item.rarity == Normal
+		Augmentation => item.rarity == Magic and Item.has_room(item)
+		Regal => item.rarity == Magic
+		Exalted => item.rarity == Rare and Item.has_room(item)
 	}
 
 # Every item's card, the crafting menu and the next step say the same about each orb, however many there
@@ -377,13 +377,13 @@ expect {
 				|found| {
 					about = { worn, found, level: 8, can_salvage: False, orbs }
 					verdicts = Upgrade.judge(about, test_profile)
-					cards = worn.map(|item| { item, orb: Upgrade.improve(item, about, test_profile).orb, is_put_on_first: False })
-						.concat(List.map2(found, verdicts, |item, { action, orb_tip, .. }| { item, orb: orb_tip.orb, is_put_on_first: action == Wear }))
+					cards = worn.map(|item| { item, orb: Upgrade.improve(item, about, test_profile).map_ok(|tip| tip.orb), is_put_on_first: False })
+						.concat(List.map2(found, verdicts, |item, { action, orb_tip, .. }| { item, orb: orb_tip.map_ok(|tip| tip.orb), is_put_on_first: action == Wear }))
 					menu_agrees = cards.all(
-						|{ item, orb, .. }| Verdict.orb_names.keep_if(|other| Verdict.count_of(orbs, other) > 0 and is_offered(other, item)).all(
+						|{ item, orb, .. }| Verdict.every_orb.keep_if(|other| Verdict.count_of(orbs, other) > 0 and is_offered(other, item)).all(
 							|other| {
 								others = { ..about, found: found.drop_if(|known| known == item) }
-								(Upgrade.craft(other, item, others, test_profile).action == UseIt) == (orb == other)
+								(Upgrade.craft(Counted(other), item, others, test_profile).action == UseIt) == (orb == Ok(other))
 							},
 						),
 					)
@@ -391,11 +391,11 @@ expect {
 					used = steps.keep_oks(
 						|step|
 							match step {
-								UseOrb({ orb, item, .. }) => Ok({ item, orb, is_put_on_first: False })
+								UseOrb({ orb, item, .. }) => Ok({ item, orb: Ok(orb), is_put_on_first: False })
 								_ => Err(NoOrb)
 							},
 					)
-					menu_agrees and used.all(|use| cards.contains(use)) and used.is_empty() == !(cards.any(|{ orb, is_put_on_first, .. }| !(orb.is_empty()) and !(is_put_on_first)))
+					menu_agrees and used.all(|use| cards.contains(use)) and used.is_empty() == !(cards.any(|{ orb, is_put_on_first, .. }| orb.is_ok() and !(is_put_on_first)))
 				},
 			),
 		),

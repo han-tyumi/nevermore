@@ -18,27 +18,30 @@ Owned := [].{
 	nothing = { orbs: Verdict.no_orbs, in_stash: { orbs: Verdict.no_orbs, runes: [], is_counted: False, has_seen_runes: False } }
 
 	## Everything that says how many orbs there are: the open tab, the stacks in the bag that were
-	## checked, a stack that was just read, and the orb that was just used, which is empty if there's
-	## none.
-	Signs : { tab : List(Squares.Picture), bag : List(Item), stack : Try({ item : Item, is_in_bag : Bool }, [NoStack]), spent : Str }
+	## checked, a stack that was just read, and the orb that was just used, if any.
+	Signs : { tab : List(Squares.Picture), bag : List(Item), stack : Try({ item : Item, is_in_bag : Bool }, [NoStack]), spent : Try(Verdict.Orb, [NoneSpent]) }
 
 	## Adds what was last seen in the stash to the stacks in the bag, for every orb there's news of.
 	update : Known, Signs -> Known
 	update = |before, { tab, bag, stack, spent }| {
-		in_tab = Stash.count_orbs(tab)
+		in_tab = Stash.count_orbs(tab).keep_oks(|{ orb, count }| Verdict.orb_named(orb).map_ok(|known| { orb: known, count }))
 		read = match stack {
-			Ok({ item, .. }) if Verdict.orb_names.contains(item.name) => [{ orb: item.name, count: item.stack_size }]
-			_ => []
+			Ok({ item, .. }) => Verdict.orb_named(item.name).map_ok(|orb| [{ orb, count: item.stack_size }]).ok_or([])
+			Err(NoStack) => []
 		}
 		is_in_bag = stack.map_ok(|found| found.is_in_bag).ok_or(False)
 		seen_in_stash = if (is_in_bag) in_tab else read.concat(in_tab)
-		in_bag = |orb| bag.keep_if(|item| item.name == orb).map(|item| item.stack_size).sum()
+		in_bag = |orb| bag.keep_if(|item| item.name == Verdict.orb_name(orb)).map(|item| item.stack_size).sum()
 		stashed = seen_in_stash.fold(before.in_stash.orbs, |orbs, { orb, count }| Verdict.with_count(orbs, orb, count))
 		news = read.concat(in_tab).map(|{ orb, .. }| orb)
 		orbs = news.fold(before.orbs, |counted, orb| Verdict.with_count(counted, orb, Verdict.count_of(stashed, orb) + in_bag(orb)))
 
 		# A count from this look already leaves out the orb that was used.
-		is_missed = !(spent.is_empty()) and !(news.contains(spent))
+		missed : Try(Verdict.Orb, [Counted])
+		missed = match spent {
+			Ok(orb) if !(news.contains(orb)) => Ok(orb)
+			_ => Err(Counted)
+		}
 		runes_in_tab = Stash.find_runes(tab)
 		runes = runes_in_tab.fold(
 			before.in_stash.runes,
@@ -48,11 +51,14 @@ Owned := [].{
 			},
 		)
 		{
-			orbs: if (is_missed) Verdict.use_one(orbs, spent) else orbs,
+			orbs: missed.map_ok(|orb| Verdict.use_one(orbs, orb)).ok_or(orbs),
 			in_stash: {
-				orbs: if (is_missed and in_bag(spent) == 0) Verdict.use_one(stashed, spent) else stashed,
+				orbs: match missed {
+					Ok(orb) if in_bag(orb) == 0 => Verdict.use_one(stashed, orb)
+					_ => stashed
+				},
 				runes,
-				is_counted: before.in_stash.is_counted or in_tab.len() == Verdict.orb_names.len(),
+				is_counted: before.in_stash.is_counted or in_tab.len() == Verdict.every_orb.len(),
 				has_seen_runes: before.in_stash.has_seen_runes or !(runes_in_tab.is_empty()),
 			},
 		}
@@ -71,7 +77,7 @@ stack_of : Str, U64 -> List(Item)
 stack_of = |orb, count| [Item.parse("Item Class: Stackable Currency\nRarity: Currency\n${orb}\n--------\nStack Size: ${count.to_str()}/40")].keep_oks(|item| item)
 
 no_signs : Owned.Signs
-no_signs = { tab: [], bag: [], stack: Err(NoStack), spent: "" }
+no_signs = { tab: [], bag: [], stack: Err(NoStack), spent: Err(NoneSpent) }
 
 stack_read : Str, U64, { is_in_bag : Bool } -> Try({ item : Item, is_in_bag : Bool }, [NoStack])
 stack_read = |orb, count, { is_in_bag }| stack_of(orb, count).first().map_ok(|item| { item, is_in_bag }).map_err(|_| NoStack)
@@ -89,8 +95,8 @@ expect Owned.update(after_tab, { ..no_signs, bag: stack_of("Orb of Transmutation
 expect Owned.update(after_tab, { ..no_signs, bag: stack_of("Orb of Transmutation", 3), stack: stack_read("Orb of Transmutation", 9, { is_in_bag: False }) }).orbs == { ..after_tab.orbs, transmutation: 12 }
 
 # An orb that was used is taken off once, and not at all if the count was read since.
-expect Owned.update(after_tab, { ..no_signs, spent: "Orb of Augmentation" }).orbs.augmentation == 11
-expect Owned.update(after_tab, { ..no_signs, tab: tabs.currency, spent: "Orb of Augmentation" }).orbs.augmentation == 12
+expect Owned.update(after_tab, { ..no_signs, spent: Ok(Augmentation) }).orbs.augmentation == 11
+expect Owned.update(after_tab, { ..no_signs, tab: tabs.currency, spent: Ok(Augmentation) }).orbs.augmentation == 12
 
 # Runes are remembered while another tab is open, until their own tab shows they're gone.
 expect {

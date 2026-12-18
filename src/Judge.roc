@@ -178,8 +178,11 @@ to_use_with_item = |known| {
 				Ok({ target: Ok(target), .. }) => frames_of(target, known)
 				_ if Gems.uncut_in(item.name).is_ok() => skill_row_for(item, known)
 				_ => {
-					{ orb, .. } = if (Worn.holds(memory.worn, item, profile)) Advice.on_worn(item, memory, profile) else verdict_on(item, known).orb_tip
-					find(orb, known).map_ok(|area| [area]).ok_or([])
+					tip = if (Worn.holds(memory.worn, item, profile)) Advice.on_worn(item, memory, profile) else verdict_on(item, known).orb_tip
+					match tip {
+						Ok({ orb, .. }) => find(Verdict.orb_name(orb), known).map_ok(|area| [area]).ok_or([])
+						Err(NoOrb) => []
+					}
 				}
 			}
 		_ => []
@@ -308,7 +311,7 @@ known_for_steps = |known| {
 		level: memory.level,
 		orbs: memory.orbs,
 		has_counted_orbs: memory.in_stash.is_counted,
-		orbs_in_sight: Verdict.orb_names.keep_if(|name| find(name, known).is_ok()),
+		orbs_in_sight: Verdict.every_orb.keep_if(|orb| find(Verdict.orb_name(orb), known).is_ok()),
 		stashed_runes: Stash.runes.keep_if(|rune| memory.in_stash.runes.contains(rune.name)).map(|rune| { rune, is_in_sight: find(rune.name, known).is_ok() }),
 	}
 }
@@ -327,7 +330,7 @@ to_use_in_steps = |steps, known, { needs_both }| {
 			match step {
 				UseOrb({ orb, item, item_place, .. }) => {
 					target = if (item_place == Worn) frames_of(item, known) else in_sight(known).keep_if(|entry| entry.item == item and entry.verdict.action == Upgrade).map(|{ area, .. }| area)
-					with_target(orb, target)
+					with_target(Verdict.orb_name(orb), target)
 				}
 				UseRune({ rune, item, .. }) => with_target(rune.name, frames_of(item, known))
 				_ => []
@@ -457,7 +460,7 @@ picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { 
 ## The game already says when an orb can't be used at all.
 crafting_card : Memory, Item, { name : Str, refusal : Str }, Verdict.Profile -> Overlay.Card
 crafting_card = |memory, item, orb, profile| {
-	advice = if (orb.refusal.is_empty()) Advice.on_orb(orb.name, item, memory, profile) else { action: CantUseIt, reason: orb.refusal }
+	advice = if (orb.refusal.is_empty()) Advice.on_orb(Upgrade.menu_orb(orb.name), item, memory, profile) else { action: CantUseIt, reason: orb.refusal }
 	Cards.crafting({ orb: orb.name, item: item.name, advice })
 }
 

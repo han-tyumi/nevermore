@@ -47,7 +47,7 @@ Advice := [].{
 	on_worn = |item, memory, profile| Upgrade.improve(item, Advice.known_to(memory, profile), profile)
 
 	## Whether to use an orb on an item in the crafting menu.
-	on_orb : Str, Item, Memory, Verdict.Profile -> { action : Verdict.Action, reason : Str }
+	on_orb : Upgrade.MenuOrb, Item, Memory, Verdict.Profile -> { action : Verdict.Action, reason : Str }
 	on_orb = |orb, item, memory, profile| Upgrade.craft(orb, item, known_beside(item, memory, profile), profile)
 
 	## Which worn item to use a forgemark material on.
@@ -167,8 +167,8 @@ expect {
 expect {
 	orbs = { ..Verdict.no_orbs, augmentation: 1 }
 	memory = { ..remember({ worn: [worn_belt, blue_wand], in_bag: [worn_belt, plain_bow] }), orbs }
-	on_both = |text| Item.parse(text).map_ok(|item| (Advice.on_worn(item, memory, test_profile).orb, Advice.on_orb("Orb of Augmentation", item, memory, test_profile).action))
-	[worn_belt, blue_wand].map(on_both) == [Ok(("", SaveIt)), Ok(("Orb of Augmentation", UseIt))] and Advice.on_bag(memory, { unsure_of: [], profile: test_profile }).map(|{ item, verdict, .. }| (item.name, verdict.action)) == [("Crude Bow", Sell)]
+	on_both = |text| Item.parse(text).map_ok(|item| (Advice.on_worn(item, memory, test_profile).map_ok(|tip| tip.orb), Advice.on_orb(Counted(Augmentation), item, memory, test_profile).action))
+	[worn_belt, blue_wand].map(on_both) == [Ok((Err(NoOrb), SaveIt)), Ok((Ok(Augmentation), UseIt))] and Advice.on_bag(memory, { unsure_of: [], profile: test_profile }).map(|{ item, verdict, .. }| (item.name, verdict.action)) == [("Crude Bow", Sell)]
 }
 
 # An uncut gem says which skill to level, once the skills window has been seen.

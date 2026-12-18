@@ -74,13 +74,13 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 
 		# Copied text doesn't say where the stack is.
 		stack = Ok({ item, is_in_bag: bag.any(|other| other.name == item.name) })
-		{ orbs, in_stash } = Owned.update({ orbs: before.orbs, in_stash: before.in_stash }, { tab: [], bag, stack, spent: if (wears) Verdict.spent_orb({ known: before.worn, now: item }) else "" })
+		{ orbs, in_stash } = Owned.update({ orbs: before.orbs, in_stash: before.in_stash }, { tab: [], bag, stack, spent: if (wears) Verdict.spent_orb({ known: before.worn, now: item }) else Err(NoneSpent) })
 		{ ..before, worn: if (wears) Worn.wear(before.worn, item, profile) else before.worn, orbs, in_stash, resistances: if (wears) [] else before.resistances }
 	}
 
 	## Where the bag had stacks of orbs, which count along with the ones in the currency tab.
 	orb_places : Memory -> List(Squares.Place)
-	orb_places = |{ bag, .. }| Bag.stacks_of(bag, Verdict.orb_names)
+	orb_places = |{ bag, .. }| Bag.stacks_of(bag, Verdict.every_orb.map(Verdict.orb_name))
 
 	## Items are saved as the text they were read from, so they're read afresh each time.
 	to_saved : Memory -> Str
@@ -146,7 +146,7 @@ remembered = |saved| {
 	}
 
 	# A count from before the two were told apart can be of the stack in the bag.
-	others = bag.checked.fold(orbs, |counts, { item, .. }| Verdict.with_count(counts, item.name, 0))
+	others = bag.checked.fold(orbs, |counts, { item, .. }| Verdict.orb_named(item.name).map_ok(|orb| Verdict.with_count(counts, orb, 0)).ok_or(counts))
 	in_stash = match saved.?in_stash {
 		Ok({ orbs: stashed, runes, is_counted, .. } as known) => { orbs: stashed, runes, is_counted, has_seen_runes: known.?has_seen_runes ?? !(runes.is_empty()) }
 		Err(_) => { ..Owned.nothing.in_stash, orbs: others }
@@ -197,7 +197,7 @@ owned_after = |before, seen, { bag, crafted, profile }| {
 	spent = match (seen.worn, seen.owned) {
 		(Ok(item), _) if !(Worn.holds(before.worn, item, profile)) => Verdict.spent_orb({ known: before.worn, now: item })
 		(Err(_), Ok(item)) => Verdict.spent_orb({ known: before.bag.checked.keep_if(can_be_read).map(|entry| entry.item), now: item })
-		_ => ""
+		_ => Err(NoneSpent)
 	}
 	stack = seen.owned.map_ok(|item| { item, is_in_bag: seen.place_in_bag.is_ok() }).map_err(|_| NoStack)
 	Owned.update({ orbs: before.orbs, in_stash: before.in_stash }, { tab: seen.stash, bag: bag.checked.map(|entry| entry.item), stack, spent })

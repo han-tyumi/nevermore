@@ -62,20 +62,36 @@ Verdict := {
 		CantTellYet,
 	]
 
+	## The orbs that are counted, and suggested for gear.
+	Orb : [Transmutation, Augmentation, Regal, Exalted]
+
 	## An orb to use, and how many there were when its stack was last read. Some can have been used
 	## since.
-	OrbTip : { orb : Str, last_count : U64 }
+	OrbTip : Try({ orb : Orb, last_count : U64 }, [NoOrb])
 
 	Orbs : { transmutation : U64, augmentation : U64, regal : U64, exalted : U64 }
 
 	no_orbs : Orbs
 	no_orbs = { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }
 
-	orb_names : List(Str)
-	orb_names = ["Orb of Transmutation", "Orb of Augmentation", "Regal Orb", "Exalted Orb"]
+	every_orb : List(Orb)
+	every_orb = [Transmutation, Augmentation, Regal, Exalted]
+
+	## What the game calls an orb, on its stack and in the stash.
+	orb_name : Orb -> Str
+	orb_name = |orb|
+		match orb {
+			Transmutation => "Orb of Transmutation"
+			Augmentation => "Orb of Augmentation"
+			Regal => "Regal Orb"
+			Exalted => "Exalted Orb"
+		}
+
+	orb_named : Str -> Try(Orb, [NotAnOrb])
+	orb_named = |name| Verdict.every_orb.find_first(|orb| Verdict.orb_name(orb) == name).map_err(|_| NotAnOrb)
 
 	no_orb_tip : OrbTip
-	no_orb_tip = { orb: "", last_count: 0 }
+	no_orb_tip = Err(NoOrb)
 
 	## The gear is what's worn besides an item and what that replaces.
 	Player : { level : U64, can_salvage : Bool, gear : Reach.Gear }
@@ -106,33 +122,31 @@ Verdict := {
 		from_stats + item.energy_shield * profile.energy_shield_weight + item.flask_strength + skill_score(item, profile)
 	}
 
-	count_of : Orbs, Str -> U64
+	count_of : Orbs, Orb -> U64
 	count_of = |orbs, orb|
 		match orb {
-			"Orb of Transmutation" => orbs.transmutation
-			"Orb of Augmentation" => orbs.augmentation
-			"Regal Orb" => orbs.regal
-			"Exalted Orb" => orbs.exalted
-			_ => 0
+			Transmutation => orbs.transmutation
+			Augmentation => orbs.augmentation
+			Regal => orbs.regal
+			Exalted => orbs.exalted
 		}
 
-	with_count : Orbs, Str, U64 -> Orbs
+	with_count : Orbs, Orb, U64 -> Orbs
 	with_count = |orbs, orb, count|
 		match orb {
-			"Orb of Transmutation" => { ..orbs, transmutation: count }
-			"Orb of Augmentation" => { ..orbs, augmentation: count }
-			"Regal Orb" => { ..orbs, regal: count }
-			"Exalted Orb" => { ..orbs, exalted: count }
-			_ => orbs
+			Transmutation => { ..orbs, transmutation: count }
+			Augmentation => { ..orbs, augmentation: count }
+			Regal => { ..orbs, regal: count }
+			Exalted => { ..orbs, exalted: count }
 		}
 
-	use_one : Orbs, Str -> Orbs
+	use_one : Orbs, Orb -> Orbs
 	use_one = |orbs, orb| Verdict.with_count(orbs, orb, Verdict.count_of(orbs, orb).minus_saturated(1))
 
-	## The orb that turned one of some known items into this one, or nothing. The last orb of a stack
+	## The orb that turned one of some known items into this one, if any. The last orb of a stack
 	## leaves nothing to count, so this is the only sign that it was used.
-	spent_orb : { known : List(Item), now : Item } -> Str
-	spent_orb = |{ known, now }| known.map(|before| orb_between(before, now)).find_first(|orb| !(orb.is_empty())).ok_or("")
+	spent_orb : { known : List(Item), now : Item } -> Try(Orb, [NoneSpent])
+	spent_orb = |{ known, now }| known.keep_oks(|before| orb_between(before, now)).first().map_err(|_| NoneSpent)
 
 	## What to do with an item as it is. `Upgrade` knows whether an orb could change that.
 	decide : Item, Dec, Profile, Player -> Verdict
@@ -457,20 +471,20 @@ recycle = |item, player, reason|
 		{ action: Sell, reason }
 	}
 
-## The orb that makes one item into another, or nothing. Orbs keep every stat and add one or more. A
+## The orb that makes one item into another, if any. Orbs keep every stat and add one or more. A
 ## rune adds a stat too, so an item with a socket could have had either.
-orb_between : Item, Item -> Str
+orb_between : Item, Item -> Try(Verdict.Orb, [NoOrb])
 orb_between = |before, now| {
 	has_more = now.stats.len() > before.stats.len() and before.socket == NoSocket
 	if !(Item.can_become(before, now)) or !(Item.keeps_stats(before, now)) or !(before.is_identified and now.is_identified) {
-		return ""
+		return Err(NoOrb)
 	}
 	match (before.rarity, now.rarity) {
-		(Normal, Magic) => "Orb of Transmutation"
-		(Magic, Magic) if has_more => "Orb of Augmentation"
-		(Magic, Rare) => "Regal Orb"
-		(Rare, Rare) if has_more => "Exalted Orb"
-		_ => ""
+		(Normal, Magic) => Ok(Transmutation)
+		(Magic, Magic) if has_more => Ok(Augmentation)
+		(Magic, Rare) => Ok(Regal)
+		(Rare, Rare) if has_more => Ok(Exalted)
+		_ => Err(NoOrb)
 	}
 }
 
@@ -638,7 +652,10 @@ expect {
 }
 
 # Each orb's count is its own.
-expect Verdict.orb_names.map(|orb| Verdict.orb_names.map(|other| Verdict.count_of(Verdict.with_count(Verdict.no_orbs, orb, 3), other))) == [[3, 0, 0, 0], [0, 3, 0, 0], [0, 0, 3, 0], [0, 0, 0, 3]]
+expect Verdict.every_orb.map(|orb| Verdict.every_orb.map(|other| Verdict.count_of(Verdict.with_count(Verdict.no_orbs, orb, 3), other))) == [[3, 0, 0, 0], [0, 3, 0, 0], [0, 0, 3, 0], [0, 0, 0, 3]]
+
+# Only the orbs that are counted are known by name.
+expect ["Regal Orb", "Orb of Transmutation", "Chaos Orb"].map(Verdict.orb_named) == [Ok(Regal), Ok(Transmutation), Err(NotAnOrb)]
 
 expect {
 	robe = Item.parse("Item Class: Body Armours\nRarity: Magic\nRobe\n--------\nEnergy Shield: 26\n--------\n+5 to maximum Energy Shield")
@@ -712,22 +729,18 @@ expect {
 	[best([increased, plain]), best([increased])] == [Ok("Lesser Iron Rune in Plain"), Ok("Storm Rune in Increased")]
 }
 
-spent_between : Str, Str -> Str
-spent_between = |before, now|
-	match (Item.parse("Item Class: ${before}"), Item.parse("Item Class: ${now}")) {
-		(Ok(known), Ok(item)) => orb_between(known, item)
-		_ => "not an item"
-	}
+spent_between : Str, Str -> Try(Verdict.Orb, [NoOrb])
+spent_between = |before, now| orb_between(test_item("Item Class: ${before}"), test_item("Item Class: ${now}"))
 
 # Each orb leaves its own mark. The name changes with the rarity, and can be read in other capitals.
-expect spent_between("Belts\nRarity: Normal\nSuperior Rawhide Belt\n--------\n+5 to Life", "Belts\nRarity: Magic\nStout Rawhide Belt\n--------\n+5 to Life\n+3 to Strength") == "Orb of Transmutation"
-expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Magic\nHexing Bone Wand of Skill\n--------\n20% Increased Spell Damage\n9% Increased Cast Speed") == "Orb of Augmentation"
-expect spent_between("Wands\nRarity: Magic\nHexing Bone Wand of Skill\n--------\n20% increased Spell Damage", "Wands\nRarity: Rare\nDoom Song\nBONE WAND\n--------\n20% increased Spell Damage\n+9 to maximum Mana") == "Regal Orb"
-expect spent_between("Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana", "Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana\n+5 to Strength") == "Exalted Orb"
-expect spent_between("Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nConsumes 10 of 65 Charges on Use", "Life Flasks\nRarity: Magic\nMedium Life Flask of the Wide\n--------\nConsumes 10 of 81 Charges on Use\n25% increased Maximum Charges") == "Orb of Transmutation"
+expect spent_between("Belts\nRarity: Normal\nSuperior Rawhide Belt\n--------\n+5 to Life", "Belts\nRarity: Magic\nStout Rawhide Belt\n--------\n+5 to Life\n+3 to Strength") == Ok(Transmutation)
+expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Magic\nHexing Bone Wand of Skill\n--------\n20% Increased Spell Damage\n9% Increased Cast Speed") == Ok(Augmentation)
+expect spent_between("Wands\nRarity: Magic\nHexing Bone Wand of Skill\n--------\n20% increased Spell Damage", "Wands\nRarity: Rare\nDoom Song\nBONE WAND\n--------\n20% increased Spell Damage\n+9 to maximum Mana") == Ok(Regal)
+expect spent_between("Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana", "Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Mana\n+5 to Strength") == Ok(Exalted)
+expect spent_between("Life Flasks\nRarity: Normal\nMedium Life Flask\n--------\nConsumes 10 of 65 Charges on Use", "Life Flasks\nRarity: Magic\nMedium Life Flask of the Wide\n--------\nConsumes 10 of 81 Charges on Use\n25% increased Maximum Charges") == Ok(Transmutation)
 
 # Another item, the same one again, or one that may have had a rune put in, says nothing.
-expect spent_between("Wands\nRarity: Normal\nBone Wand", "Wands\nRarity: Magic\nAshen Wand of Skill\n--------\n9% increased Cast Speed") == ""
-expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n8% increased Cast Speed\n+9 to maximum Mana") == ""
-expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed") == ""
-expect spent_between("Boots\nRarity: Rare\nDoom Pace\nBoots\n--------\nSockets: S\n--------\n+9 to maximum Life", "Boots\nRarity: Rare\nDoom Pace\nBoots\n--------\nSockets: S\n--------\n+9 to maximum Life\n+6 to Strength") == ""
+expect spent_between("Wands\nRarity: Normal\nBone Wand", "Wands\nRarity: Magic\nAshen Wand of Skill\n--------\n9% increased Cast Speed") == Err(NoOrb)
+expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n8% increased Cast Speed\n+9 to maximum Mana") == Err(NoOrb)
+expect spent_between("Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed", "Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed") == Err(NoOrb)
+expect spent_between("Boots\nRarity: Rare\nDoom Pace\nBoots\n--------\nSockets: S\n--------\n+9 to maximum Life", "Boots\nRarity: Rare\nDoom Pace\nBoots\n--------\nSockets: S\n--------\n+9 to maximum Life\n+6 to Strength") == Err(NoOrb)

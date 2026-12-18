@@ -425,7 +425,7 @@ you_have = |to_do| {
 ## Every orb there's at least one of, such as "16 Transmutation, 13 Augmentation".
 counted : Verdict.Orbs -> Str
 counted = |orbs|
-	Verdict.orb_names
+	Verdict.every_orb
 		.map(|orb| { orb, count: Verdict.count_of(orbs, orb) })
 		.keep_if(|{ count, .. }| count > 0)
 		.map(|{ orb, count }| "${count.to_str()} ${short_orb(orb)}")
@@ -439,16 +439,30 @@ name_to_wear = |{ name, level_to_check }|
 	}
 
 use_orb : Verdict.OrbTip -> Str
-use_orb = |{ orb, last_count }| if (orb.is_empty()) "" else "Use ${an_orb(orb)}. You last had ${last_count.to_str()}."
+use_orb = |orb_tip|
+	match orb_tip {
+		Ok({ orb, last_count }) => "Use ${an_orb(orb)}. You last had ${last_count.to_str()}."
+		Err(NoOrb) => ""
+	}
 
-an_orb : Str -> Str
-an_orb = |orb| {
-	name = short_orb(orb)
-	"${if (name.starts_with("A") or name.starts_with("E")) "an" else "a"} ${name}"
-}
+an_orb : Verdict.Orb -> Str
+an_orb = |orb|
+	match orb {
+		Augmentation | Exalted => "an ${short_orb(orb)}"
+		Transmutation | Regal => "a ${short_orb(orb)}"
+	}
 
-short_orb : Str -> Str
-short_orb = |orb| orb.drop_prefix("Orb of ").drop_suffix(" Orb")
+## What the cards call an orb.
+short_orb : Verdict.Orb -> Str
+short_orb = |orb|
+	match orb {
+		Transmutation => "Transmutation"
+		Augmentation => "Augmentation"
+		Regal => "Regal"
+		Exalted => "Exalted"
+	}
+
+expect Verdict.every_orb.map(an_orb) == ["a Transmutation", "an Augmentation", "a Regal", "an Exalted"]
 
 describe_setting : Settings.Problem -> Str
 describe_setting = |problem|
@@ -820,7 +834,7 @@ expect {
 
 # Looking at the crafting menu is enough, unless a white item in the bag could be another one there.
 expect {
-	step = |text, item_place| Item.parse("Item Class: Belts\nRarity: ${text}").map_ok(|item| step_line(UseOrb({ orb: "Orb of Augmentation", item, item_place, last_count: 2, is_in_sight: True }), Look.defaults).text)
+	step = |text, item_place| Item.parse("Item Class: Belts\nRarity: ${text}").map_ok(|item| step_line(UseOrb({ orb: Augmentation, item, item_place, last_count: 2, is_in_sight: True }), Look.defaults).text)
 	blue_belt = "Magic\nStout Belt\n--------\n+9 to maximum Life"
 	[step("Normal\nBelt", Worn), step(blue_belt, InBag), step("Normal\nBelt", InBag)] == [
 		Ok("Use the outlined Augmentation on your belt, then look at it again."),
