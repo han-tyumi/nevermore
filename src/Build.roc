@@ -172,13 +172,14 @@ profile_in = |text| {
 	text_lists : Try({ nevermore : Dict(Str, Lenient(List(Lenient(Str)))) }, [InvalidJson(Str)])
 	text_lists = Json.parse(text)
 	{ nevermore: as_text_lists } = text_lists ? |_| not_an_object
-	level_order = match as_text_lists.get("level_order") {
-		Ok(raw) => Lenient.read_list(
-			raw,
-			{ list: "level_order", each_is: "text", read_entry: |name, _| Ok(name) },
-		)?
-		Err(_) => []
-	}
+	names_in = |list|
+		match as_text_lists.get(list) {
+			Ok(raw) =>
+				Lenient.read_list(raw, { list, each_is: "text", read_entry: |name, _| Ok(name) })
+			Err(_) => Ok([])
+		}
+	level_order = names_in("level_order")?
+	support_order = names_in("support_order")?
 	search = match as_text_lists.get("search") {
 		Ok(raw) => {
 			read_entry = |stat, place| weighted_stat(stat, { place, weights })
@@ -200,6 +201,7 @@ profile_in = |text| {
 		weights,
 		search,
 		skills: in_level_order(skills, level_order),
+		support_order,
 		plan: plan_in(text),
 		play,
 	})
@@ -212,7 +214,13 @@ needed_fields : List(Str)
 needed_fields = ["slots", "granted_skills", "energy_shield_weight", "weights"]
 
 optional_fields : List(Str)
-optional_fields = ["pure_energy_shield_after_level", "play", "level_order", "search"]
+optional_fields = [
+	"pure_energy_shield_after_level",
+	"play",
+	"level_order",
+	"support_order",
+	"search",
+]
 
 read_slot : RawSlot, Str -> Try({ class : Kind.Class, needs_energy_shield : Bool }, Build.Problem)
 read_slot = |slot, place|
@@ -458,6 +466,7 @@ expect profile_in(test_build) == Ok({
 		{ name: "Shockburst Shards", note: Err(NoNote), from_level: 1, is_cut: True },
 		{ name: "BoneCage", note: Ok("Hits around you."), from_level: 1, is_cut: True },
 	],
+	support_order: [],
 	plan: {
 		ascendancy: Ok("Witch2"),
 		attribute_passives: ["strength89", "attributes33"],
@@ -701,6 +710,13 @@ expect {
 
 expect profile_in(with_optional("\"level_order\": \"Contagion\"")) == Err(
 	WrongType({ place: "level_order", should_be: "a list" }),
+)
+
+# Which skills get more support sockets first is read when it's there, in its own order.
+expect profile_in(with_optional("\"support_order\": [\"Bone Cage\", \"Contagion\"]"))
+	.map_ok(|profile| profile.support_order) == Ok(["Bone Cage", "Contagion"])
+expect profile_in(with_optional("\"support_order\": [\"Bone Cage\", 3]")) == Err(
+	WrongType({ place: "support_order entry 2", should_be: "text" }),
 )
 
 # What to search for is read when it's there, and only names stats from the weights.

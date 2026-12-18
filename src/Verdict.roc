@@ -60,8 +60,8 @@ Verdict := {
 	Missing : [Level(U64), Attribute(Item.AttributeNeeded)]
 
 	## Why to do what the action says, for `Cards` to word. `Upgrade` says when an orb would make an
-	## item better than what's worn, and `Advice` which skill an uncut gem is for and where an
-	## Artificer's Orb goes.
+	## item better than what's worn, and `Advice` which skill an uncut gem or a Jeweller's Orb is
+	## for and where an Artificer's Orb goes.
 	Reason : [
 		UsesSkill,
 		NotForBuild,
@@ -92,6 +92,7 @@ Verdict := {
 		SeeSkills,
 		NoneBelow(U64),
 		ArtificerFor({ count : U64, gear : Item, is_worn : Bool }),
+		JewellerFor({ count : U64, skill : Str, next : Try(Str, [NoneNext]), sockets : U64 }),
 	]
 
 	## The orbs that are counted, and suggested for gear.
@@ -126,6 +127,9 @@ Verdict := {
 		## build's note on each, in the order to level them, and the character's level it's used
 		## from. A skill that comes from gear, a passive or an ascendancy isn't cut from a gem.
 		skills : List({ name : Str, note : Try(Str, [NoNote]), from_level : U64, is_cut : Bool }),
+
+		## The skills to give more support sockets, by name, in the order they get them.
+		support_order : List(Str),
 		plan : Reach.Plan,
 		play : Play.Plan,
 	}
@@ -711,6 +715,7 @@ test_profile = {
 	skills: ["Contagion", "BoneCage", "AlchemistsBoon"].map(
 		|name| { name, note: Err(NoNote), from_level: 1, is_cut: True },
 	),
+	support_order: [],
 	plan: Reach.no_plan,
 	play: { sources: [], stages: [] },
 }

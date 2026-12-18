@@ -1038,6 +1038,15 @@ reason_words = |reason|
 			named = if (is_worn) Worn.your(gear) else gear.name
 			"You have ${count.to_str()}. Use one on ${named}, for a rune."
 		}
+		JewellerFor({ count, skill, next, sockets }) => {
+			named = Skill.readable(skill)
+			has_enough = "has ${sockets.to_str()} sockets"
+			target = match next {
+				Ok(other) => "${named}, or on ${Skill.readable(other)} if ${named} ${has_enough}."
+				Err(NoneNext) => "${named}, unless it ${has_enough}."
+			}
+			"You have ${count.to_str()}. Use one on ${target}"
+		}
 	}
 
 waste_words : Verdict.Waste -> Str
@@ -1570,6 +1579,14 @@ expect {
 		Ok("You have 2. Use one on Doom Song, for a rune."),
 	]
 }
+
+# A Jeweller's Orb names the skill it's for, and what to do when that has no use for it.
+expect [Ok("BoneCage"), Err(NoneNext)]
+	.map(|next| JewellerFor({ count: 2, skill: "RavenousSwarm", next, sockets: 3 }))
+	.map(reason_words) == [
+	"You have 2. Use one on Ravenous Swarm, or on Bone Cage if Ravenous Swarm has 3 sockets.",
+	"You have 2. Use one on Ravenous Swarm, unless it has 3 sockets.",
+]
 
 # Each reason a verdict gives reads as the card says it.
 expect {

@@ -114,7 +114,7 @@ judge_bag = |memory, profile| {
 	)
 }
 
-## Says where to use an Artificer's Orb or an uncut gem, if that's what it is.
+## Says where to use an Artificer's Orb, a Jeweller's Orb or an uncut gem, if that's what it is.
 with_place_for :
 	Verdict,
 	{
@@ -123,17 +123,17 @@ with_place_for :
 		unsure_of : List(Kind.Slot),
 		profile : Verdict.Profile,
 	} -> Verdict
-with_place_for = |verdict, { item, memory, unsure_of, profile }|
+with_place_for = |verdict, { item, memory, unsure_of, profile }| {
+	{ skill_levels: known, level, .. } = memory
+	{ support_order, skills, .. } = profile
 	match Gems.uncut_in(item.name) {
-		Ok(uncut) => {
-			known = memory.skill_levels
-			match Gems.use_on(uncut, { known, level: memory.level, skills: profile.skills }) {
+		Ok(uncut) =>
+			match Gems.use_on(uncut, { known, level, skills }) {
 				Ok(Cut(skill)) => { ..verdict, reason: CutSkill(skill) }
 				Ok(Level({ skill, to })) => { ..verdict, reason: LevelSkill({ skill, to }) }
 				Err(NotSeen) => { ..verdict, reason: SeeSkills }
 				Err(NoneBelow) => { ..verdict, action: Keep, reason: NoneBelow(uncut.level) }
 			}
-		}
 		Err(NotUncut) => {
 			without_socket = Upgrade.without_socket(Advice.known_to(memory, profile))
 			match without_socket.find_first(|gear| !Next.is_unsure(gear, unsure_of)) {
@@ -145,10 +145,18 @@ with_place_for = |verdict, { item, memory, unsure_of, profile }|
 						is_worn: memory.worn.contains(gear),
 					}),
 				}
-				_ => verdict
+				_ =>
+					match Gems.socket_on(item.name, { support_order, known, level, skills }) {
+						Ok({ skill, next, sockets }) => {
+							..verdict,
+							reason: JewellerFor({ count: item.stack_size, skill, next, sockets }),
+						}
+						Err(_) => verdict
+					}
 			}
 		}
 	}
+}
 
 ## What's known for judging one item, without that item itself, which can be a checked one.
 known_beside : Item, Upgrade.Known -> Upgrade.Known

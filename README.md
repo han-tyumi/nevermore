@@ -147,6 +147,11 @@ level or above it is skipped, and so is one from gear, a passive or an ascendanc
 raised by gear, and is taken to be one above the gem's own. With the skills window open, that skill's
 row is outlined. Look there again after using the gem, so the level is up to date.
 
+Point at a Jeweller's Orb, which adds a support socket to a skill gem, and the card says which skill to
+use it on, if the build has a `support_order`. With the skills window open, that skill's row is
+outlined, and an orb you've checked in your bag is named on the card. How many sockets a skill has isn't
+read, so the card also names the next skill, for when the first has as many as the orb gives.
+
 Point at a material that leaves a forgemark, and the card says what it does and which of your yellow
 items to use it on. Look again on the screen where you pick the modifier, and it says which one. It
 warns you there if yours is better than the item, because an item can only be reforged once. A
@@ -364,6 +369,11 @@ its place.
 The skills are levelled in the order the build file lists them, unless `level_order` names some to
 come first, such as `"level_order": ["Bone Cage", "Unearth"]`. A skill the build uses from a level
 on, as the build planner can say, is cut once you reach it.
+
+`support_order` names the skills to give more support sockets, the first one first, such as
+`"support_order": ["Bonestorm", "Bone Cage"]`. A skill you don't have yet is skipped. So is one from
+gear, a passive or an ascendancy, because its sockets come with your level and no orb adds one. Without
+`support_order`, the card for a Jeweller's Orb only says how many you have.
 
 `search` names the stats the copied search looks for after the skills in `granted_skills`, in the
 order they matter, as `weights` writes them, such as

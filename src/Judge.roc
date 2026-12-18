@@ -298,7 +298,8 @@ sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 	Cards.verdict(item, advice, { look, is_for_window: False, can_see_worn })
 }
 
-## Where the worn item is that a forgemark material goes on, or the orb to use on any other item.
+## Where the worn item is that a forgemark material goes on, the orb to use on any other item, or
+## the row of the skill that a gem or an orb is for.
 to_use_with_item : Known -> List(Overlay.ScreenArea)
 to_use_with_item = |known| {
 	{ seen, looked: { memory, unsure_of, .. }, profile, .. } = known
@@ -306,7 +307,6 @@ to_use_with_item = |known| {
 		(Ok(item), Err(NotCrafting)) =>
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
 				Ok({ target: Ok(target), .. }) => frames_of(target, known)
-				_ if Gems.uncut_in(item.name).is_ok() => skill_row_for(item, known)
 				_ => {
 					tip = if Worn.holds(memory.worn, { item, profile }) {
 						Advice.on_worn(item, { memory, profile })
@@ -316,7 +316,7 @@ to_use_with_item = |known| {
 					match tip {
 						Ok({ orb, .. }) =>
 							find(Verdict.orb_name(orb), known).map_ok(|area| [area]) ?? []
-						Err(NoOrb) => []
+						Err(NoOrb) => skill_row_for(item, known)
 					}
 				}
 			}
@@ -652,7 +652,8 @@ frames_in_bag = |places, seen|
 		Err(UnknownShape) => []
 	}
 
-## Says what to do with an uncut gem in the bag that levels a skill in sight, and outlines both.
+## Says what to do with an uncut gem or a Jeweller's Orb in the bag that's for a skill in sight, and
+## outlines both.
 with_gem_to_use : Cards.Draft, Known -> Cards.Draft
 with_gem_to_use = |card, known| {
 	row_of = |{ item, area, verdict, .. }|
@@ -667,14 +668,19 @@ with_gem_to_use = |card, known| {
 	}
 }
 
-## The row of the skill that an uncut gem levels, if the skills window shows it.
+## The row of the skill that an uncut gem levels or a Jeweller's Orb goes to, if the skills window
+## shows it.
 skill_row_for : Item, Known -> List(Overlay.ScreenArea)
 skill_row_for = |item, { seen, looked: { memory, .. }, profile, .. }| {
-	known_skills = { known: memory.skill_levels, level: memory.level, skills: profile.skills }
-	match Gems.uncut_in(item.name).map_ok(|uncut| Gems.use_on(uncut, known_skills)) {
-		Ok(Ok(Level({ skill, .. }))) =>
-			Gems.row_for(skill, seen.skill_rows).map_ok(|area| [area]) ?? []
-		_ => []
+	{ skill_levels: known, level, .. } = memory
+	{ support_order, skills, .. } = profile
+	row_of = |skill| Gems.row_for(skill, seen.skill_rows).map_ok(|area| [area]) ?? []
+	match Gems.uncut_in(item.name).map_ok(|uncut| Gems.use_on(uncut, { known, level, skills })) {
+		Ok(Ok(Level({ skill, .. }))) => row_of(skill)
+		Ok(_) => []
+		Err(NotUncut) =>
+			Gems.socket_on(item.name, { support_order, known, level, skills })
+				.map_ok(|{ skill, .. }| row_of(skill)) ?? []
 	}
 }
 
@@ -984,6 +990,7 @@ bone_cage_profile : Verdict.Profile
 bone_cage_profile = {
 	..Fixture.wand_and_belt_profile,
 	skills: [{ name: "BoneCage", note: Err(NoNote), from_level: 1, is_cut: True }],
+	support_order: ["Bone Cage"],
 }
 
 ## An uncut gem's tooltip, as it's read on screen.
@@ -1032,12 +1039,45 @@ expect {
 }
 expect look_at_gem(gem_lines).card.outlines == []
 
+## A Jeweller's Orb's tooltip, as a stack of other orbs is read on screen.
+jeweller_lines : List(Tooltip.Line)
+jeweller_lines = Fixture.lines(
+	\\2000|500|2500|548|170|158|130|LESSER JEWELLER'S ORB
+	\\2050|613|2450|653|163|163|163|STACK SIZE: 2/20
+	\\1700|710|2800|752|163|163|242|SETS A SKILL GEM TO HAVE 3 SUPPORT GEM SOCKETS
+)
+
+# Pointing at a Jeweller's Orb names the skill to use it on, and outlines its row if that shows.
+expect texts(look_at_gem(jeweller_lines)) == [
+	"Keep",
+	"Lesser Jeweller's Orb",
+	"You have 2. Use one on Bone Cage, unless it has 3 sockets.",
+]
+expect {
+	judged = look_at_gem(jeweller_lines.concat([skills_window, bone_cage_row]))
+	judged.card.outlines.map(|outline| outline.area) == [
+		{ left: 558, top: 1841, right: 981, bottom: 1880 },
+	]
+}
+
+# A build that doesn't say which skills come first leaves the card as it is.
+expect {
+	profile = { ..bone_cage_profile, support_order: [] }
+	screen = { ..Sight.unreadable, width: Ok(5120), lines: jeweller_lines }
+	judged = judge_shown({ ..new_memory, level: Ok(8) }, screen, { ..usual_press, profile })
+	texts(judged) == ["Keep", "Lesser Jeweller's Orb", "You have 2."]
+}
+
 ## The card once an uncut gem with this name is in the bag, in sight, with the skills window open.
 card_with_gem : Str -> Cards.Draft
-card_with_gem = |name| {
+card_with_gem = |name| card_with("Item Class: Uncut Gems\nRarity: Currency\n${name}")
+
+## The card once this item is in the bag, in sight, with the skills window open.
+card_with : Str -> Cards.Draft
+card_with = |text| {
 	at_eight = { ..new_memory, level: Ok(8) }
 	looked = at_eight.after_look(skills_in_sight, { profile: bone_cage_profile, trip: Err(Untold) })
-	item = Fixture.item("Item Class: Uncut Gems\nRarity: Currency\n${name}")
+	item = Fixture.item(text)
 	verdict = Advice.on_item(item, looked.memory, { unsure_of: [], profile: bone_cage_profile })
 	known = {
 		before: new_memory,
@@ -1057,7 +1097,7 @@ skills_in_sight = Sight.of({
 	lines: [skills_window, bone_cage_row],
 })
 
-## Where an uncut gem is in the bag.
+## Where the item is in the bag.
 gem_place : Squares.Place
 gem_place = { column: 0, row: 0, columns: 1, rows: 1 }
 
@@ -1075,6 +1115,14 @@ expect {
 	]
 }
 expect card_with_gem("Uncut Skill Gem (level 1)") == Cards.nothing
+
+# So is a Jeweller's Orb that goes to a skill in sight.
+expect {
+	orb = "Item Class: Stackable Currency\nRarity: Currency\nGreater Jeweller's Orb"
+	card_with(orb).lines.last().map_ok(|line| line.text) == Ok(
+		"Greater Jeweller's Orb: You have 1. Use one on Bone Cage, unless it has 4 sockets.",
+	)
+}
 
 ## The outlines in the bag, which are all below the gear.
 bag_outlines : Judge.Judged -> List(Overlay.Outline)

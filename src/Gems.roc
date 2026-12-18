@@ -118,6 +118,44 @@ Gems :: [].{
 		}
 	}
 
+	## The skill to use a Jeweller's Orb on, the one after it, and how many support sockets the orb
+	## gives a skill. It does nothing for a skill that already has as many.
+	Socketing : { skill : Str, next : Try(Str, [NoneNext]), sockets : U64 }
+
+	## Which of the build's skills a Jeweller's Orb goes to, in the order they get more support
+	## sockets. How many each has isn't known, only that a skill that isn't cut gets its sockets as
+	## the character levels, and never from an orb. Until the skills window is seen, the skills the
+	## build uses by the character's level are taken to be there.
+	socket_on :
+		Str,
+		{
+			support_order : List(Str),
+			known : Known,
+			level : Level.Known,
+			skills : List({ name : Str, from_level : U64, is_cut : Bool, ..others }),
+		} -> Try(
+			Socketing,
+			[NotAJewellersOrb, NoneToSocket],
+		)
+	socket_on = |orb_name, { support_order, known, level, skills }| {
+		sockets = sockets_from(orb_name)?
+		is_there = |skill|
+			if known.is_empty() {
+				level.map_ok(|now| skill.from_level <= now) ?? False
+			} else {
+				known.any(|row| Skill.is_named_in(skill.name, row.name))
+			}
+		can_socket = |name|
+			skills.any(
+				|skill| Skill.is_same(skill.name, name) and skill.is_cut and is_there(skill),
+			)
+		match support_order.keep_if(can_socket) {
+			[] => Err(NoneToSocket)
+			[skill] => Ok({ skill, next: Err(NoneNext), sockets })
+			[skill, next, ..] => Ok({ skill, next: Ok(next), sockets })
+		}
+	}
+
 	## Where the skill's row is.
 	row_for : Str, List(Row) -> Try(Overlay.ScreenArea, [NotInSight])
 	row_for = |skill, rows|
@@ -151,6 +189,15 @@ uncut_at = |gem, level_text| {
 
 own_level : { level : U64, is_raised : Bool, ..others } -> U64
 own_level = |{ level, is_raised, .. }| if (is_raised and level > 1) level - 1 else level
+
+sockets_from : Str -> Try(U64, [NotAJewellersOrb])
+sockets_from = |orb_name|
+	match orb_name {
+		"Lesser Jeweller's Orb" => Ok(3)
+		"Greater Jeweller's Orb" => Ok(4)
+		"Perfect Jeweller's Orb" => Ok(5)
+		_ => Err(NotAJewellersOrb)
+	}
 
 ## The skills window as it was read, with one level that gear raises.
 window : List(Tooltip.Line)
@@ -320,6 +367,62 @@ expect use_at(
 	"Uncut Skill Gem (level 3)",
 	{ level: Err(UnknownLevel), rows: ["LVL:3 UNEARTH"] },
 ) == Err(NoneBelow)
+
+socket_at :
+	Str,
+	{ level : Level.Known, rows : List(Str) } -> Try(
+		Gems.Socketing,
+		[NotAJewellersOrb, NoneToSocket],
+	)
+socket_at = |orb_name, { level, rows }|
+	Gems.socket_on(
+		orb_name,
+		{
+			support_order: [
+				"Exsanguinate",
+				"Ravenous Swarm",
+				"Skeletal Warrior",
+				"Bone Cage",
+				"Unearth",
+			],
+			known: rows.map(|name| { name, level: 1, is_raised: False }),
+			level,
+			skills: test_skills.map(
+				|skill| if (skill.name == "Exsanguinate") { ..skill, is_cut: False } else skill,
+			),
+		},
+	)
+
+# A Jeweller's Orb goes to the first skills in the order that are in the skills window, whatever the
+# character's level. One that isn't cut can't get a socket from an orb.
+expect socket_at(
+	"Lesser Jeweller's Orb",
+	{ level: Ok(1), rows: ["UNEARTH", "EXSANGUINATE", "SKELETAL WARRIOR MINION", "BONE CAGE"] },
+) == Ok({ skill: "Bone Cage", next: Ok("Unearth"), sockets: 3 })
+expect socket_at("Lesser Jeweller's Orb", { level: Ok(12), rows: ["UNEARTH"] }) == Ok(
+	{ skill: "Unearth", next: Err(NoneNext), sockets: 3 },
+)
+expect socket_at("Lesser Jeweller's Orb", { level: Ok(12), rows: ["CONTAGION"] }) == Err(
+	NoneToSocket,
+)
+
+# Until the window is seen, it goes to the first ones the build uses by the character's level.
+expect [Ok(9), Ok(10), Err(UnknownLevel)]
+	.map(|level| socket_at("Lesser Jeweller's Orb", { level, rows: [] })) == [
+	Ok({ skill: "Bone Cage", next: Ok("Unearth"), sockets: 3 }),
+	Ok({ skill: "Ravenous Swarm", next: Ok("Bone Cage"), sockets: 3 }),
+	Err(NoneToSocket),
+]
+
+# Each kind of Jeweller's Orb gives a skill more sockets than the last.
+expect ["Lesser", "Greater", "Perfect", "Other"]
+	.map(|kind| socket_at("${kind} Jeweller's Orb", { level: Ok(1), rows: ["UNEARTH"] }))
+	.map(|found| found.map_ok(|{ sockets, .. }| sockets)) == [
+	Ok(3),
+	Ok(4),
+	Ok(5),
+	Err(NotAJewellersOrb),
+]
 
 expect Gems.row_for("BoneCage", Gems.rows_in(window)) == Ok({
 	left: 558,
