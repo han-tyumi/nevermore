@@ -8,6 +8,7 @@ import Look
 ## ask to open it and there's none yet, and then with every default in it.
 Settings :: [].{
 
+	## What a shortcut does.
 	Action : [
 		LookAtScreen,
 		ShowStatus,
@@ -39,6 +40,7 @@ Settings :: [].{
 		OutOfRange({ place : Str, found : U64, least : U64, most : U64 }),
 	]
 
+	## What settings.json holds when there's no file, so every default applies.
 	without_file : Str
 	without_file = "{}"
 

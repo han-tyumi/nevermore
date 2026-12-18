@@ -39,6 +39,7 @@ Level :: [].{
 is_digits : Str -> Bool
 is_digits = |text| !text.is_empty() and text.to_utf8().all(|byte| byte >= '0' and byte <= '9')
 
+header : Str
 header = "2026/12/15 21:06:10 30892781 3ef23181 [INFO Client 18028]"
 
 expect Level.level_up_in("${header} : Ann (Witch) is now level 8") == Ok({ name: "Ann", level: 8 })

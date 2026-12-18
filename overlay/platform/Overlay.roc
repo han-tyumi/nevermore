@@ -10,7 +10,8 @@ Overlay :: [].{
 	## Colours are written as 0xRRGGBB, and sizes in pixels at 100% display scaling.
 	Line : { text : Str, color : U32, size : U32, bold : Bool }
 
-	## A box drawn around part of what `read_screen!` just saw, for as long as the card shows.
+	## A box drawn around part of what [Overlay.read_screen!] just saw, for as long as the card
+	## shows.
 	Outline : { area : ScreenArea, color : U32 }
 
 	## The card moves aside when it would cover an outline. Under its lines, the lines of the row go side
@@ -20,8 +21,9 @@ Overlay :: [].{
 	## A shortcut, with the numbers Windows has for it, and whether it has to be pressed twice quickly.
 	Keys : { name : Str, modifiers : U32, key : U32, is_double : Bool }
 
-	## Reads a shortcut such as "F9", "Ctrl+Alt+D" or "F9 twice". No other program gets the keys of a
-	## shortcut, so a letter or digit needs Ctrl or Alt, and Ctrl+C is left for `copy_from!`.
+	## Reads a shortcut such as "F9", "Ctrl+Alt+D" or "F9 twice". No other program gets the keys of
+	## a shortcut, so a letter or digit needs Ctrl or Alt, and Ctrl+C is left for
+	## [Overlay.copy_from!].
 	parse_keys : Str -> Try(Keys, [UnknownKeys, NeededElsewhere])
 	parse_keys = |name| {
 		lowercase = name.with_ascii_lowercased().trim()
@@ -45,12 +47,13 @@ Overlay :: [].{
 	same_keys = |one, other| numbers_in(one) == numbers_in(other) and one.is_double == other.is_double
 
 	## Makes a model, then waits for shortcuts, and for choices from the menu of an icon in the
-	## notification area. Each one's message goes to `update!`. However long a shortcut is held, that's
-	## one press, and pressing it again before `update!` is done with it does nothing, unless there's a
-	## message for pressing it twice. The first press has been handled by then, or is being handled, but
-	## its card isn't shown any more. Once the watched file is saved with something new in it, its
-	## message goes to `update!` too, but not when it's deleted. Returns once the overlay's window is
-	## closed, or right away if one with this title is open.
+	## notification area. Each one's message goes to [Overlay.update!]. However long a shortcut is
+	## held, that's one press, and pressing it again before [Overlay.update!] is done with it does
+	## nothing, unless there's a message for pressing it twice. The first press has been handled by
+	## then, or is being handled, but its card isn't shown any more. Once the watched file is saved
+	## with something new in it, its message goes to [Overlay.update!] too, but not when it's
+	## deleted. Returns once the overlay's window is closed, or right away if one with this title is
+	## open.
 	run! : { title : Str, menu : List({ label : Str, message : message }), watched : { path : Str, message : message }, shortcuts : model -> List({ keys : Keys, message : message }), init! : () => model, update! : model, message => { model : model, card : Try(Card, [NoCard]) } } => Try({}, [AlreadyRunning, ShortcutUnavailable(Str)])
 	run! = |{ title, menu, watched, shortcuts, init!, update! }| {
 		if !Host.open!(title) {
@@ -85,8 +88,9 @@ Overlay :: [].{
 		}
 	}
 
-	## Switches to other shortcuts while `run!` waits, which is for `update!` to do before it changes
-	## what the model's shortcuts are. If another program has a new one, the old ones all stay.
+	## Switches to other shortcuts while [Overlay.run!] waits, which is for [Overlay.update!] to do
+	## before it changes what the model's shortcuts are. If another program has a new one, the old
+	## ones all stay.
 	change_shortcuts! : { from : List(Keys), to : List(Keys) } => Try({}, [ShortcutUnavailable(Str)])
 	change_shortcuts! = |{ from, to }| {
 		var $added = []
@@ -165,7 +169,7 @@ Overlay :: [].{
 	read_screen! : Str => Try({ width : U32, lines : List(ScreenLine) }, [NotInFront, Unreadable])
 	read_screen! = |window_title| Host.read_screen!(window_title)
 
-	## Reads a screenshot from a file, as if `read_screen!` had just seen it.
+	## Reads a screenshot from a file, as if [Overlay.read_screen!] had just seen it.
 	read_picture! : Str => Try({ width : U32, lines : List(ScreenLine) }, [Unreadable])
 	read_picture! = |path| Host.read_picture!(path)
 
@@ -179,14 +183,16 @@ Overlay :: [].{
 	save_with_card! : { title : Str, path : Str } => {}
 	save_with_card! = |picture| Host.save_with_card!(picture)
 
+	## Part of the screen, measured as a [Overlay.ScreenLine] is.
 	ScreenArea : { left : U32, top : U32, right : U32, bottom : U32 }
 
-	## Looks again at part of what `read_screen!` just saw, which finds short words it missed.
+	## Looks again at part of what [Overlay.read_screen!] just saw, which finds short words it
+	## missed.
 	read_area! : ScreenArea => List(ScreenLine)
 	read_area! = |area| Host.read_area!(area)
 
-	## Splits part of what `read_screen!` just saw into a grid, and averages the colour of each
-	## cell. It goes along each row in turn.
+	## Splits part of what [Overlay.read_screen!] just saw into a grid, and averages the colour of
+	## each cell. It goes along each row in turn.
 	colors_in! : ScreenArea, { columns : U32, rows : U32 } => List(U32)
 	colors_in! = |{ left, top, right, bottom }, { columns, rows }| Host.colors_in!({ left, top, right, bottom, columns, rows })
 
@@ -198,6 +204,7 @@ Overlay :: [].{
 	documents_folder! : () => Str
 	documents_folder! = || Host.documents_folder!()
 
+	## Reads a whole file as text.
 	read_file! : Str => Try(Str, [NotFound])
 	read_file! = |path| Host.read_file!(path)
 
@@ -209,6 +216,7 @@ Overlay :: [].{
 	rename_file! : { from : Str, to : Str } => Try({}, [NotRenamed])
 	rename_file! = |names| if (Host.rename_file!(names)) Ok({}) else Err(NotRenamed)
 
+	## Deletes a file, if it's there.
 	delete_file! : Str => {}
 	delete_file! = |path| Host.delete_file!(path)
 
@@ -221,11 +229,12 @@ Overlay :: [].{
 	lines_with! : { path : Str, texts : List(Str) } => List(Str)
 	lines_with! = |search| Host.lines_with!(search)
 
-	## Where `save!` and `read_settings!` have their files, and anything else the app keeps can go.
+	## Where [Overlay.save!] and [Overlay.read_settings!] have their files, and anything else the
+	## app keeps can go.
 	app_folder! : { app_name : Str } => Str
 	app_folder! = |{ app_name }| "${Host.app_data_folder!()}/${app_name}"
 
-	## Reads the text last given to `save!`, even by an earlier run. There's none at first.
+	## Reads the text last given to [Overlay.save!], even by an earlier run. There's none at first.
 	load! : { app_name : Str } => Try(Str, [NothingSaved, Unreadable])
 	load! = |{ app_name }|
 		match Host.read_file!(app_file!(app_name, saved_file)) {
@@ -234,11 +243,12 @@ Overlay :: [].{
 			Err(NotFound) => Err(NothingSaved)
 		}
 
+	## Keeps the app's state, to [Overlay.load!] on the next start.
 	save! : { app_name : Str, text : Str } => Try({}, [NotWritten])
 	save! = |{ app_name, text }| write_file!({ path: app_file!(app_name, saved_file), text })
 
-	## Gives what `save!` keeps another name beside it, so the next `save!` starts a new file. A file
-	## that already has that name is never replaced.
+	## Gives what [Overlay.save!] keeps another name beside it, so the next [Overlay.save!] starts a
+	## new file. A file that already has that name is never replaced.
 	set_aside! : { app_name : Str, name : Str } => Try({}, [Taken, NotRenamed])
 	set_aside! = |{ app_name, name }|
 		if is_in_app_folder!(app_name, name) {
@@ -247,7 +257,7 @@ Overlay :: [].{
 			rename_file!({ from: app_file!(app_name, saved_file), to: app_file!(app_name, name) })
 		}
 
-	## Where settings.json is, beside what `save!` keeps.
+	## Where settings.json is, beside what [Overlay.save!] keeps.
 	settings_file! : { app_name : Str } => Str
 	settings_file! = |{ app_name }| app_file!(app_name, "settings.json")
 
@@ -272,10 +282,11 @@ Overlay :: [].{
 	milliseconds! : () => U64
 	milliseconds! = || Host.milliseconds!()
 
-	## Makes `run!` return once the current message is handled.
+	## Makes [Overlay.run!] return once the current message is handled.
 	close! : () => {}
 	close! = || Host.close!()
 
+	## Prints a line in the terminal the app was started from, if there is one.
 	log! : Str => {}
 	log! = |message| Host.log!(message)
 }

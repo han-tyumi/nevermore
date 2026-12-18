@@ -21,8 +21,12 @@ Bag :: [].{
 	## The checked items, and when they were last seen.
 	Remembered : { gold : Str, trip : Str, checked : List(Checked) }
 
+	## Before anything in the bag was checked.
 	nothing : Remembered
 	nothing = { gold: "", trip: "", checked: [] }
+
+	## What [Bag.sync] gives.
+	Synced : { remembered : Remembered, still_there : List(Checked), in_sight : List(Checked), gone : List(Checked), unchecked : List(Squares.Place) }
 
 	## Brings what's remembered up to date with the bag on screen, and the item that was just read
 	## if there is one. Returns the checked items that should still be there, the ones of those that
@@ -30,7 +34,7 @@ Bag :: [].{
 	## could matter. A stack can't be better than what's worn, so it doesn't.
 	##
 	## The covered areas are where tooltips could be, which can be more than they cover.
-	sync : Remembered, { seen : Squares.Seen, covered : { areas : List(Squares.Area), panel_side : U32 }, moment : Moment, read : Try(Item, [NothingRead]) } -> { remembered : Remembered, still_there : List(Checked), in_sight : List(Checked), gone : List(Checked), unchecked : List(Squares.Place) }
+	sync : Remembered, { seen : Squares.Seen, covered : { areas : List(Squares.Area), panel_side : U32 }, moment : Moment, read : Try(Item, [NothingRead]) } -> Synced
 	sync = |before, { seen, covered, moment, read }| {
 		{ squares, stacks, .. } = seen
 		if squares.is_empty() {
@@ -110,13 +114,17 @@ full_bag = Fixture.bag_in(Fixture.full_bag)
 belt_bag : Squares.Seen
 belt_bag = Fixture.bag_in(Fixture.linen_belt)
 
+belt_place : Squares.Place
 belt_place = { column: 0, row: 3, columns: 2, rows: 1 }
 
 ## These two squares of the full bag have the same picture.
+first_gem : Squares.Place
 first_gem = { column: 0, row: 0, columns: 1, rows: 1 }
 
+second_gem : Squares.Place
 second_gem = { column: 4, row: 3, columns: 1, rows: 1 }
 
+empty_square : Squares.Place
 empty_square = { column: 8, row: 4, columns: 1, rows: 1 }
 
 no_tooltips : { areas : List(Squares.Area), panel_side : U32 }
@@ -157,10 +165,13 @@ read_each = |before, reads|
 marked : Bag.Remembered, Squares.Seen -> List(Str)
 marked = |remembered, seen| Bag.sync(remembered, { seen, covered: no_tooltips, moment: in_field, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
 
+after_belt : Bag.Synced
 after_belt = Bag.sync(Bag.nothing, { seen: belt_bag, covered: no_tooltips, moment: in_field, read: Ok(test_item("belt")) })
 
+after_first_gem : Bag.Remembered
 after_first_gem = read_each(after_belt.remembered, [{ name: "first gem", place: first_gem }])
 
+after_gems : Bag.Remembered
 after_gems = read_each(after_first_gem, [{ name: "second gem", place: second_gem }])
 
 # The cursor glowed on the belt when it was read, and doesn't later.
@@ -184,6 +195,7 @@ expect {
 expect marked(after_gems, full_bag) == ["belt", "first gem", "second gem"]
 
 # One of them left, then one that looks the same is back in its square.
+one_gem_left : Bag.Synced
 one_gem_left = Bag.sync(after_gems, { seen: copied({ from: empty_square, to: first_gem }), covered: no_tooltips, moment: in_field, read: Err(NothingRead) })
 expect one_gem_left.in_sight.map(|entry| entry.item.name) == ["belt"]
 expect marked(one_gem_left.remembered, full_bag) == ["belt"]
@@ -335,7 +347,7 @@ greyed = |{ place, with_cursor }| {
 }
 
 ## Syncs what's remembered with a bag that may have squares greyed out.
-sync_greyed : Bag.Remembered, Squares.Seen, Try(Item, [NothingRead]) -> { remembered : Bag.Remembered, still_there : List(Bag.Checked), in_sight : List(Bag.Checked), gone : List(Bag.Checked), unchecked : List(Squares.Place) }
+sync_greyed : Bag.Remembered, Squares.Seen, Try(Item, [NothingRead]) -> Bag.Synced
 sync_greyed = |before, seen, read| Bag.sync(before, { seen: Squares.without_greyed_out(seen, before.checked), covered: no_tooltips, moment: in_field, read })
 
 offered : Squares.Seen

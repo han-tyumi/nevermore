@@ -47,6 +47,7 @@ Gems :: [].{
 	## An uncut gem, from a name such as "Uncut Skill Gem (level 2)".
 	Uncut : { gem : [SkillGem, SpiritGem], level : U64 }
 
+	## Which uncut gem a name such as "Uncut Skill Gem (level 2)" is.
 	uncut_in : Str -> Try(Uncut, [NotUncut])
 	uncut_in = |name| {
 		lowercase = name.with_ascii_lowercased()

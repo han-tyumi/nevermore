@@ -381,10 +381,13 @@ crafting_screen = |{ framed }| {
 framed_squares : Squares.Place
 framed_squares = { column: 3, row: 0, columns: 1, rows: 3 }
 
+white_wand : Str
 white_wand = "Normal\nBone Wand\n--------\nGrants Skill: Level 2 Bone Blast"
 
+blue_wand : Str
 blue_wand = "Magic\nBone Wand of Excitement\n--------\nGrants Skill: Level 2 Bone Blast\n12% increased Mana Regeneration Rate"
 
+other_wand : Str
 other_wand = "Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Life"
 
 ## The names of the worn and checked wands, and how many of the orbs are left out of three, after looking
@@ -400,6 +403,7 @@ after_crafting = |{ worn, in_bag }, framed| {
 	{ worn: names(after.worn), in_bag: names(after.bag.checked.map(|entry| entry.item)), orbs: (after.orbs.transmutation, after.orbs.augmentation) }
 }
 
+improved : Str
 improved = "Apprentice's Bone Wand of Excitement"
 
 # The wand in the framed slot is the worn one, even if that was white and has nothing to tell it by.

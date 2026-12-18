@@ -15,12 +15,15 @@ import "screens/worn_wand.json" as worn_wand_text : Str
 ## `mise run replay --save` keeps it, and builds to judge by. Only tests use it.
 Fixture :: [].{
 
+	## A saved screen with the character's resistances in sight.
 	character : Str
 	character = character_text
 
+	## A forgemark material pointed at in the bag.
 	forgemark_material : Str
 	forgemark_material = forgemark_material_text
 
+	## The bag with nothing pointed at.
 	full_bag : Str
 	full_bag = full_bag_text
 
@@ -28,12 +31,15 @@ Fixture :: [].{
 	linen_belt : Str
 	linen_belt = linen_belt_text
 
+	## The crafting menu while a modifier is being picked.
 	picking_modifier : Str
 	picking_modifier = picking_modifier_text
 
+	## The crafting menu with an orb picked, over the worn wand.
 	regal_orb : Str
 	regal_orb = regal_orb_text
 
+	## The worn wand pointed at.
 	worn_wand : Str
 	worn_wand = worn_wand_text
 

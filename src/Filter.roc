@@ -17,8 +17,10 @@ Filter :: [].{
 	}
 }
 
+start_marker : Str
 start_marker = "# NEVERMORE START"
 
+end_marker : Str
 end_marker = "# NEVERMORE END"
 
 ## Everything the build wears or holds, shown with the border colour of gear worth trying.
@@ -177,8 +179,10 @@ shown_as = |profile, drop| shown_with(Look.defaults, profile, drop)
 yellow : Str, List(Str), U64 -> Drop
 yellow = |class, traits, area_level| { class, traits: traits.append("Rarity Rare"), area_level }
 
+pure : List(Str)
 pure = ["BaseEnergyShield > 0", "BaseArmour 0", "BaseEvasion 0"]
 
+mixed : List(Str)
 mixed = ["BaseEnergyShield > 0", "BaseArmour 0"]
 
 unset : Verdict.Profile
@@ -209,6 +213,7 @@ expect [64, 65].map(|level| shown_as({ ..test_profile, pure_energy_shield_after_
 expect shown_as(test_profile, yellow("Sceptres", ["BaseType == \"Rattling Sceptre\" \"Lupine Sceptre\""], 1)) == "Try: Skeletal Warrior sceptres, yellow"
 expect ["Sceptres", "Gloves", "Amulets", "Life Flasks"].all(|class| shown_as(test_profile, yellow(class, pure, 1)) == "not shown")
 
+blue_wand_rule : Str
 blue_wand_rule =
 	\\Show # Try: weapons, blue
 	\\	Rarity Magic

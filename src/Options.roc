@@ -12,9 +12,11 @@ Options := { lines : List(Str) }.{
 	from_lines : List(Str) -> Options
 	from_lines = |lines| { lines: lines.keep_if(|line| wanted.any(|start| line.starts_with(start))) }
 
+	## The kept lines of the game's settings file, as they were read.
 	to_lines : Options -> List(Str)
 	to_lines = |{ lines }| lines
 
+	## Before the game's settings file was read.
 	unknown : Options
 	unknown = { lines: [] }
 

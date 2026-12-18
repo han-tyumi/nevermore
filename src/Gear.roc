@@ -12,6 +12,7 @@ Gear :: [].{
 	## Average colours from a grid over a slot. The same item always gives the same ones.
 	Picture : List(U32)
 
+	## What a gear slot looked like.
 	SlotPicture : { slot : Str, picture : Picture }
 
 	Area : { left : U32, top : U32, right : U32, bottom : U32 }
@@ -19,6 +20,7 @@ Gear :: [].{
 	## The worn items, and what each slot looked like when its item was read.
 	Remembered : { worn : List(Item), pictures : List(SlotPicture) }
 
+	## How many cells of colour are read from a slot, across and down.
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 6, rows: 6 }
 
@@ -193,8 +195,10 @@ test_item = |class, life| Fixture.item("Item Class: ${class}\nRarity: Magic\nThi
 shown : Str, U32 -> Gear.SlotPicture
 shown = |slot, shade| { slot, picture: List.repeat(shade * 0x10101, 36) }
 
+boots : Item
 boots = test_item("Boots", "5")
 
+new_boots : Item
 new_boots = test_item("Boots", "9")
 
 in_boots : Gear.Remembered

@@ -1,5 +1,6 @@
 import Color
 import Fixture
+import Forgemark
 import Gear
 import Squares
 import Tooltip
@@ -10,6 +11,8 @@ import Tooltip
 ## The game draws a bright blue frame around the item's gear slot, or around its squares in the bag,
 ## and the frame's glow reaches past both sides of its line.
 Crafting :: [].{
+
+	## Where the item being crafted is: worn, in the bag, or in neither place that's in sight.
 	Target : [Worn, InBag(Squares.Place), Unseen]
 
 	## Whether the menu is open, going by what it adds to the item's tooltip.
@@ -23,6 +26,7 @@ Crafting :: [].{
 		{ ..area, left: frame.right.minus_saturated(18), right: frame.right + 12 },
 	]
 
+	## How many cells of colour are read from each side of a frame, across and down.
 	side_grid : { columns : U32, rows : U32 }
 	side_grid = { columns: 1, rows: 4 }
 
@@ -69,7 +73,7 @@ Crafting :: [].{
 
 	## The item on the screen for picking one of its modifiers, what happens to the one that's picked,
 	## and the ones the game lets you pick. It dims the rest.
-	picking : List(Tooltip.Line) -> Try({ effect : [Upgrades, Swaps, Unknown], item : Try(Str, Tooltip.Problem), choices : List(Str) }, [NotPicking])
+	picking : List(Tooltip.Line) -> Try({ effect : Forgemark.PickEffect, item : Try(Str, Tooltip.Problem), choices : List(Str) }, [NotPicking])
 	picking = |lines| {
 		title = lines.find_first(Tooltip.is_picking_title) ? |_| NotPicking
 		after = title.text.with_ascii_lowercased()
@@ -117,10 +121,13 @@ is_frame = |color| {
 
 ## The sides of the gloves and the weapon, where only the gloves were framed, and the lines in a bag where
 ## nothing was.
+framed_side : List(U32)
 framed_side = List.repeat(0x1f4958, 4).concat(List.repeat(0x345a67, 4))
 
+plain_side : List(U32)
 plain_side = [0x181b2a, 0x030302, 0x020202, 0x161520, 0x1a1e2e, 0x242321, 0x242325, 0x242335]
 
+plain_lines : List(U32)
 plain_lines = List.repeat(0x0a0811, 13 * 5)
 
 ## The bag's lines with a frame around some squares, and its glow on the ones above and below.

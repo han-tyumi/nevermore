@@ -43,6 +43,7 @@ Look :: [].{
 	## A range of numbers the game accepts.
 	Limit : { least : U64, most : U64 }
 
+	## The look when settings.json doesn't choose one.
 	defaults : Choices
 	defaults = {
 		try_color: 0xcd5aff,
@@ -61,15 +62,19 @@ Look :: [].{
 		color_key: True,
 	}
 
+	## The label sizes settings.json may choose, which the game allows.
 	size_limit : Limit
 	size_limit = { least: 18, most: 45 }
 
+	## The game's sounds settings.json may choose, by number.
 	sound_limit : Limit
 	sound_limit = { least: 0, most: 16 }
 
+	## How loud settings.json may make a sound, in percent.
 	volume_limit : Limit
 	volume_limit = { least: 1, most: 300 }
 
+	## The area levels settings.json may give.
 	area_level_limit : Limit
 	area_level_limit = { least: 1, most: 100 }
 

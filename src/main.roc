@@ -1,4 +1,4 @@
-## Shows a verdict on the item you're pointing at when a shortcut is pressed.
+# Shows a verdict on the item you're pointing at when a shortcut is pressed.
 app [main!] { pf: platform "../overlay/platform/main.roc" }
 
 import pf.Overlay
@@ -28,8 +28,10 @@ import Trip
 import Verdict
 import Window
 
+app_name : Str
 app_name = "Nevermore"
 
+game_title : Str
 game_title = "Path of Exile 2"
 
 ## What the icon's menu adds to the actions that shortcuts have.
@@ -45,6 +47,7 @@ menu = [
 	{ label: "Quit", message: Act(Quit) },
 ]
 
+use_settings_label : Str
 use_settings_label = "Use changed settings"
 
 main! : List(Str) => Try({}, _)

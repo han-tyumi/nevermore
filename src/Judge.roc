@@ -458,7 +458,7 @@ forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Verdict.Action
 forgemark_card = |material, { target, action, reason }| Cards.forgemark({ material: material.name, target: target.map_ok(|item| item.name), action, reason })
 
 ## Says which modifier to pick, and asks for what's worn in the item's place if that has changed.
-picking_card : Memory, { effect : [Upgrades, Swaps, Unknown], item : Try(Item, Tooltip.Problem), choices : List(Str) }, { slots : List(Gear.SlotPicture), gear_frames : List({ slot : Str, frame : Gear.Area }), profile : Verdict.Profile } -> Overlay.Card
+picking_card : Memory, { effect : Forgemark.PickEffect, item : Try(Item, Tooltip.Problem), choices : List(Str) }, { slots : List(Gear.SlotPicture), gear_frames : List({ slot : Str, frame : Gear.Area }), profile : Verdict.Profile } -> Overlay.Card
 picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { slots, gear_frames, profile }|
 	match picked_on {
 		Err(_) => Cards.message("I can't read all of it", "Go back, then try again.")
@@ -498,6 +498,7 @@ texts = |judged| judged.card.lines.map(|line| line.text)
 said : Judge.Judged -> List(Str)
 said = |judged| texts(judged).concat(judged.card.row.map(|line| line.text))
 
+outline_reminder : Str
 outline_reminder = "Point at the outlined gear you're wearing so I can update it."
 
 after_wand : Memory
@@ -706,8 +707,10 @@ expect {
 expect cards_with_unused_gear.take_first(2).map(|card| card.row.map(|line| line.text)) == [["1 not for your build"], ["1 not for your build"]]
 
 # Choosing the colour of gear worth trying changes the card and the outline in the bag with it.
+orange_look : Look.Choices
 orange_look = { ..Look.defaults, try_color: 0xff8800 }
 
+orange_belt : Judge.Judged
 orange_belt = judge_shown(after_wand, screen_from(Fixture.linen_belt), { ..usual_press, look: orange_look })
 expect bag_outlines(orange_belt) == [{ area: belt_area, color: 0xff8800 }]
 expect orange_belt.card.lines.first().map_ok(|line| line.color) == look(after_wand, Fixture.linen_belt).card.lines.first().map_ok(|_| 0xff8800)
@@ -727,6 +730,7 @@ expect {
 look_at_bag : Memory, { worn : List(Str) } -> Judge.Judged
 look_at_bag = |memory, { worn }| look({ ..memory, worn: worn.map(Fixture.item), pictures: screen_from(Fixture.full_bag).slots }, Fixture.full_bag)
 
+unchecked_reminder : Str
 unchecked_reminder = "Point at the bag items without an outline to check them."
 
 # A belt that was checked below its level is the first thing to do once the level is reached.
@@ -785,8 +789,10 @@ after_stack = |text| {
 look_at_belt : Memory, { bag : Squares.Seen, stash : List(Squares.Picture) } -> Judge.Judged
 look_at_belt = |memory, { bag, stash }| judge_shown(memory, { ..screen_from(Fixture.linen_belt), bag, stash }, usual_press)
 
+tooltip_over_orb : Squares.Seen
 tooltip_over_orb = screen_from(Fixture.linen_belt).bag
 
+orbs_in_stash : List(Squares.Picture)
 orbs_in_stash = Stash.slots.map(|{ owned, .. }| owned)
 
 # The orb to use is outlined instead, once its stack has been read in the bag.
@@ -1007,6 +1013,7 @@ look_with = |memory, text, { line }| {
 	judge_shown(memory, { ..screen, lines }, usual_press)
 }
 
+unchecked_warning : Str
 unchecked_warning = "Some items aren't checked. Point at them first, because one could be an upgrade."
 
 ## The full bag in a window, with the belt in it checked and another one worn.

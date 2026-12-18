@@ -5,6 +5,7 @@ Kind :: [].{
 	find_shown : (Str -> Bool) -> Try(Str, [NotFound])
 	find_shown = |is_shown| kinds.find_first(|kind| is_shown(kind.shown)).map_ok(|kind| kind.class)
 
+	## Whether the game has a class with exactly this name.
 	is_class : Str -> Bool
 	is_class = |name| kinds.any(|kind| kind.class == name)
 
@@ -31,9 +32,11 @@ Kind :: [].{
 	called : Str -> Str
 	called = |class| (kinds.find_first(|kind| kind.class == class).map_ok(|kind| kind.shown) ?? class).with_ascii_lowercased()
 
+	## Whether it goes in a gear slot. Charms and jewels don't.
 	is_gear : Str -> Bool
 	is_gear = |class| use_of(class) != NotGear
 
+	## Whether it goes in the weapon or off-hand slot.
 	is_held : Str -> Bool
 	is_held = |class|
 		match use_of(class) {
@@ -41,6 +44,7 @@ Kind :: [].{
 			_ => False
 		}
 
+	## Whether it goes in the helmet, body armour, gloves or boots slot.
 	is_armour : Str -> Bool
 	is_armour = |class|
 		match use_of(class) {
@@ -48,6 +52,7 @@ Kind :: [].{
 			_ => False
 		}
 
+	## Life and mana flasks.
 	is_flask : Str -> Bool
 	is_flask = |class|
 		match use_of(class) {
@@ -55,6 +60,7 @@ Kind :: [].{
 			_ => False
 		}
 
+	## Rings, amulets and belts.
 	is_jewellery : Str -> Bool
 	is_jewellery = |class|
 		match use_of(class) {
@@ -62,6 +68,7 @@ Kind :: [].{
 			_ => False
 		}
 
+	## A weapon for attacks.
 	is_martial : Str -> Bool
 	is_martial = |class|
 		match use_of(class) {
@@ -69,6 +76,7 @@ Kind :: [].{
 			_ => False
 		}
 
+	## A weapon for spells: a wand or a staff.
 	is_caster : Str -> Bool
 	is_caster = |class|
 		match use_of(class) {
@@ -110,9 +118,11 @@ Kind :: [].{
 		shares_slot or (fills_hands and !is_bow_and_quiver)
 	}
 
+	## Every gear slot, such as "left ring".
 	all_slots : List(Str)
 	all_slots = kinds.join_map(|kind| slots_for(kind.class))
 
+	## Every class the game copies, such as "Wands".
 	all_classes : List(Str)
 	all_classes = kinds.map(|kind| kind.class)
 }

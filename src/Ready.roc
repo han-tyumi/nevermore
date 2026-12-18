@@ -73,11 +73,13 @@ died_in = |line| {
 expect [1, 4, 5, 14, 18, 19, 20, 21].map(Ready.level_for) == [1, 1, 2, 11, 15, 16, 16, 17]
 expect [65, 80].map(Ready.level_for) == [59, 73]
 
+header : Str
 header = "2026/12/15 21:06:10 30892781 2caa05ff"
 
 entering : U64, Str -> Str
 entering = |level, code| "${header} [DEBUG Client 18028] Generating level ${level.to_str()} area \"${code}\" with seed 1"
 
+login : Str
 login = "${header} [INFO Client 18028] Connected to abc.login.pathofexile2.com in 16ms."
 
 level_up : Str -> Str

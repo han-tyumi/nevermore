@@ -13,16 +13,18 @@ Verdict := {
 	good_stats : List(Str),
 	orb_tip : OrbTip,
 }.{
+
+	## What a build wants, from its build file.
 	Profile : {
 		slots : List({ class : Str, needs_energy_shield : Bool }),
 
 		## The skill some kinds of item have to come with, and the items that do.
-		granted_skills : List({ class : Str, skill : Str, bases : List(Str) }),
+		granted_skills : List(Verdict.GrantedSkill),
 		energy_shield_weight : Dec,
 
 		## From then on, armour is only worth a look when energy shield is all it has.
 		pure_energy_shield_after_level : Try(U64, [NotSet]),
-		weights : List({ stat : Str, weight : Dec }),
+		weights : List(Verdict.Weight),
 
 		## The stats a search for gear looks for, named as in the weights, in the order they matter.
 		search : Try(List(Str), [NotSet]),
@@ -34,6 +36,12 @@ Verdict := {
 		plan : Reach.Plan,
 		play : Play.Plan,
 	}
+
+	## How much a build wants each point of a stat, named as in the build file.
+	Weight : { stat : Str, weight : Dec }
+
+	## A kind of item that has to come with a skill, and the bases that do.
+	GrantedSkill : { class : Str, skill : Str, bases : List(Str) }
 
 	## What to do with an item, or with an orb, a material or the gold it's about. `Cards` words each.
 	Action : [
@@ -113,11 +121,14 @@ Verdict := {
 	## since.
 	OrbTip : Try({ orb : Orb, last_count : U64 }, [NoOrb])
 
+	## How many there are of each orb.
 	Orbs : { transmutation : U64, augmentation : U64, regal : U64, exalted : U64 }
 
+	## None of any orb.
 	no_orbs : Orbs
 	no_orbs = { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }
 
+	## Every orb that's counted.
 	every_orb : List(Orb)
 	every_orb = [Transmutation, Augmentation, Regal, Exalted]
 
@@ -131,6 +142,7 @@ Verdict := {
 			Exalted => "Exalted Orb"
 		}
 
+	## The orb the game calls this, as on its stack and in the stash.
 	orb_named : Str -> Try(Orb, [NotAnOrb])
 	orb_named = |name| Verdict.every_orb.find_first(|orb| Verdict.orb_name(orb) == name).map_err(|_| NotAnOrb)
 
@@ -141,12 +153,14 @@ Verdict := {
 	unknown_level : U64
 	unknown_level = 100
 
+	## What the character lacks to use an item at a level: the level, then the attributes.
 	missing_for : Item, U64 -> List(Missing)
 	missing_for = |item, level| {
 		attributes = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet).map(|attribute| Attribute(attribute))
 		if (item.level_needed > level) [Level(item.level_needed)].concat(attributes) else attributes
 	}
 
+	## How much the build wants an item, from its stats and their weights.
 	score : Item, Profile -> Dec
 	score = |item, profile| {
 		# An armour piece's own energy shield already includes this modifier.
@@ -155,6 +169,7 @@ Verdict := {
 		from_stats + item.energy_shield * profile.energy_shield_weight + item.flask_strength + skill_score(item, profile)
 	}
 
+	## How many there are of one orb.
 	count_of : Orbs, Orb -> U64
 	count_of = |orbs, orb|
 		match orb {
@@ -164,6 +179,7 @@ Verdict := {
 			Exalted => orbs.exalted
 		}
 
+	## Sets how many there are of one orb.
 	with_count : Orbs, Orb, U64 -> Orbs
 	with_count = |orbs, orb, count|
 		match orb {
@@ -173,6 +189,7 @@ Verdict := {
 			Exalted => { ..orbs, exalted: count }
 		}
 
+	## One less of an orb, if there's any.
 	use_one : Orbs, Orb -> Orbs
 	use_one = |orbs, orb| Verdict.with_count(orbs, orb, Verdict.count_of(orbs, orb).minus_saturated(1))
 
@@ -268,7 +285,7 @@ no_orb_tip = Err(NoOrb)
 
 ## What a stat adds to the item's score. One about the item's own energy shield is already in that
 ## number.
-worth_to : { pattern : Str, value : Dec }, Item, Verdict.Profile -> Dec
+worth_to : Item.Stat, Item, Verdict.Profile -> Dec
 worth_to = |{ pattern, value }, item, profile|
 	if item.energy_shield > 0 and pattern.with_ascii_lowercased().ends_with("energy shield") {
 		added = if (pattern.contains("%")) item.energy_shield * value / (100 + value) else value
@@ -279,7 +296,7 @@ worth_to = |{ pattern, value }, item, profile|
 
 ## What a stat would add to the score of an item that doesn't have it yet. More of the item's own
 ## energy shield adds to the increases that are in that number already.
-worth_of_adding : { pattern : Str, value : Dec }, Item, Verdict.Profile -> Dec
+worth_of_adding : Item.Stat, Item, Verdict.Profile -> Dec
 worth_of_adding = |{ pattern, value }, item, profile|
 	if increases_energy_shield(pattern) {
 		increases = item.stats.keep_if(|stat| increases_energy_shield(stat.pattern)).map(|stat| stat.value).sum()
@@ -294,7 +311,7 @@ increases_energy_shield = |pattern|
 	["Energy Shield", "Armour and Energy Shield", "Evasion and Energy Shield", "Armour, Evasion and Energy Shield"].any(|defences| Item.is_same_stat(pattern, "#% increased ${defences}"))
 
 ## The stat as the build spells it, because a word read off the screen can be wrong.
-shown_stat : { pattern : Str, value : Dec }, Verdict.Profile -> Str
+shown_stat : Item.Stat, Verdict.Profile -> Str
 shown_stat = |{ pattern, value }, profile| {
 	spelled = profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern)).map_ok(|entry| entry.stat) ?? pattern
 	spelled.replace_first("#", value.to_str().drop_suffix(".0"))
@@ -308,7 +325,7 @@ weight_of = |pattern, profile| {
 }
 
 ## Splits "#% increased Attack and Cast Speed" into "#% increased Attack Speed" and "#% increased Cast
-## Speed". Resistances keep their "s", which `Item.is_same_stat` allows for.
+## Speed". Resistances keep their "s", which [Item.is_same_stat] allows for.
 halves_of : Str -> List(Str)
 halves_of = |pattern|
 	match pattern.split_first(" and ") {
@@ -615,6 +632,7 @@ buying = |text, { worn_score, missing_gold, level }| {
 	{ action, reason }
 }
 
+wand_for_sale : Str
 wand_for_sale = "Item Class: Wands\nRarity: Magic\nBone Wand\n--------\nRequires: Level 8\n20% increased Spell Damage\nSockets: S"
 
 expect buying(wand_for_sale, { worn_score: 0, missing_gold: 0, level: 8 }) == { action: Buy, reason: Better }
@@ -706,10 +724,13 @@ expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Des
 expect verdict_for("Item Class: Stackable Currency\nRarity: Currency\nLesser Robust Rune\n--------\nAll Equipment: +6 to Strength").action == Stash
 expect ["Jewels", "Quest Items"].map(|class| verdict_for("Item Class: ${class}\nRarity: Magic\nEmerald").action) == [Keep, QuestItem]
 
+storm_rune : Str
 storm_rune = "Item Class: Stackable Currency\nRarity: Currency\nStorm Rune\n--------\nMartial Weapon: Adds 1 to 10 Lightning Damage\nWand or Staff: 25% increased Spell Damage\nArmour: +10% to Fire Resistance"
 
+rare_wand : Str
 rare_wand = "Item Class: Wands\nRarity: Rare\nThing\nBone Wand\n--------\nSockets: S\n30% increased Spell Damage\n+10% to Fire Resistance"
 
+rare_gloves : Str
 rare_gloves = "Item Class: Gloves\nRarity: Rare\nThing\nGloves\n--------\nEnergy Shield: 9\nSockets: S\n5% increased Spell Damage\n6% increased Spell Damage"
 
 rune_for : List(Str) -> Try(Str, [NoneFits])
@@ -725,6 +746,7 @@ expect rune_for([rare_gloves.replace_first("Rare", "Magic")]) == Ok("Gloves: +10
 expect rune_for([rare_gloves.replace_first("6% increased Spell Damage", "6% increased Spell Damage (implicit)")]) == Err(NoneFits)
 expect rune_for([rare_gloves.replace_first("\n6% increased Spell Damage", "")]) == Err(NoneFits)
 
+iron_rune : Str
 iron_rune = "Item Class: Stackable Currency\nRarity: Currency\nLesser Iron Rune\n--------\nMartial Weapon: 14% Increased Physical Damage\nWand or Staff: 25% Increased Spell Damage\nArmour: 14% Increased Armour, Evasion and Energy Shield"
 
 # More of all three defences is only worth something to a build that wants energy shield.

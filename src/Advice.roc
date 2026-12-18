@@ -33,6 +33,7 @@ Advice :: [].{
 	on_item : Item, Memory, { unsure_of : List(Str), profile : Verdict.Profile } -> Verdict
 	on_item = |item, memory, { unsure_of, profile }| with_place_for(Upgrade.decide(item, known_beside(item, memory, profile), profile), item, memory, { unsure_of, profile })
 
+	## Judges an item a seller has, at its price, next to what's worn and the gold there is.
 	on_sale : Item, { price : Try(U64, [Unclear]), gold : Try(U64, [Unclear]) }, Memory, Verdict.Profile -> Verdict
 	on_sale = |item, cost, memory, profile| Upgrade.buy(item, cost, known_beside(item, memory, profile), profile)
 
@@ -110,15 +111,19 @@ remember = |{ worn, in_bag }| {
 	{ ..before, level: 20, orbs: { ..Verdict.no_orbs, transmutation: 1 }, worn: worn.map(Fixture.item), bag: { ..before.bag, checked } }
 }
 
+plain_belt : Str
 plain_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n31% increased Mana Recovery from Flasks"
 
+blue_wand : Str
 blue_wand = "Item Class: Wands\nRarity: Magic\nBone Wand\n--------\n20% increased Mana Regeneration Rate"
 
+plain_bow : Str
 plain_bow = "Item Class: Bows\nRarity: Normal\nCrude Bow"
 
 wand_with : U64 -> Str
 wand_with = |regeneration| "Item Class: Wands\nRarity: Rare\nDoom Song ${regeneration.to_str()}\nBone Wand\n--------\n${regeneration.to_str()}% increased Mana Regeneration Rate"
 
+forgemark_material : Str
 forgemark_material = "Item Class: Stackable Currency\nRarity: Currency\nCrimson Copper\n--------\nMaximum Item Level: 35\nApply an Upgrading Forgemark to a modifier of your choice\non a Weapon or Quiver, allowing you to upgrade the tier of\nthe modifier at the Reforging Bench"
 
 # Nothing this build could wear in its place changes what to do with the bow.

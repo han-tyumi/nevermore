@@ -39,7 +39,7 @@ longest = 250
 
 ## The stats worth most a point. Those only flasks and charms have are left out, because their
 ## numbers are small, so a point of them is worth a lot, and they would push out the gear's.
-most_weighed : List({ stat : Str, weight : Dec }) -> List(Str)
+most_weighed : List(Verdict.Weight) -> List(Str)
 most_weighed = |weights|
 	weights
 		.keep_if(|entry| entry.weight > 0 and !is_flask_or_charm_stat(entry.stat))
@@ -121,7 +121,7 @@ expect {
 
 expect short_class("Life Flasks") == "li"
 
-with_weights : List({ stat : Str, weight : Dec }) -> Try(Search.Copied, [NoGear])
+with_weights : List(Verdict.Weight) -> Try(Search.Copied, [NoGear])
 with_weights = |weights| Search.for_build({ ..Fixture.wand_and_belt_profile, weights })
 
 expect {

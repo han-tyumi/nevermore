@@ -15,8 +15,8 @@ Build :: [].{
 		NoFile,
 		NotJson,
 		NoSection,
-		Missing({ place : Str, found_instead : Try(Str, [NothingElse]) }),
-		WrongType({ place : Str, should_be : Str }),
+		Missing(Lenient.Gap),
+		WrongType(Lenient.Mismatch),
 		UnknownClass({ place : Str, class : Str, meant : Try(Str, [NoGuess]) }),
 		UnknownField(Str),
 		UnweightedStat({ place : Str, stat : Str }),
@@ -123,11 +123,17 @@ profile_in = |text| {
 
 ## The section as written, where each value can be wrong without hiding the rest.
 RawSection : {
-	slots : Lenient(List(Lenient({ class : Lenient(Str), needs_energy_shield : Lenient(Bool) }))),
-	granted_skills : Lenient(List(Lenient({ class : Lenient(Str), skill : Lenient(Str), bases : Lenient(List(Lenient(Str))) }))),
+	slots : Lenient(List(Lenient(RawSlot))),
+	granted_skills : Lenient(List(Lenient(RawGrantedSkill))),
 	energy_shield_weight : Lenient(Dec),
-	weights : Lenient(List(Lenient({ stat : Lenient(Str), weight : Lenient(Dec) }))),
+	weights : Lenient(List(Lenient(RawWeight))),
 }
+
+RawSlot : { class : Lenient(Str), needs_energy_shield : Lenient(Bool) }
+
+RawGrantedSkill : { class : Lenient(Str), skill : Lenient(Str), bases : Lenient(List(Lenient(Str))) }
+
+RawWeight : { stat : Lenient(Str), weight : Lenient(Dec) }
 
 needed_fields : List(Str)
 needed_fields = ["slots", "granted_skills", "energy_shield_weight", "weights"]
@@ -136,10 +142,11 @@ optional_fields : List(Str)
 optional_fields = ["pure_energy_shield_after_level", "play", "level_order", "search"]
 
 ## How the build is played, which only builds that say so have.
-RawPlay : {
-	sources : Lenient(List(Lenient({ skill : Lenient(Str), from : Lenient(Str) }))),
-	stages : Lenient(List(Lenient({ from_level : Lenient(U64), pack : Lenient(List(Lenient(RawStep))), boss : Lenient(List(Lenient(RawStep))) }))),
-}
+RawPlay : { sources : Lenient(List(Lenient(RawSource))), stages : Lenient(List(Lenient(RawStage))) }
+
+RawSource : { skill : Lenient(Str), from : Lenient(Str) }
+
+RawStage : { from_level : Lenient(U64), pack : Lenient(List(Lenient(RawStep))), boss : Lenient(List(Lenient(RawStep))) }
 
 RawStep : { skill : Lenient(Str), how : Lenient(Str) }
 
@@ -184,6 +191,7 @@ known_class = |class, place|
 		Err(UnknownClass({ place, class, meant: Kind.find_meant(class).map_err(|_| NoGuess) }))
 	}
 
+read_play : RawPlay -> Try(Play.Plan, Build.Problem)
 read_play = |raw|
 	Ok({
 		sources: Lenient.read_list(raw.sources, { list: "play: sources", each_is: "an object", read_entry: read_source })?,
@@ -191,6 +199,7 @@ read_play = |raw|
 	})
 
 ## A skill comes from a passive, an item of a class, or is cut from a gem.
+read_source : RawSource, Str -> Try({ skill : Str, from : Play.Source }, Build.Problem)
 read_source = |source, place| {
 	from = match Lenient.usable(source.from, { place: "${place}: from", should_be: "text" })? {
 		"cut" => Cut
@@ -200,6 +209,7 @@ read_source = |source, place| {
 	Ok({ skill: Lenient.usable(source.skill, { place: "${place}: skill", should_be: "text" })?, from })
 }
 
+read_stage : RawStage, Str -> Try(Play.Stage, Build.Problem)
 read_stage = |stage, place|
 	Ok({
 		from_level: Lenient.usable(stage.from_level, { place: "${place}: from_level", should_be: "a whole number" })?,
@@ -207,19 +217,21 @@ read_stage = |stage, place|
 		boss: Lenient.read_list(stage.boss, { list: "${place}: boss", each_is: "an object", read_entry: read_step })?,
 	})
 
-read_step : { skill : Lenient(Str), how : Lenient(Str) }, Str -> Try(Play.Step, Build.Problem)
+read_step : RawStep, Str -> Try(Play.Step, Build.Problem)
 read_step = |step, place|
 	Ok({
 		skill: Lenient.usable(step.skill, { place: "${place}: skill", should_be: "text" })?,
 		how: Lenient.usable(step.how, { place: "${place}: how", should_be: "text" })?,
 	})
 
+read_slot : RawSlot, Str -> Try({ class : Str, needs_energy_shield : Bool }, Build.Problem)
 read_slot = |slot, place|
 	Ok({
 		class: read_class(slot.class, place)?,
 		needs_energy_shield: Lenient.usable(slot.needs_energy_shield, { place: "${place}: needs_energy_shield", should_be: "true or false" })?,
 	})
 
+read_granted_skill : RawGrantedSkill, Str -> Try(Verdict.GrantedSkill, Build.Problem)
 read_granted_skill = |granted, place|
 	Ok({
 		class: read_class(granted.class, place)?,
@@ -227,6 +239,7 @@ read_granted_skill = |granted, place|
 		bases: Lenient.read_list(granted.bases, { list: "${place}: bases", each_is: "text", read_entry: |base, _| Ok(base) })?,
 	})
 
+read_weight : RawWeight, Str -> Try(Verdict.Weight, Build.Problem)
 read_weight = |weighted, place|
 	Ok({
 		stat: Lenient.usable(weighted.stat, { place: "${place}: stat", should_be: "text" })?,
@@ -234,7 +247,7 @@ read_weight = |weighted, place|
 	})
 
 ## A stat to search for has to be one the weights name, so a typo in it isn't searched for unseen.
-weighted_stat : Str, { place : Str, weights : List({ stat : Str, weight : Dec }) } -> Try(Str, Build.Problem)
+weighted_stat : Str, { place : Str, weights : List(Verdict.Weight) } -> Try(Str, Build.Problem)
 weighted_stat = |stat, { place, weights }|
 	if weights.any(|weighted| weighted.stat == stat) {
 		Ok(stat)
@@ -270,7 +283,7 @@ skills_in = |text| {
 }
 
 ## Whether the section doesn't say the skill comes from gear or a passive.
-is_cut_by_section : Str, { granted_skills : List({ class : Str, skill : Str, bases : List(Str) }), play : Play.Plan } -> Bool
+is_cut_by_section : Str, { granted_skills : List(Verdict.GrantedSkill), play : Play.Plan } -> Bool
 is_cut_by_section = |name, { granted_skills, play }| {
 	is_granted = granted_skills.any(|granted| Skill.is_same(granted.skill, name))
 	match play.sources.find_first(|source| Skill.is_same(source.skill, name)) {
@@ -301,6 +314,7 @@ plan_in = |text| {
 	}
 }
 
+test_build : Str
 test_build =
 	\\{
 	\\  "name": "Test",
@@ -358,6 +372,7 @@ expect profile_in(with_optional("\"pure_energy_shield_after\": 16")) == Err(Unkn
 expect ["\"16\"", "16.5", "-1", "null"].map(|level| profile_in(with_optional("\"pure_energy_shield_after_level\": ${level}"))).all(|read| read == Err(WrongType({ place: "pure_energy_shield_after_level", should_be: "a whole number" })))
 
 # How the build is played is read when it's there.
+play_section : Str
 play_section =
 	\\"play": {
 	\\  "sources": [{ "skill": "Bone Blast", "from": "Wands" }, { "skill": "Exsanguinate", "from": "passive" }, { "skill": "Bone Cage", "from": "cut" }],

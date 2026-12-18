@@ -36,9 +36,11 @@ Recording :: [].{
 		milliseconds : { reading : U64, judging : U64 },
 	}
 
+	## The text of a recording's .json file.
 	to_text : Press -> Str
 	to_text = |press| Json.to_str(press)
 
+	## Reads a recording's .json file.
 	from_text : Str -> Try(Press, [NotARecording])
 	from_text = |text| {
 		parsed : Try(Saved, [InvalidJson(Str)])
@@ -72,6 +74,7 @@ Recording :: [].{
 	name_at : Str -> Str
 	name_at = |time| time.replace_first(" ", "_").replace_each(":", "-").replace_first(".", "-")
 
+	## The name a press's files get once the player marks it.
 	marked_name : Str -> Str
 	marked_name = |name| if (name.starts_with(mark)) name else "${mark}${name}"
 
@@ -174,12 +177,16 @@ expect Recording.marked_name("2026-12-15_21-06-10-042") == "marked_2026-12-15_21
 expect Recording.marked_name("marked_2026-12-15_21-06-10-042") == "marked_2026-12-15_21-06-10-042"
 expect time_in("${Recording.marked_name(Recording.name_at("2026-12-15 21:06:10.042"))}.png") == Ok({ time: 20261215210610042, is_marked: True })
 
+first_press : List({ name : Str, bytes : U64 })
 first_press = [{ name: "2026-12-15_21-06-10-042.json", bytes: 1 }, { name: "2026-12-15_21-06-10-042.png", bytes: 50 }]
 
+copied_press : List({ name : Str, bytes : U64 })
 copied_press = [{ name: "2026-12-15_21-07-00-000.json", bytes: 1 }]
 
+last_press : List({ name : Str, bytes : U64 })
 last_press = [{ name: "2026-12-16_09-00-00-000.json", bytes: 1 }, { name: "2026-12-16_09-00-00-000.png", bytes: 50 }]
 
+marked_press : List({ name : Str, bytes : U64 })
 marked_press = [{ name: "marked_2026-12-14_09-00-00-000.json", bytes: 1 }, { name: "marked_2026-12-14_09-00-00-000.png", bytes: 50 }, { name: Recording.card_picture("marked_2026-12-14_09-00-00-000"), bytes: 50 }]
 
 names : List({ name : Str, bytes : U64 }) -> List(Str)
@@ -224,6 +231,7 @@ expect {
 	Recording.to_delete(others.map(|name| { name, bytes: 1000 }), { limit: 0 }) == []
 }
 
+test_build : Str
 test_build = "{ \"nevermore\": { \"slots\": [{ \"class\": \"Belts\", \"needs_energy_shield\": false }], \"granted_skills\": [], \"energy_shield_weight\": 0, \"weights\": [{ \"stat\": \"#% increased Mana Recovery from Flasks\", \"weight\": 0.1 }] } }"
 
 belt_screen : Judge.Reading
@@ -251,8 +259,10 @@ recorded_with = |{ worn_belt, build, settings }| {
 	{ ..unshown, card: Recording.judge_again(unshown, unshown.reading) }
 }
 
+worse_belt : Str
 worse_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n20% increased Mana Recovery from Flasks"
 
+better_belt : Str
 better_belt = "Item Class: Belts\nRarity: Magic\nThing\n--------\n40% increased Mana Recovery from Flasks"
 
 recorded : Recording.Press

@@ -10,6 +10,8 @@ import Verdict
 
 ## What to do next, going by everything that's known.
 Next :: [].{
+
+	## Something to do next, for [Cards.status] to word.
 	Step : [
 		PointAtGear,
 		Wear(List({ name : Str, level_to_check : Try(U64, [LevelIsFine]) })),
@@ -26,6 +28,7 @@ Next :: [].{
 	## Where the item to use an orb on is: it's worn, or it's in the bag, where it can be out of sight.
 	ItemPlace : [Worn, InSight, InBag]
 
+	## Where a rune to use is: in sight, in the bag, or in the stash.
 	RunePlace : [InSight, InBag, InStash]
 
 	## What could make the character strong enough for an area they keep dying in, if that's known.

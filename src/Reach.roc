@@ -8,12 +8,14 @@ Reach :: [].{
 	## length is how many it plans in all.
 	Plan : { ascendancy : Str, attribute_passives : List(Str), length : U64 }
 
+	## For a build file without a plan for attributes.
 	no_plan : Plan
 	no_plan = { ascendancy: "", attribute_passives: [], length: 0 }
 
 	## The gear that stays on next to an item, and what the item replaces.
 	Gear : { kept : List(Item), replaced : List(Item) }
 
+	## When nothing is worn, and nothing is replaced.
 	nothing_worn : Gear
 	nothing_worn = { kept: [], replaced: [] }
 
@@ -33,6 +35,7 @@ Reach :: [].{
 		}
 	}
 
+	## The three attributes, as the game names them.
 	attribute_names : List(Str)
 	attribute_names = ["Strength", "Dexterity", "Intelligence"]
 
@@ -184,6 +187,7 @@ caster = { ascendancy: "Witch2", attribute_passives: ["intelligence15", "attribu
 strength : U64 -> Item.AttributeNeeded
 strength = |amount| { name: "Strength", amount, is_unmet: True }
 
+at_level_50 : { gear : Reach.Gear, level : U64, wanted : List(Str) }
 at_level_50 = { gear: Reach.nothing_worn, level: 50, wanted: [] }
 
 # One passive is enough up to 12 and two up to 17. The limit is 27: 7, two passives that can go either

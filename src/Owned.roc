@@ -14,6 +14,7 @@ Owned :: [].{
 	## The orbs in the stash and bag together, and what's in the stash.
 	Known : { orbs : Verdict.Orbs, in_stash : InStash }
 
+	## Before any orb or rune was counted.
 	nothing : Known
 	nothing = { orbs: Verdict.no_orbs, in_stash: { orbs: Verdict.no_orbs, runes: [], is_counted: False, has_seen_runes: False } }
 

@@ -21,8 +21,10 @@ Lenient(a) := [Fine(a), Broken(Str)].{
 		}
 	}
 
+	## A field that's missing, and the one written in its place, if any.
 	Gap : { place : Str, found_instead : Try(Str, [NothingElse]) }
 
+	## Where a value is, and what it should be.
 	Mismatch : { place : Str, should_be : Str }
 
 	## Takes the value out, or says what's wrong with it. Places are worded the way they're written

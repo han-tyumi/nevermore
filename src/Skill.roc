@@ -2,10 +2,11 @@
 Skill :: [].{
 
 	## The name of the skill with an id such as "BoneCage". Most ids are the name without its spaces
-	## and punctuation, which `is_same` leaves out.
+	## and punctuation, which [Skill.is_same] leaves out.
 	name_of : Str -> Str
 	name_of = |id| renamed.find_first(|skill| skill.id == id).map_ok(|skill| skill.name) ?? id.drop_prefix("Ascendancy")
 
+	## Whether two names are the same skill, however they're spaced or written.
 	is_same : Str, Str -> Bool
 	is_same = |one, other| only_letters(one) == only_letters(other)
 

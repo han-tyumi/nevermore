@@ -10,10 +10,14 @@ Forgemark :: [].{
 	## What happens to the modifier that's picked. It goes up a tier, or a random one takes its place.
 	Effect : [Upgrades, Swaps]
 
+	## What the window for picking a modifier says happens to the one picked, if it says.
+	PickEffect : [Upgrades, Swaps, Unknown]
+
 	## What something that leaves a forgemark does, as its own text says it, and the kinds of item it
 	## goes on, such as "weapon or quiver".
 	Material : { effect : Effect, goes_on : Str, highest_item_level : Try(U64, [AnyLevel]) }
 
+	## What a forgemark material does, read from its text. Any other item isn't one.
 	material : Item -> Try(Material, [NotAMaterial])
 	material = |item| {
 		text = item.text.with_ascii_lowercased().replace_each("\n", " ")
@@ -69,7 +73,7 @@ Forgemark :: [].{
 
 	## Which of the modifiers the game lets you pick to mark. The item comes with the score of what's
 	## worn in its place.
-	pick : { effect : [Upgrades, Swaps, Unknown], choices : List(Str), worn_score : Dec }, Item, Verdict.Profile -> { action : Verdict.Action, reason : PickReason }
+	pick : { effect : PickEffect, choices : List(Str), worn_score : Dec }, Item, Verdict.Profile -> { action : Verdict.Action, reason : PickReason }
 	pick = |{ effect, choices, worn_score }, item, profile| {
 		modifiers = choices.map(Item.without_ranges)
 		most_wanted = best_to_upgrade([{ ..item, modifiers }], profile)
@@ -213,7 +217,7 @@ swapping = { effect: Swaps, goes_on: "weapon or quiver", highest_item_level: Err
 expect advice_for(swapping, [wand], { level: 40 }) == (UseIt, "Doom Song", Mark({ effect: Swaps, modifier: "Gain 6 Life per Enemy Killed" }))
 expect advice_for(swapping, [test_item("Wands\nRarity: Rare\nDoom Song\nBone Wand\n--------\n20% increased Spell Damage\n+5 to Strength")], { level: 40 }).0 == Stash
 
-picked : [Upgrades, Swaps, Unknown], List(Str), Dec -> { action : Verdict.Action, reason : Forgemark.PickReason }
+picked : Forgemark.PickEffect, List(Str), Dec -> { action : Verdict.Action, reason : Forgemark.PickReason }
 picked = |effect, choices, worn_score| Forgemark.pick({ effect, choices, worn_score }, wand, test_profile)
 
 expect picked(Upgrades, ["20(15-25)% increased Spell Damage", "9(8-12)% increased Cast Speed"], 0) == { action: PickThis, reason: Pick({ modifier: "9% increased Cast Speed", why: MostWorth }) }

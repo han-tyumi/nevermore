@@ -25,11 +25,11 @@ Item := {
 	is_corrupted : Bool,
 	is_identified : Bool,
 	granted_skill : Str,
-	stats : List({ pattern : Str, value : Dec }),
+	stats : List(Item.Stat),
 
 	## The same without what runes and its base add, as far as the text marks them. Nothing on a white
 	## item is its own.
-	own_stats : List({ pattern : Str, value : Dec }),
+	own_stats : List(Item.Stat),
 
 	## The lines about what it does that could still be changed, without any ranges. Runes and what
 	## every item of its base has are left out, as far as the text marks them.
@@ -44,7 +44,12 @@ Item := {
 }.{
 	is_eq : _
 
+	## What an item needs of an attribute. Unmet means the character doesn't have that much.
 	AttributeNeeded : { name : Str, amount : U64, is_unmet : Bool }
+
+	## A line about what an item does, as its text with # for each number and the numbers' average,
+	## such as "Adds # to # Physical Damage" and 4.
+	Stat : { pattern : Str, value : Dec }
 
 	## As the game names it after "Rarity:". Anything else is kept as it was written.
 	Rarity : [Normal, Magic, Rare, Unique, Currency, Gem, Other(Str)]
@@ -106,7 +111,7 @@ Item := {
 	has_own_stats = |item| !item.own_stats.is_empty()
 
 	## Splits a line such as "+12% to Fire Resistance" into its pattern and number.
-	stat_of : Str -> { pattern : Str, value : Dec }
+	stat_of : Str -> Item.Stat
 	stat_of = |line| to_stat(line)
 
 	## Text read off the screen has different capitals, and can lose a plus sign or have a letter or
@@ -139,6 +144,7 @@ Item := {
 			.map(|stat| stat.value.to_u64_wrap())
 			.sum()
 
+	## Reads the text the game copies for an item. Any other text isn't one.
 	parse : Str -> Try(Item, [NotAnItem])
 	parse = |text| {
 		sections = split_sections(text)
@@ -326,7 +332,7 @@ count_shared = |one, other| {
 
 ## Splits "35(25-40)% increased Spell Damage" into "#% increased Spell Damage" and 35.
 ## Lines with two numbers, such as "Adds 1 to 4", use their average.
-to_stat : Str -> { pattern : Str, value : Dec }
+to_stat : Str -> Item.Stat
 to_stat = |line| {
 	var $pattern = []
 	var $digits = []
@@ -368,6 +374,7 @@ to_stat = |line| {
 is_digit : U8 -> Bool
 is_digit = |byte| byte >= '0' and byte <= '9'
 
+wand : Str
 wand =
 	\\Item Class: Wands
 	\\Rarity: Rare
@@ -407,6 +414,7 @@ expect !Item.is_same_stat("+# to maximum Life", "+#% to maximum Life")
 expect !Item.is_same_stat("+#% to Fire Resistance", "+#% to Cold Resistance")
 expect !Item.is_same_stat("# to maximum Life", "# to maximum Mana")
 
+robe : Str
 robe =
 	\\Item Class: Body Armours
 	\\Rarity: Magic
@@ -451,6 +459,7 @@ expect Item.parse("Item Class: Rings\nRarity: Rare\nThing\nIron Ring\n--------\n
 room_in : Str -> Try(Bool, [NotAnItem])
 room_in = |text| Item.parse("Item Class: Rings\nRarity: ${text}").map_ok(Item.has_room)
 
+fire_ring : Str
 fire_ring = "Magic\nRuby Ring of Skill\n--------\nItem Level: 12\n--------\n+25% to Fire Resistance (implicit)\n--------\n9% increased Cast Speed"
 
 # What every item of a base has takes no room, and nor does a rune.

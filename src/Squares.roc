@@ -16,12 +16,15 @@ Squares :: [].{
 	## if the bag wasn't showing. The stacks are the squares with a number on them.
 	Seen : { squares : Picture, edges : Picture, stacks : List(Place) }
 
+	## A bag that isn't on screen.
 	hidden : Seen
 	hidden = { squares: [], edges: [], stacks: [] }
 
+	## How many squares go across the bag.
 	bag_columns : U64
 	bag_columns = 12
 
+	## How many squares go down the bag.
 	bag_rows : U64
 	bag_rows = 5
 
@@ -33,6 +36,7 @@ Squares :: [].{
 	area : U32 -> Area
 	area = |panel_side| frame({ column: 0, row: 0, columns: bag_columns, rows: bag_rows }, panel_side)
 
+	## How many cells of colour are read from the bag, across and down.
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 96, rows: 40 }
 
@@ -48,6 +52,7 @@ Squares :: [].{
 		$areas
 	}
 
+	## How many cells of colour are read from each edge of a column, across and down.
 	edge_grid : { columns : U32, rows : U32 }
 	edge_grid = { columns: 1, rows: 20 }
 
@@ -59,9 +64,11 @@ Squares :: [].{
 		{ left, top, right: left + columns.to_u32_wrap() * square_size, bottom: top + rows.to_u32_wrap() * square_size }
 	}
 
+	## Every square of the bag, one by one.
 	all_squares : List(Place)
 	all_squares = Squares.places_like({ columns: 1, rows: 1 })
 
+	## How many squares of the bag are empty.
 	count_free : Seen -> U64
 	count_free = |{ squares, .. }| Squares.all_squares.count_if(|place| is_empty(squares, place))
 
@@ -115,6 +122,7 @@ Squares :: [].{
 		{ ..seen, squares: cover(seen.squares, covered) }
 	}
 
+	## Whether two places share a square.
 	overlap : Place, Place -> Bool
 	overlap = |one, other| one.column < other.column + other.columns and other.column < one.column + one.columns and one.row < other.row + other.rows and other.row < one.row + one.rows
 

@@ -98,10 +98,13 @@ ring = |life| test_item("Rings", life)
 sceptre : Str, Str -> Item
 sceptre = |skill_level, damage| Fixture.item("Item Class: Sceptres\nRarity: Magic\nCoercive Rattling Sceptre\n--------\nGrants Skill: Level ${skill_level} Skeletal Warrior Minion\nAllies in your Presence deal ${damage}% increased Damage")
 
+wand : Item
 wand = test_item("Wands", "3")
 
+focus : Item
 focus = test_item("Foci", "4")
 
+staff : Item
 staff = test_item("Staves", "6")
 
 expect Worn.wear([ring("5"), wand], ring("9"), test_profile) == [ring("5"), wand, ring("9")]

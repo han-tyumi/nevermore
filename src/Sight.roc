@@ -1,4 +1,5 @@
 import Crafting
+import Forgemark
 import Gear
 import Gems
 import Item
@@ -13,10 +14,10 @@ Sight :: [].{
 
 	## Everything read from the screen for one press. The gear, bag and stash are empty if they
 	## weren't showing. The stash is each of its slots in turn, as `Stash` compares them. If the
-	## currency tab is open, the numbers on `Memory.orb_places` come after them. In the crafting menu, the
-	## slots and the bag's edges are only where `Crafting` looks for the frame, and the rest is empty.
-	## The squares of a seller's window or a stash tab are read like the bag's, where
-	## `Window.gear_grid` says they are.
+	## currency tab is open, the numbers on [Memory.orb_places] come after them. In the crafting
+	## menu, the slots and the bag's edges are only where `Crafting` looks for the frame, and the
+	## rest is empty. The squares of a seller's window or a stash tab are read like the bag's, where
+	## [Window.gear_grid] says they are.
 	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Squares.Seen, stash : List(Squares.Picture), window_squares : Squares.Picture }
 
 	## What's read from a screen that has no text, or can't be read.
@@ -26,7 +27,7 @@ Sight :: [].{
 	## What that shows.
 	Seen : {
 		## The item on the screen for picking one of its modifiers, as `Crafting` finds it.
-		picking : Try({ effect : [Upgrades, Swaps, Unknown], item : Try(Item, Tooltip.Problem), choices : List(Str) }, [NotPicking]),
+		picking : Try({ effect : Forgemark.PickEffect, item : Try(Item, Tooltip.Problem), choices : List(Str) }, [NotPicking]),
 		pointed_at : Try(Item, Tooltip.Problem),
 
 		## The worn item, which is shown next to the one that's pointed at, or is that one.
@@ -81,6 +82,7 @@ Sight :: [].{
 		resistances : Try(Resistances.Known, [NotShown]),
 	}
 
+	## Makes sense of one look at the screen.
 	of : Screen -> Seen
 	of = |{ width, lines, slots, bag, stash, window_squares }| {
 		panel_side = Panel.side(width)

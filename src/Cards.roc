@@ -33,6 +33,7 @@ Cards :: [].{
 				}
 		}
 
+	## For starting Nevermore a second time.
 	already_running : Overlay.Card
 	already_running = message("Nevermore is already running", "To close it, use its icon near the clock. It may be behind the arrow there.")
 
@@ -46,9 +47,11 @@ Cards :: [].{
 			_ => card([heading("Fix settings.json"), body(describe_setting(problem), muted), body("Then ${then_do}.", muted)])
 		}
 
+	## For a shortcut another program has. The second text says what to do once it's changed.
 	shortcut_taken : Str, Str -> Overlay.Card
 	shortcut_taken = |keys, then_do| message("${keys} is taken", "Another program has this shortcut. Choose a different one in settings.json, then ${then_do}.")
 
+	## For when settings.json can't be opened to edit.
 	settings_not_opened : Overlay.Card
 	settings_not_opened = message("I couldn't open your settings file", "It belongs at %LOCALAPPDATA%/Nevermore/settings.json.")
 
@@ -56,12 +59,14 @@ Cards :: [].{
 	settings_used : { look_changed : Bool } -> Overlay.Card
 	settings_used = |{ look_changed }| message("Your settings are in use", if (look_changed) "Update your item filter too, so it matches." else "")
 
+	## Shown briefly once the last card is marked to look at later.
 	marked : Overlay.Card
 	marked = { ..card([heading("Marked to look at later")]), seconds: 2 }
 
 	## Why the last card can't be marked.
 	Unmarkable : [RecordingIsOff, NoCardYet, NotRecorded]
 
+	## Why the last card couldn't be marked, and how to make it work.
 	mark_failure : Unmarkable -> Overlay.Card
 	mark_failure = |problem|
 		match problem {
@@ -92,6 +97,7 @@ Cards :: [].{
 	## Why there's no search to paste.
 	SearchFailure : [NoGear, NotCopied]
 
+	## Why there's no search to paste, and what to do about it.
 	search_failure : SearchFailure -> Overlay.Card
 	search_failure = |problem|
 		match problem {
@@ -101,6 +107,7 @@ Cards :: [].{
 				message("I couldn't copy the search", "The clipboard may be busy. Try again.")
 		}
 
+	## For a press with nothing pointed at, and nothing else to say.
 	nothing : Overlay.Card
 	nothing = message("Nothing to judge", "Point at an item first.")
 
@@ -108,9 +115,11 @@ Cards :: [].{
 	hdr_is_on : Overlay.Card
 	hdr_is_on = message("I can't read the game with HDR on", "Turn HDR off in the game's options, or use a shortcut that copies the item.")
 
+	## A heading, and a line under it in a quieter colour.
 	message : Str, Str -> Overlay.Card
 	message = |title, detail| card([heading(title), body(detail, muted)])
 
+	## For an item that's worn. A new one is remembered as worn from now on.
 	worn : { name : Str, is_new : Bool, orb_tip : Verdict.OrbTip } -> Overlay.Card
 	worn = |{ name, is_new, orb_tip }|
 		card([
@@ -265,6 +274,7 @@ Cards :: [].{
 		])
 	}
 
+	## Whether to use the orb picked in the crafting menu on the item in it.
 	crafting : { orb : Str, item : Str, advice : { action : Verdict.Action, reason : Upgrade.Reason } } -> Overlay.Card
 	crafting = |{ orb, item, advice }| advise("${orb} on ${item}", { action: advice.action, reason: craft_words(advice.reason) })
 
@@ -300,6 +310,7 @@ Cards :: [].{
 			Err(NoneWeak) => if (is_sure) message("Nothing is worth a try here", "A random item isn't likely to beat what you're wearing.") else message("Nothing is worth a try yet", "I have to know what you're wearing first.")
 		}
 
+	## Adds that salvaging is something the cards will suggest.
 	note_salvaging : Overlay.Card -> Overlay.Card
 	note_salvaging = |shown| { ..shown, lines: shown.lines.append(tip("You can salvage, so I'll say when to.")) }
 

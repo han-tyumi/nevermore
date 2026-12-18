@@ -98,6 +98,7 @@ Upgrade :: [].{
 	## An orb the crafting menu can show, going by its name there.
 	MenuOrb : [Counted(Verdict.Orb), Artificers, Unknown]
 
+	## Which orb the crafting menu shows, going by its name there.
 	menu_orb : Str -> MenuOrb
 	menu_orb = |name|
 		match Verdict.orb_named(name) {
@@ -488,6 +489,7 @@ for_sale = |item, { price, about }| {
 	{ action, reason, orb: orb_tip.map_ok(|tip| tip.orb) }
 }
 
+no_better : { action : Verdict.Action, reason : Verdict.Reason, orb : Try(Verdict.Orb, [NoOrb]) }
 no_better = { action: DontBuy, reason: Recycle(NoBetter), orb: Err(NoOrb) }
 
 # Only a cheap item is worth the risk, when one stat is enough and the orb is there to be used.

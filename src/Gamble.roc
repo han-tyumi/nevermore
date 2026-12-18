@@ -141,6 +141,7 @@ worn_with = |class, good_stats| {
 	"Item Class: ${class}\nRarity: Magic\nThing\n--------\n${stats}"
 }
 
+all_good : List(Str)
 all_good = ["Wands", "Sceptres", "Boots", "Belts", "Rings", "Rings", "Amulets", "Gloves"].map(|class| worn_with(class, 2))
 
 ## What's worn instead of the gear with two good stats, next to some gold.

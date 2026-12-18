@@ -89,9 +89,11 @@ Stash :: [].{
 	slots_on : U32 -> List(Slot)
 	slots_on = |screen_width| if (Panel.shape(screen_width) == SixteenByTen) slots else []
 
+	## How many cells of colour are read from the part of a slot below the number, across and down.
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 4, rows: 3 }
 
+	## How many cells of colour are read from the top of a slot's border, across and down.
 	border_grid : { columns : U32, rows : U32 }
 	border_grid = { columns: 8, rows: 1 }
 
@@ -130,6 +132,7 @@ Stash :: [].{
 	}
 }
 
+slot : { name : Str, left : U32, top : U32, owned : Squares.Picture, dimmed : Squares.Picture } -> Stash.Slot
 slot = |{ name, left, top, owned, dimmed }| {
 	name,
 	frame: { left, top, right: left + 156, bottom: top + 156 },

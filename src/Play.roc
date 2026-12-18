@@ -8,11 +8,13 @@ Play :: [].{
 	## Where a skill comes from. One that isn't said is cut from a gem.
 	Source : [Cut, Passive, Gear(Str)]
 
+	## A skill, and how to use it.
 	Step : { skill : Str, how : Str }
 
 	## From its level until the next stage's.
 	Stage : { from_level : U64, pack : List(Step), boss : List(Step) }
 
+	## Where each skill comes from, and the stages in order.
 	Plan : { sources : List({ skill : Str, from : Source }), stages : List(Stage) }
 
 	## The steps at a level, without the skills that come with a kind of gear when what's worn in its

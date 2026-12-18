@@ -54,8 +54,10 @@ looks_like = |{ columns, rows, picture, .. }, other| Squares.matches(Squares.wit
 most_known : U64
 most_known = 200
 
+first_place : Squares.Place
 first_place = { column: 3, row: 0, columns: 2, rows: 2 }
 
+other_place : Squares.Place
 other_place = { column: 8, row: 2, columns: 2, rows: 2 }
 
 ## The squares of a bag with only these colours in it.
@@ -78,6 +80,7 @@ after_reading = |known, text|
 		Err(NotAnItem) => known
 	}
 
+plain_buckler : Str
 plain_buckler = "Item Class: Bucklers\nRarity: Normal\nLeather Buckler"
 
 wands_and_boots : Verdict.Profile
