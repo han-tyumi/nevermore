@@ -88,7 +88,7 @@ judge_copied = |before, text, { profile, puts_on, look }|
 			memory = before.after_copy(item, { profile, puts_on })
 			card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
 				Ok(advice) => forgemark_card(item, advice)
-				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, is_newly_worn: puts_on and Kind.is_gear(item.class) })
+				Err(NotAMaterial) if Worn.holds(memory.worn, { item, profile }) => worn_card(memory, item, { profile, is_newly_worn: puts_on and Kind.is_gear(item.class) })
 				Err(NotAMaterial) => verdict_card(item, Advice.on_item(item, memory, { unsure_of: [], profile }), { look, window: Err(NoWindow), can_see_worn: True })
 			}
 			{ memory, card }
@@ -148,7 +148,7 @@ about_item = |known| {
 		(Err(Unclear), _) => Cards.unreadable(Unclear)
 		(Ok(item), Ok(orb)) => crafting_card(memory, item, orb, profile)
 		(Ok(item), Err(NotCrafting)) if seen.price != NotForSale => sale_card(memory, item, { price: seen.price, gold: seen.gold, profile, look, can_see_worn })
-		(Ok(item), Err(NotCrafting)) if seen.place_in_bag.is_ok() and Worn.holds(memory.worn, item, profile) => {
+		(Ok(item), Err(NotCrafting)) if seen.place_in_bag.is_ok() and Worn.holds(memory.worn, { item, profile }) => {
 			fitting = Kind.slots_for(item.class)
 			is_still_worn = seen.gear.any(|entry| fitting.contains(entry.slot)) and !unsure_of.any(|slot| fitting.contains(slot))
 			if (is_still_worn) verdict_card(item, verdict_on(item, known), { look, window: seen.purpose.map_ok(window_action), can_see_worn }) else Cards.last_worn
@@ -156,7 +156,7 @@ about_item = |known| {
 		(Ok(item), Err(NotCrafting)) =>
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
 				Ok(advice) => forgemark_card(item, advice)
-				Err(NotAMaterial) if Worn.holds(memory.worn, item, profile) => worn_card(memory, item, { profile, is_newly_worn: memory.worn != before.worn and (seen.worn == seen.pointed_at or seen.crafting_on.is_ok()) })
+				Err(NotAMaterial) if Worn.holds(memory.worn, { item, profile }) => worn_card(memory, item, { profile, is_newly_worn: memory.worn != before.worn and (seen.worn == seen.pointed_at or seen.crafting_on.is_ok()) })
 				Err(NotAMaterial) => verdict_card(item, verdict_on(item, known), { look, window: seen.purpose.map_ok(window_action), can_see_worn })
 			}
 	}
@@ -172,7 +172,7 @@ to_use_with_item = |known| {
 				Ok({ target: Ok(target), .. }) => frames_of(target, known)
 				_ if Gems.uncut_in(item.name).is_ok() => skill_row_for(item, known)
 				_ => {
-					tip = if (Worn.holds(memory.worn, item, profile)) Advice.on_worn(item, memory, profile) else verdict_on(item, known).orb_tip
+					tip = if (Worn.holds(memory.worn, { item, profile })) Advice.on_worn(item, memory, profile) else verdict_on(item, known).orb_tip
 					match tip {
 						Ok({ orb, .. }) => find(Verdict.orb_name(orb), known).map_ok(|area| [area]) ?? []
 						Err(NoOrb) => []
@@ -495,7 +495,7 @@ picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { 
 			frames = gear_frames
 				.keep_if(|{ slot, .. }| unsure_of.contains(slot) and Kind.slots_for(item.class).contains(slot))
 				.map(|{ frame, .. }| frame)
-			Cards.pick(item.name, Forgemark.pick({ effect, choices, worn_score: Worn.score_to_beat(worn, item, profile) }, item, profile)) |> Cards.point_out(frames)
+			Cards.pick(item.name, Forgemark.pick({ effect, choices, worn_score: Worn.score_to_beat(worn, { item, profile }) }, item, profile)) |> Cards.point_out(frames)
 		}
 	}
 

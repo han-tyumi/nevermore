@@ -83,7 +83,7 @@ look_at_slot : Str, Gamble.Known, Verdict.Profile -> [NotUsed, NeedsSkill(Str), 
 look_at_slot = |class, { gear, unsure_of, seen_slots, .. }, profile|
 	match (profile.slots.find_first(|slot| slot.class == class), random_item(class)) {
 		(Ok(_), Ok(item)) if Kind.is_gear(class) and !Kind.is_flask(class) => {
-			replaced = Worn.replaced_by(gear.worn, item, profile)
+			replaced = Worn.replaced_by(gear.worn, { item, profile })
 			good_stats = replaced.map(|worn| Verdict.count_good_stats(worn, profile)).sum()
 			weak = { class, good_stats: if (replaced.is_empty()) Err(EmptySlot) else Ok(good_stats), needs_only_energy_shield: Kind.is_armour(class) and profile.energy_shield_weight > 0 }
 			match needed_skill(class, replaced, profile) {

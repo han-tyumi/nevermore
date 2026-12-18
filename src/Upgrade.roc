@@ -52,7 +52,7 @@ Upgrade :: [].{
 	improve : Item, Known, Verdict.Profile -> Verdict.OrbTip
 	improve = |item, known, profile|
 		Upgrade.uses(known, profile)
-			.find_first(|use| use.place == Worn and Worn.holds([use.item], item, profile))
+			.find_first(|use| use.place == Worn and Worn.holds([use.item], { item, profile }))
 			.map_ok(|{ orb, .. }| tip_for(orb, known.orbs))
 			.map_err(|_| NoOrb)
 
@@ -65,7 +65,7 @@ Upgrade :: [].{
 			(Ok(cost), Ok(owned)) => { missing_gold: cost.minus_saturated(owned), is_cheap: cost <= Upgrade.gold_to_risk(owned) }
 			_ => { missing_gold: 0, is_cheap: False }
 		}
-		as_it_is = Verdict.buy(item, Worn.score_to_beat(worn, item, profile), profile, { player: { level, can_salvage, gear: Worn.beside(worn, item, profile) }, missing_gold })
+		as_it_is = Verdict.buy(item, Worn.score_to_beat(worn, { item, profile }), profile, { player: { level, can_salvage, gear: Worn.beside(worn, { item, profile }) }, missing_gold })
 		upgrade = Upgrade.uses({ ..known, found: found.append(item) }, profile).find_first(|{ place, missing_stats, .. }| place == Found(found.len()) and missing_stats == 1)
 		match upgrade {
 			Ok({ orb, .. }) if is_cheap => {
@@ -139,7 +139,7 @@ Upgrade :: [].{
 				count = Verdict.count_of(known.orbs, orb)
 				orbs = if (count == 0) Verdict.with_count(known.orbs, orb, 2) else known.orbs
 				target = if (orb == Regal) item else { ..item, modifier_lines: 1 }
-				is_same = |other| Worn.holds([other], item, profile)
+				is_same = |other| Worn.holds([other], { item, profile })
 				about = if known.worn.any(is_same) {
 					{ ..known, orbs, worn: known.worn.map(|other| if (is_same(other)) target else other) }
 				} else {
@@ -163,7 +163,7 @@ Upgrade :: [].{
 ## bag, so otherwise it counts as the only one.
 add_socket : Item, Upgrade.Known, Verdict.Profile -> { action : Verdict.Action, reason : Upgrade.Reason }
 add_socket = |item, known, profile| {
-	is_same = |other| Worn.holds([other], item, profile)
+	is_same = |other| Worn.holds([other], { item, profile })
 	about = if (known.worn.any(is_same)) known else { ..known, found: known.found.append(item) }
 	waiting = Upgrade.without_socket(about, profile)
 	count = known.found.keep_if(|other| other.name == "Artificer's Orb").map(|stack| stack.stack_size).sum().max(1)
@@ -201,7 +201,7 @@ judge_each : Upgrade.Known, Verdict.Profile -> List({ item : Item, verdict : Ver
 judge_each = |known, profile| known.found.map(|item| { item, verdict: judge_alone(item, known, profile) })
 
 judge_alone : Item, Upgrade.Known, Verdict.Profile -> Verdict
-judge_alone = |item, { worn, level, can_salvage, .. }, profile| Verdict.decide(item, Worn.score_to_beat(worn, item, profile), profile, { level, can_salvage, gear: Worn.beside(worn, item, profile) })
+judge_alone = |item, { worn, level, can_salvage, .. }, profile| Verdict.decide(item, Worn.score_to_beat(worn, { item, profile }), profile, { level, can_salvage, gear: Worn.beside(worn, { item, profile }) })
 
 tip_for : Verdict.Orb, Verdict.Orbs -> { orb : Verdict.Orb, last_count : U64 }
 tip_for = |orb, orbs| { orb, last_count: Verdict.count_of(orbs, orb) }
@@ -258,7 +258,7 @@ next_worn = |known, judged, profile|
 		.fold([], |best, { item, place, is_wearable, .. }| if (best.any(|other| Kind.compete(item.class, other.item.class))) best else best.append({ item, place, is_wearable }))
 
 staying_beside : List({ item : Item, place : U64, is_wearable : Bool }), List(Item), Verdict.Profile -> List(Item)
-staying_beside = |replacements, worn, profile| worn.drop_if(|item| replacements.any(|other| Worn.replaced_by(worn, other.item, profile).contains(item)))
+staying_beside = |replacements, worn, profile| worn.drop_if(|item| replacements.any(|other| Worn.replaced_by(worn, { item: other.item, profile }).contains(item)))
 
 ## What's worn or about to be, with the best first. The more an item's own stats are worth, the longer
 ## it lasts. Flasks come last.
@@ -313,7 +313,7 @@ use_on_find : { item : Item, gap : Dec }, Upgrade.Known, Verdict.Profile -> Try(
 use_on_find = |{ item, gap }, { worn, level, orbs, .. }, profile| {
 	orb = next_orb(item, profile, orbs) ? |_| NotWorthIt
 	{ worth, is_common } = usual_stat_on(worn, profile)
-	has_good_stat = [item].concat(Worn.replaced_by(worn, item, profile)).any(|either| Verdict.count_good_stats(either, profile) > 0)
+	has_good_stat = [item].concat(Worn.replaced_by(worn, { item, profile })).any(|either| Verdict.count_good_stats(either, profile) > 0)
 	then = orb_after(orb, item, profile, orbs)
 
 	# A flask is mostly worth what it recovers, which says nothing about its stats.

@@ -145,7 +145,7 @@ overlaps = |one, other| one.left < other.right and other.left < one.right and on
 ## Puts on the item that was read, and works out which slot it's in.
 remember : Gear.Remembered, Item, List(Gear.SlotPicture), Verdict.Profile -> Gear.Remembered
 remember = |before, item, seen, profile| {
-	worn = if (Worn.holds(before.worn, item, profile)) Worn.read_again(before.worn, item, profile) else Worn.wear(before.worn, item, profile)
+	worn = if (Worn.holds(before.worn, { item, profile })) Worn.read_again(before.worn, { item, profile }) else Worn.wear(before.worn, { item, profile })
 	possible = Kind.slots_for(item.class)
 	is_settled = |entry| before.pictures.any(|known| known.slot == entry.slot and looks_same(known.picture, entry.picture))
 	found = seen.find_first(|entry| possible.contains(entry.slot) and !is_empty(entry.picture) and !is_settled(entry))

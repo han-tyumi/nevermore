@@ -75,7 +75,7 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 		# Copied text doesn't say where the stack is.
 		stack = Ok({ item, is_in_bag: bag.any(|other| other.name == item.name) })
 		{ orbs, in_stash } = Owned.update({ orbs: before.orbs, in_stash: before.in_stash }, { tab: [], bag, stack, spent: if (wears) Verdict.spent_orb({ known: before.worn, now: item }) else Err(NoneSpent) })
-		{ ..before, worn: if (wears) Worn.wear(before.worn, item, profile) else before.worn, orbs, in_stash, resistances: if (wears) [] else before.resistances }
+		{ ..before, worn: if (wears) Worn.wear(before.worn, { item, profile }) else before.worn, orbs, in_stash, resistances: if (wears) [] else before.resistances }
 	}
 
 	## Where the bag had stacks of orbs, which count along with the ones in the currency tab.
@@ -180,7 +180,7 @@ crafted_item : Memory, Sight.Seen, Verdict.Profile -> Try([Worn, InBag(Squares.P
 crafted_item = |{ worn, bag, .. }, { crafting_on, owned, .. }, profile| {
 	item = owned ? |_| Unclear
 	match crafting_on {
-		Ok(Worn) if Worn.is_place_clear(worn, item, profile) => Ok(Worn)
+		Ok(Worn) if Worn.is_place_clear(worn, { item, profile }) => Ok(Worn)
 		Ok(InBag(place)) if bag.checked.any(|entry| entry.place == place and entry.item.can_become(item)) => Ok(InBag(place))
 		Ok(Unseen) => {
 			is_this = |other| other.has_own_stats() and other.is_before(item)
@@ -200,7 +200,7 @@ owned_after : Memory, Sight.Seen, { bag : Bag.Remembered, crafted : Try([Worn, I
 owned_after = |before, seen, { bag, crafted, profile }| {
 	can_be_read = |entry| seen.crafting_on.is_err() or crafted == Ok(InBag(entry.place))
 	spent = match (seen.worn, seen.owned) {
-		(Ok(item), _) if !Worn.holds(before.worn, item, profile) => Verdict.spent_orb({ known: before.worn, now: item })
+		(Ok(item), _) if !Worn.holds(before.worn, { item, profile }) => Verdict.spent_orb({ known: before.worn, now: item })
 		(Err(_), Ok(item)) => Verdict.spent_orb({ known: before.bag.checked.keep_if(can_be_read).map(|entry| entry.item), now: item })
 		_ => Err(NoneSpent)
 	}
@@ -213,15 +213,15 @@ owned_after = |before, seen, { bag, crafted, profile }| {
 swapped_in : List(Item), { gone : List(Bag.Checked), pointed_at : Try(Item, Tooltip.Problem), place : Try(Squares.Place, [NotInBag]), unsure_of : List(Kind.Slot) }, Verdict.Profile -> Try({ item : Item, worn : List(Item) }, [NoneSwapped])
 swapped_in = |worn, { gone, pointed_at, place, unsure_of }, profile| {
 	taken_off = match (pointed_at, place) {
-		(Ok(item), Ok(_)) if Worn.holds(worn, item, profile) => Ok(item)
+		(Ok(item), Ok(_)) if Worn.holds(worn, { item, profile }) => Ok(item)
 		_ => Err(NoneSwapped)
 	}
 	swapped = match (taken_off, place) {
-		(Ok(old), Ok(now_at)) => gone.find_first(|entry| Squares.overlap(entry.place, now_at) and Kind.compete(entry.item.class, old.class) and !Worn.holds([old], entry.item, profile))
+		(Ok(old), Ok(now_at)) => gone.find_first(|entry| Squares.overlap(entry.place, now_at) and Kind.compete(entry.item.class, old.class) and !Worn.holds([old], { item: entry.item, profile }))
 		_ => Err(NotFound)
 	}
 	match (swapped, taken_off) {
-		(Ok({ item, .. }), Ok(old)) => Ok({ item, worn: worn.drop_if(|other| Worn.holds([old], other, profile)) })
+		(Ok({ item, .. }), Ok(old)) => Ok({ item, worn: worn.drop_if(|other| Worn.holds([old], { item: other, profile })) })
 		_ => {
 			# Reading an item again can give different text.
 			is_read_again = |entry| pointed_at.map_ok(|item| item.name.caseless_ascii_equals(entry.item.name)) ?? False

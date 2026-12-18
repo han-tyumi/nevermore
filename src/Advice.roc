@@ -24,7 +24,7 @@ Advice :: [].{
 		judge_bag(memory, profile).map(
 			|{ item, place, verdict: as_gear }| {
 				verdict = Forgemark.material(item).map_ok(|material| { ..as_gear, action: Forgemark.advise(material, { worn, level: memory.level }, profile).action }) ?? with_place_for(as_gear, item, memory, { unsure_of, profile })
-				is_settled = !Next.is_unsure(item, unsure_of) or Verdict.decide(item, 0, profile, { level: memory.level, can_salvage: memory.can_salvage, gear: Worn.beside(memory.worn, item, profile) }).action == verdict.action
+				is_settled = !Next.is_unsure(item, unsure_of) or Verdict.decide(item, 0, profile, { level: memory.level, can_salvage: memory.can_salvage, gear: Worn.beside(memory.worn, { item, profile }) }).action == verdict.action
 				{ item, place, verdict, is_settled }
 			},
 		)
@@ -41,7 +41,7 @@ Advice :: [].{
 	## What `Upgrade` has to know about what's remembered. When a checked item is put on, the old one takes
 	## its place in the bag and can look the same, so the ones that are worn are left out.
 	known_to : Memory, Verdict.Profile -> Upgrade.Known
-	known_to = |{ level, orbs, worn, bag, can_salvage, .. }, profile| { worn, found: bag.checked.map(|entry| entry.item).drop_if(|item| Worn.holds(worn, item, profile)), level, can_salvage, orbs }
+	known_to = |{ level, orbs, worn, bag, can_salvage, .. }, profile| { worn, found: bag.checked.map(|entry| entry.item).drop_if(|item| Worn.holds(worn, { item, profile })), level, can_salvage, orbs }
 
 	## The orb to use next on an item that's worn.
 	on_worn : Item, Memory, Verdict.Profile -> Verdict.OrbTip
@@ -82,7 +82,7 @@ with_place_for = |verdict, item, memory, { unsure_of, profile }|
 
 judge_bag : Memory, Verdict.Profile -> List({ item : Item, place : Squares.Place, verdict : Verdict })
 judge_bag = |memory, profile| {
-	found = memory.bag.checked.drop_if(|{ item, .. }| Worn.holds(memory.worn, item, profile))
+	found = memory.bag.checked.drop_if(|{ item, .. }| Worn.holds(memory.worn, { item, profile }))
 	List.map2(found, Upgrade.judge(Advice.known_to(memory, profile), profile), |{ item, place, .. }, verdict| { item, place, verdict })
 }
 
@@ -94,7 +94,7 @@ staying_worn = |memory, { unsure_of, profile }| Upgrade.staying(Advice.known_to(
 known_beside : Item, Memory, Verdict.Profile -> Upgrade.Known
 known_beside = |item, memory, profile| {
 	known = Advice.known_to(memory, profile)
-	{ ..known, found: known.found.drop_if(|other| Worn.holds([item], other, profile)) }
+	{ ..known, found: known.found.drop_if(|other| Worn.holds([item], { item: other, profile })) }
 }
 
 test_profile : Verdict.Profile
