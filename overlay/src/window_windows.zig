@@ -125,6 +125,7 @@ pub fn close() void {
     _ = win32.DestroyWindow(outline_handle);
     _ = win32.UnregisterClassW(class_name, win32.GetModuleHandleW(null));
     handle = null;
+    outline_handle = null;
     card_memory.deinit();
 }
 
@@ -870,4 +871,11 @@ test "the card is as tall when it's drawn as when it was measured" {
     try addLine("Point at the bag items without an outline to check them, then come back here.", .{ .color = test_text, .size = 16, .bold = false });
     for ([_][]const u8{ "2 to sell", "5 to disenchant", "1 to stash", "1 to keep", "12 to salvage" }) |text| try addLine(text, test_row_line);
     try std.testing.expectEqual(testLayOut(.measure), testLayOut(.draw));
+}
+
+test "closing forgets the card's window and the outlines' window" {
+    try open(std.testing.allocator, "");
+    close();
+    try std.testing.expectEqual(null, handle);
+    try std.testing.expectEqual(null, outline_handle);
 }
