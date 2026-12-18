@@ -24,9 +24,9 @@ Gems :: [].{
 				if after_label == line.text {
 					return Err(NotARow)
 				}
-				{ number, name } = match after_label.split_first(" ") {
-					Ok({ before, after }) => { number: before, name: after.trim() }
-					Err(NotFound) => { number: after_label, name: "" }
+				{ number, name } = match after_label {
+					"${number_text} ${name_text}" => { number: number_text, name: name_text.trim() }
+					_ => { number: after_label, name: "" }
 				}
 				level = U64.from_str(number.replace_each("I", "1").replace_each("l", "1").replace_each("O", "0")) ? |_| NotARow
 				beside = if (name.is_empty()) name_beside(line, lines) else Err(NotFound)
@@ -51,19 +51,12 @@ Gems :: [].{
 
 	## Which uncut gem a name such as "Uncut Skill Gem (level 2)" is.
 	uncut_in : Str -> Try(Uncut, [NotUncut])
-	uncut_in = |name| {
-		lowercase = name.with_ascii_lowercased()
-		gem = if lowercase.starts_with("uncut skill gem") {
-			SkillGem
-		} else if lowercase.starts_with("uncut spirit gem") {
-			SpiritGem
-		} else {
-			return Err(NotUncut)
+	uncut_in = |name|
+		match name.with_ascii_lowercased() {
+			"uncut skill gem${_}level ${level}" => uncut_at(SkillGem, level)
+			"uncut spirit gem${_}level ${level}" => uncut_at(SpiritGem, level)
+			_ => Err(NotUncut)
 		}
-		{ after, .. } = lowercase.split_first("level ") ? |_| NotUncut
-		level = U64.from_str(after.drop_suffix(")").trim()) ? |_| NotUncut
-		Ok({ gem, level })
-	}
 
 	## What an uncut gem is for.
 	Use : [Cut(Str), Level({ skill : Str, to : U64 })]
@@ -107,6 +100,12 @@ is_blue : U32 -> Bool
 is_blue = |color| {
 	{ red, blue, .. } = Color.channels(color)
 	blue > red + 0x20
+}
+
+uncut_at : [SkillGem, SpiritGem], Str -> Try(Gems.Uncut, [NotUncut])
+uncut_at = |gem, level_text| {
+	level = U64.from_str(level_text.drop_suffix(")").trim()) ? |_| NotUncut
+	Ok({ gem, level })
 }
 
 own_level : { level : U64, is_raised : Bool, ..others } -> U64
