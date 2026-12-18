@@ -1494,3 +1494,13 @@ expect texts(look_at_armour(Squares.empty_socket, { memory: after_bench, shown: 
 
 # Beside something unknown, it's the only outlined one, and the rest is to point at.
 expect texts(look_at_armour(Squares.empty_socket, { memory: after_bench, shown: "true", lines: [], unknown: [{ column: 0, row: 4, columns: 1, rows: 1 }] })).get(1) == Ok("Point at the bag items without an outline to check them.")
+
+## What the card says about a screen with these lines on it.
+shown_lines : Str -> List(Str)
+shown_lines = |lines| texts(judge_shown(new_memory, { ..Sight.unreadable, width: 5120, lines: Fixture.lines(lines) }, usual_press))
+
+# The ranges of an item's numbers have to be hidden before it can be read.
+expect shown_lines(Fixture.wand_with_ranges) == ["I can't read roll ranges", "Hide those first."]
+
+# An item that can't be read while a modifier is being picked has to be looked at again.
+expect shown_lines(Fixture.picking_lines) == ["I can't read all of it", "Go back, then try again."]

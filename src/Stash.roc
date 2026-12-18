@@ -192,3 +192,9 @@ expect Stash.count_orbs(Fixture.stash_tabs.currency.map(|picture| picture.take_f
 
 expect Stash.slots.keep_if(|{ name, .. }| is_rune(name)).map(|{ name, .. }| name) == Stash.runes.map(|rune| rune.name)
 expect [5120, 5688].map(|screen_width| Stash.slots_on(screen_width).len()) == [8, 0]
+
+# A rune isn't counted as an orb, even when a number shows on its square.
+expect {
+	number = (Fixture.stash_tabs.currency.first() ?? []).drop_first(compared_cells + border.len())
+	Stash.count_orbs(Fixture.stash_tabs.runes.map(|picture| picture.concat(number))) == []
+}

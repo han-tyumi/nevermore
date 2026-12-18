@@ -650,13 +650,6 @@ helmet =
 	\\1813|1454|2408|1512|134|156|147|X Equip Y Unstash
 	\\1618|3106|2069|3157|169|181|131|A Manage Sockets
 
-wand_with_ranges : Str
-wand_with_ranges =
-	\\1758|558|2980|612|120|149|243|APPRENTICE'S BONE WAND OF EXCITEMENT
-	\\2119|676|2622|722|223|220|209|WAND: ITEM LEVEL 4
-	\\1998|776|2840|818|163|163|242|GRANTS SKILL: LEVEL 2 BONE BLAST
-	\\2315|874|2817|916|162|162|242|MORE SPELL DAMAGE
-
 crown : Str
 crown =
 	\\2553|520|3586|567|120|149|243|BLESSED IRON CROWN OF THE NEWT
@@ -824,7 +817,7 @@ expect {
 	read.pointed_at == read.worn
 }
 expect read_test(robe_with_ranges) == Ok("Item Class: Body Armours\nRarity: Magic\nThorny Feathered Robe\n--------\nEnergy Shield: 35\nRequires: Level 5, 11 Int\n1(1-2) to 3(3-4) Physical Thorns Damage")
-expect read_test(wand_with_ranges) == Err(ShowsRanges)
+expect read_test(Fixture.wand_with_ranges) == Err(ShowsRanges)
 
 ## The line of a requirement, with the colours of its words written like "228,0,0".
 requirement : Str, List(Str) -> Tooltip.Line

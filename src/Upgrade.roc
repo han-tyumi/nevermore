@@ -547,6 +547,12 @@ expect {
 	Upgrade.craft(Counted(Regal), worn_gloves, { ..known, worn: [worn_gloves] }, { ..test_profile, energy_shield_weight: 0.5 }).reason == Adds({ orb: Regal, good_stats: 2 })
 }
 
+# Gear the build doesn't wear is kept for another, whatever the orb.
+expect {
+	helmet = blue("Helmets", "+5 to maximum Life")
+	[Counted(Augmentation), Artificers, Unknown].map(|orb| Upgrade.craft(orb, helmet, { ..known, worn: [helmet] }, test_profile)) == List.repeat({ action: SaveIt, reason: NotForBuild }, 3)
+}
+
 # The menu wouldn't offer an orb for a full item, so two lines must be from one modifier.
 expect crafting("Orb of Augmentation", blue("Gloves", "+5 to maximum Life\n+5 to Accuracy"), wearing("Gloves", life(14))).action == UseIt
 

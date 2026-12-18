@@ -117,6 +117,14 @@ Fixture :: [].{
 		\\1800|1240|3238|1282|163|163|242|AUGMENTS A MAGIC ITEM WITH A NEW RANDOM MODIFIER
 		\\2083|1326|2958|1384|213|93|93|Item has no space for more Mods.
 
+	## A magic wand pointed at while the game shows the ranges of its numbers.
+	wand_with_ranges : Str
+	wand_with_ranges =
+		\\1758|558|2980|612|120|149|243|APPRENTICE'S BONE WAND OF EXCITEMENT
+		\\2119|676|2622|722|223|220|209|WAND: ITEM LEVEL 4
+		\\1998|776|2840|818|163|163|242|GRANTS SKILL: LEVEL 2 BONE BLAST
+		\\2315|874|2817|916|162|162|242|MORE SPELL DAMAGE
+
 	## A Regal Orb in the stash, pointed at.
 	regal_lines : Str
 	regal_lines =
