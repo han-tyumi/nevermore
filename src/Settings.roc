@@ -245,11 +245,11 @@ read_look = |text| {
 }
 
 ## The fields of the filter section, which are none when it's left out.
-filter_section : Try(Dict(Str, Lenient(Dict(Str, Lenient(a)))), [InvalidJson(Str)]) -> Try(Dict(Str, Lenient(a)), Settings.Problem)
+filter_section : Try(Dict(Str, Lenient(Dict(Str, Lenient(field)))), [InvalidJson(Str)]) -> Try(Dict(Str, Lenient(field)), Settings.Problem)
 filter_section = |sections| section_fields(sections, "filter")
 
 ## The fields of a section, which are none when it's left out.
-section_fields : Try(Dict(Str, Lenient(Dict(Str, Lenient(a)))), [InvalidJson(Str)]), Str -> Try(Dict(Str, Lenient(a)), Settings.Problem)
+section_fields : Try(Dict(Str, Lenient(Dict(Str, Lenient(field)))), [InvalidJson(Str)]), Str -> Try(Dict(Str, Lenient(field)), Settings.Problem)
 section_fields = |sections, name|
 	match (sections ?? Dict.empty()).get(name) {
 		Ok(section) => Ok(Lenient.usable(section, { place: name, should_be: "an object" })?)

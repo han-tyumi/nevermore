@@ -52,7 +52,7 @@ Fixture :: [].{
 	worn_linen_belt = "Item Class: Belts\nRarity: Normal\nLinen Belt\n--------\n31% increased Mana Recovery from Flasks"
 
 	## Reads what a test needs from a saved screen. One that doesn't parse stops the tests.
-	read : Str -> a where [a.Json.Parseable([InvalidJson(Str)])]
+	read : Str -> parsed where [parsed.Json.Parseable([InvalidJson(Str)])]
 	read = |text|
 		match Json.parse(text) {
 			Ok(parsed) => parsed

@@ -1,14 +1,14 @@
 ## A value read from JSON that can turn out unusable without spoiling what's around it, so a mistake
 ## can be traced to the one value it's in. Broken has the parser's own words for what's wrong.
-Lenient(a) := [Fine(a), Broken(Str)].{
+Lenient(inner) := [Fine(inner), Broken(Str)].{
 
-	parser_for : encoding -> (state -> Try({ value : Lenient(a), rest : state }, [InvalidJson(Str)]))
+	parser_for : encoding -> (state -> Try({ value : Lenient(inner), rest : state }, [InvalidJson(Str)]))
 		where [
-			a.parser_for : encoding -> (state -> Try({ value : a, rest : state }, [InvalidJson(Str)])),
+			inner.parser_for : encoding -> (state -> Try({ value : inner, rest : state }, [InvalidJson(Str)])),
 			encoding.skip_record_field : encoding, state -> Try(state, [InvalidJson(Str)]),
 		]
 	parser_for = |encoding| {
-		Inner : a
+		Inner : inner
 		parse_inner = Inner.parser_for(encoding)
 		|state| {
 			match parse_inner(state) {
@@ -29,7 +29,7 @@ Lenient(a) := [Fine(a), Broken(Str)].{
 
 	## Takes the value out, or says what's wrong with it. Places are worded the way they're written
 	## in the file, such as "slots entry 2: needs_energy_shield".
-	usable : Lenient(a), Mismatch -> Try(a, [Missing(Gap), WrongType(Mismatch)])
+	usable : Lenient(inner), Mismatch -> Try(inner, [Missing(Gap), WrongType(Mismatch)])
 	usable = |value, { place, should_be }|
 		match value {
 			Fine(inside) => Ok(inside)
