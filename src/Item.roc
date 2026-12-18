@@ -128,7 +128,15 @@ Item := {
 	without_ranges : Str -> Str
 	without_ranges = |line|
 		match line.split_on("(") {
-			[start, .. as rest] => rest.fold(start, |text, part| "${text}${part.split_first(")").map_ok(|parts| parts.after).ok_or("")}")
+			[start, .. as rest] =>
+				rest.fold(
+					start,
+					|text, part|
+						match part {
+							"${_})${after_range}" => "${text}${after_range}"
+							_ => text
+						},
+				)
 			_ => line
 		}
 
@@ -222,7 +230,11 @@ socket_in = |lines|
 ## Finds "Level 2 Bone Blast" in "Grants Skill: Level 2 Bone Blast". On screen there's a symbol
 ## before it, which can be read as letters, or as part of the first word. That gives the word a small "g".
 granted_skill : Str -> Str
-granted_skill = |line| line.split_first("rants Skill: ").map_ok(|parts| parts.after).ok_or("")
+granted_skill = |line|
+	match line {
+		"${_}rants Skill: ${skill}" => skill
+		_ => ""
+	}
 
 ## Finds what a rune does to each kind of gear, such as "Armour: +10% to Fire Resistance".
 ## A long effect carries on over the next line.
@@ -231,8 +243,8 @@ rune_effects = |lines|
 	lines.fold(
 		[],
 		|effects, line|
-			match line.split_first(": ") {
-				Ok({ before, after }) if Kind.is_gear_name(before) => effects.append({ gear: before, stat: after })
+			match line {
+				"${gear}: ${stat}" if Kind.is_gear_name(gear) => effects.append({ gear, stat })
 				_ =>
 					match effects.last() {
 						Ok(effect) => effects.drop_last(1).append({ ..effect, stat: "${effect.stat} ${line}" })
@@ -267,18 +279,22 @@ is_note = |line| line.starts_with("{") or line == "Unidentified" or line == "Cor
 ## faster flask beats a slower one of the same size.
 recovery_strength : Str -> Dec
 recovery_strength = |line|
-	match line.split_first(" over ") {
-		Ok({ before, after }) => {
-			amount = first_number(before)
-			seconds = first_number(after)
+	match line {
+		"${recovered} over ${duration}" => {
+			amount = first_number(recovered)
+			seconds = first_number(duration)
 			if (seconds > 0) amount + amount / seconds else amount
 		}
-		Err(_) => first_number(line)
+		_ => first_number(line)
 	}
 
 ## Finds 3 in "3/40".
 stack_count : Str -> U64
-stack_count = |stack| stack.split_first("/").map_ok(|parts| U64.from_str(parts.before) ?? 1) ?? 1
+stack_count = |stack|
+	match stack {
+		"${count}/${_}" => U64.from_str(count) ?? 1
+		_ => 1
+	}
 
 ## Finds 5 in "Level 5, 11 Int". Items without a level requirement leave that part out.
 required_level : Str -> U64
@@ -339,7 +355,11 @@ to_stat = |line| {
 	var $digits = []
 	var $numbers = []
 	var $in_range = False
-	without_tag = line.split_first(" (").map_ok(|parts| parts.before) ?? line
+	without_tag =
+		match line {
+			"${stat} (${_}" => stat
+			_ => line
+		}
 
 	for byte in without_tag.to_utf8().append(0) {
 		if $in_range {
@@ -443,6 +463,8 @@ expect {
 	["+6 TO STRENGTH", "+6 to Strength and Dexterity", "+6 to all Attributes\n+9 to Strength", "+6 to Dexterity", "+1 to Armour per Strength"].map(given) == [Ok(6), Ok(6), Ok(15), Ok(0), Ok(0)]
 }
 expect stack_count("3/40") == 3
+expect stack_count("40") == 1
+expect stack_count("x/40") == 1
 
 # The text has to agree, because that's what is saved.
 expect {
@@ -452,6 +474,10 @@ expect {
 expect recovery_strength("Recovers 90 Life over 5 Seconds") == 108
 expect recovery_strength("Recovers 70 Mana over 2.50 (augmented) Seconds") == 98
 expect Item.without_ranges("1(1-2) to 3(3-4) Physical Thorns damage") == "1 to 3 Physical Thorns damage"
+
+# A range that isn't closed takes the rest of the line with it.
+expect Item.without_ranges("17(10-19% increased Spell Damage") == "17"
+
 expect Item.parse("Item Class: Rings\nRarity: Rare\nThing\nIron Ring\n--------\nItem Level: 12\n--------\n+8% to Cold Resistance (implicit)\n--------\n+2 to Strength (fractured)\n+6(5-9) to maximum Life").map_ok(|item| { modifiers: item.modifiers, is_fractured: item.is_fractured, lowest_item_level: item.lowest_item_level }) == Ok({ modifiers: ["+6 to maximum Life"], is_fractured: True, lowest_item_level: 12 })
 
 room_in : Str -> Try(Bool, [NotAnItem])
