@@ -361,7 +361,7 @@ choose : { item : Item, item_score : Dec, worn_score : Dec, profile : Verdict.Pr
 choose = |{ item, item_score, worn_score, profile, player }| {
 	unmet = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet)
 	wanted = Reach.attributes.keep_if(|name| weight_of("+# to ${Item.attribute_name(name)}", profile) > 0 or weight_of("+# to all Attributes", profile) > 0)
-	reach = Reach.judge(unmet, { gear: player.gear, level: player.level, wanted }, profile.plan)
+	reach = Reach.judge(unmet, profile.plan, { gear: player.gear, level: player.level, wanted })
 	if item.rarity == Unique {
 		unique_advice(item, profile)
 	} else if item.rarity == Currency {

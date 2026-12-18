@@ -21,10 +21,10 @@ Reach :: [].{
 
 	## Near says how many more attribute passives are enough for each attribute. Never is for what can't
 	## be undone, so anything that isn't clear is Unsure.
-	judge : List(Item.AttributeNeeded), { gear : Gear, level : U64, wanted : List(Item.Attribute) }, Plan -> [Near(List({ name : Item.Attribute, passives : U64 })), Never(List(Item.AttributeNeeded)), Unsure]
-	judge = |unmet, { gear, level, wanted }, plan| {
-		out_of_reach = unmet.keep_if(|{ name, amount, .. }| !wanted.contains(name) and is_out_of_reach(amount, { name, owned: least_owned(name, gear, plan), level }, plan))
-		gaps = unmet.map(|{ name, amount, .. }| { name, gap: amount.minus_saturated(least_owned(name, gear, plan)) })
+	judge : List(Item.AttributeNeeded), Plan, { gear : Gear, level : U64, wanted : List(Item.Attribute) } -> [Near(List({ name : Item.Attribute, passives : U64 })), Never(List(Item.AttributeNeeded)), Unsure]
+	judge = |unmet, plan, { gear, level, wanted }| {
+		out_of_reach = unmet.keep_if(|{ name, amount, .. }| !wanted.contains(name) and is_out_of_reach(amount, plan, { name, owned: least_owned(name, { gear, plan }), level }))
+		gaps = unmet.map(|{ name, amount, .. }| { name, gap: amount.minus_saturated(least_owned(name, { gear, plan })) })
 		passives = gaps.map(|{ name, gap }| { name, passives: (gap + per_passive - 1) // per_passive })
 		if !out_of_reach.is_empty() {
 			Never(out_of_reach)
@@ -59,8 +59,8 @@ from_quests = 24
 ## The limit is what the character surely has, with every planned passive that isn't near another
 ## attribute's put into this one, and a few more to be on the safe side. A plan that already leans to
 ## the attribute, has no attribute passives or ends before this level gives no limit.
-is_out_of_reach : U64, { name : Item.Attribute, owned : U64, level : U64 }, Reach.Plan -> Bool
-is_out_of_reach = |amount, { name, owned, level }, { attribute_passives, length, .. }| {
+is_out_of_reach : U64, Reach.Plan, { name : Item.Attribute, owned : U64, level : U64 } -> Bool
+is_out_of_reach = |amount, { attribute_passives, length, .. }, { name, owned, level }| {
 	free_choices = attribute_passives.count_if(is_free_choice)
 	is_telling = !attribute_passives.is_empty() and length >= level + from_quests and !attribute_passives.any(|id| leans_to(id, name))
 	is_telling and amount > owned + (free_choices + few_passives) * per_passive
@@ -68,8 +68,8 @@ is_out_of_reach = |amount, { name, owned, level }, { attribute_passives, length,
 
 ## What the class starts with and the gear that stays on adds, or what worn gear needs, since that
 ## could be put on. Part of that can have come from what's replaced.
-least_owned : Item.Attribute, Reach.Gear, Reach.Plan -> U64
-least_owned = |name, { kept, replaced }, { ascendancy, .. }| {
+least_owned : Item.Attribute, { gear : Reach.Gear, plan : Reach.Plan } -> U64
+least_owned = |name, { gear: { kept, replaced }, plan: { ascendancy, .. } }| {
 	given_by = |items| items.map(|item| item.given(name)).sum()
 	met = kept.concat(replaced).join_map(|item| item.attributes_needed).keep_if(|needed| needed.name == name and !needed.is_unmet).map(|needed| needed.amount)
 	(met.max() ?? 0).minus_saturated(given_by(replaced)).max(start_with(name, ascendancy) + given_by(kept))
@@ -197,7 +197,7 @@ at_level_50 = { gear: Reach.nothing_worn, level: 50, wanted: [] }
 
 # One passive is enough up to 12 and two up to 17. The limit is 27: 7, two passives that can go either
 # way and two more.
-expect [12, 13, 17, 18, 27, 28].map(|amount| Reach.judge([strength(amount)], at_level_50, caster)) == [
+expect [12, 13, 17, 18, 27, 28].map(|amount| Reach.judge([strength(amount)], caster, at_level_50)) == [
 	Near([{ name: Strength, passives: 1 }]),
 	Near([{ name: Strength, passives: 2 }]),
 	Near([{ name: Strength, passives: 2 }]),
@@ -209,7 +209,7 @@ expect [12, 13, 17, 18, 27, 28].map(|amount| Reach.judge([strength(amount)], at_
 # Two attributes share the few passives, and one that's out of reach is enough.
 expect {
 	dexterity = |amount| { ..strength(amount), name: Dexterity }
-	judge = |first, second| Reach.judge([strength(first), dexterity(second)], at_level_50, caster)
+	judge = |first, second| Reach.judge([strength(first), dexterity(second)], caster, at_level_50)
 	[judge(9, 8), judge(9, 13), judge(9, 60)] == [Near([{ name: Strength, passives: 1 }, { name: Dexterity, passives: 1 }]), Unsure, Never([dexterity(60)])]
 }
 
@@ -218,15 +218,15 @@ expect {
 expect {
 	with_passive = |id| { ..caster, attribute_passives: caster.attribute_passives.append(id) }
 	plans = [with_passive("strength89"), with_passive("stun13"), with_passive("all_attributes3"), { ..caster, attribute_passives: [] }, Reach.no_plan, { ..caster, length: 73 }]
-	plans.all(|plan| Reach.judge([strength(200)], at_level_50, plan) == Unsure)
+	plans.all(|plan| Reach.judge([strength(200)], plan, at_level_50) == Unsure)
 }
-expect Reach.judge([strength(200)], { ..at_level_50, wanted: [Strength] }, caster) == Unsure
-expect Reach.judge([strength(200)], at_level_50, { ..caster, length: 74 }) == Never([strength(200)])
+expect Reach.judge([strength(200)], caster, { ..at_level_50, wanted: [Strength] }) == Unsure
+expect Reach.judge([strength(200)], { ..caster, length: 74 }, at_level_50) == Never([strength(200)])
 
 # It's the same for another class, which starts with more of its own attributes.
 expect {
 	fighter = { ascendancy: "Mercenary1", attribute_passives: ["strength89", "dexterity3"], length: 90 }
-	judge = |name, amount| Reach.judge([{ ..strength(amount), name }], at_level_50, fighter)
+	judge = |name, amount| Reach.judge([{ ..strength(amount), name }], fighter, at_level_50)
 	[judge(Intelligence, 60), judge(Dexterity, 60), judge(Dexterity, 16), judge(Intelligence, 16)] == [Never([{ ..strength(60), name: Intelligence }]), Unsure, Near([{ name: Dexterity, passives: 1 }]), Near([{ name: Intelligence, passives: 2 }])]
 }
 
@@ -239,7 +239,7 @@ worn = |requirements, stats| Item.parse("Item Class: Rings\nRarity: Rare\nThing\
 # Gear that stays on counts for what it gives and what it needs, whichever proves more. What comes off
 # no longer gives anything.
 expect {
-	judge = |gear| Reach.judge([strength(45)], { ..at_level_50, gear }, caster)
+	judge = |gear| Reach.judge([strength(45)], caster, { ..at_level_50, gear })
 	giving = worn("Level 5", "+20 to Strength\n+9 to Intelligence")?
 	needing = worn("Level 5, 35 Str", "+9 to Mana")?
 	[judge({ kept: giving, replaced: [] }), judge({ kept: [], replaced: giving }), judge({ kept: needing, replaced: [] }), judge({ kept: [], replaced: needing }), judge({ kept: [], replaced: needing.concat(giving) }), judge({ kept: worn("35 (unmet) Str", "")?, replaced: [] }), judge({ kept: worn("35 Dex", "")?, replaced: [] })] == [
@@ -254,4 +254,4 @@ expect {
 }
 
 # The game says it's unmet, so what's known to be there must be out of date.
-expect Reach.judge([strength(7)], at_level_50, caster) == Unsure
+expect Reach.judge([strength(7)], caster, at_level_50) == Unsure
