@@ -4,6 +4,7 @@ import Advice
 import Bag
 import Build
 import Cards
+import Crafting
 import Fixture
 import Forgemark
 import Gamble
@@ -122,10 +123,10 @@ item_card = |known| {
 	if !used.is_empty() {
 		Cards.mark_use(card, used)
 	} else if known.seen.purpose.is_err() {
-		card |> mark_bag(checked_in_sight(known), known) |> mark_not_for_build(known)
+		card |> mark_bag(checked_in_sight(known), { look: known.look }) |> mark_not_for_build(known)
 	} else {
 		# Whether these go in the window isn't known.
-		mark_bag(card, checked_in_sight(known), known)
+		mark_bag(card, checked_in_sight(known), { look: known.look })
 	}
 }
 
@@ -146,7 +147,7 @@ about_item = |known| {
 		(Err(NoTooltip), _) => Cards.nothing
 		(Err(ShowsRanges), _) => Cards.unreadable(ShowsRanges)
 		(Err(Unclear), _) => Cards.unreadable(Unclear)
-		(Ok(item), Ok(orb)) => crafting_card(memory, item, orb, profile)
+		(Ok(item), Ok(orb)) => crafting_card(memory, item, { orb, profile })
 		(Ok(item), Err(NotCrafting)) if seen.price != NotForSale => sale_card(memory, item, { price: seen.price, gold: seen.gold, profile, look, can_see_worn })
 		(Ok(item), Err(NotCrafting)) if seen.place_in_bag.is_ok() and Worn.holds(memory.worn, { item, profile }) => {
 			fitting = Kind.slots_for(item.class)
@@ -207,7 +208,7 @@ window_card = |action, known| {
 	Cards.for_window({ action, count: settled.len(), for_others, has_more_to_check: is_waiting or has_unchecked or !not_for_build.is_empty(), has_unchecked, not_for_build: not_for_build.len(), look })
 		|> with_news(known)
 		|> Cards.point_out(if (is_waiting) unsure_frames(known) else [])
-		|> mark_bag(settled, known)
+		|> mark_bag(settled, { look: known.look })
 }
 
 ## The card for the random item that's pointed at.
@@ -243,8 +244,8 @@ stash_tab_card = |known| {
 	is_new = memory.orbs != before.orbs or memory.in_stash != before.in_stash
 	Cards.stash_tab({ found: found_in_tab(seen.stash, memory), is_new, steps, look })
 		|> with_news(known)
-		|> suggest_sockets(steps, memory)
-		|> outline_steps(to_use_in_steps(steps, known, { needs_both: True }), known)
+		|> suggest_sockets({ steps, memory })
+		|> outline_steps({ used: to_use_in_steps(steps, known, { needs_both: True }), known })
 }
 
 ## The card for the skills to use at the character's level, or what to do next when the build doesn't
@@ -288,8 +289,8 @@ to_do_card = |known| {
 	seen_now = if (!seen.is_gear_shown) Nothing else if (seen.pointed_at == Err(NoTooltip)) Everything({ free_squares: seen.free_squares }) else Part
 	Cards.status({ steps, to_do, not_for_build: not_for_build.len(), seen_now, level: memory.level, orbs: memory.orbs, play: planned_now(known), look })
 		|> with_news(known)
-		|> suggest_sockets(steps, memory)
-		|> outline_steps(to_use_in_steps(steps, known, { needs_both: !seen.is_gear_shown }), known)
+		|> suggest_sockets({ steps, memory })
+		|> outline_steps({ used: to_use_in_steps(steps, known, { needs_both: !seen.is_gear_shown }), known })
 }
 
 known_for_steps : Known -> Next.Known
@@ -343,11 +344,11 @@ to_use_in_steps = |steps, known, { needs_both }| {
 }
 
 ## Outlines the gear to point at, what to use, and the rest of the bag.
-outline_steps : Overlay.Card, List(Overlay.ScreenArea), Known -> Overlay.Card
-outline_steps = |card, used, known|
+outline_steps : Overlay.Card, { used : List(Overlay.ScreenArea), known : Known } -> Overlay.Card
+outline_steps = |card, { used, known }|
 	card
 		|> Cards.mark_gear(unsure_frames(known))
-		|> mark_bag(checked_in_sight(known).drop_if(|{ area, .. }| used.contains(area)), known)
+		|> mark_bag(checked_in_sight(known).drop_if(|{ area, .. }| used.contains(area)), { look: known.look })
 		|> mark_not_for_build(known)
 		|> Cards.mark_use(used)
 
@@ -379,8 +380,8 @@ frames_of = |item, { seen, .. }| seen.gear_frames.keep_if(|{ slot, .. }| Kind.sl
 unsure_frames : Known -> List(Overlay.ScreenArea)
 unsure_frames = |{ seen, looked, .. }| seen.gear_frames.keep_if(|{ slot, .. }| looked.unsure_of.contains(slot)).map(|{ frame, .. }| frame)
 
-mark_bag : Overlay.Card, List(InSight), Known -> Overlay.Card
-mark_bag = |card, items, { look, .. }| Cards.mark_checked(card, items.map(|{ area, verdict, .. }| { area, action: verdict.action }), { look: look })
+mark_bag : Overlay.Card, List(InSight), { look : Look.Choices } -> Overlay.Card
+mark_bag = |card, items, { look }| Cards.mark_checked(card, items.map(|{ area, verdict, .. }| { area, action: verdict.action }), { look: look })
 
 mark_not_for_build : Overlay.Card, Known -> Overlay.Card
 mark_not_for_build = |card, known| {
@@ -430,8 +431,8 @@ with_news : Overlay.Card, Known -> Overlay.Card
 with_news = |card, { before, looked, .. }| if (looked.memory.can_salvage and !before.can_salvage) Cards.note_salvaging(card) else card
 
 ## Once, when a rune is to go in a socket that may not be empty, and the game hides sockets.
-suggest_sockets : Overlay.Card, List(Next.Step), Memory -> Overlay.Card
-suggest_sockets = |card, steps, { options, suggested, .. }| {
+suggest_sockets : Overlay.Card, { steps : List(Next.Step), memory : Memory } -> Overlay.Card
+suggest_sockets = |card, { steps, memory: { options, suggested, .. } }| {
 	is_left_to_you = |step|
 		match step {
 			UseRune({ item, .. }) => item.socket != Empty
@@ -486,7 +487,7 @@ forgemark_card : Item, { target : Try(Item, [NoneFits]), action : Verdict.Action
 forgemark_card = |material, { target, action, reason }| Cards.forgemark({ material: material.name, target: target.map_ok(|item| item.name), action, reason })
 
 ## Says which modifier to pick, and asks for what's worn in the item's place if that has changed.
-picking_card : Memory, { effect : Forgemark.PickEffect, item : Try(Item, Tooltip.Problem), choices : List(Str) }, { slots : List(Gear.SlotPicture), gear_frames : List({ slot : Kind.Slot, frame : Overlay.ScreenArea }), profile : Verdict.Profile } -> Overlay.Card
+picking_card : Memory, Sight.Picking, { slots : List(Gear.SlotPicture), gear_frames : List({ slot : Kind.Slot, frame : Overlay.ScreenArea }), profile : Verdict.Profile } -> Overlay.Card
 picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { slots, gear_frames, profile }|
 	match picked_on {
 		Err(_) => Cards.unreadable_to_pick
@@ -500,8 +501,8 @@ picking_card = |{ worn, pictures, .. }, { effect, item: picked_on, choices }, { 
 	}
 
 ## The game already says when an orb can't be used at all.
-crafting_card : Memory, Item, { name : Str, refusal : Try(Str, [NotRefused]) }, Verdict.Profile -> Overlay.Card
-crafting_card = |memory, item, orb, profile| {
+crafting_card : Memory, Item, { orb : Crafting.PickedOrb, profile : Verdict.Profile } -> Overlay.Card
+crafting_card = |memory, item, { orb, profile }| {
 	advice = match orb.refusal {
 		Ok(refusal) => { action: CantUseIt, reason: Refused(refusal) }
 		Err(NotRefused) => Advice.on_orb(item, { orb: Upgrade.menu_orb(orb.name), memory, profile })

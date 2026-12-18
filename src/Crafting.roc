@@ -61,9 +61,12 @@ Crafting :: [].{
 		}
 	}
 
+	## An orb picked in the crafting menu, and the game's reason if it can't be used.
+	PickedOrb : { name : Str, refusal : Try(Str, [NotRefused]) }
+
 	## The orb picked in the crafting menu, and the game's reason if it can't be used. Its tooltip is under
 	## the item's, or to the left of it when another window is open.
-	picked_orb : List(Tooltip.Line) -> Try({ name : Str, refusal : Try(Str, [NotRefused]) }, [NotCrafting])
+	picked_orb : List(Tooltip.Line) -> Try(PickedOrb, [NotCrafting])
 	picked_orb = |lines| {
 		rows = Tooltip.join_rows(lines)
 		target_row = rows.find_first(|row| row.text.starts_with("CRAFTING TARGET")) ? |_| NotCrafting

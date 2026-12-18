@@ -30,7 +30,7 @@ Sight :: [].{
 	## What that shows.
 	Seen : {
 		## The item on the screen for picking one of its modifiers, as `Crafting` finds it.
-		picking : Try({ effect : Forgemark.PickEffect, item : Try(Item, Tooltip.Problem), choices : List(Str) }, [NotPicking]),
+		picking : Try(Picking, [NotPicking]),
 		pointed_at : Try(Item, Tooltip.Problem),
 
 		## The worn item, which is shown next to the one that's pointed at, or is that one.
@@ -43,7 +43,7 @@ Sight :: [].{
 
 		## The random item that's pointed at, which is for sale without showing its stats.
 		random_item : Try(Tooltip.Random, [NotRandom]),
-		orb_in_use : Try({ name : Str, refusal : Try(Str, [NotRefused]) }, [NotCrafting]),
+		orb_in_use : Try(Crafting.PickedOrb, [NotCrafting]),
 
 		## The skill gem pointed at in the build plan, as `Tooltip` finds it.
 		planned_gem : Try({ name : Str, level : U64, reserves_spirit : Bool }, [NoGem]),
@@ -84,6 +84,10 @@ Sight :: [].{
 		## The resistances, if the character screen is open.
 		resistances : Try(Resistances.Known, [NotShown]),
 	}
+
+	## The item on the screen for picking one of its modifiers, what happens to the one that's picked,
+	## and the modifiers to pick from.
+	Picking : { effect : Forgemark.PickEffect, item : Try(Item, Tooltip.Problem), choices : List(Str) }
 
 	## Makes sense of one look at the screen.
 	of : Screen -> Seen
