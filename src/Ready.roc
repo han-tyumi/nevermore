@@ -5,10 +5,6 @@ import Trip
 ## often they died there.
 Ready :: [].{
 
-	## What a log line has to contain to be about a death.
-	line_part : Str
-	line_part = " has been slain."
-
 	## The area last entered to fight in, whether the character is still there, and how many times
 	## they died there since they last reached a level.
 	Area : { level : U64, is_there : Bool, deaths : U64 }
@@ -92,6 +88,10 @@ Ready :: [].{
 		}
 		$level
 	}
+
+	## What a log line has to contain to be about a death.
+	line_part : Str
+	line_part = " has been slain."
 }
 
 ## Who died in a log line such as ": Name has been slain.", when it's the game saying so.
@@ -106,31 +106,21 @@ died_in = |line| {
 expect [1, 4, 5, 14, 18, 19, 20, 21].map(Ready.level_for) == [1, 1, 2, 11, 15, 16, 16, 17]
 expect [65, 80].map(Ready.level_for) == [59, 73]
 
-header : Str
-header = "2026/12/15 21:06:10 30892781 2caa05ff"
-
-entering : U64, Str -> Str
-entering = |level, code|
-	"${header} [DEBUG Client 18028] Generating level ${level.to_str()} area \"${code}\" with seed 1"
-
 login : Str
 login = "${header} [INFO Client 18028] Connected to abc.login.pathofexile2.com in 16ms."
 
 level_up : Str -> Str
 level_up = |name| "${header} [INFO Client 18028] : ${name} (Witch) is now level 8"
 
-slain : Str -> Str
-slain = |name| "${header} [INFO Client 18028] : ${name} has been slain."
+entering : U64, Str -> Str
+entering = |level, code|
+	"${header} [DEBUG Client 18028] Generating level ${level.to_str()} area \"${code}\" with seed 1"
+
+header : Str
+header = "2026/12/15 21:06:10 30892781 2caa05ff"
 
 area_for_ann : List(Str) -> Try(Ready.Area, [Unsure])
 area_for_ann = |lines| Ready.last_area(lines, "Ann")
-
-## The area and deaths after each of these lines, following a level-up.
-areas_after : List(Str) -> List(Try(Ready.Area, [Unsure]))
-areas_after = |lines|
-	lines.map_with_index(
-		|_, index| area_for_ann([level_up("Ann")].concat(lines.take_first(index + 1))),
-	)
 
 # A town has a level too, which says nothing about where the character fights.
 expect {
@@ -182,6 +172,16 @@ expect area_for_ann([level_up("Ann"), login, level_up("Bea"), login, entering(14
 
 # The remembered level can be another character's when this one has none in the log.
 expect area_for_ann([login, entering(14, "G9_4")]) == Err(Unsure)
+
+slain : Str -> Str
+slain = |name| "${header} [INFO Client 18028] : ${name} has been slain."
+
+## The area and deaths after each of these lines, following a level-up.
+areas_after : List(Str) -> List(Try(Ready.Area, [Unsure]))
+areas_after = |lines|
+	lines.map_with_index(
+		|_, index| area_for_ann([level_up("Ann")].concat(lines.take_first(index + 1))),
+	)
 
 # The game enters the area again at a checkpoint after a death, or the town. The deaths are counted
 # through that and logging out, until another area is entered.

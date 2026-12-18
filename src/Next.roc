@@ -12,6 +12,41 @@ import Verdict
 ## What to do next, going by everything that's known.
 Next :: [].{
 
+	## The checked items are the ones in the bag. The orbs are counted once the stash has shown how
+	## many there are, even if that's none, and the runes are seen once it has shown which ones
+	## there are. Some items are known not to be for the build without checking them. The level a
+	## seller's gear was last seen at says whether a seller may have something new.
+	Known : {
+		worn : List(Item),
+		unsure_of : List(Kind.Slot),
+		checked : List({ item : Item, verdict : Verdict, is_in_sight : Bool }),
+		has_unchecked : Bool,
+		some_not_for_build : Bool,
+		level : Level.Known,
+		area : Try(Ready.Area, [Unsure]),
+		resistances : Resistances.Known,
+		orbs : Verdict.Orbs,
+		has_counted_orbs : Bool,
+		orbs_in_sight : List(Verdict.Orb),
+		stashed_runes : List({ rune : Item, is_in_sight : Bool }),
+		has_seen_runes : Bool,
+		seller_seen_at : Try(U64, [NeverSeen]),
+	}
+
+	## Where the item to use an orb on is: it's worn, or it's in the bag, where it can be out of
+	## sight.
+	ItemPlace : [Worn, InSight, InBag]
+
+	## Where a rune to use is: in sight, in the bag, or in the stash.
+	RunePlace : [InSight, InBag, InStash]
+
+	## What could make the character strong enough for an area they keep dying in, if that's known.
+	DeathFix : [
+		ReachLevel(U64),
+		RaiseResistance({ damages : List(Resistances.Damage), percent : I64, target : I64 }),
+		NothingKnown,
+	]
+
 	## Something to do next, for [Cards.status] to word.
 	Step : [
 		PointAtGear,
@@ -33,41 +68,6 @@ Next :: [].{
 		SeeRunes,
 		LookAtSellers,
 	]
-
-	## Where the item to use an orb on is: it's worn, or it's in the bag, where it can be out of
-	## sight.
-	ItemPlace : [Worn, InSight, InBag]
-
-	## Where a rune to use is: in sight, in the bag, or in the stash.
-	RunePlace : [InSight, InBag, InStash]
-
-	## What could make the character strong enough for an area they keep dying in, if that's known.
-	DeathFix : [
-		ReachLevel(U64),
-		RaiseResistance({ damages : List(Resistances.Damage), percent : I64, target : I64 }),
-		NothingKnown,
-	]
-
-	## The checked items are the ones in the bag. The orbs are counted once the stash has shown how
-	## many there are, even if that's none, and the runes are seen once it has shown which ones
-	## there are. Some items are known not to be for the build without checking them. The level a
-	## seller's gear was last seen at says whether a seller may have something new.
-	Known : {
-		worn : List(Item),
-		unsure_of : List(Kind.Slot),
-		checked : List({ item : Item, verdict : Verdict, is_in_sight : Bool }),
-		has_unchecked : Bool,
-		some_not_for_build : Bool,
-		level : Level.Known,
-		area : Try(Ready.Area, [Unsure]),
-		resistances : Resistances.Known,
-		orbs : Verdict.Orbs,
-		has_counted_orbs : Bool,
-		orbs_in_sight : List(Verdict.Orb),
-		stashed_runes : List({ rune : Item, is_in_sight : Bool }),
-		has_seen_runes : Bool,
-		seller_seen_at : Try(U64, [NeverSeen]),
-	}
 
 	## The most useful steps, with the best first. Dying again and again comes first, because it's
 	## what's most in the way. Each of the others relies on the ones before it: what's worn decides
@@ -119,23 +119,6 @@ Next :: [].{
 	}
 }
 
-## The checked items to wear now, without any that would take each other's place.
-better_items : Next.Known -> List(Item)
-better_items = |{ checked, unsure_of, .. }|
-	checked
-		.keep_if(
-			|{ item, verdict, .. }| verdict.action == Wear and !Next.is_unsure(item, unsure_of),
-		)
-		.sort_by(|{ verdict, .. }| verdict.worn_score - verdict.score)
-		.fold(
-			[],
-			|better, { item, .. }| if better.any(|other| Kind.compete(item.class, other.class)) {
-				better
-			} else {
-				better.append(item)
-			},
-		)
-
 ## A second death in the same area is a sign to get stronger before going on: by levelling, when the
 ## area is too far above the character, or else by raising the lowest resistance, when it's under
 ## what the area needs.
@@ -159,25 +142,26 @@ after_deaths = |{ level, area, resistances, .. }|
 		_ => []
 	}
 
-## Going back for a few levels, when the last area is too far above the character.
-levelling : Next.Known -> List(Next.Step)
-levelling = |{ level, area, .. }|
-	match (area, level) {
-		(Ok(last), Ok(now)) if now < Ready.level_for(last.level) => [
-			LevelUp({ level: now, area: last, level_to_reach: Ready.level_for(last.level) }),
-		]
-		_ => []
-	}
+## The checked items to wear now, without any that would take each other's place.
+better_items : Next.Known -> List(Item)
+better_items = |{ checked, unsure_of, .. }|
+	checked
+		.keep_if(
+			|{ item, verdict, .. }| verdict.action == Wear and !Next.is_unsure(item, unsure_of),
+		)
+		.sort_by(|{ verdict, .. }| verdict.worn_score - verdict.score)
+		.fold(
+			[],
+			|better, { item, .. }| if better.any(|other| Kind.compete(item.class, other.class)) {
+				better
+			} else {
+				better.append(item)
+			},
+		)
 
-## Sellers can have new things at each level, so they're worth a look in a town or hideout once the
-## character is higher than when a seller's gear was last seen, or if it never was. Out in an area
-## there's no seller to look at, and where the character is isn't always known.
-sellers : Next.Known -> List(Next.Step)
-sellers = |{ level, area, seller_seen_at, .. }| {
-	is_home = area.map_ok(|last| !last.is_there) ?? False
-	has_levelled = seller_seen_at.map_ok(|seen_at| Level.is_above(level, seen_at)) ?? level.is_ok()
-	if (is_home and has_levelled) [LookAtSellers] else []
-}
+## Enough to be worth counting, with the common ones going on almost anything.
+a_few : Verdict.Orbs
+a_few = { transmutation: 3, augmentation: 3, regal: 2, exalted: 2 }
 
 ## One orb or rune to use. What's in sight comes first, because it can be used now. An orb comes
 ## before a rune, which can't be taken back out.
@@ -237,43 +221,28 @@ for_orbs : Next.Known, Verdict.Profile -> Upgrade.Known
 for_orbs = |{ worn, checked, level, orbs, .. }, profile|
 	{ worn, found: checked.map(|{ item, .. }| item), level, can_salvage: False, orbs, profile }
 
-## Enough to be worth counting, with the common ones going on almost anything.
-a_few : Verdict.Orbs
-a_few = { transmutation: 3, augmentation: 3, regal: 2, exalted: 2 }
+## Going back for a few levels, when the last area is too far above the character.
+levelling : Next.Known -> List(Next.Step)
+levelling = |{ level, area, .. }|
+	match (area, level) {
+		(Ok(last), Ok(now)) if now < Ready.level_for(last.level) => [
+			LevelUp({ level: now, area: last, level_to_reach: Ready.level_for(last.level) }),
+		]
+		_ => []
+	}
 
-test_profile : Verdict.Profile
-test_profile = {
-	..Fixture.profile,
-	slots: [Boots, Gloves, Belts, Rings, LifeFlasks].map(
-		|class| { class, needs_energy_shield: False },
-	),
-	weights: [
-		{ stat: "+# to maximum Life", weight: 1 },
-		{ stat: "+#% to Fire Resistance", weight: 1 },
-	],
+## Sellers can have new things at each level, so they're worth a look in a town or hideout once the
+## character is higher than when a seller's gear was last seen, or if it never was. Out in an area
+## there's no seller to look at, and where the character is isn't always known.
+sellers : Next.Known -> List(Next.Step)
+sellers = |{ level, area, seller_seen_at, .. }| {
+	is_home = area.map_ok(|last| !last.is_there) ?? False
+	has_levelled = seller_seen_at.map_ok(|seen_at| Level.is_above(level, seen_at)) ?? level.is_ok()
+	if (is_home and has_levelled) [LookAtSellers] else []
 }
 
 test_item : Str -> Item
 test_item = |text| Fixture.item("Item Class: ${text}")
-
-boots : Item
-boots = test_item("Boots\nRarity: Magic\nBoots\n--------\n+5 to maximum Life")
-
-better_boots : Item
-better_boots = test_item(
-	\\Boots
-	\\Rarity: Rare
-	\\Good Boots
-	\\--------
-	\\Requires: Level 7
-	\\+9 to maximum Life
-)
-
-best_boots : Item
-best_boots = test_item("Boots\nRarity: Rare\nBest Boots\n--------\n+12 to maximum Life")
-
-belt : Item
-belt = test_item("Belts\nRarity: Normal\nBelt\n--------\nHas 1 Charm Slot")
 
 # What's in one hand can keep the other from being used, so a held item is unsure if either is.
 expect {
@@ -284,36 +253,43 @@ expect {
 		False,
 	]
 }
+
+boots : Item
+boots = test_item("Boots\nRarity: Magic\nBoots\n--------\n+5 to maximum Life")
+
 expect [[Boots], [Gloves]].map(|unsure_of| Next.is_unsure(boots, unsure_of)) == [True, False]
 
-life_flask : Item
-life_flask = test_item(
-	\\Life Flasks
-	\\Rarity: Normal
-	\\Flask
-	\\--------
-	\\Recovers 90 Life over 5 Seconds
-)
+names : List(Next.Step) -> List(Str)
+names = |found|
+	found.map(
+		|step|
+			match step {
+				PointAtGear => "gear"
+				Wear(items) => "wear ${items.map(|item| item.name) |> Str.join_with(", ")}"
+				CheckBag(_) => "bag"
+				UseOrb({ orb, item, .. }) => "${Verdict.orb_name(orb)} on ${item.name}"
+				UseRune({ rune: used, item, .. }) => "${used.name} in ${item.name}"
+				LevelUp({ level_to_reach, .. }) => "reach ${level_to_reach.to_str()}"
+				Died({ area, .. }) => "died ${area.deaths.to_str()}"
+				CountOrbs => "count"
+				SeeRunes => "see runes"
+				LookAtSellers => "sellers"
+			},
+	)
 
-rare_gloves : Item
-rare_gloves = test_item(
-	\\Gloves
-	\\Rarity: Rare
-	\\Gloves
-	\\--------
-	\\Sockets: S
-	\\+9 to maximum Life
-	\\+8 to maximum Life
-)
+next_steps : Next.Known -> List(Next.Step)
+next_steps = |known| Next.steps(known, test_profile)
 
-rune : Item
-rune = test_item(
-	\\Stackable Currency
-	\\Rarity: Currency
-	\\Desert Rune
-	\\--------
-	\\Armour: +10% to Fire Resistance
-)
+# With everything to do, only the most useful is said.
+busy : Next.Known
+busy = {
+	..all_done,
+	worn: [boots, belt],
+	unsure_of: [LeftRing],
+	checked: checked([better_boots]),
+	has_unchecked: True,
+	orbs: a_few,
+}
 
 ## Nothing is left to do here.
 all_done : Next.Known
@@ -334,8 +310,8 @@ all_done = {
 	seller_seen_at: Ok(8),
 }
 
-next_steps : Next.Known -> List(Next.Step)
-next_steps = |known| Next.steps(known, test_profile)
+belt : Item
+belt = test_item("Belts\nRarity: Normal\nBelt\n--------\nHas 1 Charm Slot")
 
 ## Checks some items in the bag while wearing nothing that scores.
 checked : List(Item) -> List({ item : Item, verdict : Verdict, is_in_sight : Bool })
@@ -355,34 +331,27 @@ checked = |items|
 		},
 	)
 
-names : List(Next.Step) -> List(Str)
-names = |found|
-	found.map(
-		|step|
-			match step {
-				PointAtGear => "gear"
-				Wear(items) => "wear ${items.map(|item| item.name) |> Str.join_with(", ")}"
-				CheckBag(_) => "bag"
-				UseOrb({ orb, item, .. }) => "${Verdict.orb_name(orb)} on ${item.name}"
-				UseRune({ rune: used, item, .. }) => "${used.name} in ${item.name}"
-				LevelUp({ level_to_reach, .. }) => "reach ${level_to_reach.to_str()}"
-				Died({ area, .. }) => "died ${area.deaths.to_str()}"
-				CountOrbs => "count"
-				SeeRunes => "see runes"
-				LookAtSellers => "sellers"
-			},
-	)
-
-# With everything to do, only the most useful is said.
-busy : Next.Known
-busy = {
-	..all_done,
-	worn: [boots, belt],
-	unsure_of: [LeftRing],
-	checked: checked([better_boots]),
-	has_unchecked: True,
-	orbs: a_few,
+test_profile : Verdict.Profile
+test_profile = {
+	..Fixture.profile,
+	slots: [Boots, Gloves, Belts, Rings, LifeFlasks].map(
+		|class| { class, needs_energy_shield: False },
+	),
+	weights: [
+		{ stat: "+# to maximum Life", weight: 1 },
+		{ stat: "+#% to Fire Resistance", weight: 1 },
+	],
 }
+
+better_boots : Item
+better_boots = test_item(
+	\\Boots
+	\\Rarity: Rare
+	\\Good Boots
+	\\--------
+	\\Requires: Level 7
+	\\+9 to maximum Life
+)
 
 expect names(next_steps(busy)) == ["gear", "wear Good Boots", "bag"]
 expect names(next_steps({ ..busy, unsure_of: [] })) == [
@@ -502,6 +471,9 @@ expect names(next_steps({ ..busy, unsure_of: [Boots], has_unchecked: False })) =
 	"Orb of Transmutation on Belt",
 ]
 
+best_boots : Item
+best_boots = test_item("Boots\nRarity: Rare\nBest Boots\n--------\n+12 to maximum Life")
+
 expect names(
 	next_steps({ ..all_done, checked: checked([better_boots, best_boots]) }),
 ) == ["wear Best Boots"]
@@ -519,6 +491,15 @@ expect {
 worn_gear : Next.Known
 worn_gear = { ..all_done, worn: [life_flask, belt, boots], orbs: a_few }
 
+life_flask : Item
+life_flask = test_item(
+	\\Life Flasks
+	\\Rarity: Normal
+	\\Flask
+	\\--------
+	\\Recovers 90 Life over 5 Seconds
+)
+
 expect names(next_steps(worn_gear)) == ["Orb of Augmentation on Boots"]
 expect names(next_steps({ ..worn_gear, orbs_in_sight: [Transmutation] })) == [
 	"Orb of Transmutation on Belt",
@@ -526,6 +507,26 @@ expect names(next_steps({ ..worn_gear, orbs_in_sight: [Transmutation] })) == [
 
 with_rune : Next.Known
 with_rune = { ..worn_gear, worn: worn_gear.worn.append(rare_gloves), checked: checked([rune]) }
+
+rare_gloves : Item
+rare_gloves = test_item(
+	\\Gloves
+	\\Rarity: Rare
+	\\Gloves
+	\\--------
+	\\Sockets: S
+	\\+9 to maximum Life
+	\\+8 to maximum Life
+)
+
+rune : Item
+rune = test_item(
+	\\Stackable Currency
+	\\Rarity: Currency
+	\\Desert Rune
+	\\--------
+	\\Armour: +10% to Fire Resistance
+)
 
 expect names(next_steps(with_rune)) == ["Desert Rune in Gloves"]
 expect names(next_steps({ ..with_rune, orbs_in_sight: [Augmentation] })) == [
@@ -657,16 +658,6 @@ full_item = |class, { life }| test_item(
 	\\+${life.to_str()}% to Fire Resistance
 )
 
-## What the crafting menu lets an orb be used on.
-is_offered : Verdict.Orb, Item -> Bool
-is_offered = |orb, item|
-	match orb {
-		Transmutation => item.rarity == Normal
-		Augmentation => item.rarity == Magic and item.has_room()
-		Regal => item.rarity == Magic
-		Exalted => item.rarity == Rare and item.has_room()
-	}
-
 ## Whether every item's card, the crafting menu and the next step say the same about each orb.
 says_the_same : { worn : List(Item), found : List(Item), orbs : Verdict.Orbs } -> Bool
 says_the_same = |{ worn, found, orbs }| {
@@ -722,6 +713,16 @@ says_the_same = |{ worn, found, orbs }| {
 	has_orb_to_use = cards.any(|{ orb, is_put_on_first, .. }| orb.is_ok() and !is_put_on_first)
 	menu_agrees and used.all(|use| cards.contains(use)) and used.is_empty() == !has_orb_to_use
 }
+
+## What the crafting menu lets an orb be used on.
+is_offered : Verdict.Orb, Item -> Bool
+is_offered = |orb, item|
+	match orb {
+		Transmutation => item.rarity == Normal
+		Augmentation => item.rarity == Magic and item.has_room()
+		Regal => item.rarity == Magic
+		Exalted => item.rarity == Rare and item.has_room()
+	}
 
 # Every item's card, the crafting menu and the next step say the same about each orb, however many
 # there are and whatever else could use them.

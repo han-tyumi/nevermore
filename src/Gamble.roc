@@ -19,6 +19,15 @@ Gamble :: [].{
 		seen_slots : List(Kind.Slot),
 	}
 
+	## A kind of item that a random one could well be better than, and how many good stats the worn
+	## one has. Armour with another defence also needs attributes that a build for energy shield has
+	## little of.
+	Weak : {
+		class : Kind.Class,
+		good_stats : Try(U64, [EmptySlot]),
+		needs_only_energy_shield : Bool,
+	}
+
 	## Why to buy a random item or not, for `Cards` to word.
 	Reason : [
 		NotUsed,
@@ -80,15 +89,6 @@ Gamble :: [].{
 				}
 		}
 
-	## A kind of item that a random one could well be better than, and how many good stats the worn
-	## one has. Armour with another defence also needs attributes that a build for energy shield has
-	## little of.
-	Weak : {
-		class : Kind.Class,
-		good_stats : Try(U64, [EmptySlot]),
-		needs_only_energy_shield : Bool,
-	}
-
 	## The kind that's worth a try before any other, if its price is right.
 	best : Known -> Try(Weak, [NoneWeak])
 	best = |known|
@@ -104,10 +104,6 @@ Gamble :: [].{
 			.first()
 			.map_err(|_| NoneWeak)
 }
-
-## With more good stats than this, what's worn is hard to beat.
-most_good_stats : U64
-most_good_stats = 1
 
 look_at_slot :
 	Kind.Class,
@@ -148,6 +144,14 @@ look_at_slot = |class, { gear, unsure_of, seen_slots, .. }| {
 	}
 }
 
+## Stands in for the item that would be bought.
+random_item : Kind.Class -> Try(Item, [NotAnItem])
+random_item = |class| Item.parse(
+	\\Item Class: ${class.name()}
+	\\Rarity: Normal
+	\\Random ${Kind.called(class)}
+)
+
 ## The skill that this kind of item has to come with, or that the worn one does. Which skill a
 ## random one has is up to chance.
 needed_skill :
@@ -169,13 +173,9 @@ needed_skill = |class, { replaced, profile }| {
 	}
 }
 
-## Stands in for the item that would be bought.
-random_item : Kind.Class -> Try(Item, [NotAnItem])
-random_item = |class| Item.parse(
-	\\Item Class: ${class.name()}
-	\\Rarity: Normal
-	\\Random ${Kind.called(class)}
-)
+## With more good stats than this, what's worn is hard to beat.
+most_good_stats : U64
+most_good_stats = 1
 
 ## Jewellery costs several times as much as the rest, so it comes last. Then the fewer good stats,
 ## the better.
@@ -185,39 +185,9 @@ rank = |{ class, good_stats, .. }| {
 	if (Kind.is_jewellery(class)) 100 + stats_to_beat else stats_to_beat
 }
 
-test_profile : Verdict.Profile
-test_profile = {
-	..Fixture.profile,
-	slots: [Wands, Sceptres, Boots, Belts, Rings, Amulets, Charms, LifeFlasks]
-		.map(|class| { class, needs_energy_shield: False })
-		.append({ class: Gloves, needs_energy_shield: True }),
-	granted_skills: [{ class: Sceptres, skill: "Skeletal Warrior", bases: [] }],
-	energy_shield_weight: 0.3,
-	weights: [
-		{ stat: "+# to maximum Life", weight: 1 },
-		{ stat: "+# to maximum Mana", weight: 1 },
-		{ stat: "Level # Bone Blast", weight: 15 },
-	],
-}
-
-## Something worn, with this many good stats.
-worn_with : Kind.Class, U64 -> Str
-worn_with = |class, good_stats| {
-	stats = ["+5 to maximum Life", "+6 to maximum Mana"]
-		.take_first(good_stats)
-		.append("5% increased Light Radius")
-		|> Str.join_with("\n")
-	"Item Class: ${class.name()}\nRarity: Magic\nThing\n--------\n${stats}"
-}
-
-all_good : List(Str)
-all_good = [Wands, Sceptres, Boots, Belts, Rings, Rings, Amulets, Gloves]
-	.map(
-		|class| worn_with(
-			class,
-			2,
-		),
-	)
+action_for : Kind.Class, { price : U64, known : Gamble.Known } -> Verdict.Action
+action_for = |class, { price, known }|
+	Gamble.advise(class, { defences: ["ENERGY SHIELD"], price: Ok(price), known }).action
 
 ## What's worn instead of the gear with two good stats, next to some gold.
 known_with : List(Str), { instead_of : List(Kind.Class), gold : U64 } -> Gamble.Known
@@ -238,12 +208,39 @@ known_with = |others, { instead_of, gold }| {
 	}
 }
 
-action_for : Kind.Class, { price : U64, known : Gamble.Known } -> Verdict.Action
-action_for = |class, { price, known }|
-	Gamble.advise(class, { defences: ["ENERGY SHIELD"], price: Ok(price), known }).action
+all_good : List(Str)
+all_good = [Wands, Sceptres, Boots, Belts, Rings, Rings, Amulets, Gloves]
+	.map(
+		|class| worn_with(
+			class,
+			2,
+		),
+	)
 
-best_class : Gamble.Known -> Try(Kind.Class, [NoneWeak])
-best_class = |known| Gamble.best(known).map_ok(|weak| weak.class)
+## Something worn, with this many good stats.
+worn_with : Kind.Class, U64 -> Str
+worn_with = |class, good_stats| {
+	stats = ["+5 to maximum Life", "+6 to maximum Mana"]
+		.take_first(good_stats)
+		.append("5% increased Light Radius")
+		|> Str.join_with("\n")
+	"Item Class: ${class.name()}\nRarity: Magic\nThing\n--------\n${stats}"
+}
+
+test_profile : Verdict.Profile
+test_profile = {
+	..Fixture.profile,
+	slots: [Wands, Sceptres, Boots, Belts, Rings, Amulets, Charms, LifeFlasks]
+		.map(|class| { class, needs_energy_shield: False })
+		.append({ class: Gloves, needs_energy_shield: True }),
+	granted_skills: [{ class: Sceptres, skill: "Skeletal Warrior", bases: [] }],
+	energy_shield_weight: 0.3,
+	weights: [
+		{ stat: "+# to maximum Life", weight: 1 },
+		{ stat: "+# to maximum Mana", weight: 1 },
+		{ stat: "Level # Bone Blast", weight: 15 },
+	],
+}
 
 # It takes a slot with one good stat at most, and a quarter of the gold at most.
 expect [0, 1, 2].map(
@@ -285,6 +282,10 @@ expect [Bows, Charms, LifeFlasks].map(
 	DontBuy,
 	DontBuy,
 ]
+
+best_class : Gamble.Known -> Try(Kind.Class, [NoneWeak])
+best_class = |known| Gamble.best(known).map_ok(|weak| weak.class)
+
 expect best_class(known_with([], { instead_of: [], gold: 2000 })) == Err(NoneWeak)
 
 # A random sceptre or wand can come with a skill this build has no use for.

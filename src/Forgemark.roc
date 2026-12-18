@@ -12,9 +12,6 @@ Forgemark :: [].{
 	## place.
 	Effect : [Upgrades, Swaps]
 
-	## What the window for picking a modifier says happens to the one picked, if it says.
-	PickEffect : [Upgrades, Swaps, Unknown]
-
 	## What something that leaves a forgemark does, as its own text says it, and the kinds of item
 	## it goes on, such as "weapon or quiver".
 	Material : { effect : Effect, goes_on : Str, highest_item_level : Try(U64, [AnyLevel]) }
@@ -83,6 +80,9 @@ Forgemark :: [].{
 			}
 		}
 	}
+
+	## What the window for picking a modifier says happens to the one picked, if it says.
+	PickEffect : [Upgrades, Swaps, Unknown]
 
 	## An item's score and that of what's worn in its place.
 	Scores : Try({ score : Dec, worn_score : Dec }, [NotShown])
@@ -161,6 +161,9 @@ Forgemark :: [].{
 level_limit : Str
 level_limit = "maximum item level"
 
+goes_on_class : Str, Kind.Class -> Bool
+goes_on_class = |kinds, class| places.any(|place| place.kinds == kinds and (place.takes)(class))
+
 ## Shields, foci, bucklers and sceptres are left out, because it isn't known whether they count.
 places : List({ kinds : Str, takes : (Kind.Class -> Bool) })
 places = [
@@ -172,24 +175,6 @@ places = [
 	{ kinds: "amulet or ring", takes: |class| class == Amulets or class == Rings },
 	{ kinds: "jewel", takes: |class| class == Jewels },
 ]
-
-goes_on_class : Str, Kind.Class -> Bool
-goes_on_class = |kinds, class| places.any(|place| place.kinds == kinds and (place.takes)(class))
-
-## The modifier that's worth the most, out of those on some items.
-best_to_upgrade : List(Item), Verdict.Profile -> Try({ item : Item, modifier : Str }, [NoneFits])
-best_to_upgrade = |items, profile| {
-	var $best = { worth: 0, found: Err(NoneFits) }
-	for item in items {
-		for modifier in item.modifiers {
-			worth = Verdict.worth_of(modifier, { item, profile })
-			if worth > $best.worth {
-				$best = { worth, found: Ok({ item, modifier }) }
-			}
-		}
-	}
-	$best.found
-}
 
 ## A modifier to lose from the item that's most worth keeping.
 best_to_swap : List(Item), Verdict.Profile -> Try({ item : Item, modifier : Str }, [NoneFits])
@@ -204,6 +189,21 @@ best_to_swap = |items, profile| {
 		.keep_oks(to_lose)
 		.first()
 		.map_err(|_| NoneFits)
+}
+
+## The modifier that's worth the most, out of those on some items.
+best_to_upgrade : List(Item), Verdict.Profile -> Try({ item : Item, modifier : Str }, [NoneFits])
+best_to_upgrade = |items, profile| {
+	var $best = { worth: 0, found: Err(NoneFits) }
+	for item in items {
+		for modifier in item.modifiers {
+			worth = Verdict.worth_of(modifier, { item, profile })
+			if worth > $best.worth {
+				$best = { worth, found: Ok({ item, modifier }) }
+			}
+		}
+	}
+	$best.found
 }
 
 ## A modifier this build has no use for. One modifier can have two lines, so a line that's next to a
@@ -226,21 +226,6 @@ safest_to_lose = |modifiers, { item, profile }| {
 	Ok(useless.find_first(|{ may_take_another, .. }| !may_take_another) ?? first)
 }
 
-test_profile : Verdict.Profile
-test_profile = {
-	..Fixture.profile,
-	slots: [Wands, Belts, Gloves].map(|class| { class, needs_energy_shield: False }),
-	energy_shield_weight: 0.5,
-	weights: [
-		{ stat: "#% increased Spell Damage", weight: 1 },
-		{ stat: "#% increased Cast Speed", weight: 5 },
-		{ stat: "+# to maximum Life", weight: 1 },
-	],
-}
-
-test_item : Str -> Item
-test_item = |text| Fixture.item("Item Class: ${text}")
-
 ## A stack of something, with what its tooltip says it does.
 stack : Str -> Item
 stack = |text| test_item(
@@ -252,6 +237,9 @@ stack = |text| test_item(
 	\\--------
 	\\${text}
 )
+
+test_item : Str -> Item
+test_item = |text| Fixture.item("Item Class: ${text}")
 
 # The screen breaks a sentence over several lines, and copied text doesn't.
 expect Forgemark.material(
@@ -279,18 +267,31 @@ expect {
 	Forgemark.material(regal) == Err(NotAMaterial)
 }
 
-wand : Item
-wand = test_item(
-	\\Wands
-	\\Rarity: Rare
-	\\Doom Song
-	\\Bone Wand
-	\\--------
-	\\Requires: Level 12
-	\\20% increased Spell Damage
-	\\9% increased Cast Speed
-	\\Gain 6 Life per Enemy Killed
-)
+advice_for :
+	Forgemark.Material,
+	List(Item),
+	{
+		level : Level.Known,
+	} -> (Verdict.Action, Str, Forgemark.Reason)
+advice_for = |material, worn, { level }| {
+	{ target, action, reason } = Forgemark.advise(material, { worn, level, profile: test_profile })
+	(action, target.map_ok(|item| item.name) ?? "nothing", reason)
+}
+
+test_profile : Verdict.Profile
+test_profile = {
+	..Fixture.profile,
+	slots: [Wands, Belts, Gloves].map(|class| { class, needs_energy_shield: False }),
+	energy_shield_weight: 0.5,
+	weights: [
+		{ stat: "#% increased Spell Damage", weight: 1 },
+		{ stat: "#% increased Cast Speed", weight: 5 },
+		{ stat: "+# to maximum Life", weight: 1 },
+	],
+}
+
+upgrading : Str -> Forgemark.Material
+upgrading = |goes_on| { effect: Upgrades, goes_on, highest_item_level: Ok(35) }
 
 better_belt : Item
 better_belt = test_item(
@@ -303,19 +304,18 @@ better_belt = test_item(
 	\\+50 to maximum Life
 )
 
-upgrading : Str -> Forgemark.Material
-upgrading = |goes_on| { effect: Upgrades, goes_on, highest_item_level: Ok(35) }
-
-advice_for :
-	Forgemark.Material,
-	List(Item),
-	{
-		level : Level.Known,
-	} -> (Verdict.Action, Str, Forgemark.Reason)
-advice_for = |material, worn, { level }| {
-	{ target, action, reason } = Forgemark.advise(material, { worn, level, profile: test_profile })
-	(action, target.map_ok(|item| item.name) ?? "nothing", reason)
-}
+wand : Item
+wand = test_item(
+	\\Wands
+	\\Rarity: Rare
+	\\Doom Song
+	\\Bone Wand
+	\\--------
+	\\Requires: Level 12
+	\\20% increased Spell Damage
+	\\9% increased Cast Speed
+	\\Gain 6 Life per Enemy Killed
+)
 
 # The modifier that's worth the most counts, out of the ones on the right kind of item.
 expect advice_for(upgrading("weapon or quiver"), [better_belt, wand], { level: Ok(9) }) == (

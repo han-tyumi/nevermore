@@ -10,16 +10,8 @@ Reach :: [].{
 	## its length is how many it plans in all.
 	Plan : { ascendancy : Try(Str, [NoAscendancy]), attribute_passives : List(Str), length : U64 }
 
-	## For a build file without a plan for attributes.
-	no_plan : Plan
-	no_plan = { ascendancy: Err(NoAscendancy), attribute_passives: [], length: 0 }
-
 	## The gear that stays on next to an item, and what the item replaces.
 	Gear : { kept : List(Item), replaced : List(Item) }
-
-	## When nothing is worn, and nothing is replaced.
-	nothing_worn : Gear
-	nothing_worn = { kept: [], replaced: [] }
 
 	## Near says how many more attribute passives are enough for each attribute. Never is for what
 	## can't be undone, so anything that isn't clear is Unsure.
@@ -58,31 +50,23 @@ Reach :: [].{
 		}
 	}
 
-	## The three attributes.
-	attributes : List(Item.Attribute)
-	attributes = [Strength, Dexterity, Intelligence]
-
 	## Whether a passive adds to an attribute or lowers what gear needs of it.
 	is_attribute_passive : Str -> Bool
 	is_attribute_passive = |id|
 		is_free_choice(id) or Reach.attributes.any(|name| leans_to(id, name))
+
+	## The three attributes.
+	attributes : List(Item.Attribute)
+	attributes = [Strength, Dexterity, Intelligence]
+
+	## For a build file without a plan for attributes.
+	no_plan : Plan
+	no_plan = { ascendancy: Err(NoAscendancy), attribute_passives: [], length: 0 }
+
+	## When nothing is worn, and nothing is replaced.
+	nothing_worn : Gear
+	nothing_worn = { kept: [], replaced: [] }
 }
-
-## Each attribute passive is "+5 to any Attribute", and the player picks which.
-per_passive : U64
-per_passive = 5
-
-## As many as anyone would spend on one item.
-few_passives : U64
-few_passives = 2
-
-## The highest level a character can reach.
-highest_level : U64
-highest_level = 100
-
-## The passives that quests give, on top of one for each level.
-from_quests : U64
-from_quests = 24
 
 ## The limit is what the character surely has, with every planned passive that isn't near another
 ## attribute's put into this one, and a few more to be on the safe side. A plan that already leans
@@ -97,6 +81,22 @@ is_out_of_reach = |amount, { attribute_passives, length, .. }, { name, owned, le
 	is_telling = is_planned and !attribute_passives.any(|id| leans_to(id, name))
 	is_telling and amount > owned + (free_choices + few_passives) * per_passive
 }
+
+## The highest level a character can reach.
+highest_level : U64
+highest_level = 100
+
+## The passives that quests give, on top of one for each level.
+from_quests : U64
+from_quests = 24
+
+## As many as anyone would spend on one item.
+few_passives : U64
+few_passives = 2
+
+## Each attribute passive is "+5 to any Attribute", and the player picks which.
+per_passive : U64
+per_passive = 5
 
 ## What the class starts with and the gear that stays on adds, or what worn gear needs, since that
 ## could be put on. Part of that can have come from what's replaced.
@@ -161,24 +161,6 @@ leans_to = |id, name| {
 	) or listed(others) or listed(every_attribute_passives)
 }
 
-is_numbered : Str, Str -> Bool
-is_numbered = |id, start|
-	id.starts_with(start) and U64.from_str(without_underscores(id.drop_prefix(start))).is_ok()
-
-## Some ids end in one or two underscores, which mean nothing.
-without_underscores : Str -> Str
-without_underscores = |id| if (id.ends_with("_")) without_underscores(id.drop_suffix("_")) else id
-
-# The other passives in the game's published tree that add to an attribute, or lower what gear needs
-# of it.
-
-every_attribute_passives : Str
-every_attribute_passives =
-	\\AscendancyDuelist1Style3Choice1Notable1 AscendancyDuelist1ThreeWeaponSetsNode
-	\\AscendancyHuntress3Small2 AscendancyMercenary3Small3 AscendancyMercenary3Small5
-	\\AscendancyMercenary3Small6 AscendancyMercenary3Small7 AscendancyMercenary3Small8
-	\\AscendancyMonk1Notable8 AscendancyMonk1Small7 DeliriumAnoint_Paragon chaos32
-
 strength_passives : Str
 strength_passives =
 	\\AscendancyDuelist1Style3Choice2Notable1 AscendancyWarrior1Small5
@@ -220,6 +202,24 @@ intelligence_passives =
 	\\shadow_class_start7 shadow_monk_notable1 shadow_monk_notable2 spells20 spells24
 	\\templar_druid_notable1 templar_druid_notable2 witch_notable1 witch_sorceress_notable1
 	\\witch_sorceress_notable2
+
+is_numbered : Str, Str -> Bool
+is_numbered = |id, start|
+	id.starts_with(start) and U64.from_str(without_underscores(id.drop_prefix(start))).is_ok()
+
+## Some ids end in one or two underscores, which mean nothing.
+without_underscores : Str -> Str
+without_underscores = |id| if (id.ends_with("_")) without_underscores(id.drop_suffix("_")) else id
+
+# The other passives in the game's published tree that add to an attribute, or lower what gear needs
+# of it.
+
+every_attribute_passives : Str
+every_attribute_passives =
+	\\AscendancyDuelist1Style3Choice1Notable1 AscendancyDuelist1ThreeWeaponSetsNode
+	\\AscendancyHuntress3Small2 AscendancyMercenary3Small3 AscendancyMercenary3Small5
+	\\AscendancyMercenary3Small6 AscendancyMercenary3Small7 AscendancyMercenary3Small8
+	\\AscendancyMonk1Notable8 AscendancyMonk1Small7 DeliriumAnoint_Paragon chaos32
 
 # The ids are from the published tree.
 expect {
@@ -266,6 +266,9 @@ expect [Strength, Dexterity, Intelligence].map(|attribute| leans_to("armour32", 
 	False,
 ]
 
+strength : U64 -> Item.AttributeNeeded
+strength = |amount| { name: Strength, amount, is_unmet: True }
+
 ## A plan of 90 passives for a class that starts with 7 Strength, with two that can go either way.
 caster : Reach.Plan
 caster = {
@@ -273,9 +276,6 @@ caster = {
 	attribute_passives: ["intelligence15", "attributes33", "intelligence16", "attributes78"],
 	length: 90,
 }
-
-strength : U64 -> Item.AttributeNeeded
-strength = |amount| { name: Strength, amount, is_unmet: True }
 
 at_level_50 : { gear : Reach.Gear, level : Level.Known, wanted : List(Item.Attribute) }
 at_level_50 = { gear: Reach.nothing_worn, level: Ok(50), wanted: [] }

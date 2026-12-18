@@ -62,16 +62,6 @@ Advice :: [].{
 	on_sale = |item, memory, { price, gold, profile }|
 		Upgrade.buy(item, known_beside(item, Advice.known_to(memory, profile)), { price, gold })
 
-	## What `Upgrade` has to know about what's remembered. When a checked item is put on, the old
-	## one takes its place in the bag and can look the same, so the ones that are worn are left out.
-	known_to : Memory, Verdict.Profile -> Upgrade.Known
-	known_to = |{ level, orbs, worn, bag, can_salvage, .. }, profile| {
-		found = bag.checked
-			.map(|entry| entry.item)
-			.drop_if(|item| Worn.holds(worn, { item, profile }))
-		{ worn, found, level, can_salvage, orbs, profile }
-	}
-
 	## The orb to use next on an item that's worn.
 	on_worn : Item, { memory : Memory, profile : Verdict.Profile } -> Verdict.OrbTip
 	on_worn = |item, { memory, profile }| Upgrade.improve(item, Advice.known_to(memory, profile))
@@ -85,6 +75,16 @@ Advice :: [].{
 		}
 	on_orb = |item, { orb, memory, profile }|
 		Upgrade.craft(item, { orb, known: known_beside(item, Advice.known_to(memory, profile)) })
+
+	## What `Upgrade` has to know about what's remembered. When a checked item is put on, the old
+	## one takes its place in the bag and can look the same, so the ones that are worn are left out.
+	known_to : Memory, Verdict.Profile -> Upgrade.Known
+	known_to = |{ level, orbs, worn, bag, can_salvage, .. }, profile| {
+		found = bag.checked
+			.map(|entry| entry.item)
+			.drop_if(|item| Worn.holds(worn, { item, profile }))
+		{ worn, found, level, can_salvage, orbs, profile }
+	}
 
 	## Which worn item to use a forgemark material on.
 	on_material :
@@ -101,6 +101,17 @@ Advice :: [].{
 				Forgemark.advise(material, { worn, level: memory.level, profile })
 			},
 		)
+}
+
+judge_bag :
+	Memory, Verdict.Profile -> List({ item : Item, place : Squares.Place, verdict : Verdict })
+judge_bag = |memory, profile| {
+	found = memory.bag.checked.drop_if(|{ item, .. }| Worn.holds(memory.worn, { item, profile }))
+	List.map2(
+		found,
+		Upgrade.judge(Advice.known_to(memory, profile)),
+		|{ item, place, .. }, verdict| { item, place, verdict },
+	)
 }
 
 ## Says where to use an Artificer's Orb or an uncut gem, if that's what it is.
@@ -139,15 +150,11 @@ with_place_for = |verdict, { item, memory, unsure_of, profile }|
 		}
 	}
 
-judge_bag :
-	Memory, Verdict.Profile -> List({ item : Item, place : Squares.Place, verdict : Verdict })
-judge_bag = |memory, profile| {
-	found = memory.bag.checked.drop_if(|{ item, .. }| Worn.holds(memory.worn, { item, profile }))
-	List.map2(
-		found,
-		Upgrade.judge(Advice.known_to(memory, profile)),
-		|{ item, place, .. }, verdict| { item, place, verdict },
-	)
+## What's known for judging one item, without that item itself, which can be a checked one.
+known_beside : Item, Upgrade.Known -> Upgrade.Known
+known_beside = |item, known| {
+	is_the_item = |other| Worn.holds([item], { item: other, profile: known.profile })
+	{ ..known, found: known.found.drop_if(is_the_item) }
 }
 
 ## What's worn and can be relied on to stay, without what's outlined or has something better in the
@@ -156,26 +163,6 @@ staying_worn : Memory, { unsure_of : List(Kind.Slot), profile : Verdict.Profile 
 staying_worn = |memory, { unsure_of, profile }|
 	Upgrade.staying(Advice.known_to(memory, profile))
 		.drop_if(|item| Next.is_unsure(item, unsure_of))
-
-## What's known for judging one item, without that item itself, which can be a checked one.
-known_beside : Item, Upgrade.Known -> Upgrade.Known
-known_beside = |item, known| {
-	is_the_item = |other| Worn.holds([item], { item: other, profile: known.profile })
-	{ ..known, found: known.found.drop_if(is_the_item) }
-}
-
-test_profile : Verdict.Profile
-test_profile = {
-	..Fixture.profile,
-	slots: [
-		{ class: Wands, needs_energy_shield: False },
-		{ class: Belts, needs_energy_shield: False },
-	],
-	weights: [
-		{ stat: "#% increased Mana Regeneration Rate", weight: 1 },
-		{ stat: "#% increased Mana Recovery from Flasks", weight: 0.1 },
-	],
-}
 
 ## What's remembered after these were worn and checked, along with some orbs.
 remember : { worn : List(Str), in_bag : List(Str) } -> Memory
@@ -206,36 +193,21 @@ plain_belt =
 	\\--------
 	\\31% increased Mana Recovery from Flasks
 
-blue_wand : Str
-blue_wand =
-	\\Item Class: Wands
-	\\Rarity: Magic
-	\\Bone Wand
-	\\--------
-	\\20% increased Mana Regeneration Rate
-
 plain_bow : Str
 plain_bow = "Item Class: Bows\nRarity: Normal\nCrude Bow"
 
-wand_with : U64 -> Str
-wand_with = |regeneration|
-	\\Item Class: Wands
-	\\Rarity: Rare
-	\\Doom Song ${regeneration.to_str()}
-	\\Bone Wand
-	\\--------
-	\\${regeneration.to_str()}% increased Mana Regeneration Rate
-
-forgemark_material : Str
-forgemark_material =
-	\\Item Class: Stackable Currency
-	\\Rarity: Currency
-	\\Crimson Copper
-	\\--------
-	\\Maximum Item Level: 35
-	\\Apply an Upgrading Forgemark to a modifier of your choice
-	\\on a Weapon or Quiver, allowing you to upgrade the tier of
-	\\the modifier at the Reforging Bench
+test_profile : Verdict.Profile
+test_profile = {
+	..Fixture.profile,
+	slots: [
+		{ class: Wands, needs_energy_shield: False },
+		{ class: Belts, needs_energy_shield: False },
+	],
+	weights: [
+		{ stat: "#% increased Mana Regeneration Rate", weight: 1 },
+		{ stat: "#% increased Mana Recovery from Flasks", weight: 0.1 },
+	],
+}
 
 # Nothing this build could wear in its place changes what to do with the bow.
 expect {
@@ -255,6 +227,26 @@ expect {
 	}
 	[[], [plain_belt]].map(on_belt) == [Ok(Upgrade), Ok(Upgrade)]
 }
+
+forgemark_material : Str
+forgemark_material =
+	\\Item Class: Stackable Currency
+	\\Rarity: Currency
+	\\Crimson Copper
+	\\--------
+	\\Maximum Item Level: 35
+	\\Apply an Upgrading Forgemark to a modifier of your choice
+	\\on a Weapon or Quiver, allowing you to upgrade the tier of
+	\\the modifier at the Reforging Bench
+
+wand_with : U64 -> Str
+wand_with = |regeneration|
+	\\Item Class: Wands
+	\\Rarity: Rare
+	\\Doom Song ${regeneration.to_str()}
+	\\Bone Wand
+	\\--------
+	\\${regeneration.to_str()}% increased Mana Regeneration Rate
 
 # A forgemark isn't for a wand that may be gone, or is about to be.
 expect {
@@ -292,6 +284,14 @@ expect {
 		Ok(Stack({ name: "Artificer's Orb", count: 2 })),
 	]
 }
+
+blue_wand : Str
+blue_wand =
+	\\Item Class: Wands
+	\\Rarity: Magic
+	\\Bone Wand
+	\\--------
+	\\20% increased Mana Regeneration Rate
 
 # The card and the menu both leave the only orb to what needs it more. A belt that's put on takes
 # the old one's place in the bag, where it isn't something to use an orb on.

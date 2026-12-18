@@ -15,35 +15,6 @@ Verdict := {
 	orb_tip : OrbTip,
 }.{
 
-	## What a build wants, from its build file.
-	Profile : {
-		slots : List({ class : Kind.Class, needs_energy_shield : Bool }),
-
-		## The skill some kinds of item have to come with, and the items that do.
-		granted_skills : List(Verdict.GrantedSkill),
-		energy_shield_weight : Dec,
-
-		## From then on, armour is only worth a look when energy shield is all it has.
-		pure_energy_shield_after_level : Try(U64, [NotSet]),
-		weights : List(Verdict.Weight),
-
-		## The stats a search for gear looks for, named as in the weights, in the order they matter.
-		search : Try(List(Str), [NotSet]),
-
-		## By name, which can be without spaces and punctuation, such as "BoneCage", with the
-		## build's note on each, in the order to level them, and the character's level it's used
-		## from. A skill that comes from gear, a passive or an ascendancy isn't cut from a gem.
-		skills : List({ name : Str, note : Try(Str, [NoNote]), from_level : U64, is_cut : Bool }),
-		plan : Reach.Plan,
-		play : Play.Plan,
-	}
-
-	## How much a build wants each point of a stat, named as in the build file.
-	Weight : { stat : Str, weight : Dec }
-
-	## A kind of item that has to come with a skill, and the bases that do.
-	GrantedSkill : { class : Kind.Class, skill : Str, bases : List(Str) }
-
 	## What to do with an item, or with an orb, a material or the gold it's about. `Cards` words
 	## each.
 	Action : [
@@ -74,6 +45,19 @@ Verdict := {
 		LookAgain,
 		CantTellYet,
 	]
+
+	## Why an item is no use to this build.
+	Waste : [
+		NotForBuild,
+		WantsSkill(Str),
+		Unreachable(List(Item.AttributeNeeded)),
+		Outgrown,
+		SkillBeaten,
+		NoBetter,
+	]
+
+	## What the character still lacks to wear an item.
+	Missing : [Level(U64), Attribute(Item.AttributeNeeded)]
 
 	## Why to do what the action says, for `Cards` to word. `Upgrade` says when an orb would make an
 	## item better than what's worn, and `Advice` which skill an uncut gem is for and where an
@@ -110,19 +94,6 @@ Verdict := {
 		ArtificerFor({ count : U64, gear : Item, is_worn : Bool }),
 	]
 
-	## Why an item is no use to this build.
-	Waste : [
-		NotForBuild,
-		WantsSkill(Str),
-		Unreachable(List(Item.AttributeNeeded)),
-		Outgrown,
-		SkillBeaten,
-		NoBetter,
-	]
-
-	## What the character still lacks to wear an item.
-	Missing : [Level(U64), Attribute(Item.AttributeNeeded)]
-
 	## The orbs that are counted, and suggested for gear.
 	Orb : [Transmutation, Augmentation, Regal, Exalted]
 
@@ -130,106 +101,37 @@ Verdict := {
 	## since.
 	OrbTip : Try({ orb : Orb, last_count : U64 }, [NoOrb])
 
-	## How many there are of each orb.
-	Orbs : { transmutation : U64, augmentation : U64, regal : U64, exalted : U64 }
+	## A kind of item that has to come with a skill, and the bases that do.
+	GrantedSkill : { class : Kind.Class, skill : Str, bases : List(Str) }
 
-	## None of any orb.
-	no_orbs : Orbs
-	no_orbs = { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }
+	## How much a build wants each point of a stat, named as in the build file.
+	Weight : { stat : Str, weight : Dec }
 
-	## Every orb that's counted.
-	every_orb : List(Orb)
-	every_orb = [Transmutation, Augmentation, Regal, Exalted]
+	## What a build wants, from its build file.
+	Profile : {
+		slots : List({ class : Kind.Class, needs_energy_shield : Bool }),
 
-	## What the game calls an orb, on its stack and in the stash.
-	orb_name : Orb -> Str
-	orb_name = |orb|
-		match orb {
-			Transmutation => "Orb of Transmutation"
-			Augmentation => "Orb of Augmentation"
-			Regal => "Regal Orb"
-			Exalted => "Exalted Orb"
-		}
+		## The skill some kinds of item have to come with, and the items that do.
+		granted_skills : List(Verdict.GrantedSkill),
+		energy_shield_weight : Dec,
 
-	## The orb the game calls this, as on its stack and in the stash.
-	orb_named : Str -> Try(Orb, [NotAnOrb])
-	orb_named = |name|
-		Verdict.every_orb.find_first(|orb| Verdict.orb_name(orb) == name).map_err(|_| NotAnOrb)
+		## From then on, armour is only worth a look when energy shield is all it has.
+		pure_energy_shield_after_level : Try(U64, [NotSet]),
+		weights : List(Verdict.Weight),
+
+		## The stats a search for gear looks for, named as in the weights, in the order they matter.
+		search : Try(List(Str), [NotSet]),
+
+		## By name, which can be without spaces and punctuation, such as "BoneCage", with the
+		## build's note on each, in the order to level them, and the character's level it's used
+		## from. A skill that comes from gear, a passive or an ascendancy isn't cut from a gem.
+		skills : List({ name : Str, note : Try(Str, [NoNote]), from_level : U64, is_cut : Bool }),
+		plan : Reach.Plan,
+		play : Play.Plan,
+	}
 
 	## The gear is what's worn besides an item and what that replaces.
 	Player : { level : Level.Known, can_salvage : Bool, gear : Reach.Gear }
-
-	## What the character lacks to use an item at a level: the level, then the attributes.
-	missing_for : Item, Level.Known -> List(Missing)
-	missing_for = |item, level| {
-		attributes = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet).map(
-			|attribute| Attribute(attribute),
-		)
-		if Level.is_below(level, item.level_needed) {
-			[Level(item.level_needed)].concat(attributes)
-		} else {
-			attributes
-		}
-	}
-
-	## How much the build wants an item, from its stats and their weights.
-	score : Item, Profile -> Dec
-	score = |item, profile| {
-		# An armour piece's own energy shield already includes this modifier.
-		is_shield = |stat| Item.is_same_stat(stat.pattern, "+# to maximum Energy Shield")
-		counted = item.stats.drop_if(|stat| item.energy_shield > 0 and is_shield(stat))
-		from_stats = counted.map(|stat| stat.value * weight_of(stat.pattern, profile)).sum()
-		from_shield = item.energy_shield * profile.energy_shield_weight
-		from_stats + from_shield + item.flask_strength + skill_score(item, profile)
-	}
-
-	## How many there are of one orb.
-	count_of : Orbs, Orb -> U64
-	count_of = |orbs, orb|
-		match orb {
-			Transmutation => orbs.transmutation
-			Augmentation => orbs.augmentation
-			Regal => orbs.regal
-			Exalted => orbs.exalted
-		}
-
-	## Sets how many there are of one orb.
-	with_count : Orbs, { orb : Orb, count : U64 } -> Orbs
-	with_count = |orbs, { orb, count }|
-		match orb {
-			Transmutation => { ..orbs, transmutation: count }
-			Augmentation => { ..orbs, augmentation: count }
-			Regal => { ..orbs, regal: count }
-			Exalted => { ..orbs, exalted: count }
-		}
-
-	## One less of an orb, if there's any.
-	use_one : Orbs, Orb -> Orbs
-	use_one = |orbs, orb|
-		Verdict.with_count(orbs, { orb, count: Verdict.count_of(orbs, orb).minus_saturated(1) })
-
-	## The orb that turned one of some known items into this one, if any. The last orb of a stack
-	## leaves nothing to count, so this is the only sign that it was used.
-	spent_orb : { known : List(Item), now : Item } -> Try(Orb, [NoneSpent])
-	spent_orb = |{ known, now }|
-		known.keep_oks(|before| orb_between(before, now)).first().map_err(|_| NoneSpent)
-
-	## What to do with an item as it is. `Upgrade` knows whether an orb could change that.
-	decide : Item, { worn_score : Dec, profile : Profile, player : Player } -> Verdict
-	decide = |item, { worn_score, profile, player }| {
-		item_score = score(item, profile)
-		good_stats = item.stats.keep_if(|stat| worth_to(stat, { item, profile }) > 0)
-		{ action, reason } = choose({ item, item_score, worn_score, profile, player })
-
-		{
-			action,
-			reason,
-			score: item_score,
-			worn_score,
-			good_stats: good_stats.map(|stat| shown_stat(stat, profile)),
-			orb_tip: no_orb_tip,
-		}
-	}
 
 	## Whether an item for sale is worth its price. What to do with it otherwise only matters once
 	## it's owned, so this doesn't say.
@@ -282,33 +184,108 @@ Verdict := {
 		{ ..owned, action, reason }
 	}
 
-	## How many of its own stats are good. Every item of its base has the rest, so those are no
-	## reason to put anything into this one.
-	count_good_stats : Item, Profile -> U64
-	count_good_stats = |item, profile|
-		item.own_stats.count_if(|stat| worth_to(stat, { item, profile }) > 0)
+	## What to do with an item as it is. `Upgrade` knows whether an orb could change that.
+	decide : Item, { worn_score : Dec, profile : Profile, player : Player } -> Verdict
+	decide = |item, { worn_score, profile, player }| {
+		item_score = score(item, profile)
+		good_stats = item.stats.keep_if(|stat| worth_to(stat, { item, profile }) > 0)
+		{ action, reason } = choose({ item, item_score, worn_score, profile, player })
+
+		{
+			action,
+			reason,
+			score: item_score,
+			worn_score,
+			good_stats: good_stats.map(|stat| shown_stat(stat, profile)),
+			orb_tip: no_orb_tip,
+		}
+	}
+
+	## How much the build wants an item, from its stats and their weights.
+	score : Item, Profile -> Dec
+	score = |item, profile| {
+		# An armour piece's own energy shield already includes this modifier.
+		is_shield = |stat| Item.is_same_stat(stat.pattern, "+# to maximum Energy Shield")
+		counted = item.stats.drop_if(|stat| item.energy_shield > 0 and is_shield(stat))
+		from_stats = counted.map(|stat| stat.value * weight_of(stat.pattern, profile)).sum()
+		from_shield = item.energy_shield * profile.energy_shield_weight
+		from_stats + from_shield + item.flask_strength + skill_score(item, profile)
+	}
+
+	## How many there are of each orb.
+	Orbs : { transmutation : U64, augmentation : U64, regal : U64, exalted : U64 }
+
+	## None of any orb.
+	no_orbs : Orbs
+	no_orbs = { transmutation: 0, augmentation: 0, regal: 0, exalted: 0 }
+
+	## The orb the game calls this, as on its stack and in the stash.
+	orb_named : Str -> Try(Orb, [NotAnOrb])
+	orb_named = |name|
+		Verdict.every_orb.find_first(|orb| Verdict.orb_name(orb) == name).map_err(|_| NotAnOrb)
+
+	## Every orb that's counted.
+	every_orb : List(Orb)
+	every_orb = [Transmutation, Augmentation, Regal, Exalted]
+
+	## What the game calls an orb, on its stack and in the stash.
+	orb_name : Orb -> Str
+	orb_name = |orb|
+		match orb {
+			Transmutation => "Orb of Transmutation"
+			Augmentation => "Orb of Augmentation"
+			Regal => "Regal Orb"
+			Exalted => "Exalted Orb"
+		}
+
+	## What the character lacks to use an item at a level: the level, then the attributes.
+	missing_for : Item, Level.Known -> List(Missing)
+	missing_for = |item, level| {
+		attributes = item.attributes_needed.keep_if(|{ is_unmet, .. }| is_unmet).map(
+			|attribute| Attribute(attribute),
+		)
+		if Level.is_below(level, item.level_needed) {
+			[Level(item.level_needed)].concat(attributes)
+		} else {
+			attributes
+		}
+	}
+
+	## One less of an orb, if there's any.
+	use_one : Orbs, Orb -> Orbs
+	use_one = |orbs, orb|
+		Verdict.with_count(orbs, { orb, count: Verdict.count_of(orbs, orb).minus_saturated(1) })
+
+	## Sets how many there are of one orb.
+	with_count : Orbs, { orb : Orb, count : U64 } -> Orbs
+	with_count = |orbs, { orb, count }|
+		match orb {
+			Transmutation => { ..orbs, transmutation: count }
+			Augmentation => { ..orbs, augmentation: count }
+			Regal => { ..orbs, regal: count }
+			Exalted => { ..orbs, exalted: count }
+		}
+
+	## How many there are of one orb.
+	count_of : Orbs, Orb -> U64
+	count_of = |orbs, orb|
+		match orb {
+			Transmutation => orbs.transmutation
+			Augmentation => orbs.augmentation
+			Regal => orbs.regal
+			Exalted => orbs.exalted
+		}
+
+	## The orb that turned one of some known items into this one, if any. The last orb of a stack
+	## leaves nothing to count, so this is the only sign that it was used.
+	spent_orb : { known : List(Item), now : Item } -> Try(Orb, [NoneSpent])
+	spent_orb = |{ known, now }|
+		known.keep_oks(|before| orb_between(before, now)).first().map_err(|_| NoneSpent)
 
 	## What an item's own stats add to its score.
 	worth_of_own : Item, Profile -> Dec
 	worth_of_own = |item, profile|
 		item.own_stats.map(|stat| worth_to(stat, { item, profile })).sum()
-
-	## Whether this build uses the item.
-	suits : Item, Profile -> Bool
-	suits = |item, profile| {
-		has_shield = |slot| !slot.needs_energy_shield or item.energy_shield > 0
-		fits = |slot| slot.class == item.class and has_shield(slot)
-		profile.slots.any(fits) and missing_skill(item, profile).is_err()
-	}
-
-	## Whether an item is worth something that can't be undone. A blue one with two good stats
-	## lasts about as long as a yellow one.
-	is_keeper : Item, Profile -> Bool
-	is_keeper = |item, profile| {
-		is_coloured = item.rarity == Magic or item.rarity == Rare
-		good_stats = Verdict.count_good_stats(item, profile)
-		is_coloured and Verdict.suits(item, profile) and good_stats >= 2
-	}
 
 	## What one modifier adds to the item's score.
 	worth_of : Str, { item : Item, profile : Profile } -> Dec
@@ -344,76 +321,30 @@ Verdict := {
 		}
 		$best.found
 	}
-}
 
-no_orb_tip : Verdict.OrbTip
-no_orb_tip = Err(NoOrb)
-
-## What a stat adds to the item's score. One about the item's own energy shield is already in that
-## number.
-worth_to : Item.Stat, { item : Item, profile : Verdict.Profile } -> Dec
-worth_to = |{ pattern, value }, { item, profile }|
-	if item.energy_shield > 0 and pattern.with_ascii_lowercased().ends_with("energy shield") {
-		added = if (pattern.contains("%")) item.energy_shield * value / (100 + value) else value
-		added * profile.energy_shield_weight
-	} else {
-		value * weight_of(pattern, profile)
+	## Whether an item is worth something that can't be undone. A blue one with two good stats
+	## lasts about as long as a yellow one.
+	is_keeper : Item, Profile -> Bool
+	is_keeper = |item, profile| {
+		is_coloured = item.rarity == Magic or item.rarity == Rare
+		good_stats = Verdict.count_good_stats(item, profile)
+		is_coloured and Verdict.suits(item, profile) and good_stats >= 2
 	}
 
-## What a stat would add to the score of an item that doesn't have it yet. More of the item's own
-## energy shield adds to the increases that are in that number already.
-worth_of_adding : Item.Stat, { item : Item, profile : Verdict.Profile } -> Dec
-worth_of_adding = |{ pattern, value }, { item, profile }|
-	if increases_energy_shield(pattern) {
-		increases = item.stats.keep_if(|stat| increases_energy_shield(stat.pattern))
-			.map(|stat| stat.value)
-			.sum()
-		item.energy_shield * value / (100 + increases) * profile.energy_shield_weight
-	} else {
-		worth_to({ pattern, value }, { item, profile })
+	## How many of its own stats are good. Every item of its base has the rest, so those are no
+	## reason to put anything into this one.
+	count_good_stats : Item, Profile -> U64
+	count_good_stats = |item, profile|
+		item.own_stats.count_if(|stat| worth_to(stat, { item, profile }) > 0)
+
+	## Whether this build uses the item.
+	suits : Item, Profile -> Bool
+	suits = |item, profile| {
+		has_shield = |slot| !slot.needs_energy_shield or item.energy_shield > 0
+		fits = |slot| slot.class == item.class and has_shield(slot)
+		profile.slots.any(fits) and missing_skill(item, profile).is_err()
 	}
-
-## Whether a stat is about the energy shield of the item it's on, which has no weight of its own.
-increases_energy_shield : Str -> Bool
-increases_energy_shield = |pattern| {
-	defences = [
-		"Energy Shield",
-		"Armour and Energy Shield",
-		"Evasion and Energy Shield",
-		"Armour, Evasion and Energy Shield",
-	]
-	defences.any(|defence| Item.is_same_stat(pattern, "#% increased ${defence}"))
 }
-
-## The stat as the build spells it, because a word read off the screen can be wrong.
-shown_stat : Item.Stat, Verdict.Profile -> Str
-shown_stat = |{ pattern, value }, profile| {
-	spelled = profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern))
-		.map_ok(|entry| entry.stat) ?? pattern
-	spelled.replace_first("#", value.to_str().drop_suffix(".0"))
-}
-
-## A stat that does two things at once is worth as much as both, unless it has a weight of its own.
-weight_of : Str, Verdict.Profile -> Dec
-weight_of = |pattern, profile| {
-	own_weight = |stat|
-		profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, stat))
-			.map_ok(|entry| entry.weight)
-	own_weight(pattern) ?? halves_of(pattern).map(|half| own_weight(half) ?? 0).sum()
-}
-
-## Splits "#% increased Attack and Cast Speed" into "#% increased Attack Speed" and "#% increased
-## Cast Speed". Resistances keep their "s", which [Item.is_same_stat] allows for.
-halves_of : Str -> List(Str)
-halves_of = |pattern|
-	match pattern.split_first(" and ") {
-		Ok({ before, after }) => {
-			start = before.split_last(" ").map_ok(|parts| parts.before) ?? ""
-			end = after.split_first(" ").map_ok(|parts| parts.after) ?? ""
-			["${before} ${end}".trim(), "${start} ${after}".trim()]
-		}
-		Err(_) => []
-	}
 
 choose : {
 	item : Item,
@@ -478,71 +409,6 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 	}
 }
 
-## Says so when what an item replaces adds to an attribute it needs, because the game only tells
-## whether there's enough with that still on. Gems and other gear can need it too. How much they
-## need isn't known, so the player has to check.
-better_reason : Item, Reach.Gear -> Verdict.Reason
-better_reason = |item, { kept, replaced }| {
-	given_by_replaced = |name| replaced.map(|other| other.given(name)).sum()
-	at_risk = item.attributes_needed.keep_if(|{ name, .. }| given_by_replaced(name) > 0)
-	lost = Reach.attributes
-		.map(
-			|name| {
-				name,
-				amount: given_by_replaced(name).minus_saturated(item.given(name)),
-				is_unmet: False,
-			},
-		)
-		.keep_if(|{ amount, .. }| amount >= needed_by_support_gem)
-	is_needed_by_gear = kept.any(
-		|other| other.attributes_needed.any(
-			|{ name, .. }| lost.any(|attribute| attribute.name == name),
-		),
-	)
-	if !at_risk.is_empty() {
-		BetterIfYouKeep(at_risk)
-	} else if !lost.is_empty() {
-		BetterButLoses({ attributes: lost, is_needed_by_gear: is_needed_by_gear })
-	} else {
-		Better
-	}
-}
-
-## Each support gem takes this much of its colour's attribute, and stops working without it.
-needed_by_support_gem : U64
-needed_by_support_gem = 5
-
-## The attributes this build won't have enough of, or nothing.
-never_reached : [Never(List(Item.AttributeNeeded)), ..] -> List(Item.AttributeNeeded)
-never_reached = |reach|
-	match reach {
-		Never(attributes) => attributes
-		_ => []
-	}
-
-## The attributes that a passive or two more would give enough of, or nothing.
-near : [Near(List({ name : Item.Attribute, passives : U64 })), ..] -> List(
-	{
-		name : Item.Attribute,
-		passives : U64,
-	},
-)
-near = |reach|
-	match reach {
-		Near(ways) => ways
-		_ => []
-	}
-
-## Whether the build has the skill as a gem, or wants it from the gear that grants it.
-uses_skill : Str, Verdict.Profile -> Bool
-uses_skill = |name, profile| {
-	has_gem = profile.skills.any(|skill| Skill.is_same(skill.name, name))
-	has_gem or profile.granted_skills.any(|wanted| contains_name(name, wanted.skill)) or weight_of(
-		"Level # ${name}",
-		profile,
-	) > 0
-}
-
 ## A unique's special effects can't be scored, so this never says to wear or recycle one.
 unique_advice : Item, Verdict.Profile -> { action : Verdict.Action, reason : Verdict.Reason }
 unique_advice = |item, profile|
@@ -581,6 +447,46 @@ currency_advice = |item, profile| {
 	}
 }
 
+## Whether the build has the skill as a gem, or wants it from the gear that grants it.
+uses_skill : Str, Verdict.Profile -> Bool
+uses_skill = |name, profile| {
+	has_gem = profile.skills.any(|skill| Skill.is_same(skill.name, name))
+	has_gem or profile.granted_skills.any(|wanted| contains_name(name, wanted.skill)) or weight_of(
+		"Level # ${name}",
+		profile,
+	) > 0
+}
+
+contains_name : Str, Str -> Bool
+contains_name = |longer, name| longer.with_ascii_lowercased().contains(name.with_ascii_lowercased())
+
+recycle :
+	Item,
+	{ player : Verdict.Player, waste : Verdict.Waste } -> {
+		action : Verdict.Action,
+		reason : Verdict.Reason,
+	}
+recycle = |item, { player, waste }|
+	if item.socket != NoSocket or item.quality > 0 {
+		if player.can_salvage {
+			{ action: Salvage, reason: Recycle(waste) }
+		} else {
+			{ action: Stash, reason: SalvageLater(waste) }
+		}
+	} else if item.rarity == Magic or item.rarity == Rare {
+		{ action: Disenchant, reason: Recycle(waste) }
+	} else {
+		{ action: Sell, reason: Recycle(waste) }
+	}
+
+## The attributes this build won't have enough of, or nothing.
+never_reached : [Never(List(Item.AttributeNeeded)), ..] -> List(Item.AttributeNeeded)
+never_reached = |reach|
+	match reach {
+		Never(attributes) => attributes
+		_ => []
+	}
+
 ## Whether it's a kind of armour that has stopped being worth a look. The filter goes by the area's
 ## level and this by the player's, which are close.
 is_outgrown : Item, { profile : Verdict.Profile, level : Level.Known } -> Bool
@@ -608,6 +514,64 @@ is_beaten_for_its_skill = |item, { worn_score, profile }| {
 	) + 2 * great_stat <= worn_score
 }
 
+## The attributes that a passive or two more would give enough of, or nothing.
+near : [Near(List({ name : Item.Attribute, passives : U64 })), ..] -> List(
+	{
+		name : Item.Attribute,
+		passives : U64,
+	},
+)
+near = |reach|
+	match reach {
+		Near(ways) => ways
+		_ => []
+	}
+
+## Says so when what an item replaces adds to an attribute it needs, because the game only tells
+## whether there's enough with that still on. Gems and other gear can need it too. How much they
+## need isn't known, so the player has to check.
+better_reason : Item, Reach.Gear -> Verdict.Reason
+better_reason = |item, { kept, replaced }| {
+	given_by_replaced = |name| replaced.map(|other| other.given(name)).sum()
+	at_risk = item.attributes_needed.keep_if(|{ name, .. }| given_by_replaced(name) > 0)
+	lost = Reach.attributes
+		.map(
+			|name| {
+				name,
+				amount: given_by_replaced(name).minus_saturated(item.given(name)),
+				is_unmet: False,
+			},
+		)
+		.keep_if(|{ amount, .. }| amount >= needed_by_support_gem)
+	is_needed_by_gear = kept.any(
+		|other| other.attributes_needed.any(
+			|{ name, .. }| lost.any(|attribute| attribute.name == name),
+		),
+	)
+	if !at_risk.is_empty() {
+		BetterIfYouKeep(at_risk)
+	} else if !lost.is_empty() {
+		BetterButLoses({ attributes: lost, is_needed_by_gear: is_needed_by_gear })
+	} else {
+		Better
+	}
+}
+
+## Each support gem takes this much of its colour's attribute, and stops working without it.
+needed_by_support_gem : U64
+needed_by_support_gem = 5
+
+## The stat as the build spells it, because a word read off the screen can be wrong.
+shown_stat : Item.Stat, Verdict.Profile -> Str
+shown_stat = |{ pattern, value }, profile| {
+	spelled = profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, pattern))
+		.map_ok(|entry| entry.stat) ?? pattern
+	spelled.replace_first("#", value.to_str().drop_suffix(".0"))
+}
+
+no_orb_tip : Verdict.OrbTip
+no_orb_tip = Err(NoOrb)
+
 ## What the level of a granted skill is worth. Without a weight, each level of a skill this build
 ## wants counts as one point, so it decides between items that are alike otherwise.
 skill_score : Item, Verdict.Profile -> Dec
@@ -630,36 +594,6 @@ skill_score = |item, profile|
 		Err(NoSkill) => 0
 	}
 
-## The skill this build wants from this kind of item, when the item grants a different one.
-missing_skill : Item, Verdict.Profile -> Try(Str, [NoneMissing])
-missing_skill = |item, profile| {
-	granted = item.granted_skill.map_ok(|skill| skill.with_ascii_lowercased()) ? |_| NoneMissing
-	is_missing = |wanted| !granted.contains(wanted.skill.with_ascii_lowercased())
-	profile.granted_skills
-		.find_first(|wanted| wanted.class == item.class and is_missing(wanted))
-		.map_ok(|wanted| wanted.skill)
-		.map_err(|_| NoneMissing)
-}
-
-recycle :
-	Item,
-	{ player : Verdict.Player, waste : Verdict.Waste } -> {
-		action : Verdict.Action,
-		reason : Verdict.Reason,
-	}
-recycle = |item, { player, waste }|
-	if item.socket != NoSocket or item.quality > 0 {
-		if player.can_salvage {
-			{ action: Salvage, reason: Recycle(waste) }
-		} else {
-			{ action: Stash, reason: SalvageLater(waste) }
-		}
-	} else if item.rarity == Magic or item.rarity == Rare {
-		{ action: Disenchant, reason: Recycle(waste) }
-	} else {
-		{ action: Sell, reason: Recycle(waste) }
-	}
-
 ## The orb that makes one item into another, if any. Orbs keep every stat and add one or more. A
 ## rune adds a stat too, so an item with a socket could have had either.
 orb_between : Item, Item -> Try(Verdict.Orb, [NoOrb])
@@ -679,8 +613,85 @@ orb_between = |before, now| {
 	}
 }
 
-contains_name : Str, Str -> Bool
-contains_name = |longer, name| longer.with_ascii_lowercased().contains(name.with_ascii_lowercased())
+## What a stat would add to the score of an item that doesn't have it yet. More of the item's own
+## energy shield adds to the increases that are in that number already.
+worth_of_adding : Item.Stat, { item : Item, profile : Verdict.Profile } -> Dec
+worth_of_adding = |{ pattern, value }, { item, profile }|
+	if increases_energy_shield(pattern) {
+		increases = item.stats.keep_if(|stat| increases_energy_shield(stat.pattern))
+			.map(|stat| stat.value)
+			.sum()
+		item.energy_shield * value / (100 + increases) * profile.energy_shield_weight
+	} else {
+		worth_to({ pattern, value }, { item, profile })
+	}
+
+## Whether a stat is about the energy shield of the item it's on, which has no weight of its own.
+increases_energy_shield : Str -> Bool
+increases_energy_shield = |pattern| {
+	defences = [
+		"Energy Shield",
+		"Armour and Energy Shield",
+		"Evasion and Energy Shield",
+		"Armour, Evasion and Energy Shield",
+	]
+	defences.any(|defence| Item.is_same_stat(pattern, "#% increased ${defence}"))
+}
+
+## What a stat adds to the item's score. One about the item's own energy shield is already in that
+## number.
+worth_to : Item.Stat, { item : Item, profile : Verdict.Profile } -> Dec
+worth_to = |{ pattern, value }, { item, profile }|
+	if item.energy_shield > 0 and pattern.with_ascii_lowercased().ends_with("energy shield") {
+		added = if (pattern.contains("%")) item.energy_shield * value / (100 + value) else value
+		added * profile.energy_shield_weight
+	} else {
+		value * weight_of(pattern, profile)
+	}
+
+## A stat that does two things at once is worth as much as both, unless it has a weight of its own.
+weight_of : Str, Verdict.Profile -> Dec
+weight_of = |pattern, profile| {
+	own_weight = |stat|
+		profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, stat))
+			.map_ok(|entry| entry.weight)
+	own_weight(pattern) ?? halves_of(pattern).map(|half| own_weight(half) ?? 0).sum()
+}
+
+## Splits "#% increased Attack and Cast Speed" into "#% increased Attack Speed" and "#% increased
+## Cast Speed". Resistances keep their "s", which [Item.is_same_stat] allows for.
+halves_of : Str -> List(Str)
+halves_of = |pattern|
+	match pattern.split_first(" and ") {
+		Ok({ before, after }) => {
+			start = before.split_last(" ").map_ok(|parts| parts.before) ?? ""
+			end = after.split_first(" ").map_ok(|parts| parts.after) ?? ""
+			["${before} ${end}".trim(), "${start} ${after}".trim()]
+		}
+		Err(_) => []
+	}
+
+## The skill this build wants from this kind of item, when the item grants a different one.
+missing_skill : Item, Verdict.Profile -> Try(Str, [NoneMissing])
+missing_skill = |item, profile| {
+	granted = item.granted_skill.map_ok(|skill| skill.with_ascii_lowercased()) ? |_| NoneMissing
+	is_missing = |wanted| !granted.contains(wanted.skill.with_ascii_lowercased())
+	profile.granted_skills
+		.find_first(|wanted| wanted.class == item.class and is_missing(wanted))
+		.map_ok(|wanted| wanted.skill)
+		.map_err(|_| NoneMissing)
+}
+
+verdict_for : Str -> Verdict
+verdict_for = |text|
+	Verdict.decide(test_item(text), { worn_score: 0, profile: test_profile, player: test_player })
+
+test_item : Str -> Item
+test_item = |text|
+	match Item.parse(text) {
+		Ok(item) => item
+		Err(NotAnItem) => crash "This should be an item"
+	}
 
 test_profile : Verdict.Profile
 test_profile = {
@@ -706,17 +717,6 @@ test_profile = {
 
 test_player : Verdict.Player
 test_player = { level: Ok(8), can_salvage: False, gear: Reach.nothing_worn }
-
-test_item : Str -> Item
-test_item = |text|
-	match Item.parse(text) {
-		Ok(item) => item
-		Err(NotAnItem) => crash "This should be an item"
-	}
-
-verdict_for : Str -> Verdict
-verdict_for = |text|
-	Verdict.decide(test_item(text), { worn_score: 0, profile: test_profile, player: test_player })
 
 expect {
 	verdict = verdict_for(
@@ -1275,6 +1275,15 @@ expect ["Jewels", "Quest Items"].map(
 	|class| verdict_for("Item Class: ${class}\nRarity: Magic\nEmerald").action,
 ) == [Keep, QuestItem]
 
+rune_for : List(Str) -> Try(Str, [NoneFits])
+rune_for = |worn| {
+	found = Verdict.best_rune(
+		[test_item(storm_rune)],
+		{ worn: worn.map(test_item), level: Ok(8), profile: test_profile },
+	)
+	found.map_ok(|{ item, stat, .. }| "${item.class.name()}: ${stat}")
+}
+
 storm_rune : Str
 storm_rune =
 	\\Item Class: Stackable Currency
@@ -1284,17 +1293,6 @@ storm_rune =
 	\\Martial Weapon: Adds 1 to 10 Lightning Damage
 	\\Wand or Staff: 25% increased Spell Damage
 	\\Armour: +10% to Fire Resistance
-
-rare_wand : Str
-rare_wand =
-	\\Item Class: Wands
-	\\Rarity: Rare
-	\\Thing
-	\\Bone Wand
-	\\--------
-	\\Sockets: S
-	\\30% increased Spell Damage
-	\\+10% to Fire Resistance
 
 rare_gloves : Str
 rare_gloves =
@@ -1308,14 +1306,16 @@ rare_gloves =
 	\\5% increased Spell Damage
 	\\6% increased Spell Damage
 
-rune_for : List(Str) -> Try(Str, [NoneFits])
-rune_for = |worn| {
-	found = Verdict.best_rune(
-		[test_item(storm_rune)],
-		{ worn: worn.map(test_item), level: Ok(8), profile: test_profile },
-	)
-	found.map_ok(|{ item, stat, .. }| "${item.class.name()}: ${stat}")
-}
+rare_wand : Str
+rare_wand =
+	\\Item Class: Wands
+	\\Rarity: Rare
+	\\Thing
+	\\Bone Wand
+	\\--------
+	\\Sockets: S
+	\\30% increased Spell Damage
+	\\+10% to Fire Resistance
 
 # A wand gets more out of it than gloves, but only copied text says that its socket is empty. Read
 # off the screen, the stat it has already could be from the same rune.
@@ -1411,10 +1411,6 @@ expect {
 	]
 }
 
-## A blue wand with one stat.
-skilled_wand : Str
-skilled_wand = "Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed"
-
 spent_between : Str, Str -> Try(Verdict.Orb, [NoOrb])
 spent_between = |before, now|
 	orb_between(test_item("Item Class: ${before}"), test_item("Item Class: ${now}"))
@@ -1424,6 +1420,11 @@ expect spent_between(
 	"Belts\nRarity: Normal\nSuperior Rawhide Belt\n--------\n+5 to Life",
 	"Belts\nRarity: Magic\nStout Rawhide Belt\n--------\n+5 to Life\n+3 to Strength",
 ) == Ok(Transmutation)
+
+## A blue wand with one stat.
+skilled_wand : Str
+skilled_wand = "Wands\nRarity: Magic\nBone Wand of Skill\n--------\n9% increased Cast Speed"
+
 expect {
 	augmented =
 		\\Wands
