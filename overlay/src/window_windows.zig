@@ -904,3 +904,31 @@ test "a picture that can't be put on a canvas isn't kept" {
     try std.testing.expect(drawingSurface(null, .{ .cx = 40, .cy = 30 }) == null);
     try std.testing.expectEqual(held_before, drawingObjects());
 }
+
+test "showing the card, the sign and the outlines again and again holds no more drawing objects" {
+    try open(std.testing.allocator, "");
+    defer close();
+    defer clear();
+    try addLine("Wear this", test_line);
+    try addLine("2 to sell", test_row_line);
+    try addOutline(.{ .area = .{ .left = -30000, .top = -30000, .right = -29900, .bottom = -29900 }, .color = test_border });
+    card_background = test_background;
+    const presses = struct {
+        fn showEach() void {
+            const out_of_sight: Rect = .{ .left = -30000, .top = -30000, .right = -29600, .bottom = -29800 };
+            for ([_]bool{ true, false }) |is_sign| {
+                shows_sign = is_sign;
+                present(out_of_sight);
+                showOutlines();
+                hide();
+            }
+        }
+    };
+    for ([_]bool{ false, true }) |is_solid| {
+        if (is_solid) drawSolidFromNowOn();
+        presses.showEach();
+        const held_before = drawingObjects();
+        for (0..20) |_| presses.showEach();
+        try std.testing.expectEqual(held_before, drawingObjects());
+    }
+}
