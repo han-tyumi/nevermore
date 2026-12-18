@@ -98,12 +98,12 @@ Recording := [].{
 	}
 }
 
-## A press as it's saved. Older recordings don't have the stacks in the bag, the game's options, the
-## card's row, the area's level or the deaths there. The oldest don't say what the card is about
-## either, because it was always what's in focus.
+## A press as it's saved. Older recordings don't have the stacks in the bag, the squares of a seller's
+## window or a stash tab, the game's options, the card's row, the area's level or the deaths there. The
+## oldest don't say what the card is about either, because it was always what's in focus.
 Saved := {
 	subject : Judge.Subject ?? InFocus,
-	reading : [Showed({ width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : SavedBag, stash : List(Squares.Picture) }), Copied({ text : Str, puts_on : Bool })],
+	reading : [Showed(SavedScreen), Copied({ text : Str, puts_on : Bool })],
 	state : Str,
 	level : U64,
 	area : Try(SavedArea, [Unsure]) ?? Err(Unsure),
@@ -114,6 +114,10 @@ Saved := {
 	card : SavedCard,
 	milliseconds : { reading : U64, judging : U64 },
 }.{
+	parser_for : _
+}
+
+SavedScreen := { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : SavedBag, stash : List(Squares.Picture), window_squares : Squares.Picture ?? [] }.{
 	parser_for : _
 }
 
@@ -133,7 +137,7 @@ press_from : Saved -> Recording.Press
 press_from = |{ subject, reading, state, level, area, trip, options, builds, settings, card, milliseconds }| {
 	{ lines, row, outlines, background, border, seconds } = card
 	read = match reading {
-		Showed({ width, lines: texts, slots, bag: { squares, edges, stacks }, stash }) => Showed({ width, lines: texts, slots, bag: { squares, edges, stacks }, stash })
+		Showed({ width, lines: texts, slots, bag: { squares, edges, stacks }, stash, window_squares }) => Showed({ width, lines: texts, slots, bag: { squares, edges, stacks }, stash, window_squares })
 		Copied(copied) => Copied(copied)
 	}
 	{ subject, reading: read, state, level, area: area.map_ok(|{ level: area_level, is_there, deaths }| { level: area_level, is_there, deaths }), trip, options, builds, settings, card: { lines, row, outlines, background, border, seconds }, milliseconds }

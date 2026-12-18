@@ -1,8 +1,60 @@
+import Panel
+import Squares
+
 ## Tells which of the game's windows is open, from the text on screen.
 Window := [].{
 
 	## What a window can be for, as the verdict on an item that belongs there.
 	Purpose : [Disenchant, Sell]
+
+	## Where the top left of a window's squares is, and how many rows there are. Like text, it's
+	## measured on a picture 3200 pixels tall. The squares are the size of the bag's, and as many go
+	## across.
+	Grid : { left : U32, top : U32, rows : U64 }
+
+	## The squares of gear in a seller's window or the stash, if one is open. Their places are only
+	## known at 16:10. A seller of random items doesn't show what they are.
+	gear_grid : List({ text : Str, .. }), U32 -> Try(Grid, [NoGrid])
+	gear_grid = |lines, screen_width|
+		match Window.purpose(lines) {
+			_ if Panel.shape(screen_width) != SixteenByTen or Window.sells_random(lines) => Err(NoGrid)
+			Ok(Sell) => Ok({ left: 130, top: 770, rows: 11 })
+			Ok(Disenchant) => Err(NoGrid)
+			Err(NoWindow) => if (Window.is_stash(lines)) Ok({ left: 700, top: 498, rows: 12 }) else Err(NoGrid)
+		}
+
+	## All of a grid, to read as the bag is read.
+	area : Grid -> Squares.Area
+	area = |grid| Window.frame(grid, { column: 0, row: 0, columns: Squares.bag_columns, rows: grid.rows })
+
+	## How many cells of a picture of all of a grid go across and down, as many to a square as in the bag.
+	cells : Grid -> { columns : U32, rows : U32 }
+	cells = |{ rows, .. }| { columns: (Squares.bag_columns * Squares.cells).to_u32_wrap(), rows: (rows * Squares.cells).to_u32_wrap() }
+
+	## The edges of some squares of a grid on screen.
+	frame : Grid, Squares.Place -> Squares.Area
+	frame = |{ left, top, .. }, { column, row, columns, rows }| {
+		square_left = left + column.to_u32_wrap() * square_size
+		square_top = top + row.to_u32_wrap() * square_size
+		{ left: square_left, top: square_top, right: square_left + columns.to_u32_wrap() * square_size, bottom: square_top + rows.to_u32_wrap() * square_size }
+	}
+
+	## The squares of a grid that none of these areas are over.
+	uncovered : Grid, List(Squares.Area) -> List(Squares.Place)
+	uncovered = |grid, covering| {
+		is_under = |square, cover| {
+			{ left, top, right, bottom } = Window.frame(grid, square)
+			cover.left < right and left < cover.right and cover.top < bottom and top < cover.bottom
+		}
+		var $squares = []
+		for row in 0..<grid.rows {
+			for column in 0..<Squares.bag_columns {
+				square = { column, row, columns: 1, rows: 1 }
+				$squares = if (covering.any(|cover| is_under(square, cover))) $squares else $squares.append(square)
+			}
+		}
+		$squares
+	}
 
 	## What the open window is for, if that can be told. A tooltip can cover a window's title, so the
 	## tooltip's own text counts too. The salvage bench's window isn't known, because no screenshot has
@@ -41,6 +93,10 @@ Window := [].{
 	is_button = |text, name| text == name or text.ends_with(" ${name}")
 }
 
+## The same as the bag's.
+square_size : U32
+square_size = 160
+
 purpose_of : List(Str) -> Try(Window.Purpose, [NoWindow])
 purpose_of = |texts| Window.purpose(texts.map(|text| { text, left: 0 }))
 
@@ -60,3 +116,20 @@ expect [["SKILLS", "LVL:5 BONE CAGE", "SUPPORT GEM CAPACITY:"], ["for SKILLS, BU
 expect [["BUILD PLAN", "UNEARTH"], ["INVENTORY", "R) Show Build Planner Notes"]].map(|texts| Window.is_build_plan(texts.map(|text| { text, left: 0 }))) == [True, False]
 
 expect [["INVENTORY", "Enter keywords here..."], ["INVENTORY"]].map(|texts| Window.is_stash(texts.map(|text| { text, left: 0 }))) == [True, False]
+
+# A seller's window and the stash have their gear in squares, and a seller of random items doesn't
+# show it. Where they are is only known at 16:10.
+expect {
+	grid_of = |texts, screen_width| Window.gear_grid(texts.map(|text| { text, left: 0 }), screen_width).map_ok(|{ top, rows, .. }| { top, rows })
+	seller = ["BUY OR SELL", "Enter keywords here..."]
+	shown = [(seller, 5120), (seller, 5688), (seller.append("OBSCURITIES"), 5120), (["INVENTORY", "Enter keywords here..."], 5120), (["YOUR OFFER", "Enter keywords here..."], 5120), (["INVENTORY"], 5120)]
+	shown.map(|(texts, screen_width)| grid_of(texts, screen_width)) == [Ok({ top: 770, rows: 11 }), Err(NoGrid), Err(NoGrid), Ok({ top: 498, rows: 12 }), Err(NoGrid), Err(NoGrid)]
+}
+
+# A square that a tooltip is partly over is left out.
+expect {
+	grid = { left: 130, top: 770, rows: 11 }
+	tooltip = { left: 0, top: 0, right: 300, bottom: 931 }
+	uncovered = Window.uncovered(grid, [tooltip])
+	uncovered.len() == 11 * 12 - 2 * 2 and !(uncovered.contains({ column: 1, row: 1, columns: 1, rows: 1 })) and uncovered.contains({ column: 2, row: 0, columns: 1, rows: 1 })
+}

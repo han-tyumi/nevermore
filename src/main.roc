@@ -24,6 +24,7 @@ import Stash
 import Tooltip
 import Trip
 import Verdict
+import Window
 
 app_name = "Nevermore"
 
@@ -656,7 +657,7 @@ use_copy! = |running, { puts_on }| {
 	}
 }
 
-## Looks again at what the first read can miss, and at the gear, bag and stash if they're showing. In the
+## Looks again at what the first read can miss, and at the gear, bag, stash and seller if they're showing. In the
 ## crafting menu, it only looks for the frame around the item.
 look_closer! : { width : U32, lines : List(Overlay.ScreenLine) }, Memory => Sight.Screen
 look_closer! = |read, memory| {
@@ -689,7 +690,11 @@ look_closer! = |read, memory| {
 				$stacks = $stacks.append(square)
 			}
 		}
-		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Squares.area(panel_side), Squares.grid), edges: $edges, stacks: $stacks }, stash: $stash }
+		window_squares = match Window.gear_grid(lines, width) {
+			Ok(grid) => Overlay.colors_in!(Window.area(grid), Window.cells(grid))
+			Err(NoGrid) => []
+		}
+		{ width, lines, slots: $slots, bag: { squares: Overlay.colors_in!(Squares.area(panel_side), Squares.grid), edges: $edges, stacks: $stacks }, stash: $stash, window_squares }
 	} else if Crafting.is_open(lines) and panel_side > 0 {
 		var $slots = []
 		for visible in Gear.visible_slots(panel_side, []) {
@@ -703,9 +708,9 @@ look_closer! = |read, memory| {
 		for line in Crafting.lines_in_bag(panel_side) {
 			$edges = $edges.concat(Overlay.colors_in!(line, Crafting.line_grid))
 		}
-		{ width, lines, slots: $slots, bag: { squares: [], edges: $edges, stacks: [] }, stash: [] }
+		{ width, lines, slots: $slots, bag: { squares: [], edges: $edges, stacks: [] }, stash: [], window_squares: [] }
 	} else {
-		{ width, lines, slots: [], bag: Squares.hidden, stash: [] }
+		{ width, lines, slots: [], bag: Squares.hidden, stash: [], window_squares: [] }
 	}
 }
 

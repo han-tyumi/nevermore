@@ -28,13 +28,14 @@ Likeness := [].{
 	}
 
 	## Where the unchecked items are that look like a kind of gear this build never uses, and like nothing
-	## else that was read. One that's partly covered isn't among them.
+	## else that was read. One that's partly covered isn't among them. The squares can be those of the bag,
+	## or of a seller's window or a stash tab.
 	not_for_build : List(Known), { squares : Squares.Picture, unchecked : List(Squares.Place) }, Verdict.Profile -> List(Squares.Place)
 	not_for_build = |known, { squares, unchecked }, profile| {
 		is_unused = |{ class, is_unique, .. }| !(is_unique) and Kind.is_gear(class) and !(profile.slots.any(|slot| slot.class == class))
 		is_unchecked = |place| unchecked.count_if(|square| Squares.overlap(square, place)) == place.columns * place.rows
 		sizes = known.keep_if(is_unused).fold([], |found, { columns, rows, .. }| if (found.contains({ columns, rows })) found else found.append({ columns, rows }))
-		sizes.join_map(Squares.places_like).keep_if(is_unchecked).keep_if(
+		sizes.join_map(|{ columns, rows }| unchecked.map(|{ column, row, .. }| { column, row, columns, rows })).keep_if(is_unchecked).keep_if(
 			|place| {
 				picture = Squares.without_background(Squares.picture_of(squares, place))
 				alike = known.keep_if(|other| looks_like(other, picture))
@@ -98,6 +99,13 @@ found_in = |squares, known| Likeness.not_for_build(known, { squares, unchecked: 
 # One that's read on a red background is known on a blue one, and elsewhere in the bag.
 expect found_in(bag_with(Fixture.boots.usable, other_place), after_reading([], plain_buckler)) == [other_place]
 expect found_in(bag_with(Fixture.boots.usable, other_place), []) == []
+
+# A seller's window or a stash tab has more rows than the bag, and gear is found in all of them.
+expect {
+	taller = List.repeat(0x050505, 96 * 48).concat(bag_with(Fixture.boots.usable, other_place))
+	lower = Squares.all_squares.map(|square| { ..square, row: square.row + 6 })
+	Likeness.not_for_build(after_reading([], plain_buckler), { squares: taller, unchecked: lower }, wands_and_boots) == [{ ..other_place, row: 8 }]
+}
 
 # Gear that the build uses always has to be pointed at, and so does what isn't gear.
 expect ["Boots", "Quest Items", "Jewels"].all(|class| found_in(bag_with(Fixture.boots.usable, other_place), after_reading([], "Item Class: ${class}\nRarity: Normal\nThing")) == [])

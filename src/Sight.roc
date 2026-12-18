@@ -15,11 +15,13 @@ Sight := [].{
 	## weren't showing. The stash is each of its slots in turn, as `Stash` compares them. If the
 	## currency tab is open, the numbers on `Memory.orb_places` come after them. In the crafting menu, the
 	## slots and the bag's edges are only where `Crafting` looks for the frame, and the rest is empty.
-	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Squares.Seen, stash : List(Squares.Picture) }
+	## The squares of a seller's window or a stash tab are read like the bag's, where
+	## `Window.gear_grid` says they are.
+	Screen : { width : U32, lines : List(Tooltip.Line), slots : List(Gear.SlotPicture), bag : Squares.Seen, stash : List(Squares.Picture), window_squares : Squares.Picture }
 
 	## What's read from a screen that has no text, or can't be read.
 	unreadable : Screen
-	unreadable = { width: 0, lines: [], slots: [], bag: Squares.hidden, stash: [] }
+	unreadable = { width: 0, lines: [], slots: [], bag: Squares.hidden, stash: [], window_squares: [] }
 
 	## What that shows.
 	Seen : {
@@ -72,12 +74,15 @@ Sight := [].{
 		panel_side : U32,
 		stash : List(Squares.Picture),
 
+		## The squares of a seller's window or a stash tab, and the ones nothing could be over.
+		in_window : Try({ grid : Window.Grid, squares : Squares.Picture, uncovered : List(Squares.Place) }, [NoGrid]),
+
 		## The resistances, if the character screen is open.
 		resistances : Try(Resistances.Known, [NotShown]),
 	}
 
 	of : Screen -> Seen
-	of = |{ width, lines, slots, bag, stash }| {
+	of = |{ width, lines, slots, bag, stash, window_squares }| {
 		panel_side = Panel.side(width)
 		tooltips = Tooltip.read(lines)
 		pointed_at = item_in(tooltips.pointed_at)
@@ -117,6 +122,7 @@ Sight := [].{
 			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Squares.pointed_at(bag),
 			panel_side,
 			stash,
+			in_window: Window.gear_grid(lines, width).map_ok(|grid| { grid, squares: window_squares, uncovered: Window.uncovered(grid, covered) }),
 			resistances: Resistances.read(lines),
 		}
 	}

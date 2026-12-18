@@ -10,6 +10,7 @@ import Gear
 import Gems
 import Item
 import Kind
+import Likeness
 import Look
 import Memory
 import Next
@@ -78,11 +79,11 @@ Judge := [].{
 				{ memory, unsure_of, .. } = looked
 				known = { before, seen, looked, bag: Advice.on_bag(memory, { unsure_of, profile }), profile, look }
 				card = match topic(subject, seen) {
-					PointedAt => item_card(known)
+					PointedAt => item_card(known) |> mark_unused_in_window(known)
 					PointedAtRandom(random) => random_item_card(random, known)
 					RandomItems => random_items_card(known)
-					OpenWindow(action) => window_card(action, known)
-					StashTab => stash_tab_card(known)
+					OpenWindow(action) => window_card(action, known) |> mark_unused_in_window(known)
+					StashTab => stash_tab_card(known) |> mark_unused_in_window(known)
 					Skills => skills_card(known) |> with_gem_to_use(known)
 					WhatToDo => to_do_card(known) |> with_resistances(known)
 				}
@@ -383,6 +384,15 @@ unchecked_with_socket = |{ seen, looked, .. }| {
 	looked.with_empty_socket.map(|place| { area: Squares.frame(place, seen.panel_side), action })
 }
 
+## Outlines the gear in a seller's window or a stash tab that this build never uses, as far as it's
+## known without pointing at it.
+mark_unused_in_window : Overlay.Card, Known -> Overlay.Card
+mark_unused_in_window = |card, { seen, looked, profile, .. }|
+	match seen.in_window {
+		Ok({ grid, squares, uncovered }) => Cards.mark_unused(card, Likeness.not_for_build(looked.memory.likenesses, { squares, unchecked: uncovered }, profile).map(|place| Window.frame(grid, place)))
+		Err(NoGrid) => card
+	}
+
 ## Adds the resistances, if the character screen shows them.
 with_resistances : Overlay.Card, Known -> Overlay.Card
 with_resistances = |card, { seen, looked: { memory, .. }, .. }|
@@ -638,6 +648,37 @@ belt_area = { left: 3070, top: 2436, right: 3390, bottom: 2596 }
 expect bag_outlines(look(after_wand, Fixture.linen_belt)) == [{ area: belt_area, color: 0xcd5aff }]
 expect bag_outlines(look(after_belt, Fixture.full_bag)) == [{ area: belt_area, color: 0xcd5aff }]
 expect bag_outlines(look(after_wand, Fixture.full_bag)) == []
+
+## A grid of squares that is empty but for these colours on two by two of them.
+squares_with : Squares.Picture, { place : Squares.Place, rows : U64 } -> Squares.Picture
+squares_with = |colors, { place: { column, row, .. }, rows }|
+	List.repeat(0x050505, 96 * rows * 8).map_with_index(
+		|empty, index| {
+			across = index % 96
+			down = index // 96
+			is_inside = across >= column * 8 and across < column * 8 + 16 and down >= row * 8 and down < row * 8 + 16
+			if (is_inside) colors.get((down - row * 8) * 16 + across - column * 8).ok_or(empty) else empty
+		},
+	)
+
+# Gear the build never uses is outlined in grey in a seller's window and a stash tab, once one like it
+# was read in the bag, also while something else is pointed at. The key says what grey means there.
+expect {
+	in_bag = { column: 3, row: 0, columns: 2, rows: 2 }
+	read = Item.parse("Item Class: Bucklers\nRarity: Normal\nLeather Buckler").map_ok(|item| { item, place: in_bag, picture: Squares.picture_of(squares_with(Fixture.boots.unusable, { place: in_bag, rows: 5 }), in_bag), lookalikes: 1 })
+	memory = { ..after_wand, likenesses: read.map_ok(|checked| Likeness.remember([], checked)).ok_or([]) }
+	in_window = { column: 3, row: 8, columns: 2, rows: 2 }
+	judged = |title, { rows, shown }| {
+		screen = screen_from(shown)
+		lines = screen.lines.append({ text: title, left: 922, top: 592, right: 1300, bottom: 640, color: 0xaca082 })
+		Judge.screen(memory, { ..screen, lines, window_squares: squares_with(Fixture.boots.usable, { place: in_window, rows }) }, { subject: InFocus, profile: Fixture.wand_and_belt_profile, trip: "", look: Look.defaults }).card
+	}
+	grey = |card| { outlines: card.outlines.keep_if(|outline| outline.color == 0x808080).map(|outline| outline.area), key: card.row.map(|line| line.text) }
+	in_seller = { left: 610, top: 2050, right: 930, bottom: 2370 }
+	in_stash = { left: 1180, top: 1778, right: 1500, bottom: 2098 }
+	cards = [judged("BUY OR SELL", { rows: 11, shown: Fixture.full_bag }), judged("Enter keywords here...", { rows: 12, shown: Fixture.full_bag }), judged("BUY OR SELL", { rows: 11, shown: Fixture.linen_belt })]
+	cards.map(|card| grey(card).outlines) == [[in_seller], [in_stash], [in_seller]] and cards.map(|card| grey(card).key).take_first(2) == [["1 not for your build"], ["1 not for your build"]]
+}
 
 # Choosing the colour of gear worth trying changes the card and the outline in the bag with it.
 orange_look = { ..Look.defaults, try_color: 0xff8800 }

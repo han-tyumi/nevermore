@@ -299,6 +299,11 @@ Cards := [].{
 	mark_not_for_build : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
 	mark_not_for_build = |shown, areas| with_outlines(shown, areas, { word: "Point at", color: point_at_color })
 
+	## Outlines gear in a seller's window or a stash tab that this build never uses. Grey there doesn't
+	## mean to sell it.
+	mark_unused : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
+	mark_unused = |shown, areas| with_outlines(shown, areas, { word: unused_word, color: sell_color })
+
 	## Outlines the checked items in the bag in the colour of what to do with them.
 	mark_checked : Overlay.Card, List({ area : Overlay.ScreenArea, action : Verdict.Action }), { look : Look.Choices } -> Overlay.Card
 	mark_checked = |shown, marks, { look }| marks.fold(shown, |so_far, { area, action }| with_outlines(so_far, [area], { word: key_word(action), color: action_color(action, look) }))
@@ -310,7 +315,7 @@ Cards := [].{
 		written = shown.row.drop_if(|line| key_words.contains(line.text))
 		is_said = |{ text, color, .. }| shown.lines.concat(written).any(|line| line.color == color and line.text.with_ascii_lowercased().contains(text.with_ascii_lowercased()))
 		outlined = |word| shown.row.find_first(|line| line.text == word).map_ok(|line| { line, count: shown.row.count_if(|other| other.text == word) })
-		key = key_words.keep_oks(outlined).drop_if(|{ line, .. }| is_said(line)).map(|{ line, count }| { ..line, text: "${count.to_str()} to ${line.text.with_ascii_lowercased()}" })
+		key = key_words.keep_oks(outlined).drop_if(|{ line, .. }| is_said(line)).map(|{ line, count }| { ..line, text: "${count.to_str()} ${after_count(line.text)}" })
 		{ ..shown, row: if (look.color_key) written.concat(key).sort_by(place_in_key) else written }
 	}
 }
@@ -324,14 +329,21 @@ skills_in_short = |{ pack, boss }| {
 
 ## The words for what the outlines' colours mean, in the order they're said.
 key_words : List(Str)
-key_words = [Wear, Keep, Identify, Use, Upgrade, Sell, Disenchant, Salvage, Stash].map(action_word).append("Point at")
+key_words = [Wear, Keep, Identify, Use, Upgrade, Sell, Disenchant, Salvage, Stash].map(action_word).concat(["Point at", unused_word])
+
+unused_word : Str
+unused_word = "Not for your build"
+
+## What follows the count in the key, such as "to sell".
+after_count : Str -> Str
+after_count = |word| if (word == unused_word) "not for your build" else "to ${word.with_ascii_lowercased()}"
 
 ## Where a count such as "2 to sell" goes in the row, so every card has them in the same order.
 place_in_key : Overlay.Line -> U64
 place_in_key = |line|
 	key_words
 		.map_with_index(|word, place| { word, place })
-		.find_first(|{ word, .. }| line.text.ends_with(" to ${word.with_ascii_lowercased()}"))
+		.find_first(|{ word, .. }| line.text.ends_with(" ${after_count(word)}"))
 		.map_ok(|{ place, .. }| place)
 		.ok_or(key_words.len())
 
