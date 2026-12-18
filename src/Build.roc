@@ -37,15 +37,22 @@ Build :: [].{
 		unnamed : Try(List({ path : Str }), [InvalidJson(Str)])
 		unnamed = Json.parse(setting)
 		match named {
-			Ok(builds) => builds.map(|{ path, character }| { path: path.drop_prefix("file:"), character: Ok(character) })
-			Err(_) => (unnamed ?? []).map(|{ path }| { path: path.drop_prefix("file:"), character: Err(Unnamed) })
+			Ok(builds) => builds.map(
+				|{ path, character }| { path: path.drop_prefix("file:"), character: Ok(character) },
+			)
+			Err(_) => (unnamed ?? []).map(
+				|{ path }| { path: path.drop_prefix("file:"), character: Err(Unnamed) },
+			)
 		}
 	}
 
 	## Takes the profile from the first build that has a usable one, with the character it is for.
 	## When none does, it reports the problem of the build that got furthest, since that's the one
 	## being worked on.
-	profile_of : List(File) -> Try({ profile : Verdict.Profile, character : Try(Str, [Unnamed]) }, Failure)
+	profile_of : List(File) -> Try(
+		{ profile : Verdict.Profile, character : Try(Str, [Unnamed]) },
+		Failure,
+	)
 	profile_of = |builds| {
 		var $failure = NoBuildPicked
 		for build in builds {
@@ -72,7 +79,11 @@ profile_in : Str -> Try(Verdict.Profile, Build.Problem)
 profile_in = |text| {
 	sections : Try({ nevermore : Anything }, [InvalidJson(Str)])
 	sections = Json.parse(text)
-	_ = sections ? |InvalidJson(message)| if (message == "Missing field: nevermore") NoSection else NotJson
+	_ = sections ? |InvalidJson(message)| if message == "Missing field: nevermore" {
+		NoSection
+	} else {
+		NotJson
+	}
 
 	names : Try({ nevermore : Dict(Str, Anything) }, [InvalidJson(Str)])
 	names = Json.parse(text)
@@ -83,16 +94,33 @@ profile_in = |text| {
 	build = Json.parse(text)
 	{ nevermore } = build ? |_| not_an_object
 
-	slots = Lenient.read_list(nevermore.slots, { list: "slots", each_is: "an object", read_entry: read_slot })?
-	granted_skills = Lenient.read_list(nevermore.granted_skills, { list: "granted_skills", each_is: "an object", read_entry: read_granted_skill })?
-	energy_shield_weight = Lenient.usable(nevermore.energy_shield_weight, { place: "energy_shield_weight", should_be: "a number" })?
-	weights = Lenient.read_list(nevermore.weights, { list: "weights", each_is: "an object", read_entry: read_weight })?
+	slots = Lenient.read_list(
+		nevermore.slots,
+		{ list: "slots", each_is: "an object", read_entry: read_slot },
+	)?
+	granted_skills = Lenient.read_list(
+		nevermore.granted_skills,
+		{ list: "granted_skills", each_is: "an object", read_entry: read_granted_skill },
+	)?
+	energy_shield_weight = Lenient.usable(
+		nevermore.energy_shield_weight,
+		{ place: "energy_shield_weight", should_be: "a number" },
+	)?
+	weights = Lenient.read_list(
+		nevermore.weights,
+		{ list: "weights", each_is: "an object", read_entry: read_weight },
+	)?
 
 	numbers : Try({ nevermore : Dict(Str, Lenient(U64)) }, [InvalidJson(Str)])
 	numbers = Json.parse(text)
 	{ nevermore: whole_numbers } = numbers ? |_| not_an_object
 	pure_energy_shield_after_level = match whole_numbers.get("pure_energy_shield_after_level") {
-		Ok(level) => Ok(Lenient.usable(level, { place: "pure_energy_shield_after_level", should_be: "a whole number" })?)
+		Ok(level) => Ok(
+			Lenient.usable(
+				level,
+				{ place: "pure_energy_shield_after_level", should_be: "a whole number" },
+			)?,
+		)
 		Err(_) => Err(NotSet)
 	}
 
@@ -107,7 +135,10 @@ profile_in = |text| {
 	text_lists = Json.parse(text)
 	{ nevermore: as_text_lists } = text_lists ? |_| not_an_object
 	level_order = match as_text_lists.get("level_order") {
-		Ok(raw) => Lenient.read_list(raw, { list: "level_order", each_is: "text", read_entry: |name, _| Ok(name) })?
+		Ok(raw) => Lenient.read_list(
+			raw,
+			{ list: "level_order", each_is: "text", read_entry: |name, _| Ok(name) },
+		)?
 		Err(_) => []
 	}
 	search = match as_text_lists.get("search") {
@@ -117,8 +148,23 @@ profile_in = |text| {
 		}
 		Err(_) => Err(NotSet)
 	}
-	skills = skills_in(text).map(|skill| { ..skill, is_cut: skill.is_cut and is_cut_by_section(skill.name, { granted_skills, play }) })
-	Ok({ slots, granted_skills, energy_shield_weight, pure_energy_shield_after_level, weights, search, skills: in_level_order(skills, level_order), plan: plan_in(text), play })
+	skills = skills_in(text).map(
+		|skill| {
+			..skill,
+			is_cut: skill.is_cut and is_cut_by_section(skill.name, { granted_skills, play }),
+		},
+	)
+	Ok({
+		slots,
+		granted_skills,
+		energy_shield_weight,
+		pure_energy_shield_after_level,
+		weights,
+		search,
+		skills: in_level_order(skills, level_order),
+		plan: plan_in(text),
+		play,
+	})
 }
 
 ## The section as written, where each value can be wrong without hiding the rest.
@@ -131,7 +177,11 @@ RawSection : {
 
 RawSlot : { class : Lenient(Str), needs_energy_shield : Lenient(Bool) }
 
-RawGrantedSkill : { class : Lenient(Str), skill : Lenient(Str), bases : Lenient(List(Lenient(Str))) }
+RawGrantedSkill : {
+	class : Lenient(Str),
+	skill : Lenient(Str),
+	bases : Lenient(List(Lenient(Str))),
+}
 
 RawWeight : { stat : Lenient(Str), weight : Lenient(Dec) }
 
@@ -146,7 +196,11 @@ RawPlay : { sources : Lenient(List(Lenient(RawSource))), stages : Lenient(List(L
 
 RawSource : { skill : Lenient(Str), from : Lenient(Str) }
 
-RawStage : { from_level : Lenient(U64), pack : Lenient(List(Lenient(RawStep))), boss : Lenient(List(Lenient(RawStep))) }
+RawStage : {
+	from_level : Lenient(U64),
+	pack : Lenient(List(Lenient(RawStep))),
+	boss : Lenient(List(Lenient(RawStep))),
+}
 
 RawStep : { skill : Lenient(Str), how : Lenient(Str) }
 
@@ -181,7 +235,8 @@ file_name : Str -> Str
 file_name = |path| path.split_last("/").map_ok(|parts| parts.after) ?? path
 
 read_class : Lenient(Str), Str -> Try(Str, Build.Problem)
-read_class = |raw, place| known_class(Lenient.usable(raw, { place: "${place}: class", should_be: "text" })?, place)
+read_class = |raw, place|
+	known_class(Lenient.usable(raw, { place: "${place}: class", should_be: "text" })?, place)
 
 known_class : Str, Str -> Try(Str, Build.Problem)
 known_class = |class, place|
@@ -194,8 +249,14 @@ known_class = |class, place|
 read_play : RawPlay -> Try(Play.Plan, Build.Problem)
 read_play = |raw|
 	Ok({
-		sources: Lenient.read_list(raw.sources, { list: "play: sources", each_is: "an object", read_entry: read_source })?,
-		stages: Lenient.read_list(raw.stages, { list: "play: stages", each_is: "an object", read_entry: read_stage })?,
+		sources: Lenient.read_list(
+			raw.sources,
+			{ list: "play: sources", each_is: "an object", read_entry: read_source },
+		)?,
+		stages: Lenient.read_list(
+			raw.stages,
+			{ list: "play: stages", each_is: "an object", read_entry: read_stage },
+		)?,
 	})
 
 ## A skill comes from a passive, an item of a class, or is cut from a gem.
@@ -206,15 +267,27 @@ read_source = |source, place| {
 		"passive" => Passive
 		class => Gear(known_class(class, "${place}: from")?)
 	}
-	Ok({ skill: Lenient.usable(source.skill, { place: "${place}: skill", should_be: "text" })?, from })
+	Ok({
+		skill: Lenient.usable(source.skill, { place: "${place}: skill", should_be: "text" })?,
+		from,
+	})
 }
 
 read_stage : RawStage, Str -> Try(Play.Stage, Build.Problem)
 read_stage = |stage, place|
 	Ok({
-		from_level: Lenient.usable(stage.from_level, { place: "${place}: from_level", should_be: "a whole number" })?,
-		pack: Lenient.read_list(stage.pack, { list: "${place}: pack", each_is: "an object", read_entry: read_step })?,
-		boss: Lenient.read_list(stage.boss, { list: "${place}: boss", each_is: "an object", read_entry: read_step })?,
+		from_level: Lenient.usable(
+			stage.from_level,
+			{ place: "${place}: from_level", should_be: "a whole number" },
+		)?,
+		pack: Lenient.read_list(
+			stage.pack,
+			{ list: "${place}: pack", each_is: "an object", read_entry: read_step },
+		)?,
+		boss: Lenient.read_list(
+			stage.boss,
+			{ list: "${place}: boss", each_is: "an object", read_entry: read_step },
+		)?,
 	})
 
 read_step : RawStep, Str -> Try(Play.Step, Build.Problem)
@@ -228,7 +301,10 @@ read_slot : RawSlot, Str -> Try({ class : Str, needs_energy_shield : Bool }, Bui
 read_slot = |slot, place|
 	Ok({
 		class: read_class(slot.class, place)?,
-		needs_energy_shield: Lenient.usable(slot.needs_energy_shield, { place: "${place}: needs_energy_shield", should_be: "true or false" })?,
+		needs_energy_shield: Lenient.usable(
+			slot.needs_energy_shield,
+			{ place: "${place}: needs_energy_shield", should_be: "true or false" },
+		)?,
 	})
 
 read_granted_skill : RawGrantedSkill, Str -> Try(Verdict.GrantedSkill, Build.Problem)
@@ -236,14 +312,20 @@ read_granted_skill = |granted, place|
 	Ok({
 		class: read_class(granted.class, place)?,
 		skill: Lenient.usable(granted.skill, { place: "${place}: skill", should_be: "text" })?,
-		bases: Lenient.read_list(granted.bases, { list: "${place}: bases", each_is: "text", read_entry: |base, _| Ok(base) })?,
+		bases: Lenient.read_list(
+			granted.bases,
+			{ list: "${place}: bases", each_is: "text", read_entry: |base, _| Ok(base) },
+		)?,
 	})
 
 read_weight : RawWeight, Str -> Try(Verdict.Weight, Build.Problem)
 read_weight = |weighted, place|
 	Ok({
 		stat: Lenient.usable(weighted.stat, { place: "${place}: stat", should_be: "text" })?,
-		weight: Lenient.usable(weighted.weight, { place: "${place}: weight", should_be: "a number" })?,
+		weight: Lenient.usable(
+			weighted.weight,
+			{ place: "${place}: weight", should_be: "a number" },
+		)?,
 	})
 
 ## A stat to search for has to be one the weights name, so a typo in it isn't searched for unseen.
@@ -262,25 +344,39 @@ skills_in : Str -> List({ name : Str, note : Str, from_level : U64, is_cut : Boo
 skills_in = |text| {
 	noted : Try({ skills : List(Lenient({ id : Str, additional_text : Str })) }, [InvalidJson(Str)])
 	noted = Json.parse(text)
-	notes = noted.map_ok(|build| build.skills.keep_oks(|skill| Lenient.usable(skill, { place: "skills", should_be: "an object" }))) ?? []
-	timed : Try({ skills : List(Lenient({ id : Str, level_interval : List(U64) })) }, [InvalidJson(Str)])
+	notes = noted.map_ok(|build| objects_in(build.skills)) ?? []
+	timed : Try(
+		{ skills : List(Lenient({ id : Str, level_interval : List(U64) })) },
+		[InvalidJson(Str)],
+	)
 	timed = Json.parse(text)
-	times = timed.map_ok(|build| build.skills.keep_oks(|skill| Lenient.usable(skill, { place: "skills", should_be: "an object" }))) ?? []
+	times = timed.map_ok(|build| objects_in(build.skills)) ?? []
 	text
 		.split_on("\"")
 		.keep_if(|part| part.starts_with("Metadata/Items/"))
 		.keep_oks(|id| id.split_first("/SkillGem").map_ok(|parts| { id, short_id: parts.after }))
 		.map(
 			|{ id, short_id }| {
-				name: Skill.name_of(short_id),
-				note: notes.find_first(|skill| skill.id == id).map_ok(|skill| skill.additional_text) ?? "",
-				from_level: times.find_first(|skill| skill.id == id).map_ok(|skill| (skill.level_interval.first() ?? 0) + 1) ?? 1,
+				noted_skill = notes.find_first(|skill| skill.id == id)
+				timed_skill = times.find_first(|skill| skill.id == id)
+				{
+					name: Skill.name_of(short_id),
+					note: noted_skill.map_ok(|skill| skill.additional_text) ?? "",
+					from_level: timed_skill.map_ok(
+						|skill| (skill.level_interval.first() ?? 0) + 1,
+					) ?? 1,
 
-				# One id is spelled "Ascendany".
-				is_cut: !short_id.starts_with("Ascendan"),
+					# One id is spelled "Ascendany".
+					is_cut: !short_id.starts_with("Ascendan"),
+				}
 			},
 		)
 }
+
+## The skills written as objects, leaving out those that are only an id.
+objects_in : List(Lenient(skill)) -> List(skill)
+objects_in = |skills|
+	skills.keep_oks(|skill| Lenient.usable(skill, { place: "skills", should_be: "an object" }))
 
 ## Whether the section doesn't say the skill comes from gear or a passive.
 is_cut_by_section : Str, { granted_skills : List(Verdict.GrantedSkill), play : Play.Plan } -> Bool
@@ -319,14 +415,25 @@ test_build =
 	\\{
 	\\  "name": "Test",
 	\\  "ascendancy": "Witch2",
-	\\  "passives": ["strength89", { "id": "spells18", "level_interval": [0, 100] }, { "id": "attributes33" }],
+	\\  "passives": [
+	\\    "strength89",
+	\\    { "id": "spells18", "level_interval": [0, 100] },
+	\\    { "id": "attributes33" }
+	\\  ],
 	\\  "skills": [
 	\\    "Metadata/Items/Gems/SkillGemContagion",
 	\\    "Metadata/Items/Gem/SkillGemGalvanicShards",
-	\\    { "id": "Metadata/Items/Gem/SkillGemBoneCage", "support_skills": ["Metadata/Items/Gems/SupportGemMobility"], "additional_text": "Hits around you." }
+	\\    {
+	\\      "id": "Metadata/Items/Gem/SkillGemBoneCage",
+	\\      "support_skills": ["Metadata/Items/Gems/SupportGemMobility"],
+	\\      "additional_text": "Hits around you."
+	\\    }
 	\\  ],
 	\\  "nevermore": {
-	\\    "slots": [{ "class": "Helmets", "needs_energy_shield": true }, { "class": "Boots", "needs_energy_shield": false }],
+	\\    "slots": [
+	\\      { "class": "Helmets", "needs_energy_shield": true },
+	\\      { "class": "Boots", "needs_energy_shield": false }
+	\\    ],
 	\\    "granted_skills": [],
 	\\    "energy_shield_weight": 0.3,
 	\\    "weights": [{ "stat": "+# to maximum Life", "weight": 0.3 }]
@@ -334,13 +441,20 @@ test_build =
 	\\}
 
 expect profile_in(test_build) == Ok({
-	slots: [{ class: "Helmets", needs_energy_shield: True }, { class: "Boots", needs_energy_shield: False }],
+	slots: [
+		{ class: "Helmets", needs_energy_shield: True },
+		{ class: "Boots", needs_energy_shield: False },
+	],
 	granted_skills: [],
 	energy_shield_weight: 0.3,
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 0.3 }],
 	search: Err(NotSet),
-	skills: [{ name: "Contagion", note: "", from_level: 1, is_cut: True }, { name: "Shockburst Shards", note: "", from_level: 1, is_cut: True }, { name: "BoneCage", note: "Hits around you.", from_level: 1, is_cut: True }],
+	skills: [
+		{ name: "Contagion", note: "", from_level: 1, is_cut: True },
+		{ name: "Shockburst Shards", note: "", from_level: 1, is_cut: True },
+		{ name: "BoneCage", note: "Hits around you.", from_level: 1, is_cut: True },
+	],
 	plan: { ascendancy: "Witch2", attribute_passives: ["strength89", "attributes33"], length: 3 },
 	play: { sources: [], stages: [] },
 })
@@ -356,67 +470,180 @@ expect profile_in("") == Err(NotJson)
 expect profile_in(test_build.drop_suffix("}")) == Err(NotJson)
 expect profile_in(test_build.replace_each("0.3 }]", "0.3 },]")) == Err(NotJson)
 
-expect profile_in("{ \"nevermore\": [] }") == Err(WrongType({ place: "nevermore", should_be: "an object" }))
+expect profile_in("{ \"nevermore\": [] }") == Err(
+	WrongType({ place: "nevermore", should_be: "an object" }),
+)
 
 # A field is left out, or spelled wrong.
-expect profile_in(test_build.replace_each("\"granted_skills\": [],", "")) == Err(Missing({ place: "granted_skills", found_instead: Err(NothingElse) }))
-expect profile_in(test_build.replace_each("\"weights\"", "\"weight\"")) == Err(Missing({ place: "weights", found_instead: Ok("weight") }))
-expect profile_in(test_build.replace_each(", \"needs_energy_shield\": false", "")) == Err(Missing({ place: "slots entry 2: needs_energy_shield", found_instead: Err(NothingElse) }))
+expect profile_in(test_build.replace_each("\"granted_skills\": [],", "")) == Err(
+	Missing({ place: "granted_skills", found_instead: Err(NothingElse) }),
+)
+expect profile_in(test_build.replace_each("\"weights\"", "\"weight\"")) == Err(
+	Missing({ place: "weights", found_instead: Ok("weight") }),
+)
+expect profile_in(test_build.replace_each(", \"needs_energy_shield\": false", "")) == Err(
+	Missing({ place: "slots entry 2: needs_energy_shield", found_instead: Err(NothingElse) }),
+)
 
 # An optional field is read when it's there, and a typo in its name doesn't pass for leaving it out.
 with_optional : Str -> Str
-with_optional = |field| test_build.replace_each("\"granted_skills\": [],", "\"granted_skills\": [], ${field},")
+with_optional = |field|
+	test_build.replace_each("\"granted_skills\": [],", "\"granted_skills\": [], ${field},")
 
-expect profile_in(with_optional("\"pure_energy_shield_after_level\": 16")).map_ok(|profile| profile.pure_energy_shield_after_level) == Ok(Ok(16))
-expect profile_in(with_optional("\"pure_energy_shield_after\": 16")) == Err(UnknownField("pure_energy_shield_after"))
-expect ["\"16\"", "16.5", "-1", "null"].map(|level| profile_in(with_optional("\"pure_energy_shield_after_level\": ${level}"))).all(|read| read == Err(WrongType({ place: "pure_energy_shield_after_level", should_be: "a whole number" })))
+expect profile_in(with_optional("\"pure_energy_shield_after_level\": 16")).map_ok(
+	|profile| profile.pure_energy_shield_after_level,
+) == Ok(Ok(16))
+expect profile_in(with_optional("\"pure_energy_shield_after\": 16")) == Err(
+	UnknownField("pure_energy_shield_after"),
+)
+expect ["\"16\"", "16.5", "-1", "null"]
+	.map(|level| profile_in(with_optional("\"pure_energy_shield_after_level\": ${level}")))
+	.all(
+		|read| read == Err(
+			WrongType({ place: "pure_energy_shield_after_level", should_be: "a whole number" }),
+		),
+	)
 
 # How the build is played is read when it's there.
 play_section : Str
 play_section =
 	\\"play": {
-	\\  "sources": [{ "skill": "Bone Blast", "from": "Wands" }, { "skill": "Exsanguinate", "from": "passive" }, { "skill": "Bone Cage", "from": "cut" }],
-	\\  "stages": [{ "from_level": 1, "pack": [{ "skill": "Contagion", "how": "First" }], "boss": [] }]
+	\\  "sources": [
+	\\    { "skill": "Bone Blast", "from": "Wands" },
+	\\    { "skill": "Exsanguinate", "from": "passive" },
+	\\    { "skill": "Bone Cage", "from": "cut" }
+	\\  ],
+	\\  "stages": [
+	\\    { "from_level": 1, "pack": [{ "skill": "Contagion", "how": "First" }], "boss": [] }
+	\\  ]
 	\\}
 
 expect profile_in(with_optional(play_section)).map_ok(|profile| profile.play) == Ok({
-	sources: [{ skill: "Bone Blast", from: Gear("Wands") }, { skill: "Exsanguinate", from: Passive }, { skill: "Bone Cage", from: Cut }],
+	sources: [
+		{ skill: "Bone Blast", from: Gear("Wands") },
+		{ skill: "Exsanguinate", from: Passive },
+		{ skill: "Bone Cage", from: Cut },
+	],
 	stages: [{ from_level: 1, pack: [{ skill: "Contagion", how: "First" }], boss: [] }],
 })
-expect profile_in(with_optional(play_section.replace_each("\"Wands\"", "\"wand\""))) == Err(UnknownClass({ place: "play: sources entry 1: from", class: "wand", meant: Ok("Wands") }))
-expect profile_in(with_optional(play_section.replace_each(", \"boss\": []", ""))) == Err(Missing({ place: "play: stages entry 1: boss", found_instead: Err(NothingElse) }))
-expect profile_in(with_optional(play_section.replace_each("\"from_level\": 1", "\"from_level\": \"1\""))) == Err(WrongType({ place: "play: stages entry 1: from_level", should_be: "a whole number" }))
-expect profile_in(with_optional(play_section.replace_each("\"how\": \"First\"", "\"how\": 1"))) == Err(WrongType({ place: "play: stages entry 1: pack entry 1: how", should_be: "text" }))
-expect profile_in(with_optional("\"play\": []")) == Err(WrongType({ place: "play", should_be: "an object" }))
+expect profile_in(with_optional(play_section.replace_each("\"Wands\"", "\"wand\""))) == Err(
+	UnknownClass({ place: "play: sources entry 1: from", class: "wand", meant: Ok("Wands") }),
+)
+expect profile_in(with_optional(play_section.replace_each(", \"boss\": []", ""))) == Err(
+	Missing({ place: "play: stages entry 1: boss", found_instead: Err(NothingElse) }),
+)
+expect profile_in(
+	with_optional(play_section.replace_each("\"from_level\": 1", "\"from_level\": \"1\"")),
+) == Err(
+	WrongType({ place: "play: stages entry 1: from_level", should_be: "a whole number" }),
+)
+expect profile_in(
+	with_optional(play_section.replace_each("\"how\": \"First\"", "\"how\": 1")),
+) == Err(
+	WrongType({ place: "play: stages entry 1: pack entry 1: how", should_be: "text" }),
+)
+expect profile_in(with_optional("\"play\": []")) == Err(
+	WrongType({ place: "play", should_be: "an object" }),
+)
 
 # A value is the wrong kind.
-expect profile_in(test_build.replace_each("\"energy_shield_weight\": 0.3", "\"energy_shield_weight\": \"0.3\"")) == Err(WrongType({ place: "energy_shield_weight", should_be: "a number" }))
-expect profile_in(test_build.replace_each("\"needs_energy_shield\": false", "\"needs_energy_shield\": \"no\"")) == Err(WrongType({ place: "slots entry 2: needs_energy_shield", should_be: "true or false" }))
-expect profile_in(test_build.replace_each("\"weight\": 0.3", "\"weight\": \"0.3\"")) == Err(WrongType({ place: "weights entry 1: weight", should_be: "a number" }))
-expect profile_in(test_build.replace_each("\"slots\": [", "\"slots\": [\"Helmets\", ")) == Err(WrongType({ place: "slots entry 1", should_be: "an object" }))
-expect profile_in(test_build.replace_each("\"weights\": [{ \"stat\": \"+# to maximum Life\", \"weight\": 0.3 }]", "\"weights\": { \"+# to maximum Life\": 0.3 }")) == Err(WrongType({ place: "weights", should_be: "a list" }))
+expect profile_in(
+	test_build.replace_each("\"energy_shield_weight\": 0.3", "\"energy_shield_weight\": \"0.3\""),
+) == Err(
+	WrongType({ place: "energy_shield_weight", should_be: "a number" }),
+)
+expect profile_in(
+	test_build.replace_each("\"needs_energy_shield\": false", "\"needs_energy_shield\": \"no\""),
+) == Err(
+	WrongType({ place: "slots entry 2: needs_energy_shield", should_be: "true or false" }),
+)
+expect profile_in(test_build.replace_each("\"weight\": 0.3", "\"weight\": \"0.3\"")) == Err(
+	WrongType({ place: "weights entry 1: weight", should_be: "a number" }),
+)
+expect profile_in(test_build.replace_each("\"slots\": [", "\"slots\": [\"Helmets\", ")) == Err(
+	WrongType({ place: "slots entry 1", should_be: "an object" }),
+)
+expect profile_in(
+	test_build.replace_each(
+		"\"weights\": [{ \"stat\": \"+# to maximum Life\", \"weight\": 0.3 }]",
+		"\"weights\": { \"+# to maximum Life\": 0.3 }",
+	),
+) == Err(
+	WrongType({ place: "weights", should_be: "a list" }),
+)
 
 # A class the game doesn't have never matches an item.
-expect profile_in(test_build.replace_each("Helmets", "Helmet")) == Err(UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }))
-expect profile_in(test_build.replace_each("Boots", "Shoes")) == Err(UnknownClass({ place: "slots entry 2", class: "Shoes", meant: Err(NoGuess) }))
-expect profile_in(test_build.replace_each("\"granted_skills\": []", "\"granted_skills\": [{ \"class\": \"sceptres\", \"skill\": \"Skeletal Warrior\", \"bases\": [\"Rattling Sceptre\"] }]")) == Err(UnknownClass({ place: "granted_skills entry 1", class: "sceptres", meant: Ok("Sceptres") }))
-expect profile_in(test_build.replace_each("\"granted_skills\": []", "\"granted_skills\": [{ \"class\": \"Sceptres\", \"skill\": \"Skeletal Warrior\", \"bases\": [\"Rattling Sceptre\", 7] }]")) == Err(WrongType({ place: "granted_skills entry 1: bases entry 2", should_be: "text" }))
+expect profile_in(test_build.replace_each("Helmets", "Helmet")) == Err(
+	UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }),
+)
+expect profile_in(test_build.replace_each("Boots", "Shoes")) == Err(
+	UnknownClass({ place: "slots entry 2", class: "Shoes", meant: Err(NoGuess) }),
+)
+expect {
+	granted =
+		\\"granted_skills": [
+		\\  { "class": "sceptres", "skill": "Skeletal Warrior", "bases": ["Rattling Sceptre"] }
+		\\]
+	profile_in(test_build.replace_each("\"granted_skills\": []", granted)) == Err(
+		UnknownClass({ place: "granted_skills entry 1", class: "sceptres", meant: Ok("Sceptres") }),
+	)
+}
+expect {
+	granted =
+		\\"granted_skills": [
+		\\  { "class": "Sceptres", "skill": "Skeletal Warrior", "bases": ["Rattling Sceptre", 7] }
+		\\]
+	profile_in(test_build.replace_each("\"granted_skills\": []", granted)) == Err(
+		WrongType({ place: "granted_skills entry 1: bases entry 2", should_be: "text" }),
+	)
+}
 
-expect Build.active_builds("[{\"character\":\"Someone\",\"path\":\"file:C:/Builds/Test one.build\",\"order\":1}]") == [{ path: "C:/Builds/Test one.build", character: Ok("Someone") }]
-expect Build.active_builds("[{\"path\":\"file:C:/Builds/Test one.build\"}]") == [{ path: "C:/Builds/Test one.build", character: Err(Unnamed) }]
+expect Build.active_builds(
+	"[{\"character\":\"Someone\",\"path\":\"file:C:/Builds/Test one.build\",\"order\":1}]",
+) == [
+	{
+		path: "C:/Builds/Test one.build",
+		character: Ok("Someone"),
+	},
+]
+expect Build.active_builds("[{\"path\":\"file:C:/Builds/Test one.build\"}]") == [
+	{
+		path: "C:/Builds/Test one.build",
+		character: Err(Unnamed),
+	},
+]
 expect Build.active_builds("") == []
 
 # Several builds can be picked at once, and the first one that works is used.
 expect Build.profile_of([]) == Err(NoBuildPicked)
-expect Build.profile_of([{ path: "C:/Builds/One.build", character: Ok("Ann"), text: Err(NotFound) }]) == Err(Unusable({ file: "One.build", problem: NoFile }))
-expect Build.profile_of([{ path: "C:/Builds/One.build", character: Ok("Ann"), text: Ok("{}") }, { path: "C:/Builds/Two.build", character: Ok("Bea"), text: Ok(test_build) }]).map_ok(|picked| picked.character) == Ok(Ok("Bea"))
+expect Build.profile_of([
+	{ path: "C:/Builds/One.build", character: Ok("Ann"), text: Err(NotFound) },
+]) == Err(
+	Unusable({ file: "One.build", problem: NoFile }),
+)
+expect {
+	picked = Build.profile_of([
+		{ path: "C:/Builds/One.build", character: Ok("Ann"), text: Ok("{}") },
+		{ path: "C:/Builds/Two.build", character: Ok("Bea"), text: Ok(test_build) },
+	])
+	picked.map_ok(|build| build.character) == Ok(Ok("Bea"))
+}
 
 # With none that work, the one with a section is the one being fixed.
 expect Build.profile_of([
 	{ path: "C:/Builds/One.build", character: Err(Unnamed), text: Ok("{}") },
-	{ path: "C:/Builds/Two.build", character: Err(Unnamed), text: Ok(test_build.replace_each("Helmets", "Helmet")) },
+	{
+		path: "C:/Builds/Two.build",
+		character: Err(Unnamed),
+		text: Ok(test_build.replace_each("Helmets", "Helmet")),
+	},
 	{ path: "C:/Builds/Three.build", character: Err(Unnamed), text: Err(NotFound) },
-]) == Err(Unusable({ file: "Two.build", problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }) }))
+]) == Err(
+	Unusable({
+		file: "Two.build",
+		problem: UnknownClass({ place: "slots entry 1", class: "Helmet", meant: Ok("Helmets") }),
+	}),
+)
 
 # A skill says from which level it's used, and one that comes with gear, a passive or an ascendancy
 # isn't cut. The section can say which to level first.
@@ -427,7 +654,10 @@ expect {
 		\\    { "id": "Metadata/Items/Gem/SkillGemBoneCage", "level_interval": [5, 100] },
 		\\    "Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill",
 		\\    "Metadata/Items/Gems/SkillGemExsanguinate",
-		\\    { "id": "Metadata/Items/Gem/SkillGemAscendancyLifeRemnants", "level_interval": [0, 100] },
+		\\    {
+		\\      "id": "Metadata/Items/Gem/SkillGemAscendancyLifeRemnants",
+		\\      "level_interval": [0, 100]
+		\\    },
 		\\    "Metadata/Items/Gems/SkillGemContagion"
 		\\  ],
 		\\  "nevermore": {
@@ -439,7 +669,11 @@ expect {
 		\\    "level_order": ["Contagion"]
 		\\  }
 		\\}
-	profile_in(build).map_ok(|profile| profile.skills.map(|{ name, from_level, is_cut, .. }| { name, from_level, is_cut })) == Ok([
+	profile_in(build).map_ok(
+		|profile| profile.skills.map(
+			|{ name, from_level, is_cut, .. }| { name, from_level, is_cut },
+		),
+	) == Ok([
 		{ name: "Contagion", from_level: 1, is_cut: True },
 		{ name: "BoneCage", from_level: 6, is_cut: True },
 		{ name: "Skeletal Warrior", from_level: 1, is_cut: False },
@@ -448,9 +682,16 @@ expect {
 	])
 }
 
-expect profile_in(with_optional("\"level_order\": \"Contagion\"")) == Err(WrongType({ place: "level_order", should_be: "a list" }))
+expect profile_in(with_optional("\"level_order\": \"Contagion\"")) == Err(
+	WrongType({ place: "level_order", should_be: "a list" }),
+)
 
 # What to search for is read when it's there, and only names stats from the weights.
-expect profile_in(with_optional("\"search\": [\"+# to maximum Life\"]")).map_ok(|profile| profile.search) == Ok(Ok(["+# to maximum Life"]))
-expect profile_in(with_optional("\"search\": [\"+# to maximum Lif\"]")) == Err(UnweightedStat({ place: "search entry 1", stat: "+# to maximum Lif" }))
-expect profile_in(with_optional("\"search\": \"+# to maximum Life\"")) == Err(WrongType({ place: "search", should_be: "a list" }))
+expect profile_in(with_optional("\"search\": [\"+# to maximum Life\"]"))
+	.map_ok(|profile| profile.search) == Ok(Ok(["+# to maximum Life"]))
+expect profile_in(with_optional("\"search\": [\"+# to maximum Lif\"]")) == Err(
+	UnweightedStat({ place: "search entry 1", stat: "+# to maximum Lif" }),
+)
+expect profile_in(with_optional("\"search\": \"+# to maximum Life\"")) == Err(
+	WrongType({ place: "search", should_be: "a list" }),
+)
