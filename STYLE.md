@@ -372,6 +372,7 @@ and not `a == 1 and b == 2` in one `expect`.
 
 Source: langref `statements.md` › Top-level `expect`. At the end, and `Fixture`, are **Ours**: the
 code reads without the tests.
+**Checked** for a definition after the first `expect` that the code above it uses.
 
 ## Zig
 

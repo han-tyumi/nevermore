@@ -30,10 +30,11 @@ fn isOn(rule: Rule) bool {
         .annotation,
         .argument_count,
         .options_last,
+        .tests_last,
         .comment_spacing,
         .comment_ending,
         => true,
-        .line_length, .tests_last, .one_letter_name => false,
+        .line_length, .one_letter_name => false,
     };
 }
 
@@ -615,7 +616,7 @@ const Names = struct {
     is_in_text: bool = false,
 
     /// Between the bars of a lambda's `|arguments|`. A bar with a space after it, as in
-    /// `Helmet | Gloves`, is between patterns instead.
+    /// `Helmet | Gloves`, is between patterns instead, and `|>` passes a value along.
     is_in_arguments: bool = false,
 
     /// For each `${` the name is in, how many of its own `{` are open.
@@ -647,6 +648,7 @@ const Names = struct {
                 '#' => names.index = code.len,
                 '|' => {
                     names.index += 1;
+                    if (names.index < code.len and code[names.index] == '>') continue;
                     const is_followed = names.index < code.len and code[names.index] != ' ';
                     names.is_in_arguments = !names.is_in_arguments and is_followed;
                 },
@@ -987,6 +989,18 @@ test "tests come after the code they test" {
         \\defaults : { level : Str }
         \\defaults = { level: "level" }
     , .{ .rule = .tests_last, .lines = &.{ 9, 12 } });
+    try expectProblems(
+        \\Module :: [].{
+        \\    ## Says so.
+        \\    is_level : Str -> Bool
+        \\    is_level = |text| (text |> Str.trim()) == level
+        \\}
+        \\
+        \\expect Module.is_level("level")
+        \\
+        \\level : Str
+        \\level = "level"
+    , .{ .rule = .tests_last, .lines = &.{9} });
 }
 
 test "a comment has a blank line above it, unless it starts a block" {
