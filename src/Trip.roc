@@ -34,19 +34,17 @@ Trip :: [].{
 	## the log's own header.
 	event_in : Str -> Try({ header : Str, event : [Entered({ place : Place, level : U64, code : Str }), LoggedIn] }, [NothingNew])
 	event_in = |line| {
-		header_and_rest = line.split_first(" Client ") ? |_| NothingNew
-		process_and_message = header_and_rest.after.split_first("] ") ? |_| NothingNew
-		message = process_and_message.after
-		header = header_and_rest.before
-		if message.starts_with("Generating level ") {
-			level_and_code = message.drop_prefix("Generating level ").split_first(" area \"") ? |_| NothingNew
-			level = U64.from_str(level_and_code.before) ? |_| NothingNew
-			code = level_and_code.after.split_first("\"") ? |_| NothingNew
-			Ok({ header, event: Entered({ place: place_of(code.before), level, code: code.before }) })
-		} else if message.starts_with("Connected to ") and message.contains(".login.") {
-			Ok({ header, event: LoggedIn })
-		} else {
-			Err(NothingNew)
+		match line {
+			"${header} Client ${_}] ${message}" =>
+				match message {
+					"Generating level ${level_text} area \"${code}\"${_}" => {
+						level = U64.from_str(level_text) ? |_| NothingNew
+						Ok({ header, event: Entered({ place: place_of(code), level, code }) })
+					}
+					"Connected to ${_}.login.${_}" => Ok({ header, event: LoggedIn })
+					_ => Err(NothingNew)
+				}
+			_ => Err(NothingNew)
 		}
 	}
 }
@@ -117,3 +115,6 @@ expect {
 	lies = ["${chat} [DEBUG Client 1] Generating level 4 area \"G9_town\" with seed 1", "${chat} ] Generating level 4 area \"G9_town\" with seed 1", "${chat} ] Connected to abc.login.pathofexile2.com in 16ms."]
 	Trip.current(lies.append(entering("21:07", "G9_4"))) == Err(Untold)
 }
+
+# Connecting to an area's server isn't logging in.
+expect Trip.event_in("2026/12/15 21:06:10 30892781 3ef23181 [INFO Client 18028] Connected to abc.pathofexile2.com in 9ms.") == Err(NothingNew)
