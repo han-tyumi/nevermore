@@ -32,8 +32,8 @@ Bag :: [].{
 
 	## Brings what's remembered up to date with the bag on screen, and the item that was just read
 	## if there is one. Returns the checked items that should still be there, the ones of those that
-	## can be seen, the ones that left their place, and the squares where unchecked ones can be seen that
-	## could matter. A stack can't be better than what's worn, so it doesn't.
+	## can be seen, the ones that left their place, and the squares where unchecked ones can be seen
+	## that could matter. A stack can't be better than what's worn, so it doesn't.
 	##
 	## The covered areas are where tooltips could be, which can be more than they cover.
 	sync : Remembered, { seen : Squares.Seen, covered : { areas : List(Overlay.ScreenArea), panel_side : Try(U32, [UnknownShape]) }, moment : Moment, read : Try(Item, [NothingRead]) } -> Synced
@@ -44,9 +44,9 @@ Bag :: [].{
 			return { remembered: before, still_there: if (before.trip == moment.trip) before.checked.keep_if(|entry| is_sure(before.checked, entry)) else [], in_sight: [], gone: [], unchecked: [] }
 		}
 
-		# New items go in the squares that old ones left, and can look the same. Nothing looks like a quest
-		# item, which can stay in the bag for many trips, so that's remembered until something else is read
-		# in its place.
+		# New items go in the squares that old ones left, and can look the same. Nothing looks like
+		# a quest item, which can stay in the bag for many trips, so that's remembered until
+		# something else is read in its place.
 		known = if (is_same_trip(before, moment)) before.checked else before.checked.keep_if(|entry| entry.item.is_for_quest())
 		uncovered = Squares.without_covered(squares, covered)
 
@@ -101,8 +101,8 @@ is_same_trip = |before, now| {
 	now.trip == before.trip and (now.gold == before.gold or (has_more and !now.trip.is_empty()))
 }
 
-## Whether everything that looks like a checked item is checked too. Otherwise an unchecked one could
-## have taken its place.
+## Whether everything that looks like a checked item is checked too. Otherwise an unchecked one
+## could have taken its place.
 is_sure : List(Bag.Checked), Bag.Checked -> Bool
 is_sure = |checked, entry| checked.count_if(|other| Squares.is_alike(other.picture, entry.picture)) >= entry.lookalikes
 
@@ -231,9 +231,9 @@ expect {
 drawn_over : { color : U32, is_under : { across : U64, down : U64 } -> Bool } -> Squares.Seen
 drawn_over = |{ color, is_under }| { ..full_bag, squares: full_bag.squares.map_with_index(|before, index| if (is_under({ across: index % 96, down: index // 96 })) color else before) }
 
-# A tooltip over part of an item can be as dark as an empty square, or have a bright edge. Only what's
-# beside it tells whether something else is there, but an empty square is one wherever it is. An item
-# that hasn't left doesn't need checking.
+# A tooltip over part of an item can be as dark as an empty square, or have a bright edge. Only
+# what's beside it tells whether something else is there, but an empty square is one wherever it is.
+# An item that hasn't left doesn't need checking.
 expect {
 	over_left_square = |{ across, down }| across < 8 and down >= 24 and down < 32
 	over_top = |{ across, down }| across < 16 and down >= 24 and down < 26
@@ -269,8 +269,8 @@ expect {
 	gone.is_empty()
 }
 
-# A quest item is known for good once it was read, even when it was out of sight for a while. Anything
-# new in its place still has to be checked.
+# A quest item is known for good once it was read, even when it was out of sight for a while.
+# Anything new in its place still has to be checked.
 expect {
 	only_belt = drawn_over({ color: 0x050505, is_under: |{ across, down }| across >= 16 or down < 24 or down >= 32 })
 	nothing_left = drawn_over({ color: 0x050505, is_under: |_| True })
@@ -306,8 +306,8 @@ expect {
 	[look(empty_square), look(first_gem)] == [[(1, True), (1, False)], [(0, True), (1, False)]]
 }
 
-# With the bag closed, they're taken to be there until the next trip, unless one could be another item
-# that looks the same.
+# With the bag closed, they're taken to be there until the next trip, unless one could be another
+# item that looks the same.
 expect {
 	still_there = |remembered, trip| Bag.sync(remembered, { seen: Squares.hidden, covered: no_tooltips, moment: { gold: "", trip }, read: Err(NothingRead) }).still_there.map(|entry| entry.item.name)
 	[still_there(after_gems, ""), still_there(after_gems, "second"), still_there(after_first_gem, "")] == [["belt", "first gem", "second gem"], [], ["belt"]]
@@ -355,8 +355,8 @@ sync_greyed = |before, { seen, read }| Bag.sync(before, { seen: Squares.without_
 offered : Squares.Seen
 offered = greyed({ place: first_gem, has_cursor: False })
 
-# What's greyed out for disenchanting hasn't left, doesn't need checking, and isn't remembered the way
-# it looks now.
+# What's greyed out for disenchanting hasn't left, doesn't need checking, and isn't remembered the
+# way it looks now.
 expect {
 	in_sight = sync_greyed(after_gems, { seen: offered, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
 	in_sight == ["belt", "second gem"]
@@ -386,8 +386,8 @@ bag_with = |picture| {
 read_in : Squares.Picture, { remembered : Bag.Remembered, name : Str } -> Bag.Remembered
 read_in = |picture, { remembered, name }| Bag.sync(remembered, { seen: bag_with(picture), covered: no_tooltips, moment: in_field, read: Ok(test_item(name)) }).remembered
 
-# The game makes the background of an item red when it can't be worn, and blue when it can. An item that
-# was read before that changed has to be read again, whichever way it went.
+# The game makes the background of an item red when it can't be worn, and blue when it can. An item
+# that was read before that changed has to be read again, whichever way it went.
 expect {
 	{ unusable, usable } = Fixture.boots
 	look_again = |before, after| {
@@ -414,8 +414,8 @@ marked_later = |moment, later| {
 	Bag.sync(before, { seen: full_bag, covered: no_tooltips, moment: later, read: Err(NothingRead) }).in_sight.map(|entry| entry.item.name)
 }
 
-# They outlast finding and selling things, but not buying, or going out again even if the gold is the
-# same. Without knowing the trip, any change in gold could mean another one.
+# They outlast finding and selling things, but not buying, or going out again even if the gold is
+# the same. Without knowing the trip, any change in gold could mean another one.
 expect {
 	on_trip = { gold: "523", trip: "first" }
 	all = ["belt", "first gem", "second gem"]

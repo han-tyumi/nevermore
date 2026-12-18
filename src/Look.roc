@@ -28,7 +28,8 @@ Look :: [].{
 		sound : U64,
 		volume : U64,
 
-		## The sizes of the labels of yellow gear with a high tier, other yellow gear, and blue gear.
+		## The sizes of the labels of yellow gear with a high tier, other yellow gear, and blue
+		## gear.
 		high_tier_size : U64,
 		yellow_size : U64,
 		blue_size : U64,

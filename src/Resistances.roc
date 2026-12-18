@@ -50,9 +50,9 @@ Resistances :: [].{
 		)
 	}
 
-	## The rows of the stats list whose number is missing. Read by itself, such a row gives numbers that
-	## are missed when the whole screen is read. The frame on the right of the list can stop them being
-	## read, so the area stops short of it, with the numbers that matter.
+	## The rows of the stats list whose number is missing. Read by itself, such a row gives numbers
+	## that are missed when the whole screen is read. The frame on the right of the list can stop
+	## them being read, so the area stops short of it, with the numbers that matter.
 	unclear_rows : List(Tooltip.Line) -> List(Overlay.ScreenArea)
 	unclear_rows = |lines|
 		match lines.find_first(is_label) {
@@ -69,8 +69,8 @@ Resistances :: [].{
 	update = |before, just_read|
 		damage_types.keep_oks(|damage| just_read.find_first(|known| known.damage == damage).on_err(|_| before.find_first(|known| known.damage == damage)))
 
-	## The fire, cold or lightning resistances that are lowest. Chaos resistance is left out, because
-	## guides call it nice to have, but not expected.
+	## The fire, cold or lightning resistances that are lowest. Chaos resistance is left out,
+	## because guides call it nice to have, but not expected.
 	lowest : Known -> Try({ damages : List(Damage), percent : I64 }, [NoneKnown])
 	lowest = |known| {
 		elemental = known.drop_if(|{ damage, .. }| damage == Chaos)
@@ -79,9 +79,9 @@ Resistances :: [].{
 	}
 
 	## The least fire, cold and lightning resistance to have in an area of this level, and where
-	## that is. Maxroll's defence guide for 1.0 says to stay above 30% in the campaign, and that maps
-	## are balanced around the 75% cap: https://maxroll.gg/poe2/getting-started/defence-guide. Maps
-	## start at area level 65, with the first tier of waystones.
+	## that is. Maxroll's defence guide for 1.0 says to stay above 30% in the campaign, and that
+	## maps are balanced around the 75% cap: https://maxroll.gg/poe2/getting-started/defence-guide.
+	## Maps start at area level 65, with the first tier of waystones.
 	target : U64 -> { percent : I64, place : Str }
 	target = |area_level| if (area_level >= 65) { percent: 75, place: "in maps" } else { percent: 30, place: "in the campaign" }
 }
@@ -168,8 +168,8 @@ percent_in = |word| {
 	}
 }
 
-## Lines a 2560x1600 screen gave, with the stats list beside the icons. The number under the cold icon
-## was missed, and its row in the list had only "(Uncapped Max 75%)".
+## Lines a 2560x1600 screen gave, with the stats list beside the icons. The number under the cold
+## icon was missed, and its row in the list had only "(Uncapped Max 75%)".
 line : Str, (U32, U32, U32, U32) -> Tooltip.Line
 line = |text, (left, top, right, bottom)| { text, left, top, right, bottom, color: 0xd2d0c6 }
 

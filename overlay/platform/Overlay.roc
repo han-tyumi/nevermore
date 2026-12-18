@@ -3,8 +3,8 @@ import Host
 ## A card shown over other windows when a keyboard shortcut is pressed, and an icon with a menu.
 ##
 ## The card never takes the keyboard or mouse, and hides itself after a few seconds. Holding the
-## shortcut keeps it up until it's let go instead, even with a controller that sends a held button as
-## many quick presses. Pressing a shortcut twice can do something else than pressing it once.
+## shortcut keeps it up until it's let go instead, even with a controller that sends a held button
+## as many quick presses. Pressing a shortcut twice can do something else than pressing it once.
 Overlay :: [].{
 
 	## Colours are written as 0xRRGGBB, and sizes in pixels at 100% display scaling.
@@ -14,11 +14,12 @@ Overlay :: [].{
 	## shows.
 	Outline : { area : ScreenArea, color : U32 }
 
-	## The card moves aside when it would cover an outline. Under its lines, the lines of the row go side
-	## by side, as many as fit across, such as a key to the colours of the outlines.
+	## The card moves aside when it would cover an outline. Under its lines, the lines of the row go
+	## side by side, as many as fit across, such as a key to the colours of the outlines.
 	Card : { lines : List(Line), row : List(Line), outlines : List(Outline), background : U32, border : U32, seconds : U32 }
 
-	## A shortcut, with the numbers Windows has for it, and whether it has to be pressed twice quickly.
+	## A shortcut, with the numbers Windows has for it, and whether it has to be pressed twice
+	## quickly.
 	Keys : { name : Str, modifiers : U32, key : U32, is_double : Bool }
 
 	## Reads a shortcut such as "F9", "Ctrl+Alt+D" or "F9 twice". No other program gets the keys of
@@ -42,8 +43,8 @@ Overlay :: [].{
 		if (is_typed or is_copy) Err(NeededElsewhere) else Ok({ name, modifiers, key, is_double })
 	}
 
-	## Whether two shortcuts are the same, however they're written. One key can be used both ways, once
-	## and twice.
+	## Whether two shortcuts are the same, however they're written. One key can be used both ways,
+	## once and twice.
 	is_same_keys : Keys, Keys -> Bool
 	is_same_keys = |one, other| numbers_in(one) == numbers_in(other) and one.is_double == other.is_double
 
@@ -111,8 +112,8 @@ Overlay :: [].{
 		Ok({})
 	}
 
-	## Shows a card right away, for when there's more to do once it's up. The card of a press that has
-	## become a double one stays away, because another is coming.
+	## Shows a card right away, for when there's more to do once it's up. The card of a press that
+	## has become a double one stays away, because another is coming.
 	show! : Card => {}
 	show! = |card| if (Overlay.is_pressed_twice!()) {} else Host.show_card!(card)
 
@@ -121,23 +122,23 @@ Overlay :: [].{
 	hide! : () => {}
 	hide! = || Host.hide_card!()
 
-	## How solid the background of the card and the sign is from now on, from 0 to 100 percent. Their
-	## text and border, and the outlines, stay solid. It's solid until this is used.
+	## How solid the background of the card and the sign is from now on, from 0 to 100 percent.
+	## Their text and border, and the outlines, stay solid. It's solid until this is used.
 	set_card_opacity! : U8 => {}
 	set_card_opacity! = |percent| Host.set_card_opacity!(percent)
 
-	## Whether the shortcut that's being handled has been pressed again, and there's a message for that.
-	## What's left to do for the first press can be skipped then.
+	## Whether the shortcut that's being handled has been pressed again, and there's a message for
+	## that. What's left to do for the first press can be skipped then.
 	is_pressed_twice! : () => Bool
 	is_pressed_twice! = || Host.is_pressed_twice!()
 
-	## Waits until a key is down, or until it's up. It only looks at the key, so it doesn't matter which
-	## program uses it.
+	## Waits until a key is down, or until it's up. It only looks at the key, so it doesn't matter
+	## which program uses it.
 	wait_for_key! : Keys, { is_down : Bool } => Try({}, [NotWatched])
 	wait_for_key! = |{ key, .. }, { is_down }| if (Host.wait_for_key!({ key, is_down })) Ok({}) else Err(NotWatched)
 
-	## Shows a card for its time without waiting for shortcuts, and ends this program's overlay if it
-	## had one.
+	## Shows a card for its time without waiting for shortcuts, and ends this program's overlay if
+	## it had one.
 	show_alone! : Card => {}
 	show_alone! = |card| {
 		_ = Host.open!("")
@@ -307,8 +308,8 @@ saved_file = "state.json"
 numbers_in : Overlay.Keys -> { modifiers : U32, key : U32 }
 numbers_in = |{ modifiers, key, .. }| { modifiers, key }
 
-## The shortcuts in the second list that aren't in the first, however they're written. One that's used
-## both once and twice is only there once.
+## The shortcuts in the second list that aren't in the first, however they're written. One that's
+## used both once and twice is only there once.
 missing_from : List(Overlay.Keys), List(Overlay.Keys) -> List(Overlay.Keys)
 missing_from = |known, others| {
 	is_in = |list, keys| list.any(|other| numbers_in(keys) == numbers_in(other))

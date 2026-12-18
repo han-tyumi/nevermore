@@ -7,8 +7,8 @@ import Gear
 import Squares
 import Tooltip
 
-## Reads the crafting menu: the item it's working on, the orb that's picked, and the screen for picking
-## one of the item's modifiers.
+## Reads the crafting menu: the item it's working on, the orb that's picked, and the screen for
+## picking one of the item's modifiers.
 ##
 ## The game draws a bright blue frame around the item's gear slot, or around its squares in the bag,
 ## and the frame's glow reaches past both sides of its line.
@@ -45,8 +45,8 @@ Crafting :: [].{
 		$areas
 	}
 
-	## One cell for each square beside a line. The glow reaches too little of the ones above and below the
-	## frame to count there.
+	## One cell for each square beside a line. The glow reaches too little of the ones above and
+	## below the frame to count there.
 	line_grid : { columns : U32, rows : U32 }
 	line_grid = { columns: 1, rows: Squares.bag_rows.to_u32_wrap() }
 
@@ -64,8 +64,8 @@ Crafting :: [].{
 	## An orb picked in the crafting menu, and the game's reason if it can't be used.
 	PickedOrb : { name : Str, refusal : Try(Str, [NotRefused]) }
 
-	## The orb picked in the crafting menu, and the game's reason if it can't be used. Its tooltip is under
-	## the item's, or to the left of it when another window is open.
+	## The orb picked in the crafting menu, and the game's reason if it can't be used. Its tooltip
+	## is under the item's, or to the left of it when another window is open.
 	picked_orb : List(Tooltip.Line) -> Try(PickedOrb, [NotCrafting])
 	picked_orb = |lines| {
 		rows = Tooltip.join_rows(lines)
@@ -76,8 +76,8 @@ Crafting :: [].{
 		Ok({ name: Tooltip.tidy(name_row.text), refusal })
 	}
 
-	## The item on the screen for picking one of its modifiers, what happens to the one that's picked,
-	## and the ones the game lets you pick. It dims the rest.
+	## The item on the screen for picking one of its modifiers, what happens to the one that's
+	## picked, and the ones the game lets you pick. It dims the rest.
 	picking : List(Tooltip.Line) -> Try({ effect : Forgemark.PickEffect, item : Try(Str, Tooltip.Problem), choices : List(Str) }, [NotPicking])
 	picking = |lines| {
 		title = lines.find_first(Tooltip.is_picking_title) ? |_| NotPicking
@@ -116,16 +116,16 @@ framed_place = |colors| {
 	}
 }
 
-## The frame and its glow are far greener than they're red, even averaged with what's beside them. The
-## blue behind an item in the bag isn't, and neither are the orbs in the menu.
+## The frame and its glow are far greener than they're red, even averaged with what's beside them.
+## The blue behind an item in the bag isn't, and neither are the orbs in the menu.
 is_frame : U32 -> Bool
 is_frame = |color| {
 	{ red, green, blue } = Color.channels(color)
 	green > red + 25 and blue > green
 }
 
-## The sides of the gloves and the weapon, where only the gloves were framed, and the lines in a bag where
-## nothing was.
+## The sides of the gloves and the weapon, where only the gloves were framed, and the lines in a bag
+## where nothing was.
 framed_side : List(U32)
 framed_side = List.repeat(0x1f4958, 4).concat(List.repeat(0x345a67, 4))
 
@@ -158,7 +158,8 @@ target_of = |{ gloves, weapon, lines_in_bag }| Crafting.target({ sides: [{ slot:
 expect target_of({ gloves: framed_side, weapon: plain_side, lines_in_bag: plain_lines }) == Worn
 expect [{ column: 0, row: 0, columns: 2, rows: 1 }, { column: 11, row: 2, columns: 1, rows: 3 }].all(|place| target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag: lines_around(place) }) == InBag(place))
 
-# Nothing is framed, half of it is covered, it's in two places, or there's something green beside it.
+# Nothing is framed, half of it is covered, it's in two places, or there's something green beside
+# it.
 expect target_of({ gloves: plain_side, weapon: plain_side, lines_in_bag: plain_lines }) == Unseen
 expect target_of({ gloves: framed_side.take_first(4).concat(plain_side.drop_first(4)), weapon: plain_side, lines_in_bag: plain_lines }) == Unseen
 expect target_of({ gloves: framed_side, weapon: framed_side, lines_in_bag: plain_lines }) == Unseen

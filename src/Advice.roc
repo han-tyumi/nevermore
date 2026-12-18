@@ -38,8 +38,8 @@ Advice :: [].{
 	on_sale : Item, Memory, { price : Try(U64, [Unclear]), gold : Try(U64, [Unclear]), profile : Verdict.Profile } -> Verdict
 	on_sale = |item, memory, { price, gold, profile }| Upgrade.buy(item, known_beside(item, Advice.known_to(memory, profile)), { price, gold })
 
-	## What `Upgrade` has to know about what's remembered. When a checked item is put on, the old one takes
-	## its place in the bag and can look the same, so the ones that are worn are left out.
+	## What `Upgrade` has to know about what's remembered. When a checked item is put on, the old
+	## one takes its place in the bag and can look the same, so the ones that are worn are left out.
 	known_to : Memory, Verdict.Profile -> Upgrade.Known
 	known_to = |{ level, orbs, worn, bag, can_salvage, .. }, profile| { worn, found: bag.checked.map(|entry| entry.item).drop_if(|item| Worn.holds(worn, { item, profile })), level, can_salvage, orbs, profile }
 
@@ -86,7 +86,8 @@ judge_bag = |memory, profile| {
 	List.map2(found, Upgrade.judge(Advice.known_to(memory, profile)), |{ item, place, .. }, verdict| { item, place, verdict })
 }
 
-## What's worn and can be relied on to stay, without what's outlined or has something better in the bag.
+## What's worn and can be relied on to stay, without what's outlined or has something better in the
+## bag.
 staying_worn : Memory, { unsure_of : List(Kind.Slot), profile : Verdict.Profile } -> List(Item)
 staying_worn = |memory, { unsure_of, profile }| Upgrade.staying(Advice.known_to(memory, profile)).drop_if(|item| Next.is_unsure(item, unsure_of))
 
@@ -157,8 +158,8 @@ expect {
 	[[], [Weapon]].map(on_orb_with) == [Item.parse(wand).map_ok(|gear| ArtificerFor({ count: 2, gear, is_worn: True })), Ok(Stack({ name: "Artificer's Orb", count: 2 }))]
 }
 
-# The card and the menu both leave the only orb to what needs it more. A belt that's put on takes the
-# old one's place in the bag, where it isn't something to use an orb on.
+# The card and the menu both leave the only orb to what needs it more. A belt that's put on takes
+# the old one's place in the bag, where it isn't something to use an orb on.
 expect {
 	orbs = { ..Verdict.no_orbs, augmentation: 1 }
 	memory = { ..remember({ worn: [Fixture.copied_belt, blue_wand], in_bag: [Fixture.copied_belt, plain_bow] }), orbs }

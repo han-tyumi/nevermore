@@ -143,12 +143,13 @@ Cards :: [].{
 	unreadable_to_pick : Overlay.Card
 	unreadable_to_pick = message("I can't read all of it", "Go back, then try again.")
 
-	## For an item in the bag that was last seen worn, when the gear in sight can't say if it still is.
+	## For an item in the bag that was last seen worn, when the gear in sight can't say if it still
+	## is.
 	last_worn : Overlay.Card
 	last_worn = message("You last had this on", "If you took it off, point at what you're wearing now.")
 
-	## For a start without what was remembered, because it couldn't be read. It's kept under the name
-	## it was given, if it could be.
+	## For a start without what was remembered, because it couldn't be read. It's kept under the
+	## name it was given, if it could be.
 	started_afresh : Try(Str, [NotKept]) -> Overlay.Card
 	started_afresh = |kept|
 		match kept {
@@ -179,8 +180,8 @@ Cards :: [].{
 			tip(use_orb(orb_tip)),
 		])
 
-	## Adds the resistances to a card, and which of fire, cold and lightning is lowest. One that couldn't
-	## be read now is the one last seen, with the same gear.
+	## Adds the resistances to a card, and which of fire, cold and lightning is lowest. One that
+	## couldn't be read now is the one last seen, with the same gear.
 	with_resistances : Overlay.Card, { known : Resistances.Known, unread : List(Resistances.Damage), target : Try({ percent : I64, place : Str }, [Unsure]) } -> Overlay.Card
 	with_resistances = |shown, { known, unread, target }| {
 		percents = Resistances.damage_types.map(
@@ -213,9 +214,9 @@ Cards :: [].{
 	## How much of the gear and bag is on screen. A tooltip hides part of it.
 	SeenNow : [Everything({ free_squares : U64 }), Part, Nothing]
 
-	## Says what to do next and what the checked items are for, or how things are when there's nothing
-	## to do. The items that aren't for this build were never checked, so it isn't known what else to do
-	## with them.
+	## Says what to do next and what the checked items are for, or how things are when there's
+	## nothing to do. The items that aren't for this build were never checked, so it isn't known
+	## what else to do with them.
 	status : { steps : List(Next.Step), to_do : List({ action : Verdict.Action, count : U64 }), not_for_build : U64, seen_now : SeenNow, level : U64, orbs : Verdict.Orbs, play : Try(Planned, [NothingPlanned]), look : Look.Choices } -> Overlay.Card
 	status = |{ steps, to_do, not_for_build, seen_now, level, orbs, play, look }| {
 		in_bag = you_have(to_do)
@@ -223,7 +224,8 @@ Cards :: [].{
 			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
 			shown = card([heading(title)].concat(steps.map(|step| step_line(step, look))).append(body(if (look.shows_color_key) "" else in_bag, plain)).append(body(outlined_to_point_at(not_for_build), point_at_color)))
 
-			# With the key on, the counts are in the colours of their outlines, so they explain them.
+			# With the key on, the counts are in the colours of their outlines, so they explain
+			# them.
 			counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| key_line("${count.to_str()} to ${action_word(action).with_ascii_lowercased()}", action_color(action, look)))
 			if (look.shows_color_key) { ..shown, row: counts } else shown
 		} else {
@@ -271,8 +273,8 @@ Cards :: [].{
 		card([heading(if (is_new) title else "Nothing new in this tab"), body(detail, muted)].concat(steps.map(|step| step_line(step, look))))
 	}
 
-	## Says how many checked items are for the window that's open, or which other one to go to. The ones
-	## that aren't for this build could be for either.
+	## Says how many checked items are for the window that's open, or which other one to go to. The
+	## ones that aren't for this build could be for either.
 	for_window : { action : Verdict.Action, count : U64, for_others : List({ action : Verdict.Action, count : U64 }), has_more_to_check : Bool, has_unchecked : Bool, not_for_build : U64, look : Look.Choices } -> Overlay.Card
 	for_window = |{ action, count, for_others, has_more_to_check, has_unchecked, not_for_build, look }| {
 		lowercase = action_word(action).with_ascii_lowercased()
@@ -293,9 +295,9 @@ Cards :: [].{
 		])
 	}
 
-	## An item that's for the window that's open has to read differently from one for another. An unidentified
-	## item has no score, because its stats aren't known yet. The score of what's worn can be out of date
-	## when it can't be seen.
+	## An item that's for the window that's open has to read differently from one for another. An
+	## unidentified item has no score, because its stats aren't known yet. The score of what's worn
+	## can be out of date when it can't be seen.
 	verdict : Item, Verdict, { look : Look.Choices, is_for_window : Bool, can_see_worn : Bool } -> Overlay.Card
 	verdict = |item, verdict_on_it, { look, is_for_window, can_see_worn }|
 		card(
@@ -309,8 +311,8 @@ Cards :: [].{
 				.append(tip(use_orb(verdict_on_it.orb_tip))),
 		)
 
-	## Says which uncut gem makes a skill in the build plan. When a skill gem is cut, the game lists the
-	## skills of spirit gems too, but picking one does nothing.
+	## Says which uncut gem makes a skill in the build plan. When a skill gem is cut, the game lists
+	## the skills of spirit gems too, but picking one does nothing.
 	planned_gem : { name : Str, uncut_gem : [SkillGem, SpiritGem], level : U64, note : Str } -> Overlay.Card
 	planned_gem = |{ name, uncut_gem, level, note }| {
 		{ title, warning } = match uncut_gem {
@@ -346,8 +348,8 @@ Cards :: [].{
 			body(gamble_words(reason), plain),
 		])
 
-	## Says which of a seller's random items is worth a try, if any. The prices can't be seen until one is
-	## pointed at.
+	## Says which of a seller's random items is worth a try, if any. The prices can't be seen until
+	## one is pointed at.
 	random_items : Try({ weak : Gamble.Weak, most_gold : U64 }, [NoneWeak]), { is_sure : Bool, has_unchecked : Bool } -> Overlay.Card
 	random_items = |found, { is_sure, has_unchecked }|
 		match found {
@@ -385,8 +387,8 @@ Cards :: [].{
 	mark_not_for_build : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
 	mark_not_for_build = |shown, areas| with_outlines(shown, areas, { word: "Point at", color: point_at_color })
 
-	## Outlines gear in a seller's window or a stash tab that this build never uses. Grey there doesn't
-	## mean to sell it.
+	## Outlines gear in a seller's window or a stash tab that this build never uses. Grey there
+	## doesn't mean to sell it.
 	mark_unused : Overlay.Card, List(Overlay.ScreenArea) -> Overlay.Card
 	mark_unused = |shown, areas| with_outlines(shown, areas, { word: unused_word, color: sell_color })
 
@@ -395,7 +397,8 @@ Cards :: [].{
 	mark_checked = |shown, marks, { look }| marks.fold(shown, |so_far, { area, action }| with_outlines(so_far, [area], { word: key_word(action), color: action_color(action, look) }))
 
 	## Says how many outlines of each colour there are and what to do with them, such as "2 to sell"
-	## in grey, in the same order every time. What the card already says in a colour isn't said again.
+	## in grey, in the same order every time. What the card already says in a colour isn't said
+	## again.
 	with_key : Overlay.Card, Look.Choices -> Overlay.Card
 	with_key = |shown, look| {
 		written = shown.row.drop_if(|line| key_words.contains(line.text))
@@ -502,7 +505,8 @@ step_line = |step, look|
 				InBag => "the ${item.name} in your bag"
 			}
 
-			# The crafting menu shows it too, but a white item in the bag looks like any other of its base there.
+			# The crafting menu shows it too, but a white item in the bag looks like any other of
+			# its base there.
 			then = if (item_place == Worn or item.has_own_stats()) "look at it again" else "point there again"
 			tip("Use ${which} on ${target}, then ${then}.${count}")
 		}
@@ -539,7 +543,8 @@ step_line = |step, look|
 		LookAtSellers => body("Sellers may have new things. Look at what they sell.", plain)
 	}
 
-## How many checked items there are to do something with, such as "You have 2 to sell and 1 to stash."
+## How many checked items there are to do something with, such as "You have 2 to sell and 1 to
+## stash."
 you_have : List({ action : Verdict.Action, count : U64 }) -> Str
 you_have = |to_do| {
 	counts = to_do.drop_if(|{ count, .. }| count == 0).map(|{ action, count }| "${count.to_str()} to ${action_word(action).with_ascii_lowercased()}")
@@ -1211,8 +1216,8 @@ expect [
 # What to do next depends on what was being done when the mistake was found.
 expect Cards.settings_failure(OutOfRange({ place: "filter: sound", found: 17, least: 0, most: 16 }), "update the filter again").lines.map(|line| line.text).last() == Ok("Then update the filter again.")
 
-# The colours for salvaging and for gear worth trying are chosen, and what else is outlined keeps its own.
-# An item to identify is worth trying.
+# The colours for salvaging and for gear worth trying are chosen, and what else is outlined keeps
+# its own. An item to identify is worth trying.
 expect {
 	look = { ..Look.defaults, try_color: 0x010203, salvage_color: 0x040506 }
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
@@ -1393,7 +1398,8 @@ expect [1, 3].map(|count| shown_for_window({ action: Sell, count, others: [(Dise
 expect shown_for_window({ action: Disenchant, count: 0, others: [(Sell, 2), (Salvage, 1)] }) == ["Nothing left to disenchant", "You have 2 to sell and 1 to salvage."]
 expect shown_for_window({ action: Sell, count: 0, others: [] }) == ["Nothing left to sell"]
 
-# While others still have to be checked anyway, the ones that aren't for this build go without saying.
+# While others still have to be checked anyway, the ones that aren't for this build go without
+# saying.
 expect {
 	shown = |{ has_unchecked, not_for_build }| Cards.for_window({ action: Sell, count: 0, for_others: [], has_more_to_check: True, has_unchecked, not_for_build, look: Look.defaults }).lines.map(|line| line.text)
 	[shown({ has_unchecked: False, not_for_build: 1 }), shown({ has_unchecked: False, not_for_build: 2 }), shown({ has_unchecked: True, not_for_build: 2 })] == [

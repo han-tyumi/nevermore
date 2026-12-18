@@ -18,18 +18,19 @@ import Tooltip
 import Verdict
 import Worn
 
-## Everything that's remembered from one press to the next, and how it's saved. The level and area come
-## from the game's log, and the options from its settings file. The area and options aren't saved,
-## because each press reads them again. The options that a card has suggested are, so that's only once.
-## Resistances come from gear, so they're forgotten when what's worn changes. The level at the last
-## look at a seller's gear tells whether a seller may have new things since.
+## Everything that's remembered from one press to the next, and how it's saved. The level and area
+## come from the game's log, and the options from its settings file. The area and options aren't
+## saved, because each press reads them again. The options that a card has suggested are, so that's
+## only once. Resistances come from gear, so they're forgotten when what's worn changes. The level
+## at the last look at a seller's gear tells whether a seller may have new things since.
 Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, in_stash : Owned.InStash, worn : List(Item), pictures : List(Gear.SlotPicture), bag : Bag.Remembered, likenesses : List(Likeness.Known), can_salvage : Bool, options : Options, suggested : List(Str), resistances : Resistances.Known, skill_levels : Gems.Known, seller_seen_at : Try(U64, [NeverSeen]) }.{
 	is_eq : _
 
-	## What a look at the screen leaves behind: what's remembered from then on, the gear slots that have
-	## to be pointed at, and where the checked items are that should still be there and that can be seen.
-	## The unchecked ones that are known not to be for the build don't count as unchecked. Those that
-	## show an empty socket are apart from the rest, because they're for the salvage bench.
+	## What a look at the screen leaves behind: what's remembered from then on, the gear slots that
+	## have to be pointed at, and where the checked items are that should still be there and that
+	## can be seen. The unchecked ones that are known not to be for the build don't count as
+	## unchecked. Those that show an empty socket are apart from the rest, because they're for the
+	## salvage bench.
 	Looked : { memory : Memory, unsure_of : List(Kind.Slot), still_there : List(Squares.Place), in_sight : List(Squares.Place), not_for_build : List(Squares.Place), with_empty_socket : List(Squares.Place), has_unchecked : Bool }
 
 	## Brings everything up to date with the screen.
@@ -116,7 +117,8 @@ Memory := { level : U64, area : Try(Ready.Area, [Unsure]), orbs : Verdict.Orbs, 
 saved_version : U64
 saved_version = 1
 
-## What's saved. Older files lack what was added later, and the first didn't say which version saved them.
+## What's saved. Older files lack what was added later, and the first didn't say which version saved
+## them.
 Saved := {
 	version : U64 ?? 1,
 	level : U64 ?? Verdict.unknown_level,
@@ -174,8 +176,8 @@ gear_after = |{ worn, pictures, .. }, seen, { gone, profile }| {
 	}
 }
 
-## Which remembered item the crafting menu shows, if that's clear. The frame around it tells where it is.
-## Without that, it has to keep the stats it had, because others can have the same base.
+## Which remembered item the crafting menu shows, if that's clear. The frame around it tells where
+## it is. Without that, it has to keep the stats it had, because others can have the same base.
 crafted_item : Memory, { seen : Sight.Seen, profile : Verdict.Profile } -> Try([Worn, InBag(Squares.Place)], [Unclear])
 crafted_item = |{ worn, bag, .. }, { seen: { crafting_on, owned, .. }, profile }| {
 	item = owned ? |_| Unclear
@@ -358,8 +360,8 @@ look_at_sale = |memory, tooltip| {
 # Orbs for sale aren't owned.
 expect look_at_sale(after_wand, ["REGAL ORB", "STACK SIZE: 3/20", "2,000", "Y Buy Item"]) == after_wand
 
-# A look at a seller's gear remembers the level, once that's known. A seller of random items doesn't show
-# any gear.
+# A look at a seller's gear remembers the level, once that's known. A seller of random items doesn't
+# show any gear.
 expect {
 	at_twelve = { ..after_wand, level: 12 }
 	screen = screen_from(Fixture.full_bag)
@@ -394,8 +396,8 @@ blue_wand = "Magic\nBone Wand of Excitement\n--------\nGrants Skill: Level 2 Bon
 other_wand : Str
 other_wand = "Rare\nDoom Song\nBone Wand\n--------\n+9 to maximum Life"
 
-## The names of the worn and checked wands, and how many of the orbs are left out of three, after looking
-## at the crafting menu twice.
+## The names of the worn and checked wands, and how many of the orbs are left out of three, after
+## looking at the crafting menu twice.
 after_crafting : { worn : Str, in_bag : List({ text : Str, place : Squares.Place }), framed : [Weapon, SquaresInBag, Nothing] } -> { worn : List(Str), in_bag : List(Str), orbs : (U64, U64) }
 after_crafting = |{ worn, in_bag, framed }| {
 	wand = |text| Fixture.item("Item Class: Wands\nRarity: ${text}")
@@ -427,8 +429,8 @@ expect [blue_wand, white_wand].map(|text| after_crafting({ worn: text, in_bag: [
 expect after_crafting({ worn: blue_wand, in_bag: [{ text: other_wand, place: framed_squares }], framed: Nothing }) == { worn: [improved], in_bag: ["Doom Song"], orbs: (3, 2) }
 expect after_crafting({ worn: other_wand, in_bag: [{ text: blue_wand, place: framed_squares }], framed: Nothing }) == { worn: ["Doom Song"], in_bag: [improved], orbs: (3, 2) }
 
-# It's not clear here, because it was never checked, has nothing to tell it by, or could be either one. No
-# orb is taken off for it.
+# It's not clear here, because it was never checked, has nothing to tell it by, or could be either
+# one. No orb is taken off for it.
 expect after_crafting({ worn: white_wand, in_bag: [{ text: other_wand, place: framed_squares }, { text: blue_wand, place: { ..framed_squares, column: 5 } }], framed: SquaresInBag }) == { worn: ["Bone Wand"], in_bag: ["Doom Song", "Bone Wand of Excitement"], orbs: (3, 3) }
 expect after_crafting({ worn: other_wand, in_bag: [{ text: white_wand, place: framed_squares }], framed: Nothing }) == { worn: ["Doom Song"], in_bag: ["Bone Wand"], orbs: (3, 3) }
 expect after_crafting({ worn: blue_wand, in_bag: [{ text: blue_wand, place: framed_squares }], framed: Nothing }) == { worn: ["Bone Wand of Excitement"], in_bag: ["Bone Wand of Excitement"], orbs: (3, 3) }
@@ -518,8 +520,8 @@ expect {
 	Memory.from_saved(older) == after_belt
 }
 
-# The options that were suggested are kept, and older files have none. The options themselves are read
-# again on each press.
+# The options that were suggested are kept, and older files have none. The options themselves are
+# read again on each press.
 expect {
 	suggested = { ..after_belt, suggested: [Options.sockets_name], options: Options.from_lines(["always_show_sockets=false"]) }
 	text = suggested.to_saved()

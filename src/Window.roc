@@ -29,7 +29,8 @@ Window :: [].{
 	area : Grid -> Overlay.ScreenArea
 	area = |grid| Window.frame(grid, { column: 0, row: 0, columns: Squares.bag_columns, rows: grid.rows })
 
-	## How many cells of a picture of all of a grid go across and down, as many to a square as in the bag.
+	## How many cells of a picture of all of a grid go across and down, as many to a square as in
+	## the bag.
 	cells : Grid -> { columns : U32, rows : U32 }
 	cells = |{ rows, .. }| { columns: (Squares.bag_columns * Squares.cells).to_u32_wrap(), rows: (rows * Squares.cells).to_u32_wrap() }
 
@@ -58,9 +59,9 @@ Window :: [].{
 		$squares
 	}
 
-	## What the open window is for, if that can be told. A tooltip can cover a window's title, so the
-	## tooltip's own text counts too. The salvage bench's window isn't known, because no screenshot has
-	## shown it.
+	## What the open window is for, if that can be told. A tooltip can cover a window's title, so
+	## the tooltip's own text counts too. The salvage bench's window isn't known, because no
+	## screenshot has shown it.
 	purpose : List({ text : Str, .. }) -> Try(Purpose, [NoWindow])
 	purpose = |lines| {
 		shows = |known| lines.any(|line| known.any(|text| line.text.caseless_ascii_equals(text)))

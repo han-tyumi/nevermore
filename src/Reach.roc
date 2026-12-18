@@ -1,11 +1,12 @@
 import Item
 
-## Whether a character can get to the attributes an item needs, going by the build's planned passives
-## and what's worn. How much the character has isn't on screen, so this knows only the least it can be.
+## Whether a character can get to the attributes an item needs, going by the build's planned
+## passives and what's worn. How much the character has isn't on screen, so this knows only the
+## least it can be.
 Reach :: [].{
 
-	## What the build file says about attributes. Its passives are the ones that add to them, and its
-	## length is how many it plans in all.
+	## What the build file says about attributes. Its passives are the ones that add to them, and
+	## its length is how many it plans in all.
 	Plan : { ascendancy : Str, attribute_passives : List(Str), length : U64 }
 
 	## For a build file without a plan for attributes.
@@ -19,8 +20,8 @@ Reach :: [].{
 	nothing_worn : Gear
 	nothing_worn = { kept: [], replaced: [] }
 
-	## Near says how many more attribute passives are enough for each attribute. Never is for what can't
-	## be undone, so anything that isn't clear is Unsure.
+	## Near says how many more attribute passives are enough for each attribute. Never is for what
+	## can't be undone, so anything that isn't clear is Unsure.
 	judge : List(Item.AttributeNeeded), Plan, { gear : Gear, level : U64, wanted : List(Item.Attribute) } -> [Near(List({ name : Item.Attribute, passives : U64 })), Never(List(Item.AttributeNeeded)), Unsure]
 	judge = |unmet, plan, { gear, level, wanted }| {
 		out_of_reach = unmet.keep_if(|{ name, amount, .. }| !wanted.contains(name) and is_out_of_reach(amount, plan, { name, owned: least_owned(name, { gear, plan }), level }))
@@ -57,8 +58,8 @@ from_quests : U64
 from_quests = 24
 
 ## The limit is what the character surely has, with every planned passive that isn't near another
-## attribute's put into this one, and a few more to be on the safe side. A plan that already leans to
-## the attribute, has no attribute passives or ends before this level gives no limit.
+## attribute's put into this one, and a few more to be on the safe side. A plan that already leans
+## to the attribute, has no attribute passives or ends before this level gives no limit.
 is_out_of_reach : U64, Reach.Plan, { name : Item.Attribute, owned : U64, level : U64 } -> Bool
 is_out_of_reach = |amount, { attribute_passives, length, .. }, { name, owned, level }| {
 	free_choices = attribute_passives.count_if(is_free_choice)
@@ -99,12 +100,13 @@ class_attributes = [
 	{ class: "Shadow", attributes: [Dexterity, Intelligence] },
 ]
 
-## An attribute passive that's between the parts of the tree for each attribute, such as "attributes33".
+## An attribute passive that's between the parts of the tree for each attribute, such as
+## "attributes33".
 is_free_choice : Str -> Bool
 is_free_choice = |id| is_numbered(id, "attributes")
 
-## Whether a plan with this passive can be after the attribute. The attribute passives in its part of
-## the tree are named after it, such as "strength89".
+## Whether a plan with this passive can be after the attribute. The attribute passives in its part
+## of the tree are named after it, such as "strength89".
 leans_to : Str, Item.Attribute -> Bool
 leans_to = |id, name| {
 	others = match name {
@@ -123,8 +125,8 @@ is_numbered = |id, start| id.starts_with(start) and U64.from_str(without_undersc
 without_underscores : Str -> Str
 without_underscores = |id| if (id.ends_with("_")) without_underscores(id.drop_suffix("_")) else id
 
-# The other passives in the game's published tree that add to an attribute, or lower what gear needs of
-# it.
+# The other passives in the game's published tree that add to an attribute, or lower what gear needs
+# of it.
 
 every_attribute_passives : Str
 every_attribute_passives =
@@ -195,8 +197,8 @@ strength = |amount| { name: Strength, amount, is_unmet: True }
 at_level_50 : { gear : Reach.Gear, level : U64, wanted : List(Item.Attribute) }
 at_level_50 = { gear: Reach.nothing_worn, level: 50, wanted: [] }
 
-# One passive is enough up to 12 and two up to 17. The limit is 27: 7, two passives that can go either
-# way and two more.
+# One passive is enough up to 12 and two up to 17. The limit is 27: 7, two passives that can go
+# either way and two more.
 expect [12, 13, 17, 18, 27, 28].map(|amount| Reach.judge([strength(amount)], caster, at_level_50)) == [
 	Near([{ name: Strength, passives: 1 }]),
 	Near([{ name: Strength, passives: 2 }]),
@@ -213,8 +215,8 @@ expect {
 	[judge(9, 8), judge(9, 13), judge(9, 60)] == [Near([{ name: Strength, passives: 1 }, { name: Dexterity, passives: 1 }]), Unsure, Never([dexterity(60)])]
 }
 
-# It's never out of reach when the plan leans to the attribute, says nothing about attributes or ends
-# before this level, or when the build wants the attribute.
+# It's never out of reach when the plan leans to the attribute, says nothing about attributes or
+# ends before this level, or when the build wants the attribute.
 expect {
 	with_passive = |id| { ..caster, attribute_passives: caster.attribute_passives.append(id) }
 	plans = [with_passive("strength89"), with_passive("stun13"), with_passive("all_attributes3"), { ..caster, attribute_passives: [] }, Reach.no_plan, { ..caster, length: 73 }]
@@ -236,8 +238,8 @@ expect [(Strength, "Warrior2"), (Strength, "Druid1"), (Strength, "Witch2"), (Str
 worn : Str, Str -> Try(List(Item), [NotAnItem])
 worn = |requirements, stats| Item.parse("Item Class: Rings\nRarity: Rare\nThing\n--------\nRequires: ${requirements}\n--------\n${stats}").map_ok(|item| [item])
 
-# Gear that stays on counts for what it gives and what it needs, whichever proves more. What comes off
-# no longer gives anything.
+# Gear that stays on counts for what it gives and what it needs, whichever proves more. What comes
+# off no longer gives anything.
 expect {
 	judge = |gear| Reach.judge([strength(45)], caster, { ..at_level_50, gear })
 	giving = worn("Level 5", "+20 to Strength\n+9 to Intelligence")?

@@ -20,9 +20,9 @@ import Tooltip
 Recording :: [].{
 
 	## What was remembered before the press is written like what's saved between runs, and the
-	## settings, builds and the game's options are as they were in their files. Anything that follows from all this is
-	## left out: the item, its score and verdict, the build's profile, and what's remembered next.
-	## The picture is in a file beside this one.
+	## settings, builds and the game's options are as they were in their files. Anything that
+	## follows from all this is left out: the item, its score and verdict, the build's profile, and
+	## what's remembered next. The picture is in a file beside this one.
 	Press : {
 		subject : Judge.Subject,
 		reading : Judge.Reading,
@@ -110,9 +110,10 @@ Recording :: [].{
 	}
 }
 
-## A press as it's saved. Older recordings don't have the stacks in the bag, the squares of a seller's
-## window or a stash tab, the game's options, the card's row, the area's level or the deaths there. The
-## oldest don't say what the card is about either, because it was always what's in focus.
+## A press as it's saved. Older recordings don't have the stacks in the bag, the squares of a
+## seller's window or a stash tab, the game's options, the card's row, the area's level or the
+## deaths there. The oldest don't say what the card is about either, because it was always what's in
+## focus.
 Saved := {
 	subject : Judge.Subject ?? InFocus,
 	reading : [Showed(SavedScreen), Copied({ text : Str, puts_on : Bool })],
@@ -306,7 +307,8 @@ expect {
 	read_back(press).map_ok(|known| Recording.judge_again(known, known.reading).lines.map(|line| line.text).get(2)) == Ok(Ok("It's better, but needs 9 Strength. Picking Strength on one more Attribute passive is enough."))
 }
 
-# It keeps which of the two was asked for, and one from before there were two is about what's in focus.
+# It keeps which of the two was asked for, and one from before there were two is about what's in
+# focus.
 expect {
 	about_status = { ..recorded, subject: Status }
 	read_back(about_status) == Ok(about_status)
@@ -349,8 +351,8 @@ expect {
 	Recording.from_text(older) == Ok({ ..behind, area: Err(Unsure) })
 }
 
-# The deaths read from the log are kept, so the card is the same, and a recording from before they were
-# had none.
+# The deaths read from the log are kept, so the card is the same, and a recording from before they
+# were had none.
 expect {
 	died = { ..recorded, subject: Status, reading: Showed(Sight.unreadable), area: Ok({ level: 8, is_there: True, deaths: 2 }) }
 	read_back(died) == Ok(died)

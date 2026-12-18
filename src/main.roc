@@ -133,8 +133,8 @@ expect {
 }
 
 ## The first reading is from the last press, which can turn out to be the first of a double one.
-## Nothing is saved while a file that couldn't be read is in the way. The unmarked name is the one the
-## last press took from a recording by marking it.
+## Nothing is saved while a file that couldn't be read is in the way. The unmarked name is the one
+## the last press took from a recording by marking it.
 Running : { memory : Memory, is_saving : Bool, settings : Settings.Chosen, last_recording : Try(Str, Cards.Unmarkable), first_reading : Try(Seen, [NotRead]), unmarked_name : Try(Str, [NotMarked]) }
 
 ## What a press read from the screen, and when it started and finished.
@@ -159,7 +159,8 @@ act! = |running, chosen|
 		}
 	}
 
-## Switches to what the settings file says now, or keeps the settings from before if that can't be used.
+## Switches to what the settings file says now, or keeps the settings from before if that can't be
+## used.
 use_settings! : Settings.Chosen => { settings : Settings.Chosen, card : Overlay.Card }
 use_settings! = |before| {
 	then_do = "save it again"
@@ -223,8 +224,8 @@ hide_card! = ||
 		Err(NotRunning) => Ok(Overlay.log!("Nevermore isn't running"))
 	}
 
-## Prints when a key goes down and up until it's stopped, to find out what a controller sends for it.
-## It only looks at the key, so it works while Nevermore runs too.
+## Prints when a key goes down and up until it's stopped, to find out what a controller sends for
+## it. It only looks at the key, so it works while Nevermore runs too.
 print_presses! : Str => Try({}, [Exit(I32)])
 print_presses! = |name|
 	match Overlay.parse_keys(name) {
@@ -253,9 +254,9 @@ print_presses! = |name|
 
 ## Prints the card each screenshot gives, as if a shortcut had been pressed on one after another.
 ## What's remembered carries on from one to the next, but only in here. A picture doesn't say which
-## trip it's from, so the bag marks don't outlast a change of gold. A recording has all that with it,
-## so nothing carries over to or from one, and which shortcut it was. It can also save what it read,
-## so a test can use a real screen without the picture.
+## trip it's from, so the bag marks don't outlast a change of gold. A recording has all that with
+## it, so nothing carries over to or from one, and which shortcut it was. It can also save what it
+## read, so a test can use a real screen without the picture.
 replay! : List(Str), ReplayOptions => Try({}, [Exit(I32)])
 replay! = |paths, { subject, save_to }| {
 	look = match read_settings!() {
@@ -290,8 +291,8 @@ replay! = |paths, { subject, save_to }| {
 	if ($all_read) Ok({}) else Err(Exit(1))
 }
 
-## Judges a recorded press again, after reading its picture again, and says whether the card is still
-## the one that was shown. Returns whether the recording could be used.
+## Judges a recorded press again, after reading its picture again, and says whether the card is
+## still the one that was shown. Returns whether the recording could be used.
 replay_recording! : Str, { save_to : Try(Str, [NotSaving]) } => Bool
 replay_recording! = |path, { save_to }| {
 	recorded = match Overlay.read_file!(path) {
@@ -414,8 +415,8 @@ after_unreadable = |kept| { is_saving: kept.is_ok(), card: Cards.started_afresh(
 
 expect [after_unreadable(Ok("state.unreadable.json")).is_saving, after_unreadable(Err(NotKept)).is_saving] == [True, False]
 
-## Keeps the file under a name of its own. One kept before isn't replaced, so a later one has the time
-## in its name.
+## Keeps the file under a name of its own. One kept before isn't replaced, so a later one has the
+## time in its name.
 set_aside_state! : () => Try(Str, [NotKept])
 set_aside_state! = || {
 	set_aside_as! = |name| Overlay.set_aside!({ app_name: app_name, name }).map_ok(|_| name)
@@ -448,7 +449,8 @@ update! = |running, shortcut|
 		}
 	}
 
-## A second press goes by what the first one read. Once it has come, the first has nothing left to do.
+## A second press goes by what the first one read. Once it has come, the first has nothing left to
+## do.
 use_screen! : Running, Judge.Subject => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 use_screen! = |running, subject| {
 	options = read_options!()
@@ -484,8 +486,8 @@ read_game! = |memory, options| {
 	Ok({ screen, started, read_at: Overlay.milliseconds!() })
 }
 
-## Judges what a press read with the build picked in the game, read afresh because it can change, and
-## saves what it changed.
+## Judges what a press read with the build picked in the game, read afresh because it can change,
+## and saves what it changed.
 judge_press! : Running, Judge.Reading, { subject : Judge.Subject, started : U64, read_at : U64, options : Options } => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 judge_press! = |running, reading, { subject, started, read_at, options }| {
 	judged_from = Overlay.milliseconds!()
@@ -559,7 +561,8 @@ recordings_folder! : () => Str
 recordings_folder! = || "${Overlay.app_folder!({ app_name: app_name })}/recordings"
 
 ## Renames the last recording, so that it stands out and is kept longer, and adds how its card looks
-## over the game if that's still up. Marking it again would only show the card that says it's marked.
+## over the game if that's still up. Marking it again would only show the card that says it's
+## marked.
 mark_card! : Running => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 mark_card! = |running|
 	match running.last_recording {
@@ -672,8 +675,8 @@ use_copy! = |running, { puts_on }| {
 	}
 }
 
-## Looks again at what the first read can miss, and at the gear, bag, stash and seller if they're showing. In the
-## crafting menu, it only looks for the frame around the item.
+## Looks again at what the first read can miss, and at the gear, bag, stash and seller if they're
+## showing. In the crafting menu, it only looks for the frame around the item.
 look_closer! : Overlay.ScreenText, Memory => Sight.Screen
 look_closer! = |read, memory| {
 	width = read.width

@@ -85,8 +85,8 @@ Sight :: [].{
 		resistances : Try(Resistances.Known, [NotShown]),
 	}
 
-	## The item on the screen for picking one of its modifiers, what happens to the one that's picked,
-	## and the modifiers to pick from.
+	## The item on the screen for picking one of its modifiers, what happens to the one that's
+	## picked, and the modifiers to pick from.
 	Picking : { effect : Forgemark.PickEffect, item : Try(Item, Tooltip.Problem), choices : List(Str) }
 
 	## Makes sense of one look at the screen.

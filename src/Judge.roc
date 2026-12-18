@@ -96,8 +96,8 @@ judge_copied = |before, text, { profile, puts_on, look }|
 		}
 	}
 
-## What the card is about, out of everything on screen. Someone who points at a quest item isn't asking
-## about it, because the cursor is often there when the bag opens.
+## What the card is about, out of everything on screen. Someone who points at a quest item isn't
+## asking about it, because the cursor is often there when the bag opens.
 topic : Judge.Subject, Sight.Seen -> [PointedAt, PointedAtRandom(Tooltip.Random), RandomItems, OpenWindow(Verdict.Action), StashTab, Skills, WhatToDo]
 topic = |subject, { pointed_at, random_item, sells_random, purpose, is_gear_shown, is_stash_open, is_skills_open, .. }|
 	match (random_item, purpose) {
@@ -114,8 +114,8 @@ topic = |subject, { pointed_at, random_item, sells_random, purpose, is_gear_show
 ## Everything the card for a look at the screen can go by.
 Known : { before : Memory, seen : Sight.Seen, looked : Memory.Looked, bag : List(Advice.InBag), profile : Verdict.Profile, look : Look.Choices }
 
-## The card for the item that's pointed at. What to use, or to use it on, stands out when nothing else
-## in the bag is outlined.
+## The card for the item that's pointed at. What to use, or to use it on, stands out when nothing
+## else in the bag is outlined.
 item_card : Known -> Overlay.Card
 item_card = |known| {
 	card = about_item(known) |> with_news(known) |> Cards.point_out(unsure_frames(known))
@@ -248,8 +248,8 @@ stash_tab_card = |known| {
 		|> outline_steps({ used: to_use_in_steps(steps, known, { needs_both: True }), known })
 }
 
-## The card for the skills to use at the character's level, or what to do next when the build doesn't
-## say.
+## The card for the skills to use at the character's level, or what to do next when the build
+## doesn't say.
 skills_card : Known -> Overlay.Card
 skills_card = |known|
 	match planned_now(known) {
@@ -618,8 +618,8 @@ test_play = { sources: [], stages: [{ from_level: 1, pack: [{ skill: "Contagion"
 skills_window : Tooltip.Line
 skills_window = { text: "SUPPORT GEM CAPACITY:", left: 793, top: 2603, right: 1300, bottom: 2640, color: 0xd0c0a0 }
 
-# With the skills window open, looking says which skills to use. The status shortcut still says what to
-# do next, and so does a look when the build doesn't say, or the level isn't known yet.
+# With the skills window open, looking says which skills to use. The status shortcut still says what
+# to do next, and so does a look when the build doesn't say, or the level isn't known yet.
 expect {
 	window = { ..Sight.unreadable, width: 5120, lines: [skills_window] }
 	shown = |memory, { subject, profile }| texts(judge_shown(memory, window, { subject, profile, trip: "", look: Look.defaults }))
@@ -656,7 +656,8 @@ bone_cage_profile = { ..Fixture.wand_and_belt_profile, skills: [{ name: "BoneCag
 look_at_gem : List(Tooltip.Line) -> Judge.Judged
 look_at_gem = |lines| judge_shown({ ..new_memory, level: 8 }, { ..Sight.unreadable, width: 5120, lines }, { ..usual_press, profile: bone_cage_profile })
 
-# Pointing at an uncut gem with the skills window open says which skill to level, and outlines its row.
+# Pointing at an uncut gem with the skills window open says which skill to level, and outlines its
+# row.
 expect texts(look_at_gem(gem_lines.concat([skills_window, bone_cage_row]))) == ["Use", "Uncut Skill Gem (level 2)", "Level Bone Cage to 2."]
 expect texts(look_at_gem(gem_lines)) == ["Use", "Uncut Skill Gem (level 2)", "Look once with the skills window open, so I can say which skill to level."]
 expect look_at_gem(gem_lines.concat([skills_window, bone_cage_row])).card.outlines.map(|outline| outline.area) == [{ left: 558, top: 1841, right: 981, bottom: 1880 }]
@@ -678,8 +679,8 @@ card_with_gem = |name| {
 	with_gem_to_use(Cards.nothing, { before: new_memory, seen: skills_in_sight, looked: { ..looked, in_sight: [gem_place] }, bag, profile: bone_cage_profile, look: Look.defaults })
 }
 
-# With the skills window open, an uncut gem in the bag that levels a skill in sight is outlined, with
-# its row.
+# With the skills window open, an uncut gem in the bag that levels a skill in sight is outlined,
+# with its row.
 expect card_with_gem("Uncut Skill Gem (level 2)").lines.last().map_ok(|line| line.text) == Ok("Uncut Skill Gem (level 2): Level Bone Cage to 2.")
 expect {
 	panel_side = skills_in_sight.panel_side?
@@ -714,8 +715,8 @@ squares_with = |colors, { place: { column, row, .. }, rows }|
 		},
 	)
 
-## The cards for a seller's window, a stash tab, and the seller's window while the belt is pointed at,
-## once gear like what's in them was read in the bag.
+## The cards for a seller's window, a stash tab, and the seller's window while the belt is pointed
+## at, once gear like what's in them was read in the bag.
 cards_with_unused_gear : List(Overlay.Card)
 cards_with_unused_gear = {
 	in_bag = { column: 3, row: 0, columns: 2, rows: 2 }
@@ -731,8 +732,9 @@ cards_with_unused_gear = {
 	[judged("BUY OR SELL", { rows: 11, shown: Fixture.full_bag }), judged("Enter keywords here...", { rows: 12, shown: Fixture.full_bag }), judged("BUY OR SELL", { rows: 11, shown: Fixture.linen_belt })]
 }
 
-# Gear the build never uses is outlined in grey in a seller's window and a stash tab, once one like it
-# was read in the bag, also while something else is pointed at. The key says what grey means there.
+# Gear the build never uses is outlined in grey in a seller's window and a stash tab, once one like
+# it was read in the bag, also while something else is pointed at. The key says what grey means
+# there.
 expect {
 	in_seller = { left: 610, top: 2050, right: 930, bottom: 2370 }
 	in_stash = { left: 1180, top: 1778, right: 1500, bottom: 2098 }
@@ -784,8 +786,8 @@ expect [8, 9, Verdict.unknown_level].map(|level| said(look_at_bag({ ..high_belt,
 after_orb : Memory
 after_orb = { ..after_stack("Orb of Transmutation\n--------\nStack Size: 1/40"), orbs: { ..after_belt.orbs, transmutation: 1 } }
 
-# With the skills window open and nothing pointed at, the uncut gem in the bag and the row of the skill
-# it levels are outlined.
+# With the skills window open and nothing pointed at, the uncut gem in the bag and the row of the
+# skill it levels are outlined.
 expect {
 	gem = Ok(Item.parse("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)")?)
 	bag = screen_from(Fixture.full_bag).bag
@@ -915,7 +917,8 @@ expect {
 # No orb is suggested without one.
 expect bag_outlines(look_at_belt(after_belt, { bag: tooltip_over_orb, stash: orbs_in_stash })) == [{ area: belt_area, color: 0xcd5aff }]
 
-## Looks at a tab of the stash with the full bag beside it, and a belt on that an orb can be used on.
+## Looks at a tab of the stash with the full bag beside it, and a belt on that an orb can be used
+## on.
 look_in_stash : Memory, List(Squares.Picture) -> Judge.Judged
 look_in_stash = |memory, stash| {
 	screen = screen_from(Fixture.full_bag)
@@ -988,8 +991,8 @@ expect {
 	texts(judged).first() == Ok("Sell")
 }
 
-# A belt that's better is kept until there's enough of what it needs, and no orb is spent on it. It isn't
-# worth keeping when it's no better.
+# A belt that's better is kept until there's enough of what it needs, and no orb is spent on it. It
+# isn't worth keeping when it's no better.
 expect {
 	needing_belt = Fixture.linen_belt.replace_first("HAS 1 CHARM SLOT", "REQUIRES: 9 (UNMET) STRENGTH")
 	judged = look(after_orb, needing_belt)
@@ -1081,7 +1084,8 @@ full_squares = screen_from(Fixture.full_bag).bag.squares
 only_belt : Squares.Picture
 only_belt = full_squares.map_with_index(|color, index| if (index % 96 < 16 and index // 96 >= 24 and index // 96 < 32) color else 0x050505)
 
-# It doesn't have to be checked again to know that it isn't for the build, but what's beside it does.
+# It doesn't have to be checked again to know that it isn't for the build, but what's beside it
+# does.
 expect [InFocus, Status].all(
 	|subject| {
 		judged = look_at_unused_belt(only_belt, { lines: [], subject })
@@ -1147,8 +1151,8 @@ expect {
 	bag_outlines(changed) == []
 }
 
-# With an orb to make it better than the one that's worn, the belt is kept for that, and outlined like
-# the orb.
+# With an orb to make it better than the one that's worn, the belt is kept for that, and outlined
+# like the orb.
 expect {
 	about_belt = |title| {
 		pictures = screen_from(Fixture.full_bag).slots
@@ -1211,8 +1215,8 @@ expect {
 	judged.memory.worn == after_wand.worn
 }
 
-# With an orb for it, a cheap one is worth buying even if it's worse than the one that's worn. The orb
-# isn't outlined, because it's only for later.
+# With an orb for it, a cheap one is worth buying even if it's worse than the one that's worn. The
+# orb isn't outlined, because it's only for later.
 expect {
 	screen = screen_from(Fixture.linen_belt)
 	lines = screen.lines.map(|line| if (line.text == "523") { ..line, text: "8,001" } else line).concat(sale_lines)
@@ -1296,8 +1300,8 @@ ask_status = |memory, screen| judge_shown(memory, screen, { ..usual_press, subje
 # Asking for the status remembers as much as looking does, and leaves picking a modifier alone.
 expect [Fixture.linen_belt, Fixture.worn_wand, Fixture.full_bag, Fixture.regal_orb, Fixture.forgemark_material, Fixture.picking_modifier].all(|text| ask_status(after_orb, screen_from(text)).memory == look(after_orb, text).memory)
 
-# Nothing is said about what the tooltip hides here. The belt under the cursor counts as checked, and the
-# stack behind the tooltip is still there.
+# Nothing is said about what the tooltip hides here. The belt under the cursor counts as checked,
+# and the stack behind the tooltip is still there.
 expect {
 	dressed = { ..after_orb, worn: [Fixture.item(Fixture.copied_belt)], bag: after_stack("Orb of Transmutation\n--------\nStack Size: 1/40").bag }
 	judged = ask_status({ ..dressed, orbs: Verdict.no_orbs }, screen_from(Fixture.linen_belt))
@@ -1314,8 +1318,8 @@ expect {
 	bag_outlines(judged) == [{ area: belt_area, color: 0x808080 }]
 }
 
-# With the inventory closed, it goes by what was remembered, until that's from an earlier trip. Looking
-# says the same when there's nothing else to look at.
+# With the inventory closed, it goes by what was remembered, until that's from an earlier trip.
+# Looking says the same when there's nothing else to look at.
 expect {
 	dressed = { ..after_belt, worn: [Fixture.item(Fixture.copied_belt)], in_stash: { ..after_belt.in_stash, is_counted: True } }
 	card_on = |trip, subject| judge_shown(dressed, Sight.unreadable, { subject, profile: Fixture.wand_and_belt_profile, trip, look: Look.defaults })
@@ -1434,7 +1438,8 @@ expect {
 }
 expect texts(look(new_memory, Fixture.picking_modifier)).last() == Ok(outline_reminder)
 
-## A seller's window with random items, next to the full bag with more gold, and maybe one that's pointed at.
+## A seller's window with random items, next to the full bag with more gold, and maybe one that's
+## pointed at.
 look_at_random : Memory, { pointed_at : List(Str) } -> Judge.Judged
 look_at_random = |memory, { pointed_at }| {
 	screen = screen_from(Fixture.full_bag)
@@ -1457,7 +1462,8 @@ expect ["RANDOM BOW", "RANDOM HAT"].map(|name| texts(look_at_random(with_plain_b
 	["Your call", "Random Hat", "I don't know this kind of item yet."],
 ]
 
-# With nothing pointed at, it says what to look for. The window has a search box, but it isn't a stash.
+# With nothing pointed at, it says what to look for. The window has a search box, but it isn't a
+# stash.
 expect texts(look_at_random(with_plain_belt, { pointed_at: [] })) == ["One thing is worth a try", "Buy a random belt if the price is 543 gold or less.", "What you're wearing there has no good stats.", unchecked_warning]
 expect {
 	copied = [Fixture.copied_belt, "Item Class: Wands\nRarity: Magic\nThing\n--------\n9% more Spell Damage\n9% increased Mana Regeneration Rate"].map(Fixture.item)
@@ -1478,8 +1484,8 @@ expect {
 # Asking for the status there is still about what to do next.
 expect texts(judge_shown(with_plain_belt, { ..Sight.unreadable, lines: ["RANDOM BELT", "635", "Y Buy Item"].map_with_index(|text, index| { text, left: 1547, top: 800 + index.to_u32_wrap() * 140, right: 1856, bottom: 847 + index.to_u32_wrap() * 140, color: 0xaca082 }) }, { ..usual_press, subject: Status })).first().map_ok(|text| text.contains("from memory")) == Ok(True)
 
-## Body armour that the build has no use for and that looks the same as one read before, alone in the
-## bag but for some squares of something unknown, with something drawn around its middle.
+## Body armour that the build has no use for and that looks the same as one read before, alone in
+## the bag but for some squares of something unknown, with something drawn around its middle.
 look_at_armour : Squares.Picture, { memory : Memory, shown : Str, lines : List(Str), unknown : List(Squares.Place) } -> Judge.Judged
 look_at_armour = |middle, { memory, shown, lines, unknown }| {
 	place = { column: 6, row: 0, columns: 2, rows: 3 }
@@ -1496,8 +1502,8 @@ look_at_armour = |middle, { memory, shown, lines, unknown }| {
 armour_area : Overlay.ScreenArea
 armour_area = Squares.frame({ column: 6, row: 0, columns: 2, rows: 3 }, 5120)
 
-# Gear that isn't for the build and shows an empty socket is for the salvage bench, as soon as that's
-# unlocked, and counted as that.
+# Gear that isn't for the build and shows an empty socket is for the salvage bench, as soon as
+# that's unlocked, and counted as that.
 expect [after_belt, after_bench].map(|memory| look_at_armour(Squares.empty_socket, { memory, shown: "true", lines: [], unknown: [] })).map(|judged| (texts(judged).first(), bag_outlines(judged), judged.card.row.map(|line| line.text))) == [
 	(Ok("What to do next"), [{ area: armour_area, color: 0xff3344 }], ["1 to stash"]),
 	(Ok("What to do next"), [{ area: armour_area, color: 0x46dc5f }], ["1 to salvage"]),

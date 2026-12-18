@@ -14,8 +14,8 @@ Skill :: [].{
 	is_named_in : Str, Str -> Bool
 	is_named_in = |name, line| Str.from_utf8_lossy(only_letters(line)).contains(Str.from_utf8_lossy(only_letters(name)))
 
-	## The uncut gem a skill is cut from. Skills that reserve Spirit come from spirit gems, except some
-	## minions.
+	## The uncut gem a skill is cut from. Skills that reserve Spirit come from spirit gems, except
+	## some minions.
 	uncut_gem : Str, { reserves_spirit : Bool } -> [SkillGem, SpiritGem]
 	uncut_gem = |name, { reserves_spirit }|
 		if (reserves_spirit and !spirit_minions.any(|minion| Skill.is_same(minion, name))) SpiritGem else SkillGem
@@ -39,10 +39,10 @@ Skill :: [].{
 only_letters : Str -> List(U8)
 only_letters = |name| name.with_ascii_lowercased().to_utf8().keep_if(|byte| byte >= 'a' and byte <= 'z')
 
-## The gems that can be cut and the skills from ascendancies whose names can't be told from their ids,
-## in version 1.0 of the game. https://repoe-fork.github.io/poe2/skill_gems.json has every id and name.
-## Skills that come with gear are only here if their id is the name of another one, or its name is
-## another one's id. Those that are named after characters in the story are left out.
+## The gems that can be cut and the skills from ascendancies whose names can't be told from their
+## ids, in version 1.0 of the game. https://repoe-fork.github.io/poe2/skill_gems.json has every id
+## and name. Skills that come with gear are only here if their id is the name of another one, or its
+## name is another one's id. Those that are named after characters in the story are left out.
 renamed : List({ id : Str, name : Str })
 renamed = [
 	{ id: "ArtilleryBallista", name: "Siege Ballista" },
@@ -81,9 +81,9 @@ renamed = [
 spirit_minions : List(Str)
 spirit_minions = ["Bind Spectre", "Skeletal Arsonist", "Skeletal Brute", "Skeletal Cleric", "Skeletal Frost Mage", "Skeletal Reaver", "Skeletal Sniper", "Skeletal Storm Mage", "Tame Beast"]
 
-## The skills that can be cut, by the least level of the uncut gem that cuts them, in version 1.0 of the
-## game. https://repoe-fork.github.io/poe2/skill_gems.json has them as crafting_level. Skills that only
-## come with gear, passives or ascendancies aren't here, nor those named after the story.
+## The skills that can be cut, by the least level of the uncut gem that cuts them, in version 1.0 of
+## the game. https://repoe-fork.github.io/poe2/skill_gems.json has them as crafting_level. Skills
+## that only come with gear, passives or ascendancies aren't here, nor those named after the story.
 least_levels : List({ gem : [SkillGem, SpiritGem], level : U64, skills : List(Str) })
 least_levels = [
 	{ gem: SkillGem, level: 1, skills: ["Armour Piercing Rounds", "Bloodied Blade", "Boneshatter", "Charged Slash", "Contagion", "Disengage", "Earthquake", "Engage", "Entangle", "Escape Shot", "Ethereal Knives", "Explosive Grenade", "Explosive Spear", "Falling Thunder", "Flame Wall", "Fragmentation Rounds", "Freezing Trap", "Frost Bomb", "Frozen Locus", "Furious Slam", "Glacial Cascade", "Ice Nova", "Killing Palm", "Lightning Arrow", "Lightning Rod", "Lunar Assault", "Molten Forge", "Permafrost Bolts", "Poisonburst Arrow", "Rolling Slam", "Sand Scour", "Shroud", "Skeletal Sniper", "Spark", "Twister", "Unearth", "Viper Strike", "Volcano", "Whirling Slash"] },

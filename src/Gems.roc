@@ -61,10 +61,10 @@ Gems :: [].{
 	## What an uncut gem is for.
 	Use : [Cut(Str), Level({ skill : Str, to : U64 })]
 
-	## Which of the build's skills an uncut gem goes to, in the build's order: a new one the gem can cut
-	## that the build uses by the character's level, or else one below the gem's level. A skill used from
-	## level 1 doesn't count as new, since it can come with the character. A raised level is taken to be
-	## one above the gem's own.
+	## Which of the build's skills an uncut gem goes to, in the build's order: a new one the gem can
+	## cut that the build uses by the character's level, or else one below the gem's level. A skill
+	## used from level 1 doesn't count as new, since it can come with the character. A raised level
+	## is taken to be one above the gem's own.
 	use_on : Uncut, { known : Known, level : U64, skills : List({ name : Str, from_level : U64, is_cut : Bool, ..others }) } -> Try(Use, [NotSeen, NoneBelow])
 	use_on = |{ gem, level: gem_level }, { known, level, skills }| {
 		if known.is_empty() {
@@ -166,8 +166,8 @@ use_at = |gem_name, { level, rows }| {
 # Until the window is seen, the skills' levels aren't known.
 expect use_at("Uncut Skill Gem (level 3)", { level: 8, rows: [] }) == Err(NotSeen)
 
-# A new skill comes first once the build uses it and the gem can cut it, and a skill gem can't make a
-# spirit one.
+# A new skill comes first once the build uses it and the gem can cut it, and a skill gem can't make
+# a spirit one.
 expect [5, 6].map(|level| use_at("Uncut Skill Gem (level 3)", { level, rows: ["LVL:2 UNEARTH"] })) == [Ok(Level({ skill: "Unearth", to: 3 })), Ok(Cut("BoneCage"))]
 expect use_at("Uncut Skill Gem (level 2)", { level: 6, rows: ["LVL:I UNEARTH"] }) == Ok(Level({ skill: "Unearth", to: 2 }))
 

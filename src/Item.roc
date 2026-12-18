@@ -28,8 +28,8 @@ Item := {
 	granted_skill : Try(Str, [NoSkill]),
 	stats : List(Item.Stat),
 
-	## The same without what runes and its base add, as far as the text marks them. Nothing on a white
-	## item is its own.
+	## The same without what runes and its base add, as far as the text marks them. Nothing on a
+	## white item is its own.
 	own_stats : List(Item.Stat),
 
 	## The lines about what it does that could still be changed, without any ranges. Runes and what
@@ -92,9 +92,9 @@ Item := {
 		stack_size: count,
 	}
 
-	## Whether an orb can surely add a modifier. A blue item has room for one that adds to the start of
-	## its name and one that adds "of" something to the end, and a yellow one for six. A modifier can
-	## take up two lines, so an item that may be full is taken to be.
+	## Whether an orb can surely add a modifier. A blue item has room for one that adds to the start
+	## of its name and one that adds "of" something to the end, and a yellow one for six. A modifier
+	## can take up two lines, so an item that may be full is taken to be.
 	has_room : Item -> Bool
 	has_room = |item|
 		match item.rarity {
@@ -104,8 +104,9 @@ Item := {
 			Unique | Currency | Gem | Other(_) => False
 		}
 
-	## Whether using orbs on one item can have made it the other, going by their names. A stat adds to a
-	## blue item's name, and taking it away does the opposite. A yellow one gets its own name, and keeps it.
+	## Whether using orbs on one item can have made it the other, going by their names. A stat adds
+	## to a blue item's name, and taking it away does the opposite. A yellow one gets its own name,
+	## and keeps it.
 	can_become : Item, Item -> Bool
 	can_become = |before, now| {
 		contains = |longer, shorter| longer.with_ascii_lowercased().contains(shorter.with_ascii_lowercased())
@@ -119,16 +120,17 @@ Item := {
 		before.class == now.class and fits
 	}
 
-	## Whether every stat of one item is on the other too. A stat can change how much a flask recovers and
-	## uses, and the rest of a flask's text without a number is how to use it.
+	## Whether every stat of one item is on the other too. A stat can change how much a flask
+	## recovers and uses, and the rest of a flask's text without a number is how to use it.
 	keeps_stats : Item, Item -> Bool
 	keeps_stats = |before, now| {
 		is_compared = |stat| !Kind.is_flask(before.class) or (stat.pattern.contains("#") and !["Recovers ", "Consumes "].any(|start| stat.pattern.starts_with(start)))
 		before.stats.keep_if(is_compared).all(|stat| now.stats.any(|other| Item.is_same_stat(stat.pattern, other.pattern) and stat.value == other.value))
 	}
 
-	## Whether one item is surely what the other was before using orbs on it. Two yellow items hardly ever
-	## have the same name, and any other is known by the stats it keeps, or is left with.
+	## Whether one item is surely what the other was before using orbs on it. Two yellow items
+	## hardly ever have the same name, and any other is known by the stats it keeps, or is left
+	## with.
 	is_before : Item, Item -> Bool
 	is_before = |before, now| before.can_become(now) and (before.rarity == Rare or before.keeps_stats(now) or (now.rarity == Magic and now.keeps_stats(before)))
 
@@ -191,7 +193,8 @@ Item := {
 		level_needed = property(lines, "Requires").map_ok(required_level) ?? 0
 		effects = lines.drop_if(|line| is_property(line) or is_note(line))
 
-		# A white item has nothing else than what comes from its base, which the screen doesn't mark.
+		# A white item has nothing else than what comes from its base, which the screen doesn't
+		# mark.
 		own_modifiers = if (rarity == Normal) [] else effects.drop_if(|line| [" (implicit)", " (rune)", " (enchant)"].any(|tag| line.ends_with(tag)))
 
 		Ok({
@@ -253,7 +256,8 @@ socket_in = |lines|
 	}
 
 ## Finds "Level 2 Bone Blast" in "Grants Skill: Level 2 Bone Blast". On screen there's a symbol
-## before it, which can be read as letters, or as part of the first word. That gives the word a small "g".
+## before it, which can be read as letters, or as part of the first word. That gives the word a
+## small "g".
 granted_skill : Str -> Try(Str, [NoSkill])
 granted_skill = |line|
 	match line {
@@ -296,7 +300,8 @@ property = |lines, key| {
 is_property : Str -> Bool
 is_property = |line| line.contains(": ") or line.ends_with(":")
 
-## Detailed copies describe each modifier in braces on the line above it. A flask says how full it is.
+## Detailed copies describe each modifier in braces on the line above it. A flask says how full it
+## is.
 is_note : Str -> Bool
 is_note = |line| line.starts_with("{") or line == "Unidentified" or line == "Corrupted" or line.with_ascii_lowercased().starts_with("currently has ")
 
@@ -346,8 +351,8 @@ required_attributes = |requirements|
 first_number : Str -> Dec
 first_number = |text| to_stat(text).value
 
-## Whether two long texts differ in one place, by two letters at most. A number or percent sign there
-## makes them different stats.
+## Whether two long texts differ in one place, by two letters at most. A number or percent sign
+## there makes them different stats.
 is_misread : List(U8), List(U8) -> Bool
 is_misread = |one, other| {
 	if one.len().abs_diff(other.len()) > 2 or one.len().min(other.len()) < 12 {
@@ -536,8 +541,8 @@ became = |texts| {
 	Ok(List.map2(items, items.drop_first(1), |before, now| { can_become: before.can_become(now), is_before: before.is_before(now) }))
 }
 
-# Orbs turned a white ring blue, gave it a second stat, turned it yellow, swapped a stat, took two away
-# and changed the last number. It's read in other capitals now and then.
+# Orbs turned a white ring blue, gave it a second stat, turned it yellow, swapped a stat, took two
+# away and changed the last number. It's read in other capitals now and then.
 expect {
 	ring = |text| "Rings\nRarity: ${text}"
 	became(

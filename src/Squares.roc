@@ -88,9 +88,10 @@ Squares :: [].{
 		}
 	}
 
-	## Leaves out what the game greys out while disenchanting or selling, as if a tooltip were over it:
-	## what can't be disenchanted or sold, and what's already in the offer. It looks different from when
-	## it was checked, but it's still there. A checked item that looks the same isn't greyed out.
+	## Leaves out what the game greys out while disenchanting or selling, as if a tooltip were over
+	## it: what can't be disenchanted or sold, and what's already in the offer. It looks different
+	## from when it was checked, but it's still there. A checked item that looks the same isn't
+	## greyed out.
 	without_greyed_out : Seen, List({ place : Place, picture : Picture, .. }) -> Seen
 	without_greyed_out = |seen, checked| {
 		{ squares, edges, .. } = seen
@@ -105,8 +106,8 @@ Squares :: [].{
 		}
 	}
 
-	## Leaves out the squares under a tooltip's text, which can be bright enough to look like an item.
-	## The number on a stack is too short to be from a tooltip.
+	## Leaves out the squares under a tooltip's text, which can be bright enough to look like an
+	## item. The number on a stack is too short to be from a tooltip.
 	without_text : Seen, { lines : List({ text : Str, left : U32, top : U32, right : U32, bottom : U32, .. }), panel_side : U32 } -> Seen
 	without_text = |seen, { lines, panel_side }| {
 		under_cursor = Squares.pointed_at(seen).map_ok(|place| [place]) ?? []
@@ -126,7 +127,8 @@ Squares :: [].{
 	overlap : Place, Place -> Bool
 	overlap = |one, other| one.column < other.column + other.columns and other.column < one.column + one.columns and one.row < other.row + other.rows and other.row < one.row + one.rows
 
-	## Leaves out the sides and bottom, where the cursor glows, and the top, which a tooltip can touch.
+	## Leaves out the sides and bottom, where the cursor glows, and the top, which a tooltip can
+	## touch.
 	picture_of : Picture, Place -> Picture
 	picture_of = |squares, { column, row, columns, rows }| {
 		var $picture = []
@@ -148,13 +150,13 @@ Squares :: [].{
 		$places
 	}
 
-	## How green each colour is. The blue or red background that shows around an item doesn't differ in
-	## that, so an item looks the same on either.
+	## How green each colour is. The blue or red background that shows around an item doesn't differ
+	## in that, so an item looks the same on either.
 	without_background : Picture -> Picture
 	without_background = |picture| picture.map(|color| if (color == unseen) unseen else Color.channels(color).green)
 
-	## Leaves out the middle of an item's picture, where a single socket is drawn over it. Only weapons and
-	## armour can have one, and those take up at least three squares.
+	## Leaves out the middle of an item's picture, where a single socket is drawn over it. Only
+	## weapons and armour can have one, and those take up at least three squares.
 	without_socket : Picture, { columns : U64, rows : U64 } -> Picture
 	without_socket = |picture, { columns, rows }| {
 		width = columns * cells - 4
@@ -183,9 +185,9 @@ Squares :: [].{
 		0x2f2924,
 	]
 
-	## Whether an empty socket can be seen in the middle of an item, when the game shows sockets. It's
-	## drawn the same over any item, around a hole as dark as an empty square. Anything else there,
-	## or anything over it, doesn't count.
+	## Whether an empty socket can be seen in the middle of an item, when the game shows sockets.
+	## It's drawn the same over any item, around a hole as dark as an empty square. Anything else
+	## there, or anything over it, doesn't count.
 	has_empty_socket : Picture, Place -> Bool
 	has_empty_socket = |squares, { column, row, columns, rows }| {
 		left = column * cells + columns * cells // 2 - 2
@@ -197,8 +199,8 @@ Squares :: [].{
 		$middle.len() == Squares.empty_socket.len() and List.map2($middle, Squares.empty_socket, color_apart).all(|apart| apart <= 6)
 	}
 
-	## Leaves out what's under the hint that hangs below a tooltip, such as "Compare". It can cover the
-	## top of the item the tooltip is about, and always reaches past its right side.
+	## Leaves out what's under the hint that hangs below a tooltip, such as "Compare". It can cover
+	## the top of the item the tooltip is about, and always reaches past its right side.
 	without_hint : Picture, { squares : Picture, place : Place } -> Picture
 	without_hint = |picture, { squares, place: { column, row, columns, .. } }| {
 		across = columns * cells
@@ -213,11 +215,13 @@ Squares :: [].{
 		}
 	}
 
-	## Leaves out the number on a stack, in the top left, so the stack is still known after using some.
+	## Leaves out the number on a stack, in the top left, so the stack is still known after using
+	## some.
 	without_number : Picture -> Picture
 	without_number = |picture| picture.map_with_index(|color, index| if (index // (cells - 4) < 2 and index % (cells - 4) < 2) unseen else color)
 
-	## An item glows blue for a while after an orb was used on it. Another item differs in red or green too.
+	## An item glows blue for a while after an orb was used on it. Another item differs in red or
+	## green too.
 	without_blue : Picture -> Picture
 	without_blue = |picture| picture.map(|color| if (color == unseen) unseen else color - Color.channels(color).blue)
 
@@ -240,8 +244,8 @@ Squares :: [].{
 		)
 	}
 
-	## Whether an item can be seen in a square. The coloured background shows nearly everywhere the item
-	## doesn't, unless a tooltip is over it.
+	## Whether an item can be seen in a square. The coloured background shows nearly everywhere the
+	## item doesn't, unless a tooltip is over it.
 	is_filled : Picture, Place -> Bool
 	is_filled = |squares, { column, row, .. }| {
 		var $bright = 0
@@ -251,8 +255,8 @@ Squares :: [].{
 		$bright >= 52
 	}
 
-	## Whether something else, or nothing, can be seen where an item was. Something else only counts where
-	## no tooltip could be.
+	## Whether something else, or nothing, can be seen where an item was. Something else only counts
+	## where no tooltip could be.
 	has_left : Place, { picture : Picture, squares : Picture, uncovered : Picture } -> Bool
 	has_left = |place, { picture, squares, uncovered }| {
 		under = Squares.all_squares.keep_if(|square| Squares.overlap(square, place))
@@ -300,8 +304,8 @@ is_cursor = |color| color_apart(color, 0xebd37f) < 56
 cover : Squares.Picture, List(Squares.Place) -> Squares.Picture
 cover = |squares, places| squares.map_with_index(|color, index| if (places.any(|{ column, row, .. }| index % (Squares.bag_columns * Squares.cells) // Squares.cells == column and index // (Squares.bag_columns * Squares.cells) // Squares.cells == row)) 0 else color)
 
-## Whether an empty square can be seen. They all look the same. A tooltip over one makes it darker, and
-## over an item some of its red or blue background shines through.
+## Whether an empty square can be seen. They all look the same. A tooltip over one makes it darker,
+## and over an item some of its red or blue background shines through.
 is_empty : Squares.Picture, Squares.Place -> Bool
 is_empty = |squares, place| Squares.matches(Squares.picture_of(squares, place), empty_picture, { tolerance: 4 })
 

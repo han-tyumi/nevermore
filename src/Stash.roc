@@ -11,16 +11,17 @@ import Verdict
 ## dims the picture of a kind that isn't there.
 Stash :: [].{
 
-	## A kind's square on a picture 3200 pixels tall, and the two parts of it that are compared. One is
-	## below the number, which changes with each use. The other is the top of the border, which looks
-	## different when something is over the number.
+	## A kind's square on a picture 3200 pixels tall, and the two parts of it that are compared. One
+	## is below the number, which changes with each use. The other is the top of the border, which
+	## looks different when something is over the number.
 	Slot : { holds : Holds, frame : Overlay.ScreenArea, compared : Overlay.ScreenArea, border : Overlay.ScreenArea, owned : Squares.Picture, dimmed : Squares.Picture }
 
 	## What a slot is for: an orb, or a rune by its name.
 	Holds : [Orb(Verdict.Orb), Rune(Str)]
 
-	## The Exalted Orb was only ever seen dimmed, and the others only owned, apart from the Regal Orb.
-	## The game dims by drawing the same picture at a fifth of its strength, so the rest follows.
+	## The Exalted Orb was only ever seen dimmed, and the others only owned, apart from the Regal
+	## Orb. The game dims by drawing the same picture at a fifth of its strength, so the rest
+	## follows.
 	slots : List(Slot)
 	slots = [
 		slot({

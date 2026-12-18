@@ -43,8 +43,8 @@ Gear :: [].{
 	gold : List({ text : Str, left : U32, top : U32, .. }), U32 -> Str
 	gold = |lines, panel_side| lines.find_first(|line| is_gold(line, panel_side)).map_ok(|line| digits(line.text)) ?? ""
 
-	## Where to read the gold again when it was missed. It's always there in the inventory, and beside a
-	## window for selling, disenchanting or stashing.
+	## Where to read the gold again when it was missed. It's always there in the inventory, and
+	## beside a window for selling, disenchanting or stashing.
 	missed_gold : List({ text : Str, left : U32, top : U32, .. }), Try(U32, [UnknownShape]) -> Try(Overlay.ScreenArea, [NotMissed])
 	missed_gold = |lines, panel| {
 		panel_side = panel ? |_| NotMissed
@@ -53,9 +53,9 @@ Gear :: [].{
 	}
 
 	## Whether the gear panel is open, going by the gold under the bag. Inspecting an item and the
-	## crafting menu both change how the gear looks, and skill tooltips cover it. Gear that's pointed
-	## at beside the skills comes with a button to put it on or take it off. The game's explanations
-	## can dim everything behind them, and the gold along with it.
+	## crafting menu both change how the gear looks, and skill tooltips cover it. Gear that's
+	## pointed at beside the skills comes with a button to put it on or take it off. The game's
+	## explanations can dim everything behind them, and the gold along with it.
 	is_shown : List({ text : Str, left : U32, top : U32, color : U32, .. }), U32 -> Bool
 	is_shown = |lines, panel_side| {
 		is_on_gear = lines.any(|line| line.text.ends_with("Equip") or line.text.ends_with("Unequip") or line.text.starts_with("EQUIPPED"))

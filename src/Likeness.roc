@@ -6,15 +6,15 @@ import Reach
 import Squares
 import Verdict
 
-## Remembers what each kind of item looks like in the bag, so that one can be told from another without
-## pointing at it.
+## Remembers what each kind of item looks like in the bag, so that one can be told from another
+## without pointing at it.
 Likeness :: [].{
 
 	## The picture is without the background.
 	Known : { class : Str, is_unique : Bool, columns : U64, rows : U64, picture : Squares.Picture }
 
-	## Adds an item that was just read. One that looks the same takes the place of the one before it, so
-	## there's only one of each. Stacks are told by the number on them.
+	## Adds an item that was just read. One that looks the same takes the place of the one before
+	## it, so there's only one of each. Stacks are told by the number on them.
 	remember : List(Known), Bag.Checked -> List(Known)
 	remember = |known, { item, place: { columns, rows, .. }, picture: in_color, .. }| {
 		picture = Squares.without_background(in_color)
@@ -27,9 +27,9 @@ Likeness :: [].{
 		}
 	}
 
-	## Where the unchecked items are that look like a kind of gear this build never uses, and like nothing
-	## else that was read. One that's partly covered isn't among them. The squares can be those of the bag,
-	## or of a seller's window or a stash tab.
+	## Where the unchecked items are that look like a kind of gear this build never uses, and like
+	## nothing else that was read. One that's partly covered isn't among them. The squares can be
+	## those of the bag, or of a seller's window or a stash tab.
 	not_for_build : List(Known), { squares : Squares.Picture, unchecked : List(Squares.Place), profile : Verdict.Profile } -> List(Squares.Place)
 	not_for_build = |known, { squares, unchecked, profile }| {
 		is_unused = |{ class, is_unique, .. }| !is_unique and Kind.is_gear(class) and !profile.slots.any(|slot| slot.class == class)
@@ -45,8 +45,8 @@ Likeness :: [].{
 	}
 }
 
-## Two items of the same base are at most 2 apart, wherever they are in the bag, and any two others are
-## over 6 apart in at least a fifth of the picture. A socket doesn't make it another base.
+## Two items of the same base are at most 2 apart, wherever they are in the bag, and any two others
+## are over 6 apart in at least a fifth of the picture. A socket doesn't make it another base.
 looks_like : Likeness.Known, Squares.Picture -> Bool
 looks_like = |{ columns, rows, picture, .. }, other| Squares.matches(Squares.without_socket(picture, { columns, rows }), other, { tolerance: 6 })
 

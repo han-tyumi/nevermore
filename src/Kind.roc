@@ -120,8 +120,8 @@ Kind :: [].{
 		}
 
 	## Whether a rune's name for some gear, such as "Wand or Staff" or "Body Armours", is for this
-	## class. Shields, foci and bucklers aren't counted as armour, because it isn't known whether they
-	## are.
+	## class. Shields, foci and bucklers aren't counted as armour, because it isn't known whether
+	## they are.
 	is_named : Str, Str -> Bool
 	is_named = |gear, class|
 		gear.with_ascii_lowercased().split_on(", ").join_map(|part| part.split_on(" or ")).any(

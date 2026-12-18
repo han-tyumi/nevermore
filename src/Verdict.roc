@@ -29,9 +29,9 @@ Verdict := {
 		## The stats a search for gear looks for, named as in the weights, in the order they matter.
 		search : Try(List(Str), [NotSet]),
 
-		## By name, which can be without spaces and punctuation, such as "BoneCage", with the build's
-		## note on each, in the order to level them, and the character's level it's used from. A skill
-		## that comes from gear, a passive or an ascendancy isn't cut from a gem.
+		## By name, which can be without spaces and punctuation, such as "BoneCage", with the
+		## build's note on each, in the order to level them, and the character's level it's used
+		## from. A skill that comes from gear, a passive or an ascendancy isn't cut from a gem.
 		skills : List({ name : Str, note : Str, from_level : U64, is_cut : Bool }),
 		plan : Reach.Plan,
 		play : Play.Plan,
@@ -43,7 +43,8 @@ Verdict := {
 	## A kind of item that has to come with a skill, and the bases that do.
 	GrantedSkill : { class : Str, skill : Str, bases : List(Str) }
 
-	## What to do with an item, or with an orb, a material or the gold it's about. `Cards` words each.
+	## What to do with an item, or with an orb, a material or the gold it's about. `Cards` words
+	## each.
 	Action : [
 		Wear,
 		Keep,
@@ -73,9 +74,9 @@ Verdict := {
 		CantTellYet,
 	]
 
-	## Why to do what the action says, for `Cards` to word. `Upgrade` says when an orb would make an item
-	## better than what's worn, and `Advice` which skill an uncut gem is for and where an Artificer's Orb
-	## goes.
+	## Why to do what the action says, for `Cards` to word. `Upgrade` says when an orb would make an
+	## item better than what's worn, and `Advice` which skill an uncut gem is for and where an
+	## Artificer's Orb goes.
 	Reason : [
 		UsesSkill,
 		NotForBuild,
@@ -253,8 +254,8 @@ Verdict := {
 		{ ..owned, action, reason }
 	}
 
-	## How many of its own stats are good. Every item of its base has the rest, so those are no reason to
-	## put anything into this one.
+	## How many of its own stats are good. Every item of its base has the rest, so those are no
+	## reason to put anything into this one.
 	count_good_stats : Item, Profile -> U64
 	count_good_stats = |item, profile| item.own_stats.count_if(|stat| worth_to(stat, { item, profile }) > 0)
 
@@ -267,8 +268,8 @@ Verdict := {
 	suits = |item, profile|
 		profile.slots.any(|slot| slot.class == item.class and (!slot.needs_energy_shield or item.energy_shield > 0)) and missing_skill(item, profile).is_err()
 
-	## Whether it's worth something that can't be undone. A blue item with two good stats lasts about as
-	## long as a yellow one.
+	## Whether it's worth something that can't be undone. A blue item with two good stats lasts
+	## about as long as a yellow one.
 	is_keeper : Item, Profile -> Bool
 	is_keeper = |item, profile| (item.rarity == Magic or item.rarity == Rare) and Verdict.suits(item, profile) and Verdict.count_good_stats(item, profile) >= 2
 
@@ -344,8 +345,8 @@ weight_of = |pattern, profile| {
 	own_weight(pattern) ?? halves_of(pattern).map(|half| own_weight(half) ?? 0).sum()
 }
 
-## Splits "#% increased Attack and Cast Speed" into "#% increased Attack Speed" and "#% increased Cast
-## Speed". Resistances keep their "s", which [Item.is_same_stat] allows for.
+## Splits "#% increased Attack and Cast Speed" into "#% increased Attack Speed" and "#% increased
+## Cast Speed". Resistances keep their "s", which [Item.is_same_stat] allows for.
 halves_of : Str -> List(Str)
 halves_of = |pattern|
 	match pattern.split_first(" and ") {
@@ -397,8 +398,8 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 }
 
 ## Says so when what an item replaces adds to an attribute it needs, because the game only tells
-## whether there's enough with that still on. Gems and other gear can need it too. How much they need
-## isn't known, so the player has to check.
+## whether there's enough with that still on. Gems and other gear can need it too. How much they
+## need isn't known, so the player has to check.
 better_reason : Item, Reach.Gear -> Verdict.Reason
 better_reason = |item, { kept, replaced }| {
 	given_by_replaced = |name| replaced.map(|other| other.given(name)).sum()
@@ -479,8 +480,9 @@ is_outgrown = |item, { profile, level }| {
 	Kind.is_armour(item.class) and !is_pure and profile.pure_energy_shield_after_level.map_ok(|last_level| level > last_level and level != Verdict.unknown_level) ?? False
 }
 
-## Whether an unidentified blue item grants a skill that's worth nothing to this build, and two great
-## stats wouldn't make up for it. A yellow one has room for more, so that's always worth a look.
+## Whether an unidentified blue item grants a skill that's worth nothing to this build, and two
+## great stats wouldn't make up for it. A yellow one has room for more, so that's always worth a
+## look.
 is_beaten_for_its_skill : Item, { worn_score : Dec, profile : Verdict.Profile } -> Bool
 is_beaten_for_its_skill = |item, { worn_score, profile }| {
 	level_weights = profile.weights.keep_if(|entry| entry.stat.starts_with("+# to Level of ")).map(|entry| entry.weight)
@@ -580,8 +582,8 @@ expect verdict_for("Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUniden
 expect halves_of("#% increased Life and Mana Recovery from Flasks") == ["#% increased Life Recovery from Flasks", "#% increased Mana Recovery from Flasks"]
 expect halves_of("+# to Strength and Dexterity") == ["+# to Strength", "+# to Dexterity"]
 
-# A ring can have two resistances in one stat. A weight for the whole stat comes before those for its
-# halves.
+# A ring can have two resistances in one stat. A weight for the whole stat comes before those for
+# its halves.
 expect {
 	ring = Item.parse("Item Class: Rings\nRarity: Normal\nTwo-Stone Ring\n--------\n+12% to Fire and Cold Resistances")
 	score_with = |weights| ring.map_ok(|item| Verdict.score(item, { ..test_profile, weights }))
@@ -691,8 +693,8 @@ expect {
 }
 expect verdict_for("Item Class: Sceptres\nRarity: Magic\nRattling Sceptre\n--------\nUnidentified").action == Identify
 
-# A wand with another skill is only worth a scroll while its stats could still beat what's worn. Without
-# a weight for the levels of skills, there's no telling how good those can be.
+# A wand with another skill is only worth a scroll while its stats could still beat what's worn.
+# Without a weight for the levels of skills, there's no telling how good those can be.
 expect {
 	levels = { stat: "+# to Level of all Spell Skills", weight: 20 }
 	weights = [{ stat: "Level # Bone Blast", weight: 15 }, levels, { stat: "#% increased Spell Damage", weight: 0.5 }]
@@ -760,8 +762,8 @@ rare_gloves = "Item Class: Gloves\nRarity: Rare\nThing\nGloves\n--------\nEnergy
 rune_for : List(Str) -> Try(Str, [NoneFits])
 rune_for = |worn| Verdict.best_rune([test_item(storm_rune)], { worn: worn.map(test_item), level: 8, profile: test_profile }).map_ok(|{ item, stat, .. }| "${item.class}: ${stat}")
 
-# A wand gets more out of it than gloves, but only copied text says that its socket is empty. Read off
-# the screen, the stat it has already could be from the same rune.
+# A wand gets more out of it than gloves, but only copied text says that its socket is empty. Read
+# off the screen, the stat it has already could be from the same rune.
 expect rune_for([rare_gloves, "${rare_wand}\nItem Level: 5"]) == Ok("Wands: 25% increased Spell Damage")
 expect rune_for([rare_gloves, rare_wand]) == Ok("Gloves: +10% to Fire Resistance")
 expect rune_for([rare_gloves.replace_first("\nSockets: S", "")]) == Err(NoneFits)
@@ -783,8 +785,8 @@ expect {
 # A rune can be for one kind of armour, or for something that this build doesn't use.
 expect ["Gloves", "Body Armours", "Weapon", "Shields"].map(|gear| verdict_for("Item Class: Stackable Currency\nRarity: Currency\nRune of Testing\n--------\n${gear}: +10% to Fire Resistance").action) == [Keep, Stash, Keep, Stash]
 
-# What it adds goes by the energy shield from before any increases: 10.5 to the plain gloves, and half
-# of 10.15 to the others. The other rune adds 10.
+# What it adds goes by the energy shield from before any increases: 10.5 to the plain gloves, and
+# half of 10.15 to the others. The other rune adds 10.
 expect {
 	gloves = |name, stats| "Item Class: Gloves\nRarity: Rare\n${name}\nGloves\n--------\nSockets: S\n${stats}\n5% increased Spell Damage\n6% increased Spell Damage"
 	increased = gloves("Increased", "Energy Shield: 145\n60% increased Evasion and Energy Shield\n40% increased Energy Shield")

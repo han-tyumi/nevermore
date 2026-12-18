@@ -26,8 +26,8 @@ Worn :: [].{
 	is_place_clear : List(Item), { item : Item, profile : Verdict.Profile } -> Bool
 	is_place_clear = |worn, { item, profile }| Kind.slots_for(item.class).len() == 1 or Worn.holds(worn, { item, profile }) or before_orbs(worn, item).is_ok() or !worn.any(|other| other.class == item.class)
 
-	## Puts the latest reading of a worn item in place of one that didn't tell which of its stats can't
-	## be changed.
+	## Puts the latest reading of a worn item in place of one that didn't tell which of its stats
+	## can't be changed.
 	read_again : List(Item), { item : Item, profile : Verdict.Profile } -> List(Item)
 	read_again = |worn, { item, profile }| {
 		tells_more = |other| item.modifiers.len() < other.modifiers.len() and item.stats.len() == other.stats.len()
@@ -139,8 +139,8 @@ expect {
 	Worn.read_again([reforged], { item: wand, profile: test_profile }) == [reforged]
 }
 
-# The better of two rings is the one that changed here, so that goes instead of the weaker one. Looking at
-# it again changes nothing, though the other could have become it too.
+# The better of two rings is the one that changed here, so that goes instead of the weaker one.
+# Looking at it again changes nothing, though the other could have become it too.
 expect {
 	iron_ring = |text| Fixture.item("Item Class: Rings\nRarity: ${text}")
 	better = iron_ring("Magic\nHale Iron Ring\n--------\n+9 to maximum Life")

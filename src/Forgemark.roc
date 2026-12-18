@@ -3,18 +3,19 @@ import Item
 import Kind
 import Verdict
 
-## Advice on forgemarks, which change a modifier when the item is reforged. That can be done once for
-## each item, and the new modifier can't be changed.
+## Advice on forgemarks, which change a modifier when the item is reforged. That can be done once
+## for each item, and the new modifier can't be changed.
 Forgemark :: [].{
 
-	## What happens to the modifier that's picked. It goes up a tier, or a random one takes its place.
+	## What happens to the modifier that's picked. It goes up a tier, or a random one takes its
+	## place.
 	Effect : [Upgrades, Swaps]
 
 	## What the window for picking a modifier says happens to the one picked, if it says.
 	PickEffect : [Upgrades, Swaps, Unknown]
 
-	## What something that leaves a forgemark does, as its own text says it, and the kinds of item it
-	## goes on, such as "weapon or quiver".
+	## What something that leaves a forgemark does, as its own text says it, and the kinds of item
+	## it goes on, such as "weapon or quiver".
 	Material : { effect : Effect, goes_on : Str, highest_item_level : Try(U64, [AnyLevel]) }
 
 	## What a forgemark material does, read from its text. Any other item isn't one.
@@ -71,8 +72,8 @@ Forgemark :: [].{
 		UnknownEffect({ most_wanted : Try(Str, [NoneFits]) }),
 	]
 
-	## Which of the modifiers the game lets you pick to mark. The item comes with the score of what's
-	## worn in its place.
+	## Which of the modifiers the game lets you pick to mark. The item comes with the score of
+	## what's worn in its place.
 	pick : Item, { effect : PickEffect, choices : List(Str), worn_score : Dec, profile : Verdict.Profile } -> { action : Verdict.Action, reason : PickReason }
 	pick = |item, { effect, choices, worn_score, profile }| {
 		modifiers = choices.map(Item.without_ranges)

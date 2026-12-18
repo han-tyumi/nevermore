@@ -306,7 +306,8 @@ expect {
 	signal_lines({ ..Look.defaults, shows_beams: False, shows_map_icons: False }, "Try: jewellery, blue") == []
 }
 
-# The last area level moves where the rules stop, and armour still stops sooner if the build says so.
+# The last area level moves where the rules stop, and armour still stops sooner if the build says
+# so.
 expect {
 	shown = |profile, drop| shown_with(drop, { look: { ..Look.defaults, last_area_level: 30 }, profile })
 	[30, 31].map(|level| shown(test_profile, yellow("Rings", { traits: [], area_level: level }))) == ["Try: jewellery, yellow", "not shown"]

@@ -27,11 +27,12 @@ Trip :: [].{
 		).trip
 	}
 
-	## Things can be sold and stashed in a town or hideout. That might be so in an unfamiliar place too.
+	## Things can be sold and stashed in a town or hideout. That might be so in an unfamiliar place
+	## too.
 	Place : [Home, Wild, Unfamiliar]
 
-	## Chat lines can have the same words after a player's name, so the text before them has to be only
-	## the log's own header.
+	## Chat lines can have the same words after a player's name, so the text before them has to be
+	## only the log's own header.
 	event_in : Str -> Try({ header : Str, event : [Entered({ place : Place, level : U64, code : Str }), LoggedIn] }, [NothingNew])
 	event_in = |line| {
 		match line {

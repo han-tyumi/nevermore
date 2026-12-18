@@ -17,8 +17,8 @@ Tooltip :: [].{
 	## isn't clear.
 	Problem : [NoTooltip, ShowsRanges, Unclear]
 
-	## Marks what the character lacks in a line such as "REQUIRES: 9 STRENGTH, 8 INT" the way copied text
-	## does. The game shows just those numbers in red.
+	## Marks what the character lacks in a line such as "REQUIRES: 9 STRENGTH, 8 INT" the way copied
+	## text does. The game shows just those numbers in red.
 	mark_unmet : Overlay.ScreenLine -> Line
 	mark_unmet = |{ text, left, top, right, bottom, color, word_colors }| {
 		texts = text.split_on(" ")
@@ -64,11 +64,12 @@ Tooltip :: [].{
 		}
 	}
 
-	## A random item for sale. Armour and shields don't say how good their defences are, but do say which
-	## ones they have.
+	## A random item for sale. Armour and shields don't say how good their defences are, but do say
+	## which ones they have.
 	Random : { name : Str, class : Try(Str, [UnknownKind]), defences : List(Str) }
 
-	## The random item being pointed at, if that's for sale. Its name can be read with a space too many.
+	## The random item being pointed at, if that's for sale. Its name can be read with a space too
+	## many.
 	random_item : List(Line) -> Try(Random, [NotRandom])
 	random_item = |lines| {
 		without_spaces = |text| text.with_ascii_uppercased().replace_each(" ", "")
@@ -307,7 +308,8 @@ first_item_text = |tooltips, sockets| {
 	}
 }
 
-## Whether everything the advice goes by was read. A lost line or name would make it a different item.
+## Whether everything the advice goes by was read. A lost line or name would make it a different
+## item.
 is_clear : Found -> Bool
 is_clear = |tooltip| {
 	{ class, rarity, titles, details, .. } = tooltip
@@ -572,16 +574,16 @@ class_named = |row, name| {
 		"QUEST ITEM" => Ok("Quest Items")
 		"FLASK" => Ok(if (name.contains("MANA")) "Mana Flasks" else "Life Flasks")
 		_ => {
-			# Some gear names its makers too, as in "Ezomyte Gloves". Item names end the same way, but
-			# only a plain one is grey, and that has no other name above it.
+			# Some gear names its makers too, as in "Ezomyte Gloves". Item names end the same way,
+			# but only a plain one is grey, and that has no other name above it.
 			is_class = |shown| shown == class or (class.ends_with(" ${shown}") and !is_button_hint(row.text) and Tooltip.rarity_of(row.color) == Normal)
 			Kind.find_shown(is_class)
 		}
 	}
 }
 
-## Writes the name of a property the way it should be. Inspecting an item draws a box around one term,
-## which can hide its first and last letters.
+## Writes the name of a property the way it should be. Inspecting an item draws a box around one
+## term, which can hide its first and last letters.
 mend_property : Tooltip.Line -> Tooltip.Line
 mend_property = |row| { ..row, text: property_in(row).map_ok(|{ name, value }| "${name}: ${value}") ?? row.text }
 
@@ -855,8 +857,9 @@ expect [
 	requirement("REQUIRES: LEVEL 5, 11 INT", [grey, "224,221,211", "218,215,205", "220,218,207", "223,221,210"]),
 ].map(|line| line.text) == ["REQUIRES: LEVEL 5, 9 (UNMET) STR, 8 INT", "REQUIRES: 9 (UNMET) STRENGTH, 8 (UNMET) DEX", "REQUIRES: LEVEL 5, 11 INT"]
 
-# These are the colours of a refusal, of a unique item's name and of red mixed with white, and the red
-# dimmed as much as a skill that can't be picked. With any of them, or all of it red, it isn't clear.
+# These are the colours of a refusal, of a unique item's name and of red mixed with white, and the
+# red dimmed as much as a skill that can't be picked. With any of them, or all of it red, it isn't
+# clear.
 expect ["210,91,91", "237,104,21", "224,136,129", "87,0,0"].all(|color| requirement("REQUIRES: 9 STR", [grey, color, white]).text == "REQUIRES: 9 STR")
 expect requirement("REQUIRES: 9 STR", List.repeat("228,0,0", 3)).text == "REQUIRES: 9 STR"
 
@@ -896,8 +899,8 @@ expect [
 	("BODY ARMOUR\n960|1231|1399|1270|165|165|165|ENERGY SHIELD: 35", "BODY ARMOUR"),
 ].all(|(read_right, misread)| read_test(robe.replace_first(read_right, misread)) == Err(Unclear))
 
-# The same goes for a last line that's too far down for nothing to be missing, a yellow item without its own
-# name, and gear with nothing about it.
+# The same goes for a last line that's too far down for nothing to be missing, a yellow item without
+# its own name, and gear with nothing about it.
 expect [
 	robe.replace_first("1414|1499|1456", "1520|1499|1562"),
 	robe.replace_first("120|149|243", "255|255|119"),
@@ -965,7 +968,8 @@ random_tooltip = |name| [
 
 expect ["RANDOM SCEPTRE", "RANDOM CROSSBOW", "RAN DOM BODY ARMOUR", "RANDOM HAT"].map(|name| Tooltip.random_item(random_tooltip(name)).map_ok(|random| random.class)) == [Ok(Ok("Sceptres")), Ok(Ok("Crossbows")), Ok(Ok("Body Armours")), Err(NotRandom)]
 
-# An unknown kind has to be in the window for random items, because an orb can be about random modifiers.
+# An unknown kind has to be in the window for random items, because an orb can be about random
+# modifiers.
 expect {
 	window = { text: "OBSCURITIES", left: 917, top: 592, right: 1265, bottom: 642, color: 0xedd58f }
 	Tooltip.random_item(random_tooltip("RANDOM HAT").append(window)) == Ok({ name: "Random Hat", class: Err(UnknownKind), defences: [] })

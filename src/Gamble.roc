@@ -6,8 +6,8 @@ import Upgrade
 import Verdict
 import Worn
 
-## Decides whether to buy a random item, which doesn't show its stats before it's bought. How likely a
-## good one is isn't known, so this only goes by how little there is to lose.
+## Decides whether to buy a random item, which doesn't show its stats before it's bought. How likely
+## a good one is isn't known, so this only goes by how little there is to lose.
 Gamble :: [].{
 
 	## The gear is what's worn and what's in the bag, with what the build wants. An empty slot only
@@ -55,8 +55,9 @@ Gamble :: [].{
 				}
 		}
 
-	## A kind of item that a random one could well be better than, and how many good stats the worn one
-	## has. Armour with another defence also needs attributes that a build for energy shield has little of.
+	## A kind of item that a random one could well be better than, and how many good stats the worn
+	## one has. Armour with another defence also needs attributes that a build for energy shield has
+	## little of.
 	Weak : { class : Str, good_stats : Try(U64, [EmptySlot]), needs_only_energy_shield : Bool }
 
 	## The kind that's worth a try before any other, if its price is right.
@@ -101,8 +102,8 @@ look_at_slot = |class, { gear, unsure_of, seen_slots, .. }| {
 	}
 }
 
-## The skill that this kind of item has to come with, or that the worn one does. Which skill a random
-## one has is up to chance.
+## The skill that this kind of item has to come with, or that the worn one does. Which skill a
+## random one has is up to chance.
 needed_skill : Str, { replaced : List(Item), profile : Verdict.Profile } -> Try(Str, [NoneNeeded])
 needed_skill = |class, { replaced, profile }| {
 	wanted = profile.granted_skills.find_first(|entry| entry.class == class).map_ok(|entry| entry.skill)
@@ -125,8 +126,8 @@ needed_skill = |class, { replaced, profile }| {
 random_item : Str -> Try(Item, [NotAnItem])
 random_item = |class| Item.parse("Item Class: ${class}\nRarity: Normal\nRandom ${Kind.called(class)}")
 
-## Jewellery costs several times as much as the rest, so it comes last. Then the fewer good stats, the
-## better.
+## Jewellery costs several times as much as the rest, so it comes last. Then the fewer good stats,
+## the better.
 rank : Gamble.Weak -> U64
 rank = |{ class, good_stats, .. }| {
 	stats_to_beat = good_stats.map_ok(|count| count + 1) ?? 0
@@ -237,8 +238,8 @@ expect {
 	[{ ..known, unsure_of: [Boots] }, { ..known, seen_slots: others }, known].map(|about| (action_for("Boots", { price: 500, known: about }), best_class(about))) == [(CantTellYet, ""), (CantTellYet, ""), (WorthATry, "Boots")]
 }
 
-# Sellers have armour with each defence and each pair of them. Which one to get only matters to a build that
-# wants energy shield, and only for armour.
+# Sellers have armour with each defence and each pair of them. Which one to get only matters to a
+# build that wants energy shield, and only for armour.
 expect {
 	known = known_with([worn_with("Gloves", 0)], { instead_of: ["Gloves"], gold: 2000 })
 	actions = |class, about, profile| [["ENERGY SHIELD"], ["ARMOUR", "ENERGY SHIELD"], ["ARMOUR"], []].map(|defences| Gamble.advise(class, { defences, price: Ok(500), known: { ..about, gear: { ..about.gear, profile } } }).action)

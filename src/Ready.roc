@@ -13,13 +13,14 @@ Ready :: [].{
 	## they died there since they last reached a level.
 	Area : { level : U64, is_there : Bool, deaths : U64 }
 
-	## The area this character last entered to fight in since logging in, from the log lines in order.
-	## The log doesn't say who logs in. It's taken to be this character, unless only others have
-	## levelled up since then. One that never has in these lines has no level to compare either.
+	## The area this character last entered to fight in since logging in, from the log lines in
+	## order. The log doesn't say who logs in. It's taken to be this character, unless only others
+	## have levelled up since then. One that never has in these lines has no level to compare
+	## either.
 	##
-	## Being in an area lasts through dying, going to town and logging out, until another area to fight
-	## in is entered. A level reached after dying makes the character stronger than they were, so the
-	## deaths before it don't count.
+	## Being in an area lasts through dying, going to town and logging out, until another area to
+	## fight in is entered. A level reached after dying makes the character stronger than they were,
+	## so the deaths before it don't count.
 	last_area : List(Str), Str -> Try(Area, [Unsure])
 	last_area = |lines, character| {
 		start : { area : Try({ level : U64, is_there : Bool }, [Unsure]), player : [Unnamed, Named, SomeoneElse], has_level : Bool, visit : { code : Str, deaths : U64 } }

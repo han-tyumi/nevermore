@@ -10,8 +10,8 @@ Digits :: [].{
 	area : Overlay.ScreenArea -> Overlay.ScreenArea
 	area = |{ left, top, .. }| { left: left + 12, top: top + 10, right: left + 124, bottom: top + 50 }
 
-	## One cell for each pixel of a screen 1600 pixels tall, which is the only size that the digits are
-	## known at. On another one they don't match, so nothing is read.
+	## One cell for each pixel of a screen 1600 pixels tall, which is the only size that the digits
+	## are known at. On another one they don't match, so nothing is read.
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 56, rows: 20 }
 
@@ -100,8 +100,8 @@ digits = {
 	$digits
 }
 
-## The digit that fits best within the next few columns, how much of it doesn't fit, and where to look
-## for the one after it.
+## The digit that fits best within the next few columns, how much of it doesn't fit, and where to
+## look for the one after it.
 next_digit : List(U32), U64 -> Try({ value : U64, misfits : U64, after : U64 }, [NoDigit])
 next_digit = |colors, left| {
 	var $best = Err(NoDigit)

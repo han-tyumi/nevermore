@@ -8,12 +8,12 @@ import Worn
 ## one, if a good stat or two would change that. Which stat an orb adds is up to chance.
 Upgrade :: [].{
 
-	## What's worn, the items that were found, what there is to improve them with, and what the build
-	## wants.
+	## What's worn, the items that were found, what there is to improve them with, and what the
+	## build wants.
 	Known : { worn : List(Item), found : List(Item), level : U64, can_salvage : Bool, orbs : Verdict.Orbs, profile : Verdict.Profile }
 
-	## An orb for an item that's worn, or that was found, by its place in that list. It takes this many
-	## more good stats to beat what's worn, or none if it already does.
+	## An orb for an item that's worn, or that was found, by its place in that list. It takes this
+	## many more good stats to beat what's worn, or none if it already does.
 	Use : { orb : Verdict.Orb, item : Item, place : [Worn, Found(U64)], missing_stats : U64 }
 
 	## The best uses of the orbs, with the best first. Each item takes its orb out of what the ones
@@ -21,7 +21,8 @@ Upgrade :: [].{
 	uses : Known -> List(Use)
 	uses = |known| share_out(known, judge_each(known))
 
-	## What's worn, without what's about to be replaced. Nothing that can't be undone is worth it on that.
+	## What's worn, without what's about to be replaced. Nothing that can't be undone is worth it on
+	## that.
 	staying : Known -> List(Item)
 	staying = |known| staying_beside(next_worn(known, judge_each(known)), known)
 
@@ -57,8 +58,8 @@ Upgrade :: [].{
 			.map_ok(|{ orb, .. }| tip_for(orb, known.orbs))
 			.map_err(|_| NoOrb)
 
-	## Whether an item for sale is worth its price as it is, or to use an orb on. That can go wrong, so
-	## one more good stat has to be enough, for a quarter of the gold at most.
+	## Whether an item for sale is worth its price as it is, or to use an orb on. That can go wrong,
+	## so one more good stat has to be enough, for a quarter of the gold at most.
 	buy : Item, Known, { price : Try(U64, [Unclear]), gold : Try(U64, [Unclear]) } -> Verdict
 	buy = |item, known, { price, gold }| {
 		{ worn, found, level, can_salvage, orbs, profile } = known
@@ -85,8 +86,8 @@ Upgrade :: [].{
 	gold_needed_to_risk : U64 -> U64
 	gold_needed_to_risk = |price| price * share_to_risk
 
-	## The gear to add a socket to with an Artificer's Orb, with the best first. A weapon gets the most
-	## out of a rune.
+	## The gear to add a socket to with an Artificer's Orb, with the best first. A weapon gets the
+	## most out of a rune.
 	without_socket : Known -> List(Item)
 	without_socket = |known| {
 		gear = gear_to_keep(known, next_worn(known, judge_each(known)))
@@ -108,8 +109,8 @@ Upgrade :: [].{
 			Err(NotAnOrb) => Unknown
 		}
 
-	## Why to use an orb in the crafting menu or not, for `Cards` to word. What to do with the item as it
-	## is can be the reason. The game says why it refuses an orb.
+	## Why to use an orb in the crafting menu or not, for `Cards` to word. What to do with the item
+	## as it is can be the reason. The game says why it refuses an orb.
 	Reason : [
 		NotForBuild,
 		UnknownOrb,
@@ -137,7 +138,8 @@ Upgrade :: [].{
 			Artificers => add_socket(item, known)
 			Unknown => { action: YourCall, reason: UnknownOrb }
 			Counted(orb) => {
-				# The menu only lets an orb be used that's owned, on an item with room for what it adds.
+				# The menu only lets an orb be used that's owned, on an item with room for what it
+				# adds.
 				count = Verdict.count_of(known.orbs, orb)
 				orbs = if (count == 0) Verdict.with_count(known.orbs, { orb, count: 2 }) else known.orbs
 				target = if (orb == Regal) item else { ..item, modifier_lines: 1 }
@@ -161,8 +163,8 @@ Upgrade :: [].{
 	}
 }
 
-## Whether to use an Artificer's Orb on an item. How many there are is only known from a stack in the
-## bag, so otherwise it counts as the only one.
+## Whether to use an Artificer's Orb on an item. How many there are is only known from a stack in
+## the bag, so otherwise it counts as the only one.
 add_socket : Item, Upgrade.Known -> { action : Verdict.Action, reason : Upgrade.Reason }
 add_socket = |item, known| {
 	profile = known.profile
@@ -263,8 +265,8 @@ next_worn = |known, judged|
 staying_beside : List({ item : Item, place : U64, is_wearable : Bool }), Upgrade.Known -> List(Item)
 staying_beside = |replacements, { worn, profile, .. }| worn.drop_if(|item| replacements.any(|other| Worn.replaced_by(worn, { item: other.item, profile }).contains(item)))
 
-## What's worn or about to be, with the best first. The more an item's own stats are worth, the longer
-## it lasts. Flasks come last.
+## What's worn or about to be, with the best first. The more an item's own stats are worth, the
+## longer it lasts. Flasks come last.
 gear_to_keep : Upgrade.Known, List({ item : Item, place : U64, is_wearable : Bool }) -> List({ item : Item, place : [Worn, Found(U64)] })
 gear_to_keep = |known, replacements| {
 	about_to_be_worn = replacements.keep_if(|{ is_wearable, .. }| is_wearable).map(|{ item, place, .. }| { item, place: Found(place) })
@@ -311,7 +313,8 @@ share_out = |known, judged| {
 }
 
 ## The orb that could make a find better than what's worn, and the one to follow it if it takes two.
-## Only the common ones are worth using when it does. A good stat is taken to be worth what it usually is.
+## Only the common ones are worth using when it does. A good stat is taken to be worth what it
+## usually is.
 use_on_find : Item, { gap : Dec, known : Upgrade.Known } -> Try({ orb : Verdict.Orb, then : Try(Verdict.Orb, [NoOrb]), missing_stats : U64 }, [NotWorthIt])
 use_on_find = |item, { gap, known }| {
 	{ worn, level, orbs, profile, .. } = known
@@ -398,7 +401,8 @@ expect {
 	[far(24, 3).reason, far(14, 3).reason] == [beat(2), beat(1)]
 }
 
-# That's too hopeful when less than a third of the worn stats are good: 7 of 21 here, and then of 22.
+# That's too hopeful when less than a third of the worn stats are good: 7 of 21 here, and then of
+# 22.
 expect {
 	among = |others| {
 		poor_gear = [Str.join_with(List.repeat("+1 to Accuracy", others), "\n")].map(|stats| yellow("Belts", stats))
@@ -423,8 +427,8 @@ expect {
 	[worth_it("${two_good}\n+1 to Spirit", 1), worth_it("${two_good}\n+1 to Spirit", 2), worth_it(two_good, 2), worth_it(two_good, 3)] == [Disenchant, Upgrade, Disenchant, Upgrade]
 }
 
-# An orb is no use on an item that's full, corrupted, for another build, or for a higher level or more
-# of an attribute.
+# An orb is no use on an item that's full, corrupted, for another build, or for a higher level or
+# more of an attribute.
 expect [
 	blue("Gloves", "+5 to maximum Life\n+1 to Accuracy"),
 	blue("Gloves", "+5 to maximum Life\nCorrupted"),
@@ -438,8 +442,8 @@ expect [
 expect advice(test_item("Gloves\nRarity: Normal\nThing"), { ..known, worn: known.worn.append(blue("Gloves", "+1 to Accuracy\n+1 to Accuracy")) }).0 == Sell
 expect advice(test_item("Gloves\nRarity: Normal\nThing"), wearing("Gloves", life(5))) == (Upgrade, Ok(Transmutation))
 
-# What an item replaces can be what makes it wearable, when it gives an attribute the item needs. Gems
-# can need it too, but a loss of less than 5 is too small to say.
+# What an item replaces can be what makes it wearable, when it gives an attribute the item needs.
+# Gems can need it too, but a loss of less than 5 is too small to say.
 expect {
 	reasons = |requirements, stats| {
 		gloves = blue("Gloves", "Requires: ${requirements}\n+15 to maximum Life")
@@ -515,7 +519,8 @@ suggested_for = |text| {
 	Upgrade.improve(item, { ..known, worn: [item], orbs: { ..one_each, exalted: 2 } }).map_ok(|tip| tip.orb)
 }
 
-# What's worn gets a common orb whenever there's room, but what its base comes with has to be told apart.
+# What's worn gets a common orb whenever there's room, but what its base comes with has to be told
+# apart.
 expect ["", " (implicit)"].map(|tag| suggested_for("Rings\nRarity: Magic\nRing of Skill\n--------\n+9 to Strength${tag}\n--------\n+9 to maximum Life")) == [Err(NoOrb), Ok(Augmentation)]
 expect ["Rings", "Life Flasks"].map(|class| suggested_for("${class}\nRarity: Magic\nThing of Skill\n--------\n+9 to maximum Life\n+9 to maximum Mana")) == [Ok(Regal), Err(NoOrb)]
 

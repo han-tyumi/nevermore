@@ -17,8 +17,8 @@ Play :: [].{
 	## Where each skill comes from, and the stages in order.
 	Plan : { sources : List({ skill : Str, from : Source }), stages : List(Stage) }
 
-	## The steps at a level, without the skills that come with a kind of gear when what's worn in its
-	## place is known and doesn't grant them.
+	## The steps at a level, without the skills that come with a kind of gear when what's worn in
+	## its place is known and doesn't grant them.
 	now : Plan, { level : U64, worn : List(Item) } -> Try({ pack : List(Step), boss : List(Step) }, [NothingPlanned])
 	now = |{ sources, stages }, { level, worn }| {
 		stage = stages.sort_by(|planned| planned.from_level).find_last(|planned| planned.from_level <= level) ? |_| NothingPlanned

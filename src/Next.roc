@@ -25,7 +25,8 @@ Next :: [].{
 		LookAtSellers,
 	]
 
-	## Where the item to use an orb on is: it's worn, or it's in the bag, where it can be out of sight.
+	## Where the item to use an orb on is: it's worn, or it's in the bag, where it can be out of
+	## sight.
 	ItemPlace : [Worn, InSight, InBag]
 
 	## Where a rune to use is: in sight, in the bag, or in the stash.
@@ -34,10 +35,10 @@ Next :: [].{
 	## What could make the character strong enough for an area they keep dying in, if that's known.
 	DeathFix : [ReachLevel(U64), RaiseResistance({ damages : List(Resistances.Damage), percent : I64, target : I64 }), NothingKnown]
 
-	## The checked items are the ones in the bag. The orbs are counted once the stash has shown how many
-	## there are, even if that's none, and the runes are seen once it has shown which ones there are. Some
-	## items are known not to be for the build without checking them. The level a seller's gear was last
-	## seen at says whether a seller may have something new.
+	## The checked items are the ones in the bag. The orbs are counted once the stash has shown how
+	## many there are, even if that's none, and the runes are seen once it has shown which ones
+	## there are. Some items are known not to be for the build without checking them. The level a
+	## seller's gear was last seen at says whether a seller may have something new.
 	Known : {
 		worn : List(Item),
 		unsure_of : List(Kind.Slot),
@@ -55,10 +56,10 @@ Next :: [].{
 		seller_seen_at : Try(U64, [NeverSeen]),
 	}
 
-	## The most useful steps, with the best first. Dying again and again comes first, because it's what's
-	## most in the way. Each of the others relies on the ones before it: what's worn decides what's
-	## better, and orbs are wasted on gear that's about to be replaced. What sellers have comes last,
-	## after everything about what the character already owns.
+	## The most useful steps, with the best first. Dying again and again comes first, because it's
+	## what's most in the way. Each of the others relies on the ones before it: what's worn decides
+	## what's better, and orbs are wasted on gear that's about to be replaced. What sellers have
+	## comes last, after everything about what the character already owns.
 	steps : Known, Verdict.Profile -> List(Step)
 	steps = |known, profile| {
 		died = after_deaths(known)
@@ -100,8 +101,8 @@ better_items = |{ checked, unsure_of, .. }|
 		.fold([], |better, { item, .. }| if (better.any(|other| Kind.compete(item.class, other.class))) better else better.append(item))
 
 ## A second death in the same area is a sign to get stronger before going on: by levelling, when the
-## area is too far above the character, or else by raising the lowest resistance, when it's under what
-## the area needs.
+## area is too far above the character, or else by raising the lowest resistance, when it's under
+## what the area needs.
 after_deaths : Next.Known -> List(Next.Step)
 after_deaths = |{ level, area, resistances, .. }|
 	match area {
@@ -157,7 +158,8 @@ improvement = |known, { kept, profile }| {
 
 OrbUse : { orb : Verdict.Orb, item : Item, item_place : Next.ItemPlace, last_count : U64 }
 
-## The best uses of the orbs, without those on gear that may have changed or that has to be put on first.
+## The best uses of the orbs, without those on gear that may have changed or that has to be put on
+## first.
 orb_uses : Next.Known, Verdict.Profile -> List(OrbUse)
 orb_uses = |known, profile|
 	Upgrade.uses(for_orbs(known, profile))
@@ -267,13 +269,15 @@ expect {
 }
 expect [10, 11, Verdict.unknown_level].map(|level| names(next_steps({ ..all_done, level, seller_seen_at: Ok(level), area: Ok({ level: 14, is_there: False, deaths: 0 }) }))) == [["reach 11"], [], []]
 
-# A second death in an area comes before everything else, and says to level instead of a step of its own.
+# A second death in an area comes before everything else, and says to level instead of a step of its
+# own.
 expect {
 	died = |deaths| names(next_steps({ ..busy, unsure_of: [], area: Ok({ level: 14, is_there: True, deaths }) }))
 	[died(1), died(2)] == [["wear Good Boots", "bag", "Orb of Transmutation on Belt"], ["died 2", "wear Good Boots", "bag"]]
 }
 
-# At a level that's high enough, the lowest resistance is what to raise, if it's under what the area needs.
+# At a level that's high enough, the lowest resistance is what to raise, if it's under what the area
+# needs.
 expect {
 	fix = |{ level, area_level, resistances }|
 		match next_steps({ ..all_done, level, resistances, seller_seen_at: Ok(level), area: Ok({ level: area_level, is_there: False, deaths: 3 }) }) {
@@ -362,8 +366,8 @@ expect {
 expect [rare_gloves, boots].map(|item| names(next_steps({ ..all_done, worn: [item], has_counted_orbs: True, has_seen_runes: False }))) == [["see runes"], []]
 expect next_steps({ ..all_done, worn: [rare_gloves], has_seen_runes: False }) == []
 
-# An orb goes on what's worn before it goes on a find that could be better, unless only the find's is at
-# hand. Nothing is improved that may have been replaced.
+# An orb goes on what's worn before it goes on a find that could be better, unless only the find's
+# is at hand. Nothing is improved that may have been replaced.
 expect {
 	full = |class, life| test_item("${class}\nRarity: Magic\nThing of Life\n--------\n+${life} to maximum Life\n+1 to Accuracy")
 	mitts = test_item("Gloves\nRarity: Normal\nMitts")
@@ -391,8 +395,8 @@ is_offered = |orb, item|
 		Exalted => item.rarity == Rare and item.has_room()
 	}
 
-# Every item's card, the crafting menu and the next step say the same about each orb, however many there
-# are and whatever else could use them.
+# Every item's card, the crafting menu and the next step say the same about each orb, however many
+# there are and whatever else could use them.
 expect {
 	worn_sets = [
 		[blue_item("Gloves", { life: 9, others: "" }), blue_item("Belts", { life: 12, others: "" }), full_item("Boots", { life: 10 })],
