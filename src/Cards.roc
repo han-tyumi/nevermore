@@ -69,6 +69,37 @@ Cards := [].{
 			NotRecorded => message("I can't mark that card", "Its recording is gone, or couldn't be saved. The disk may be full.")
 		}
 
+	## What a copied search looks for, given the stats in it, most valuable first.
+	search_copied : List(Str) -> Overlay.Card
+	search_copied = |stats| {
+		named = stats.take_first(3).map(|stat| "\"${stat}\"")
+		with_stats = match named {
+			[] => ""
+			[only] if stats.len() == 1 => " with ${only}"
+			[.. as first, last] if stats.len() == named.len() => {
+				" with ${Str.join_with(first, ", ")} or ${last}"
+			}
+			_ => " with ${Str.join_with(named, ", ")} or another stat your build wants"
+		}
+		card([
+			heading("Search copied"),
+			body("It finds the kinds of gear you wear${with_stats}.", muted),
+			tip("Paste it where a seller or your stash says \"Enter keywords here\"."),
+		])
+	}
+
+	## Why there's no search to paste.
+	SearchFailure : [NoGear, NotCopied]
+
+	search_failure : SearchFailure -> Overlay.Card
+	search_failure = |problem|
+		match problem {
+			NoGear =>
+				message("Your build names no gear", "Add the kinds it wears to its build file.")
+			NotCopied =>
+				message("I couldn't copy the search", "The clipboard may be busy. Try again.")
+		}
+
 	nothing : Overlay.Card
 	nothing = message("Nothing to judge", "Point at an item first.")
 
@@ -1303,3 +1334,19 @@ expect [NotForBuild, ForQuest, UnknownKind, UniqueToIdentify, UniqueWithStats, U
 	"It's unique and has stats this build wants. Read its other effects before you wear it.",
 	"It's unique, but has no stats this build wants. Keep it for another character.",
 ]
+
+search_words : List(Str) -> Str
+search_words = |stats| Cards.search_copied(stats).lines.map(|line| line.text).get(1) ?? ""
+
+expect search_words([]) == "It finds the kinds of gear you wear."
+expect search_words(["to spirit"]) == "It finds the kinds of gear you wear with \"to spirit\"."
+expect {
+	shown = search_words(["to spirit", "cast speed"])
+	shown == "It finds the kinds of gear you wear with \"to spirit\" or \"cast speed\"."
+}
+
+# The card names the first three, and says there are more.
+expect {
+	shown = search_words(["to spirit", "cast speed", "maximum life", "fire resistance"])
+	shown.ends_with(" \"maximum life\" or another stat your build wants.")
+}

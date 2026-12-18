@@ -112,6 +112,9 @@ Kind := [].{
 
 	all_slots : List(Str)
 	all_slots = kinds.join_map(|kind| slots_for(kind.class))
+
+	all_classes : List(Str)
+	all_classes = kinds.map(|kind| kind.class)
 }
 
 Hands : [OneHand, BothHands]

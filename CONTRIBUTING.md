@@ -65,6 +65,7 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   - `Skill` tells which skill an id in the build file is, and which uncut gem makes it.
   - `Play` says which skills to use at a level, on a pack and on a boss.
   - `Build` reads the game's build file, and `Filter` writes item filter rules from it.
+  - `Search` makes a search from the build, to paste where a seller or the stash can be searched.
   - `Recording` keeps what a press read, knew and showed, and judges it again.
   - `Fixture` holds what the tests of several modules share: the screens in `src/screens/`, test
     builds, and a reader for lines of text on screen. A screen that doesn't parse stops the tests.

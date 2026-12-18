@@ -18,7 +18,11 @@ key and add more shortcuts, such as `hide` to take the card and outlines away at
 
 While Nevermore runs, its icon is in the notification area, near the clock: a dark N on an amber tile.
 Windows may tuck it behind the arrow there, and you can drag it out to keep it in sight. Click it to
-update your item filter, open or use your [settings](#settings), or quit.
+update your item filter, copy a search for sellers, open or use your [settings](#settings), or quit.
+
+Paste the search where a seller or the stash says "Enter keywords here". It lights up the kinds of
+gear your build wears that have a stat it weighs most, or the skill it needs from that kind. It takes
+the place of what you had copied.
 
 There are commands for a terminal opened in Nevermore's folder too, such as `.\nevermore quit`:
 
@@ -172,6 +176,7 @@ Nevermore never changes a file that's there. Anything you leave out keeps its de
     "judge_copy": [],
     "wear_copy": [],
     "mark_card": [],
+    "copy_search": [],
     "update_filter": [],
     "quit": []
   },
@@ -218,6 +223,7 @@ such as `"hide": ["F14 twice"]`.
 | `judge_copy`    | Judge the item by copying it                                     |
 | `wear_copy`     | Copy the item and remember it as one you're wearing              |
 | `mark_card`     | Mark the last card to look at later, for [recording](#recording) |
+| `copy_search`   | Copy a search for the gear your build wants, to paste in sellers |
 | `update_filter` | The same as `nevermore filter`                                   |
 | `quit`          | The same as `nevermore quit`                                     |
 

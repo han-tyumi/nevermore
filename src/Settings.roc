@@ -7,7 +7,17 @@ import Look
 ## ask to open it and there's none yet, and then with every default in it.
 Settings := [].{
 
-	Action : [LookAtScreen, ShowStatus, Hide, JudgeCopy, WearCopy, MarkCard, UpdateFilter, Quit]
+	Action : [
+		LookAtScreen,
+		ShowStatus,
+		Hide,
+		JudgeCopy,
+		WearCopy,
+		MarkCard,
+		CopySearch,
+		UpdateFilter,
+		Quit,
+	]
 
 	## The text is the whole file, to keep with what was judged by it.
 	## The card opacity is how solid the background of a card is, in percent. The recording space is
@@ -69,6 +79,7 @@ actions = [
 	{ name: "judge_copy", message: JudgeCopy, default_keys: [] },
 	{ name: "wear_copy", message: WearCopy, default_keys: [] },
 	{ name: "mark_card", message: MarkCard, default_keys: [] },
+	{ name: "copy_search", message: CopySearch, default_keys: [] },
 	{ name: "update_filter", message: UpdateFilter, default_keys: [] },
 	{ name: "quit", message: Quit, default_keys: [] },
 ]
@@ -373,6 +384,10 @@ expect Settings.read("{ \"shortcuts\": { \"look\": [\"F25\"] }, \"filter\": { \"
 # Hiding is a shortcut like the others, and can be the second press of looking.
 expect shortcuts_in("{ \"shortcuts\": { \"hide\": [\"F14\"] } }") == Ok([{ keys: "F9", message: LookAtScreen }, { keys: "F14", message: Hide }])
 expect shortcuts_in("{ \"shortcuts\": { \"look\": [\"F13\"], \"hide\": [\"F13 twice\"] } }") == Ok([{ keys: "F13", message: LookAtScreen }, { keys: "F13 twice", message: Hide }])
+expect {
+	shortcuts = shortcuts_in("{ \"shortcuts\": { \"copy_search\": [\"F14\"] } }")
+	shortcuts == Ok([{ keys: "F9", message: LookAtScreen }, { keys: "F14", message: CopySearch }])
+}
 
 opacity_in : Str -> Try(U64, Settings.Problem)
 opacity_in = |text| Settings.read(text).map_ok(|chosen| chosen.card_opacity)

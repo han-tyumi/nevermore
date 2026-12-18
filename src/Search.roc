@@ -1,0 +1,151 @@
+import Fixture
+import Kind
+import Verdict
+
+## A search to paste into the box that searches a seller's window or the stash. It lights up the
+## kinds of gear the build wears that have a stat it wants.
+##
+## The box takes words in quotes, a `|` between ones that may match instead, and patterns. It
+## ignores case. An item matches when each quoted part matches a line of its copied text, such
+## as "Item Class: Wands".
+Search := [].{
+
+	## The stats are the words looked for, most valuable first.
+	Copied : { text : Str, stats : List(Str) }
+
+	## The most the box takes, quotes and all.
+	longest : U64
+	longest = 250
+
+	## The skills that some kinds of gear have to come with go first, because those kinds are no
+	## use without them. Then come the stats the build weighs most, as many as fit.
+	for_build : Verdict.Profile -> Try(Copied, [NoGear])
+	for_build = |profile| {
+		if profile.slots.is_empty() {
+			return Err(NoGear)
+		}
+		kinds = kinds_term(profile.slots.map(|slot| short_class(slot.class)))
+		skills = profile.granted_skills.map(|wanted| wanted.skill.with_ascii_lowercased())
+		weighted = profile.weights
+			.keep_if(|entry| entry.weight > 0)
+			.sort_by_reversed(|entry| entry.weight)
+			.map(|entry| words_of(entry.stat))
+		fits = |stats| search_text(kinds, stats).count_utf8_bytes() <= Search.longest
+		stats = skills.concat(weighted).fold(
+			[],
+			|kept, stat| if (fits(kept.append(stat))) kept.append(stat) else kept,
+		)
+		Ok({ text: search_text(kinds, stats), stats })
+	}
+}
+
+## Matches the line "Item Class: Wands" by its end.
+kinds_term : List(Str) -> Str
+kinds_term = |classes|
+	match classes {
+		[only] => quoted("s: ${only}")
+		_ => quoted("s: (${Str.join_with(classes, "|")})")
+	}
+
+search_text : Str, List(Str) -> Str
+search_text = |kinds, stats|
+	if (stats.is_empty()) kinds else "${kinds} ${quoted(Str.join_with(stats, "|"))}"
+
+quoted : Str -> Str
+quoted = |text| "\"${text}\""
+
+## The last three words of a stat, after its number, such as "all spell skills" for "+# to Level
+## of all Spell Skills". That tells most stats apart, in less room than the whole of it.
+words_of : Str -> Str
+words_of = |stat| {
+	after_number = stat.split_last("#").map_ok(|parts| parts.after) ?? stat
+	words = after_number.drop_prefix("%").split_on(" ").drop_if(|word| word.is_empty())
+	Str.join_with(words.take_last(3), " ").with_ascii_lowercased()
+}
+
+## The start of a class's name that no other class starts with. It's at least two letters,
+## because "Requires: Level" also has "s: l" in it.
+short_class : Str -> Str
+short_class = |class| {
+	name = class.with_ascii_lowercased()
+	others = Kind.all_classes
+		.map(|other| other.with_ascii_lowercased())
+		.drop_if(|other| other == name)
+	unique_start(name, { others, length: 2 })
+}
+
+unique_start : Str, { others : List(Str), length : U64 } -> Str
+unique_start = |name, { others, length }| {
+	start = Str.from_utf8(name.to_utf8().take_first(length)) ?? name
+	if start == name or !(others.any(|other| other.starts_with(start))) {
+		start
+	} else {
+		unique_start(name, { others, length: length + 1 })
+	}
+}
+
+expect words_of("+# to Level of all Spell Skills") == "all spell skills"
+expect words_of("Gain #% of Damage as Extra Fire Damage") == "extra fire damage"
+expect words_of("Level # Bone Blast") == "bone blast"
+expect words_of("#% increased Cast Speed") == "increased cast speed"
+
+expect {
+	classes = ["Boots", "Bows", "Body Armours", "Wands", "Talismans"]
+	classes.map(short_class) == ["boo", "bow", "bod", "wa", "tal"]
+}
+
+expect short_class("Life Flasks") == "li"
+
+with_weights : List({ stat : Str, weight : Dec }) -> Try(Search.Copied, [NoGear])
+with_weights = |weights| Search.for_build({ ..Fixture.wand_and_belt_profile, weights })
+
+expect {
+	copied = Search.for_build(Fixture.wand_and_belt_profile)?
+	stats = "more spell damage|mana regeneration rate|recovery from flasks"
+	copied.text == "\"s: (wa|be)\" \"${stats}\""
+}
+
+expect {
+	wand = { class: "Wands", needs_energy_shield: False }
+	copied = Search.for_build({ ..Fixture.profile, slots: [wand] })?
+	copied.text == "\"s: wa\""
+}
+
+expect Search.for_build(Fixture.profile) == Err(NoGear)
+
+# A stat with no weight, or less than none, isn't looked for.
+expect {
+	copied = with_weights([
+		{ stat: "+# to maximum Life", weight: 0 },
+		{ stat: "#% reduced Light Radius", weight: -1 },
+		{ stat: "+# to Spirit", weight: 1 },
+	])?
+	copied.stats == ["to spirit"]
+}
+
+# The most valuable stats come first, and the rest are left out once there's no room.
+expect {
+	copied = with_weights([
+		{ stat: "+# to maximum Life", weight: 0.3 },
+		{ stat: "#% increased ${Str.repeat("x", 240)} Spell Damage", weight: 0.5 },
+		{ stat: "#% increased Cast Speed", weight: 1 },
+	])?
+	copied.stats == ["increased cast speed", "to maximum life"]
+}
+
+# The box takes 250 characters, quotes and all.
+expect {
+	stats_of_length = |length| {
+		weights = [{ stat: "+# ${Str.repeat("x", length)}", weight: 1 }]
+		with_weights(weights).map_ok(|copied| copied.stats.len())
+	}
+	[stats_of_length(235), stats_of_length(236)] == [Ok(1), Ok(0)]
+}
+
+# A sceptre has to come with the skill the build wants from it, which has no weight of its own.
+expect {
+	granted_skills = [{ class: "Sceptres", skill: "Skeletal Warrior", bases: [] }]
+	weights = [{ stat: "+# to Spirit", weight: 1 }]
+	copied = Search.for_build({ ..Fixture.wand_and_belt_profile, granted_skills, weights })?
+	copied.stats == ["skeletal warrior", "to spirit"]
+}

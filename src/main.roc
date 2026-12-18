@@ -17,6 +17,7 @@ import Panel
 import Ready
 import Recording
 import Resistances
+import Search
 import Settings
 import Sight
 import Squares
@@ -37,6 +38,7 @@ MenuAction : [Act(Settings.Action), ActOnSecondPress(Settings.Action), OpenSetti
 menu : List({ label : Str, message : MenuAction })
 menu = [
 	{ label: "Update item filter", message: Act(UpdateFilter) },
+	{ label: "Copy a search for sellers", message: Act(CopySearch) },
 	{ label: "Open settings file", message: OpenSettings },
 	{ label: use_settings_label, message: UseSettings },
 	{ label: "Quit", message: Act(Quit) },
@@ -423,6 +425,7 @@ update! = |running, shortcut|
 		JudgeCopy => use_copy!(running, { puts_on: False })
 		WearCopy => use_copy!(running, { puts_on: True })
 		MarkCard => mark_card!(running)
+		CopySearch => { model: running, card: Ok(copy_search!({})) }
 		UpdateFilter =>
 			match update_filter!({}) {
 				Ok(card) | Err(card) => { model: running, card: Ok(card) }
@@ -738,4 +741,20 @@ logged! = |texts|
 	match Overlay.program_folder!(game_title) {
 		Ok(game_folder) => Overlay.lines_with!({ path: "${game_folder}/logs/Client.txt", texts })
 		Err(NotRunning) => []
+	}
+
+## Puts a search made from the build on the clipboard, in place of what was copied before.
+copy_search! : {} => Overlay.Card
+copy_search! = |{}|
+	match read_profile!({}) {
+		Err(failure) => Cards.build_failure(failure)
+		Ok(profile) =>
+			match Search.for_build(profile) {
+				Err(NoGear) => Cards.search_failure(NoGear)
+				Ok({ text, stats }) =>
+					match Overlay.put_on_clipboard!(text) {
+						Ok({}) => Cards.search_copied(stats)
+						Err(NotCopied) => Cards.search_failure(NotCopied)
+					}
+			}
 	}
