@@ -307,14 +307,6 @@ pub const Picture = struct {
         return colors;
     }
 
-    fn rowOf(
-        picture: Picture,
-        row: usize,
-        sides: struct { left: usize, right: usize },
-    ) []const [4]u8 {
-        return picture.pixels[row * picture.width ..][sides.left..sides.right];
-    }
-
     /// The average of the brightest pixels, which are the insides of the letters.
     fn textColor(picture: Picture, area: Area) u32 {
         var brightest: u32 = 0;
@@ -339,20 +331,19 @@ pub const Picture = struct {
         if (count == 0) return 0;
         return @intCast((totals[2] / count) << 16 | (totals[1] / count) << 8 | totals[0] / count);
     }
+
+    fn rowOf(
+        picture: Picture,
+        row: usize,
+        sides: struct { left: usize, right: usize },
+    ) []const [4]u8 {
+        return picture.pixels[row * picture.width ..][sides.left..sides.right];
+    }
 };
 
 pub fn freeLines(allocator: Allocator, lines: []Line) void {
     for (lines) |line| line.free(allocator);
     allocator.free(lines);
-}
-
-fn brightness(pixel: [4]u8) u8 {
-    return @max(pixel[0], pixel[1], pixel[2]);
-}
-
-/// Hides the picture behind the text.
-fn darkOnLight(pixel: [4]u8) u8 {
-    return shade_for_brightness[brightness(pixel)];
 }
 
 /// Millions of pixels look their shade up here, which is much quicker than working it out for each.
@@ -365,6 +356,15 @@ const shade_for_brightness = shades: {
     }
     break :shades shades;
 };
+
+/// Hides the picture behind the text.
+fn darkOnLight(pixel: [4]u8) u8 {
+    return shade_for_brightness[brightness(pixel)];
+}
+
+fn brightness(pixel: [4]u8) u8 {
+    return @max(pixel[0], pixel[1], pixel[2]);
+}
 
 const OneObject = *const fn (Object, *?Object) callconv(.winapi) HRESULT;
 const OneString = *const fn (Object, *?win32.HSTRING) callconv(.winapi) HRESULT;
@@ -404,11 +404,6 @@ const slot = struct {
 
 /// Whether this thread has started Windows Runtime, which recognizes the text.
 threadlocal var runtime_started = false;
-
-fn startRuntime() void {
-    if (runtime_started) return;
-    runtime_started = !win32.RoInitialize(win32.RO_INIT_MULTITHREADED).failed;
-}
 
 /// Stops Windows Runtime on this thread, once nothing more will be read on it.
 pub fn stopReading() void {
@@ -480,6 +475,11 @@ fn recognize(allocator: Allocator, shades: []const u8, part: Part) ![]Line {
         try lines.append(allocator, line);
     }
     return lines.toOwnedSlice(allocator);
+}
+
+fn startRuntime() void {
+    if (runtime_started) return;
+    runtime_started = !win32.RoInitialize(win32.RO_INIT_MULTITHREADED).failed;
 }
 
 /// The smallest box around all of a line's words, and their colours.
