@@ -717,7 +717,7 @@ fn borderColor() u32 {
 }
 
 fn drawContent(canvas: ?win32.HDC, area: Rect) void {
-    fill(canvas, area, backgroundColor());
+    fill(canvas, area, .{ .color = backgroundColor() });
     if (shows_sign) drawDots(canvas) else _ = layOut(canvas, .draw);
 }
 
@@ -797,10 +797,12 @@ fn makeSeeThrough(colors: [][4]u8, shape: Shape) void {
         .radius = @max(0, shape.radius - thickness),
     };
     for (colors, 0..) |*color, index| {
-        const across = @as(f32, @floatFromInt(index % shape.width)) + 0.5 - half_width;
-        const down = @as(f32, @floatFromInt(index / shape.width)) + 0.5 - half_height;
-        const within_card = coverage(outsideRoundedBox(across, down, card));
-        const within_border = coverage(outsideRoundedBox(across, down, inside_border));
+        const pixel: FromMiddle = .{
+            .across = @as(f32, @floatFromInt(index % shape.width)) + 0.5 - half_width,
+            .down = @as(f32, @floatFromInt(index / shape.width)) + 0.5 - half_height,
+        };
+        const within_card = coverage(outsideRoundedBox(pixel, card));
+        const within_border = coverage(outsideRoundedBox(pixel, inside_border));
         const is_drawn = !std.mem.eql(u8, color[0..3], &background);
         const on_border = within_card - within_border;
         const solidity = if (is_drawn) within_card else on_border + within_border * opacity / solid;
@@ -819,11 +821,14 @@ fn makeSeeThrough(colors: [][4]u8, shape: Shape) void {
 
 const RoundedBox = struct { half_width: f32, half_height: f32, radius: f32 };
 
+/// How far a point is from the middle of the card.
+const FromMiddle = struct { across: f32, down: f32 };
+
 /// How far a point is outside a box with rounded corners around the middle, which is negative
 /// inside.
-fn outsideRoundedBox(across: f32, down: f32, box: RoundedBox) f32 {
-    const past_corner_across = @abs(across) - (box.half_width - box.radius);
-    const past_corner_down = @abs(down) - (box.half_height - box.radius);
+fn outsideRoundedBox(point: FromMiddle, box: RoundedBox) f32 {
+    const past_corner_across = @abs(point.across) - (box.half_width - box.radius);
+    const past_corner_down = @abs(point.down) - (box.half_height - box.radius);
     const past_corner = std.math.hypot(@max(past_corner_across, 0), @max(past_corner_down, 0));
     return past_corner + @min(@max(past_corner_across, past_corner_down), 0) - box.radius;
 }
@@ -895,7 +900,9 @@ fn handleMessage(
 fn drawOutlines(canvas: ?win32.HDC) void {
     if (outlines.items.len == 0) return;
     const bounds = outlineBounds();
-    for (outlines.items) |outline| fill(canvas, within(bounds, outline.area), outline.color);
+    for (outlines.items) |outline| {
+        fill(canvas, within(bounds, outline.area), .{ .color = outline.color });
+    }
 }
 
 fn drawDots(canvas: ?win32.HDC) void {
@@ -905,12 +912,12 @@ fn drawDots(canvas: ?win32.HDC) void {
         const top = scaled(sign_padding);
         const size = scaled(sign_dot_size);
         const dot: Rect = .{ .left = left, .top = top, .right = left + size, .bottom = top + size };
-        fill(canvas, dot, sign_color);
+        fill(canvas, dot, .{ .color = sign_color });
     }
 }
 
-fn fill(canvas: ?win32.HDC, area: Rect, color: u32) void {
-    const brush = win32.CreateSolidBrush(windowsColor(color));
+fn fill(canvas: ?win32.HDC, area: Rect, options: struct { color: u32 }) void {
+    const brush = win32.CreateSolidBrush(windowsColor(options.color));
     defer _ = win32.DeleteObject(brush);
     _ = win32.FillRect(canvas, &area, brush);
 }
