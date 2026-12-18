@@ -8,7 +8,8 @@ Digits :: [].{
 
 	## Where the number is in a stack's square, with room for four digits.
 	area : Overlay.ScreenArea -> Overlay.ScreenArea
-	area = |{ left, top, .. }| { left: left + 12, top: top + 10, right: left + 124, bottom: top + 50 }
+	area = |{ left, top, .. }|
+		{ left: left + 12, top: top + 10, right: left + 124, bottom: top + 50 }
 
 	## One cell for each pixel of a screen 1600 pixels tall, which is the only size that the digits
 	## are known at. On another one they don't match, so nothing is read.
@@ -59,27 +60,54 @@ rows = 20
 ## The white insides of each digit are "#", and the black outline right beside them is "o". The rest
 ## shows what's behind the digit, or blends with it.
 drawn : List(Str)
-drawn = [
-	"............. ........ ........... ........... ........... ............ .....oooooo.. ........... ...oooooo... ............",
-	"............. .....o.. ........... ........... ........oo. ............ ....o.####.o. ........... ..o.#####... ............",
-	"....oooooo... ...oo.o. .ooooooo... .ooooooo... .......o..o ............ ....####.##.o .oooooooooo .o.##..###o. ....oooooo..",
-	"...o.#####... .oo.##.o o.#####.o.. o.#####.o.. ......o.##o oooooooooo.. ..o###ooooo.o o.########. .o##.ooo##.o ..oo#####.o.",
-	"..o########.. o.#####o o##.o.###o. o##.o.##.o. ......o###o o#########o. .o.##.o....o. .o########. .o##.o.o##.o .o.##..###o.",
-	".o##.ooo.###o o.#####o o##o.o###o. o##o.o###o. .....o####o o#########o. .o###o....... ..o....###o .o###o.o##o. .o##.ooo###o",
-	".o##o...o###o .ooo###o .oo..o.##.o .oo..o###o. ....o.#.##o o##......oo. .o###ooooo... ...oooo##.o .o####o.#.o. o.##o..o###o",
-	"o.##o...o.##. ...o###o .....o.##o. .....o##.o. ....o#.o##o o##oooooo... o.########... ......o##o. ...#####.o.. o###o..o.##.",
-	"o##.o....o### ...o###o .....o###o. .....##.o.. ...o.#oo##o o##o........ o.####.####o. .....o.##o. ...o####.o.. o###o...o###",
-	"o##.o....o### ...o###o .....o##.o. ...o###oo.. ...o#.o.##o o##oooo..... o.##oooo.##.o .....o##.o. ..o.#####.o. o###o...o###",
-	"o##.o....o### ...o###o ....o.##o.. ...o.###.o. ..o##oo.##o o#####.oo... o.##o...o###o ....o.##o.. .o.#.o.###.o o.##.oooo###",
-	"o###o....o##. ...o###o ...o.##.... ....oo###o. .o.#.oo.##o o#######oo.. o.##.o..o###o ....o##.o.. .o##o.o.###o .o####..####",
-	"o###o....o##. ...o###o ...o##o.... .....o.##.o .o##ooo.##o oooo.####oo. o.##.o..o###o ....o##o... o.#.o..o.##. ...########.",
-	"o.##o...o.##o ...o###o ..o##.o.... .....o.##.o .o######### ....oo####o. .o###o..o##.o ...o.#.o... o###o...o##. ...oo.oo.##o",
-	".o###o..o##.o ...o###o .o##oooooo. .....o.##.o o.######### .....o####o. .o.##o..o##o. ...o##o.... o.##o..o.##o .....o.o###o",
-	".o.##.oo###o. ...o###o o#########o .....o###o. .oooooo.##o ......o###.o ..o###oo##.o. ..o.##o.... .o###oo.##.o .......o##.o",
-	"..o.#####.o.. ...o##.o o########.o ..ooo.##.o. ......o.##o ......o###.o ..o.#####.o.. ..o##.o.... .o.######.o. .oooooo###o.",
-	"...oo...oo... ....ooo. .ooooooooo. oo..###.o.. ......o.##o ......o###o. ...oo...oo... .o.##o..... ..oo....oo.. o.#...###.o.",
-	".....ooo..... ........ ........... .####.oo... ......o.##o .....o.###o. .....ooo..... .o.#.o..... ....oooo.... .o######.o..",
-	"............. ........ ........... oooooo..... .......ooo. .....o####o. ............. ..ooo...... ............ ..oo..ooo...",
+drawn = zero_to_four.map2(five_to_nine, |low, high| "${low} ${high}")
+
+zero_to_four : List(Str)
+zero_to_four = [
+	"............. ........ ........... ........... ...........",
+	"............. .....o.. ........... ........... ........oo.",
+	"....oooooo... ...oo.o. .ooooooo... .ooooooo... .......o..o",
+	"...o.#####... .oo.##.o o.#####.o.. o.#####.o.. ......o.##o",
+	"..o########.. o.#####o o##.o.###o. o##.o.##.o. ......o###o",
+	".o##.ooo.###o o.#####o o##o.o###o. o##o.o###o. .....o####o",
+	".o##o...o###o .ooo###o .oo..o.##.o .oo..o###o. ....o.#.##o",
+	"o.##o...o.##. ...o###o .....o.##o. .....o##.o. ....o#.o##o",
+	"o##.o....o### ...o###o .....o###o. .....##.o.. ...o.#oo##o",
+	"o##.o....o### ...o###o .....o##.o. ...o###oo.. ...o#.o.##o",
+	"o##.o....o### ...o###o ....o.##o.. ...o.###.o. ..o##oo.##o",
+	"o###o....o##. ...o###o ...o.##.... ....oo###o. .o.#.oo.##o",
+	"o###o....o##. ...o###o ...o##o.... .....o.##.o .o##ooo.##o",
+	"o.##o...o.##o ...o###o ..o##.o.... .....o.##.o .o#########",
+	".o###o..o##.o ...o###o .o##oooooo. .....o.##.o o.#########",
+	".o.##.oo###o. ...o###o o#########o .....o###o. .oooooo.##o",
+	"..o.#####.o.. ...o##.o o########.o ..ooo.##.o. ......o.##o",
+	"...oo...oo... ....ooo. .ooooooooo. oo..###.o.. ......o.##o",
+	".....ooo..... ........ ........... .####.oo... ......o.##o",
+	"............. ........ ........... oooooo..... .......ooo.",
+]
+
+five_to_nine : List(Str)
+five_to_nine = [
+	"............ .....oooooo.. ........... ...oooooo... ............",
+	"............ ....o.####.o. ........... ..o.#####... ............",
+	"............ ....####.##.o .oooooooooo .o.##..###o. ....oooooo..",
+	"oooooooooo.. ..o###ooooo.o o.########. .o##.ooo##.o ..oo#####.o.",
+	"o#########o. .o.##.o....o. .o########. .o##.o.o##.o .o.##..###o.",
+	"o#########o. .o###o....... ..o....###o .o###o.o##o. .o##.ooo###o",
+	"o##......oo. .o###ooooo... ...oooo##.o .o####o.#.o. o.##o..o###o",
+	"o##oooooo... o.########... ......o##o. ...#####.o.. o###o..o.##.",
+	"o##o........ o.####.####o. .....o.##o. ...o####.o.. o###o...o###",
+	"o##oooo..... o.##oooo.##.o .....o##.o. ..o.#####.o. o###o...o###",
+	"o#####.oo... o.##o...o###o ....o.##o.. .o.#.o.###.o o.##.oooo###",
+	"o#######oo.. o.##.o..o###o ....o##.o.. .o##o.o.###o .o####..####",
+	"oooo.####oo. o.##.o..o###o ....o##o... o.#.o..o.##. ...########.",
+	"....oo####o. .o###o..o##.o ...o.#.o... o###o...o##. ...oo.oo.##o",
+	".....o####o. .o.##o..o##o. ...o##o.... o.##o..o.##o .....o.o###o",
+	"......o###.o ..o###oo##.o. ..o.##o.... .o###oo.##.o .......o##.o",
+	"......o###.o ..o.#####.o.. ..o##.o.... .o.######.o. .oooooo###o.",
+	"......o###o. ...oo...oo... .o.##o..... ..oo....oo.. o.#...###.o.",
+	".....o.###o. .....ooo..... .o.#.o..... ....oooo.... .o######.o..",
+	".....o####o. ............. ..ooo...... ............ ..oo..ooo...",
 ]
 
 Mark : { column : U64, row : U64, is_white : Bool }
@@ -139,18 +167,26 @@ drawing : Str -> List(U32)
 drawing = |number| {
 	var $colors = List.repeat(0x808080, columns * rows)
 	var $left = 1
+	no_digit = { value: 0, width: 0, marks: [] }
 	for digit in number.to_utf8() {
-		{ width, marks, .. } = digits.get((digit - '0').to_u64()) ?? { value: 0, width: 0, marks: [] }
+		{ width, marks, .. } = digits.get((digit - '0').to_u64()) ?? no_digit
 		for { column, row, is_white } in marks {
-			$colors = $colors.set(row * columns + $left + column, if (is_white) 0xffffff else 0x000000) ?? $colors
+			color = if (is_white) 0xffffff else 0x000000
+			$colors = $colors.set(row * columns + $left + column, color) ?? $colors
 		}
 		$left = $left + width - 1
 	}
 	$colors
 }
 
-expect ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "117", "5000"].map(|number| Digits.read(drawing(number))) == [Ok(0), Ok(1), Ok(2), Ok(3), Ok(4), Ok(5), Ok(6), Ok(7), Ok(8), Ok(9), Ok(10), Ok(117), Ok(5000)]
+expect {
+	numbers = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 117, 5000]
+	numbers.map(|number| Digits.read(drawing(number.to_str()))) == numbers.map(|number| Ok(number))
+}
 expect [[], drawing("")].map(Digits.read) == [Err(Unsure), Err(Unsure)]
 
 # Half of the 2 is covered, which mustn't make it a 1.
-expect Digits.read(drawing("12").map_with_index(|color, index| if (index // columns >= 14) 0x101010 else color)) == Err(Unsure)
+expect {
+	half_covered = |color, index| if (index // columns >= 14) 0x101010 else color
+	Digits.read(drawing("12").map_with_index(half_covered)) == Err(Unsure)
+}
