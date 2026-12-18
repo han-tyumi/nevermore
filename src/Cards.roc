@@ -2152,6 +2152,34 @@ expect {
 	]
 }
 
+# An item to identify and one to upgrade are each counted as that.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	marks = [Identify, Upgrade].map(|action| { area, action })
+	checked = Cards.mark_checked(Cards.nothing, marks, { look: Look.defaults })
+	Cards.finished(checked, Look.defaults).row.map(|line| line.text) == [
+		"1 to identify",
+		"1 to upgrade",
+	]
+}
+
+# What's outlined without advice of its own says in the key what its outline is for.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	key = |shown| Cards.finished(shown, Look.defaults).row.map(|line| (line.text, line.color))
+	[
+		key(Cards.mark_gear(Cards.nothing, [area])),
+		key(Cards.mark_use(Cards.nothing, [area, area])),
+		key(Cards.mark_not_for_build(Cards.nothing, [area])),
+		key(Cards.mark_unused(Cards.nothing, [area])),
+	] == [
+		[("1 to point at", 0xffffff)],
+		[("2 to use", 0x78b4ff)],
+		[("1 to point at", 0xffffff)],
+		[("1 not for your build", 0x808080)],
+	]
+}
+
 # The counts a card came with and the ones for its other outlines are in one order.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
