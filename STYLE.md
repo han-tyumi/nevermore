@@ -38,7 +38,8 @@ ring = |slot| …   # Not this
 
 Source: langref `naming.md` › Type Variables, and Bools as `Builtin` and `std` name them. No
 one-letter names at all is **Ours**, to keep the rule simple.
-**Checked** in Roc for one-letter names.
+**Checked** in Roc for one-letter names, apart from a field that's only read and a field or tag that's
+only in a pattern.
 
 ### Two arguments, then an options record
 
@@ -67,7 +68,8 @@ Source: options last as `Builtin` and `std` take them, and an `Allocator` and `I
 takes them. The limit is **Ours**, after Deno's style guide.
 **Checked** in Roc for how many arguments come before the record, and that no closed record comes
 before the last argument, in each annotation. A last argument whose type is from a package or the
-platform is let through, as it could be options.
+platform, or is an alias that ends at a type variable or a record with one, is let through, as it
+could be options.
 
 ### Comments say what the code can't
 
@@ -182,15 +184,11 @@ nothing (langref `naming.md` › Constants).
 
 ## Roc
 
-[preen](https://github.com/han-tyumi/preen) runs in `mise run check` with every rule it has, which
-`check:preen` turns on in `mise.toml`. `preen explain import-order` says what a rule wants.
-`overlay/src/roc_style.zig` holds what preen leaves out of them:
-
-- a third argument whose type is an alias of something other than a record, or is named after the
-  module it's in, as `Item.Rarity` is in `Item`
-- a comment without an end that preen reads as code, as it does `# Note: unused`, or that has an
-  empty last line
-- a field or tag of one letter in a value or a pattern
+[preen](https://github.com/han-tyumi/preen) runs in `mise run check` with the rules `preen.roc`
+turns on, which is every rule it has. `preen explain import-order` says what a rule wants.
+`overlay/src/roc_style.zig` holds what preen leaves out: a comment whose last line is empty, has no
+end and starts with a second `#` in a doc comment, or is a name and a colon before what could be a
+type, as in `# Note: Unused`.
 
 ### Formatted, and no warnings
 

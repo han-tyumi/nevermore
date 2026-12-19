@@ -11,7 +11,7 @@ actionlint = "1.7.12"
 committed = "1.1.12"
 dprint = "0.67.1"
 lefthook = "2.3.3"
-preen = "0.2.0"
+preen = "0.3.0"
 typos = "1.53.0"
 ziglint = "0.11.1"
 
@@ -46,7 +46,7 @@ run = [
 [tasks.format]
 description = "Format everything"
 run = [
-  "roc fmt src overlay/platform",
+  "roc fmt preen.roc src overlay/platform",
   "zig fmt overlay --exclude overlay/zig-pkg --exclude overlay/.zig-cache",
   "dprint fmt",
 ]
@@ -57,7 +57,7 @@ depends = ["check:*"]
 
 [tasks."check:format"]
 run = [
-  "roc fmt --check src overlay/platform",
+  "roc fmt --check preen.roc src overlay/platform",
   "zig fmt --check --ast-check overlay --exclude overlay/zig-pkg --exclude overlay/.zig-cache",
   "dprint check",
 ]
@@ -72,31 +72,11 @@ run = ["roc check src/main.roc", "roc test src/main.roc"]
 dir = "overlay"
 run = "ziglint"
 
-# The rules in STYLE.md that preen holds: every one it has, with the four that run by default.
+# The rules in STYLE.md that preen holds, which preen.roc turns on.
 [tasks."check:preen"]
-run = """
-preen check \
-  --rule=argument-count \
-  --rule=callers-first \
-  --rule=comment-blank-line \
-  --rule=comment-full-stop \
-  --rule=doc-comments \
-  --rule=import-order \
-  --rule=line-length \
-  --rule=method-calls \
-  --rule=one-letter-fields \
-  --rule=one-letter-names \
-  --rule=one-letter-tags \
-  --rule=options-last \
-  --rule=simpler-builtin \
-  --rule=tests-last \
-  --rule=type-annotations \
-  --rule=unit-arguments \
-  src overlay/platform\
-"""
+run = "preen check src overlay/platform"
 
-# What preen leaves out of three of those rules: some third arguments, ends of comments, and fields
-# and tags of one letter.
+# What preen leaves out of one of those rules: some comments without an end.
 [tasks."check:roc-style"]
 run = "zig build --build-file overlay/build.zig style -- src overlay/platform"
 
