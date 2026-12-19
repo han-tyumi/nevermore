@@ -60,7 +60,9 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   - `Color` splits a colour on screen into red, green and blue, and tells how bright it is.
   - `Runes` picks the rune for a socket by the lowest resistance.
   - `Owned` adds up the orbs in the stash and bag, and remembers the runes.
-  - `Level` and `Trip` read the game's log for your level and when you last left a town.
+  - `Level` and `Trip` read the game's log for your level, the level of the area you're in and when you
+    last left a town.
+  - `Age` tells how long ago something was read, and whether it's likely out of date.
   - `Options` keeps the game's own options that change what's on screen, and nothing else from its
     settings file.
   - `Ready` tells whether your level is too low for the last area.

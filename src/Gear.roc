@@ -1,5 +1,6 @@
 import pf.Overlay
 
+import Age
 import Color
 import Digits
 import Fixture
@@ -83,6 +84,10 @@ Gear :: [].{
 			unsure_of: filled.drop_if(is_settled).map(|entry| entry.slot),
 		}
 	}
+
+	## How old the last look at all of the gear is. New gear comes about every level.
+	age : Try(Age.Moment, [NeverRead]), Age.Moment -> Age.Known
+	age = |seen_at, now| Age.of(seen_at, { now, levels_it_lasts: 2 })
 
 	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
 	without_empty : List(SlotPicture) -> List(SlotPicture)

@@ -1,3 +1,4 @@
+import Age
 import Bag
 import Color
 import Digits
@@ -20,24 +21,28 @@ import Trip
 import Verdict
 import Worn
 
-## Everything that's remembered from one press to the next, and how it's saved. The level and area
-## come from the game's log, and the options from its settings file. The area and options aren't
-## saved, because each press reads them again. The options that a card has suggested are, so that's
-## only once. Resistances come from gear, so they're forgotten when what's worn changes. The level
-## at the last look at a seller's gear tells whether a seller may have new things since.
+## Everything that's remembered from one press to the next, and how it's saved. The level and areas
+## come from the game's log, the options from its settings file, and today from the clock. Only the
+## level is saved of these, because each press reads them again. The options that a card has
+## suggested are saved too, so that's only once. What can be out of date comes with when it was
+## read. The level at the last look at a seller's gear tells whether a seller may have new things
+## since.
 Memory := {
 	level : Level.Known,
 	area : Try(Ready.Area, [Unsure]),
+	area_level : Try(U64, [Unsure]),
+	today : Try(Str, [Untold]),
 	orbs : Verdict.Orbs,
 	in_stash : Owned.InStash,
 	worn : List(Item),
+	gear_seen_at : Try(Age.Moment, [NeverRead]),
 	pictures : List(Gear.SlotPicture),
 	bag : Bag.Remembered,
 	likenesses : List(Likeness.Known),
 	can_salvage : Bool,
 	options : Options,
 	suggested : List(Str),
-	resistances : Resistances.Known,
+	resistances : Resistances.Remembered,
 	skill_levels : Gems.Known,
 	seller_seen_at : Try(U64, [NeverSeen]),
 }.{
@@ -105,7 +110,8 @@ Memory := {
 			|place| Squares.has_empty_socket(in_bag.squares, place),
 		) else []
 		{ orbs, in_stash } = owned_after(before, seen, { bag, crafted, profile })
-		still_true = if (gear.remembered.worn == before.worn) before.resistances else []
+		this_press = before.now()
+		sees_all_gear = seen.pointed_at == Err(NoTooltip) and !seen.gear.is_empty()
 		shows_sellers_gear =
 			seen.purpose == Ok(Sell) and !seen.sells_random and seen.random_item.is_err()
 		seller_seen_at = match before.level {
@@ -118,12 +124,19 @@ Memory := {
 				orbs,
 				in_stash,
 				worn: gear.remembered.worn,
+				gear_seen_at: if (sees_all_gear) Ok(this_press) else before.gear_seen_at,
 				pictures: gear.remembered.pictures,
 				bag,
 				likenesses,
 				can_salvage: before.can_salvage or seen.is_salvage_bench_near,
-				resistances: Resistances.update(still_true, seen.resistances ?? []),
-				skill_levels: Gems.remember(before.skill_levels, seen.skill_rows),
+				resistances: Resistances.after_look(
+					resistances_with(before, gear.remembered.worn),
+					{ just_read: seen.resistances ?? [], now: this_press },
+				),
+				skill_levels: Gems.remember(
+					before.skill_levels,
+					{ rows: seen.skill_rows, now: this_press },
+				),
 				seller_seen_at,
 			},
 			unsure_of: gear.unsure_of,
@@ -154,16 +167,16 @@ Memory := {
 				spent: if (wears) Verdict.spent_orb(
 					{ known: before.worn, now: item },
 				) else Err(NoneSpent),
+				now: before.now(),
 			},
 		)
-		{
-			..before,
-			worn: if (wears) Worn.wear(before.worn, { item, profile }) else before.worn,
-			orbs,
-			in_stash,
-			resistances: if (wears) [] else before.resistances,
-		}
+		worn = if (wears) Worn.wear(before.worn, { item, profile }) else before.worn
+		{ ..before, worn, orbs, in_stash, resistances: resistances_with(before, worn) }
 	}
+
+	## When this press is, to tell how old what's remembered is.
+	now : Memory -> Age.Moment
+	now = |{ level, area_level, today, .. }| { level, area_level, day: today }
 
 	## Where the bag had stacks of orbs, which count along with the ones in the currency tab.
 	orb_places : Memory -> List(Squares.Place)
@@ -172,7 +185,7 @@ Memory := {
 	## Items are saved as the text they were read from, so they're read afresh each time.
 	to_saved : Memory -> Str
 	to_saved = |memory| {
-		{ level, orbs, in_stash, worn, pictures, bag, likenesses, .. } = memory
+		{ level, orbs, in_stash, worn, gear_seen_at, pictures, bag, likenesses, .. } = memory
 		{ can_salvage, suggested, resistances, skill_levels, seller_seen_at, .. } = memory
 		saved : Saved
 		saved = {
@@ -181,6 +194,7 @@ Memory := {
 			orbs,
 			in_stash,
 			worn: worn.map(|item| item.text),
+			gear_seen_at,
 			pictures,
 			bag: {
 				gold: bag.gold,
@@ -227,16 +241,19 @@ Memory := {
 	fresh = {
 		level: Err(UnknownLevel),
 		area: Err(Unsure),
+		area_level: Err(Unsure),
+		today: Err(Untold),
 		orbs: Owned.nothing.orbs,
 		in_stash: Owned.nothing.in_stash,
 		worn: [],
+		gear_seen_at: Err(NeverRead),
 		pictures: [],
 		bag: Bag.nothing,
 		likenesses: [],
 		can_salvage: False,
 		options: Options.unknown,
 		suggested: [],
-		resistances: [],
+		resistances: NeverRead,
 		skill_levels: [],
 		seller_seen_at: Err(NeverSeen),
 	}
@@ -355,6 +372,14 @@ swapped_in = |worn, { gone, pointed_at, place, unsure_of, profile }| {
 	}
 }
 
+## The resistances, once this is what's worn.
+resistances_with : Memory, List(Item) -> Resistances.Remembered
+resistances_with = |before, worn|
+	match Worn.changed(before.worn, worn) {
+		Ok(class) => Resistances.after_gear(before.resistances, class)
+		Err(NoneChanged) => before.resistances
+	}
+
 ## The orbs and runes, going by the stash, the bag as it is now, and what the item that was read had
 ## used on it.
 owned_after :
@@ -382,7 +407,13 @@ owned_after = |before, seen, { bag, crafted, profile }| {
 		.map_err(|_| NoStack)
 	Owned.update(
 		{ orbs: before.orbs, in_stash: before.in_stash },
-		{ tab: seen.stash, bag: bag.checked.map(|entry| entry.item), stack, spent },
+		{
+			tab: seen.stash,
+			bag: bag.checked.map(|entry| entry.item),
+			stack,
+			spent,
+			now: before.now(),
+		},
 	)
 }
 
@@ -393,6 +424,7 @@ Saved : {
 	orbs : Verdict.Orbs,
 	in_stash : Owned.InStash,
 	worn : List(Str),
+	gear_seen_at : Try(Age.Moment, [NeverRead]),
 	pictures : List(Gear.SlotPicture),
 	bag : {
 		gold : Try(U64, [Unclear]),
@@ -411,7 +443,7 @@ Saved : {
 	likenesses : List(Likeness.Known),
 	can_salvage : Bool,
 	suggested : List(Str),
-	resistances : Resistances.Known,
+	resistances : Resistances.Remembered,
 	skill_levels : Gems.Known,
 	seller_seen_at : Try(U64, [NeverSeen]),
 }
@@ -419,18 +451,21 @@ Saved : {
 ## The shape of what's saved, in state.json and in recordings. It goes up with every change to that
 ## shape, and a file of another version isn't read.
 saved_version : U64
-saved_version = 2
+saved_version = 3
 
 remembered : Saved -> Memory
 remembered = |saved| {
-	{ level, orbs, in_stash, worn, pictures, bag, likenesses, .. } = saved
+	{ level, orbs, in_stash, worn, gear_seen_at, pictures, bag, likenesses, .. } = saved
 	{ can_salvage, suggested, resistances, skill_levels, seller_seen_at, .. } = saved
 	{
 		level,
 		area: Err(Unsure),
+		area_level: Err(Unsure),
+		today: Err(Untold),
 		orbs,
 		in_stash,
 		worn: worn.keep_oks(Item.parse),
+		gear_seen_at,
 		pictures,
 		bag: {
 			gold: bag.gold,
@@ -470,11 +505,15 @@ new_memory = Memory.fresh
 
 expect look(after_wand, Fixture.character) == {
 	..after_wand,
-	resistances: [
-		{ damage: Fire, percent: 6 },
-		{ damage: Lightning, percent: 0 },
-		{ damage: Chaos, percent: 0 },
-	],
+	gear_seen_at: Ok(after_wand.now()),
+	resistances: Read({
+		known: [
+			{ damage: Fire, percent: 6 },
+			{ damage: Lightning, percent: 0 },
+			{ damage: Chaos, percent: 0 },
+		],
+		at: after_wand.now(),
+	}),
 }
 
 after_belt : Memory
@@ -897,7 +936,11 @@ look_with = |memory, text, { line }| {
 	)
 }
 
-expect after_bench == { ..after_belt, can_salvage: True }
+expect after_bench == {
+	..after_belt,
+	can_salvage: True,
+	gear_seen_at: Ok(after_belt.now()),
+}
 expect look(after_bench, Fixture.full_bag).can_salvage
 expect {
 	told = look_with(after_belt, Fixture.full_bag, { line: "Salvage it at the Salvage Bench" })
@@ -927,11 +970,11 @@ expect Memory.from_saved(Memory.fresh.to_saved()) == Memory.fresh
 # A file says which version saved it, and one from any other isn't read.
 expect {
 	text = after_belt.to_saved()
-	of_version = |version| text.replace_first("\"version\":2", "\"version\":${version}")
-	["1", "2", "3"].map(|version| Memory.read_saved(of_version(version))) == [
-		Err(OtherVersion(1)),
+	of_version = |version| text.replace_first("\"version\":3", "\"version\":${version}")
+	["2", "3", "4"].map(|version| Memory.read_saved(of_version(version))) == [
+		Err(OtherVersion(2)),
 		Ok(after_belt),
-		Err(OtherVersion(3)),
+		Err(OtherVersion(4)),
 	]
 }
 
@@ -949,7 +992,7 @@ expect {
 		is_not_understood(text),
 		is_not_understood(text.drop_suffix("}")),
 		is_not_understood(text.replace_first("\"can_salvage\":false", "\"can_salvage\":0")),
-		is_not_understood(text.replace_first(",\"version\":2", "")),
+		is_not_understood(text.replace_first(",\"version\":3", "")),
 		is_not_understood(text.replace_first("\"can_salvage\":false,", "")),
 	] == [False, True, True, True, True]
 }
@@ -1011,7 +1054,7 @@ expect {
 		look_in_stash(after_wand, Fixture.stash_tabs.currency),
 		Fixture.stash_tabs.runes,
 	)
-	memory.in_stash.has_seen_runes and Memory.from_saved(memory.to_saved()) == memory
+	memory.in_stash.runes_seen_at.is_ok() and Memory.from_saved(memory.to_saved()) == memory
 }
 
 # A seller greys out what can't be sold, such as a quest item, so that doesn't need checking there.
@@ -1076,7 +1119,11 @@ cold_read_again = {
 }
 
 percents_of : Memory -> List(I64)
-percents_of = |memory| memory.resistances.map(|{ percent, .. }| percent)
+percents_of = |{ resistances, .. }|
+	match resistances {
+		Read({ known, .. }) => known.map(|{ percent, .. }| percent)
+		NeverRead | GearChanged(_) => []
+	}
 
 # A number that can't be read is the one from before, and the screen without them leaves them all.
 expect {
@@ -1089,7 +1136,7 @@ expect {
 	] == [[6, 0, 0], [6, 18, 0, 0], [6, 18, 0, 0], [6, 18, 0, 0]]
 }
 
-# Resistances come from gear, so they're forgotten when it changes.
+# Resistances come from gear, so they can't be gone by once it changes.
 expect {
 	known = look_at(after_wand, cold_read_again)
 	before_wand = look_at(new_memory, cold_read_again)
@@ -1101,15 +1148,40 @@ expect {
 	]
 	memories.map(percents_of) == [[6, 18, 0, 0], [], [6, 18, 0, 0], []]
 }
+expect {
+	known = look_at(after_wand, cold_read_again)
+	copy(known, Fixture.worn_linen_belt, { puts_on: True }).resistances == GearChanged(Belts)
+}
+
+# All of the gear is seen when nothing is pointed at, and what's read at a press is as old as that.
+expect {
+	later = { ..after_wand, level: Ok(12), area_level: Ok(15), today: Ok("2026-12-15") }
+	gear_seen_at = |text| look(later, text).gear_seen_at
+	now = { level: Ok(12), area_level: Ok(15), day: Ok("2026-12-15") }
+	[Fixture.character, Fixture.full_bag, Fixture.linen_belt].map(gear_seen_at) == [
+		Ok(now),
+		Ok(now),
+		Err(NeverRead),
+	]
+}
 
 # They're saved, below 0 too.
 expect {
 	known = {
 		..after_belt,
-		resistances: [{ damage: Fire, percent: 6 }, { damage: Chaos, percent: -5 }],
+		resistances: Read({
+			known: [{ damage: Fire, percent: 6 }, { damage: Chaos, percent: -5 }],
+			at: { level: Ok(12), area_level: Ok(15), day: Ok("2026-12-15") },
+		}),
 	}
 	Memory.from_saved(known.to_saved()) == known
 }
+expect [NeverRead, GearChanged(Belts)].all(
+	|resistances| {
+		known = { ..after_belt, resistances }
+		Memory.from_saved(known.to_saved()) == known
+	},
+)
 
 # A look with the skills window open remembers each skill's level.
 expect {
@@ -1131,7 +1203,9 @@ expect {
 	}
 	screen = screen_from(Fixture.worn_wand)
 	known = look_at(after_belt, { ..screen, lines: screen.lines.concat([skills_window, row]) })
-	known.skill_levels == [{ name: "CONTAGION", level: 1, is_raised: False }]
+	known.skill_levels == [
+		{ name: "CONTAGION", level: 1, is_raised: False, seen_at: after_belt.now() },
+	]
 }
 expect {
 	skills_window = {
@@ -1164,16 +1238,14 @@ expect {
 ## The belt's memory, saved with two resistances.
 with_resistances : Str
 with_resistances = {
-	resistances = "{\"damage\":\"Fire\",\"percent\":6},{\"damage\":\"Chaos\",\"percent\":-5}"
-	after_belt.to_saved().replace_first("\"resistances\":[]", "\"resistances\":[${resistances}]")
+	known = "{\"damage\":\"Fire\",\"percent\":6},{\"damage\":\"Chaos\",\"percent\":-5}"
+	saved = { ..after_belt, resistances: Read({ known: [], at: after_belt.now() }) }.to_saved()
+	saved.replace_first("\"known\":[]", "\"known\":[${known}]")
 }
 
 # Resistances are saved by their names, and read back the same.
 expect Memory.from_saved(with_resistances).to_saved() == with_resistances
-expect Memory.from_saved(with_resistances).resistances == [
-	{ damage: Fire, percent: 6 },
-	{ damage: Chaos, percent: -5 },
-]
+expect percents_of(Memory.from_saved(with_resistances)) == [6, -5]
 
 ## A fresh memory, saved with two pictures of gear.
 with_pictures : Str

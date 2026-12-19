@@ -29,6 +29,18 @@ Trip :: [].{
 		).trip
 	}
 
+	## The level of the area the character is in, which can be a town, from the log lines in order.
+	## A hideout's level says nothing about where they got to, so the one from before it counts.
+	area_level : List(Str) -> Try(U64, [Unsure])
+	area_level = |lines| {
+		level_in = |line|
+			match Trip.event_in(line) {
+				Ok({ event: Entered({ level, code, .. }), .. }) if !is_hideout(code) => Ok(level)
+				_ => Err(NothingNew)
+			}
+		lines.keep_oks(level_in).last().map_err(|_| Unsure)
+	}
+
 	## Things can be sold and stashed in a town or hideout. That might be so in an unfamiliar place
 	## too.
 	Place : [Home, Wild, Unfamiliar]
@@ -72,7 +84,7 @@ ends_trip = |left, entered|
 place_of : Str -> Trip.Place
 place_of = |code| {
 	name = code.with_ascii_lowercased()
-	if name.ends_with("_town") or name.contains("hideout") {
+	if name.ends_with("_town") or is_hideout(code) {
 		Home
 	} else if name.starts_with("map") or (is_numbered(name) and !without_monsters.contains(name)) {
 		Wild
@@ -80,6 +92,9 @@ place_of = |code| {
 		Unfamiliar
 	}
 }
+
+is_hideout : Str -> Bool
+is_hideout = |code| code.with_ascii_lowercased().contains("hideout")
 
 is_numbered : Str -> Bool
 is_numbered = |name| {
@@ -147,6 +162,20 @@ expect {
 	]
 	Trip.current(lies.append(entering("21:07", "G9_4"))) == Err(Untold)
 }
+
+# A town's level counts, and a hideout's doesn't.
+expect {
+	after = |codes| Trip.area_level(codes.map(|(level, code)| entering_at(level, code)))
+	[
+		after([]),
+		after([(4, "G9_4"), (15, "G9_town")]),
+		after([(15, "G9_town"), (70, "HideoutNine")]),
+	] == [Err(Unsure), Ok(15), Ok(15)]
+}
+
+entering_at : U64, Str -> Str
+entering_at = |level, code|
+	entering("21:07", code).replace_first("level 4", "level ${level.to_str()}")
 
 # Connecting to an area's server isn't logging in.
 expect {

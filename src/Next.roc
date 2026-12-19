@@ -1,7 +1,9 @@
+import Age
 import Fixture
 import Item
 import Kind
 import Level
+import Owned
 import Reach
 import Ready
 import Resistances
@@ -13,10 +15,10 @@ import Verdict
 ## What to do next, going by everything that's known.
 Next :: [].{
 
-	## The checked items are the ones in the bag. The orbs are counted once the stash has shown how
-	## many there are, even if that's none, and the runes are seen once it has shown which ones
-	## there are. Some items are known not to be for the build without checking them. The level a
-	## seller's gear was last seen at says whether a seller may have something new.
+	## The checked items are the ones in the bag. What was seen in the stash tells how old the
+	## counts of the orbs are, even if there are none, and what's known about the runes. Some items
+	## are known not to be for the build without checking them. The level a seller's gear was last
+	## seen at says whether a seller may have something new.
 	Known : {
 		worn : List(Item),
 		unsure_of : List(Kind.Slot),
@@ -25,30 +27,39 @@ Next :: [].{
 		some_not_for_build : Bool,
 		level : Level.Known,
 		area : Try(Ready.Area, [Unsure]),
-		resistances : Resistances.Known,
+		resistances : Resistances.Current,
 		orbs : Verdict.Orbs,
-		has_counted_orbs : Bool,
+		in_stash : Owned.InStash,
 		orbs_in_sight : List(Verdict.Orb),
 		stashed_runes : List({ rune : Item, is_in_sight : Bool }),
-		has_seen_runes : Bool,
 		seller_seen_at : Try(U64, [NeverSeen]),
+		now : Age.Moment,
 	}
 
 	## Where the item to use an orb on is: it's worn, or it's in the bag, where it can be out of
 	## sight.
 	ItemPlace : [Worn, InSight, InBag]
 
-	## Where a rune to use is: in sight, in the bag, or in the stash.
-	RunePlace : [InSight, InBag, InStash]
+	## Where a rune to use is: in sight, in the bag, or in the stash, where it was seen a while ago.
+	RunePlace : [InSight, InBag, InStash(Age.Known)]
 
 	## What could make the character strong enough for an area they keep dying in, if that's known.
 	DeathFix : [
 		ReachLevel(U64),
-		RaiseResistance({ damages : List(Resistances.Damage), percent : I64, target : I64 }),
+		RaiseResistance(
+			{
+				damages : List(Resistances.Damage),
+				percent : I64,
+				target : I64,
+				age : Age.Known,
+			},
+		),
+		SeeResistances(Resistances.WhyLook),
 		NothingKnown,
 	]
 
-	## Something to do next, for [Cards.status] to word.
+	## Something to do next, for [Cards.status] to word. The orbs and runes come with how old what's
+	## known about them is, and the sellers with the level one was last seen at.
 	Step : [
 		PointAtGear,
 		Wear(List({ name : Str, level_to_check : Try(U64, [LevelIsFine]) })),
@@ -59,15 +70,24 @@ Next :: [].{
 				item : Item,
 				item_place : ItemPlace,
 				last_count : U64,
+				count_age : Age.Known,
 				is_in_sight : Bool,
 			},
 		),
-		UseRune({ rune : Item, item : Item, stat : Str, rune_place : RunePlace }),
+		UseRune(
+			{
+				rune : Item,
+				item : Item,
+				stat : Str,
+				rune_place : RunePlace,
+				basis : Runes.Basis,
+			},
+		),
 		LevelUp({ level : U64, area : Ready.Area, level_to_reach : U64 }),
 		Died({ area : Ready.Area, fix : DeathFix }),
-		CountOrbs,
-		SeeRunes,
-		LookAtSellers,
+		CountOrbs(Age.Known),
+		SeeRunes(Age.Known),
+		LookAtSellers({ last_seen_at : Try(U64, [NeverSeen]) }),
 	]
 
 	## The most useful steps, with the best first. Dying again and again comes first, because it's
@@ -87,7 +107,17 @@ Next :: [].{
 			Runes.lowest_first(Stash.runes, known.resistances),
 			{ worn: kept, level: known.level, profile },
 		)
-		can_see_runes = known.has_counted_orbs and !known.has_seen_runes and best_rune.is_ok()
+		stashed_rune = Verdict.best_rune(
+			Runes.lowest_first(known.stashed_runes.map(|{ rune, .. }| rune), known.resistances),
+			{ worn: kept, level: known.level, profile },
+		)
+		runes_age = Owned.runes_age(known.in_stash, known.now)
+		can_see_runes =
+			match runes_age {
+				NeverRead => known.in_stash.is_counted and best_rune.is_ok()
+				Old(_) => best_rune.is_ok() and stashed_rune.is_err()
+				Fresh | Aged(_) => False
+			}
 		gear = if (known.unsure_of.is_empty()) [] else [PointAtGear]
 		level_to_check = |item|
 			if known.level.is_err() and item.level_needed > 0 {
@@ -100,16 +130,21 @@ Next :: [].{
 		is_outlined = known.some_not_for_build or !known.checked.is_empty()
 		bag = if (known.has_unchecked) [CheckBag({ some_are_outlined: is_outlined })] else []
 		would_use_orbs = !orb_uses({ ..known, orbs: a_few }, profile).is_empty()
+		orbs_age = if known.in_stash.is_counted {
+			Owned.count_age(known.in_stash, { orbs: Verdict.every_orb, now: known.now })
+		} else {
+			NeverRead
+		}
 		can_count_orbs =
-			known.orbs == Verdict.no_orbs and !known.has_counted_orbs and would_use_orbs
+			known.orbs == Verdict.no_orbs and Age.needs_look(orbs_age) and would_use_orbs
 		died
 			.concat(gear)
 			.concat(wear)
 			.concat(bag)
 			.concat(improvement(known, { kept, profile }))
 			.concat(if (died.is_empty()) levelling(known) else [])
-			.concat(if (can_count_orbs) [CountOrbs] else [])
-			.concat(if (can_see_runes) [SeeRunes] else [])
+			.concat(if (can_count_orbs) [CountOrbs(orbs_age)] else [])
+			.concat(if (can_see_runes) [SeeRunes(runes_age)] else [])
 			.concat(sellers(known))
 			.take_first(3)
 	}
@@ -132,14 +167,19 @@ after_deaths = |{ level, area, resistances, .. }|
 		Ok(last) if last.deaths >= 2 => {
 			target = Resistances.target(last.level).percent
 			level_for_area = Ready.level_for(last.level)
-			fix = match Resistances.lowest(resistances) {
+			fix = match resistances {
 				_ if Level.is_below(level, level_for_area) => ReachLevel(level_for_area)
-				Ok({ damages, percent }) if percent < target => RaiseResistance({
-					damages,
-					percent,
-					target,
-				})
-				_ => NothingKnown
+				Err(why) => SeeResistances(why)
+				Ok({ known, age }) =>
+					match Resistances.lowest(known) {
+						Ok({ damages, percent }) if percent < target => RaiseResistance({
+							damages,
+							percent,
+							target,
+							age,
+						})
+						_ => NothingKnown
+					}
 			}
 			[Died({ area: last, fix })]
 		}
@@ -171,30 +211,40 @@ a_few = { transmutation: 3, augmentation: 3, regal: 2, exalted: 2 }
 ## before a rune, which can't be taken back out.
 improvement : Next.Known, { kept : List(Item), profile : Verdict.Profile } -> List(Next.Step)
 improvement = |known, { kept, profile }| {
-	{ checked, level, resistances, orbs_in_sight, stashed_runes, .. } = known
+	{ checked, level, resistances, orbs_in_sight, stashed_runes, in_stash, now, .. } = known
 	uses = orb_uses(known, profile)
 	orb_use_in_sight = uses.find_first(|{ orb, .. }| orbs_in_sight.contains(orb))
 	best_rune = |runes|
 		Verdict.best_rune(Runes.lowest_first(runes, resistances), { worn: kept, level, profile })
 	in_bag = checked.map(|{ item, is_in_sight, .. }| { rune: item, is_in_sight })
 	runes = in_bag.concat(stashed_runes)
-	rune_place = |rune| if (in_bag.any(|other| other.rune == rune)) InBag else InStash
+	rune_place = |rune| if in_bag.any(|other| other.rune == rune) {
+		InBag
+	} else {
+		InStash(Owned.runes_age(in_stash, now))
+	}
+	use_orb = |{ orb, item, item_place, last_count }, { is_in_sight }| {
+		count_age = Owned.count_age(in_stash, { orbs: [orb], now })
+		UseOrb({ orb, item, item_place, last_count, count_age, is_in_sight })
+	}
+	use_rune = |{ rune, item, stat }, place|
+		UseRune({
+			rune,
+			item,
+			stat,
+			rune_place: place,
+			basis: Runes.basis(stat, resistances),
+		})
 	match (
 		orb_use_in_sight,
 		best_rune(runes.keep_if(|{ is_in_sight, .. }| is_in_sight).map(|{ rune, .. }| rune)),
 		uses.first(),
 		best_rune(runes.map(|{ rune, .. }| rune)),
 	) {
-		(Ok({ orb, item, item_place, last_count }), _, _, _) => [
-			UseOrb({ orb, item, item_place, last_count, is_in_sight: True }),
-		]
-		(_, Ok({ rune, item, stat }), _, _) => [UseRune({ rune, item, stat, rune_place: InSight })]
-		(_, _, Ok({ orb, item, item_place, last_count }), _) => [
-			UseOrb({ orb, item, item_place, last_count, is_in_sight: False }),
-		]
-		(_, _, _, Ok({ rune, item, stat })) => [
-			UseRune({ rune, item, stat, rune_place: rune_place(rune) }),
-		]
+		(Ok(orb_use), _, _, _) => [use_orb(orb_use, { is_in_sight: True })]
+		(_, Ok(rune_use), _, _) => [use_rune(rune_use, InSight)]
+		(_, _, Ok(orb_use), _) => [use_orb(orb_use, { is_in_sight: False })]
+		(_, _, _, Ok(rune_use)) => [use_rune(rune_use, rune_place(rune_use.rune))]
 		_ => []
 	}
 }
@@ -243,7 +293,7 @@ sellers : Next.Known -> List(Next.Step)
 sellers = |{ level, area, seller_seen_at, .. }| {
 	is_home = area.map_ok(|last| !last.is_there) ?? False
 	has_levelled = seller_seen_at.map_ok(|seen_at| Level.is_above(level, seen_at)) ?? level.is_ok()
-	if (is_home and has_levelled) [LookAtSellers] else []
+	if (is_home and has_levelled) [LookAtSellers({ last_seen_at: seller_seen_at })] else []
 }
 
 test_item : Str -> Item
@@ -276,9 +326,9 @@ names = |found|
 				UseRune({ rune: used, item, .. }) => "${used.name} in ${item.name}"
 				LevelUp({ level_to_reach, .. }) => "reach ${level_to_reach.to_str()}"
 				Died({ area, .. }) => "died ${area.deaths.to_str()}"
-				CountOrbs => "count"
-				SeeRunes => "see runes"
-				LookAtSellers => "sellers"
+				CountOrbs(_) => "count"
+				SeeRunes(_) => "see runes"
+				LookAtSellers(_) => "sellers"
 			},
 	)
 
@@ -306,14 +356,29 @@ all_done = {
 	some_not_for_build: False,
 	level: Ok(8),
 	area: Err(Unsure),
-	resistances: [],
+	resistances: Err(NeverRead),
 	orbs: Verdict.no_orbs,
-	has_counted_orbs: False,
+	in_stash: { ..Owned.nothing.in_stash, runes_seen_at: Ok(at_level(8)) },
 	orbs_in_sight: [],
 	stashed_runes: [],
-	has_seen_runes: True,
 	seller_seen_at: Ok(8),
+	now: at_level(8),
 }
+
+## A stash that was counted at level 8, with the runes seen at another level or never.
+counted_stash : Try(Age.Moment, [NeverRead]) -> Owned.InStash
+counted_stash = |runes_seen_at| {
+	..Owned.nothing.in_stash,
+	is_counted: True,
+	counts: Verdict.every_orb.map(|orb| { orb, at: at_level(8) }),
+	runes_seen_at,
+}
+
+at_level : U64 -> Age.Moment
+at_level = |level| { level: Ok(level), area_level: Err(Unsure), day: Err(Untold) }
+
+read : Resistances.Known -> Resistances.Current
+read = |known| Ok({ known, age: Fresh })
 
 belt : Item
 belt = test_item("Belts\nRarity: Normal\nBelt\n--------\nHas 1 Charm Slot")
@@ -429,17 +494,19 @@ expect {
 		{ damage: Chaos, percent: -20 },
 	]
 	[
-		fix({ level: Ok(8), area_level: 14, resistances: low }),
-		fix({ level: Ok(12), area_level: 14, resistances: low }),
-		fix({ level: Ok(12), area_level: 14, resistances: high }),
-		fix({ level: Ok(12), area_level: 14, resistances: [] }),
-		fix({ level: Err(UnknownLevel), area_level: 70, resistances: high }),
+		fix({ level: Ok(8), area_level: 14, resistances: read(low) }),
+		fix({ level: Ok(8), area_level: 14, resistances: Err(NeverRead) }),
+		fix({ level: Ok(12), area_level: 14, resistances: read(low) }),
+		fix({ level: Ok(12), area_level: 14, resistances: read(high) }),
+		fix({ level: Ok(12), area_level: 14, resistances: Err(GameLowered) }),
+		fix({ level: Err(UnknownLevel), area_level: 70, resistances: read(high) }),
 	] == [
 		Ok(ReachLevel(11)),
-		Ok(RaiseResistance({ damages: [Lightning], percent: 0, target: 30 })),
+		Ok(ReachLevel(11)),
+		Ok(RaiseResistance({ damages: [Lightning], percent: 0, target: 30, age: Fresh })),
 		Ok(NothingKnown),
-		Ok(NothingKnown),
-		Ok(RaiseResistance({ damages: [Lightning], percent: 30, target: 75 })),
+		Ok(SeeResistances(GameLowered)),
+		Ok(RaiseResistance({ damages: [Lightning], percent: 30, target: 75, age: Fresh })),
 	]
 }
 
@@ -483,9 +550,9 @@ expect names(
 	next_steps({ ..all_done, checked: checked([better_boots, best_boots]) }),
 ) == ["wear Best Boots"]
 expect {
-	at_level = |level| next_steps({ ..all_done, level, checked: checked([better_boots]) })
+	steps_at = |level| next_steps({ ..all_done, level, checked: checked([better_boots]) })
 	wear_at = |level_to_check| [Wear([{ name: "Good Boots", level_to_check }])]
-	[Ok(8), Ok(100), Err(UnknownLevel)].map(at_level) == [
+	[Ok(8), Ok(100), Err(UnknownLevel)].map(steps_at) == [
 		Err(LevelIsFine),
 		Err(LevelIsFine),
 		Ok(7),
@@ -540,7 +607,8 @@ expect names(next_steps({ ..with_rune, orbs_in_sight: [Augmentation] })) == [
 
 # A socket is kept for a rune that raises the lowest resistance.
 expect {
-	advice = |damage| names(next_steps({ ..with_rune, resistances: [{ damage, percent: 6 }] }))
+	advice = |damage|
+		names(next_steps({ ..with_rune, resistances: read([{ damage, percent: 6 }]) }))
 	[advice(Fire), advice(Cold)] == [["Desert Rune in Gloves"], ["Orb of Augmentation on Boots"]]
 }
 
@@ -550,18 +618,58 @@ expect {
 		next_steps({
 			..all_done,
 			worn: [rare_gloves],
-			has_counted_orbs: True,
-			has_seen_runes: False,
-			resistances: [{ damage, percent: 6 }],
+			in_stash: counted_stash(Err(NeverRead)),
+			resistances: read([{ damage, percent: 6 }]),
 		})
-	[advice(Fire), advice(Cold)] == [[SeeRunes], []]
+	[advice(Fire), advice(Cold)] == [[SeeRunes(NeverRead)], []]
 }
 
 # Orbs that wouldn't be used don't need counting.
 expect names(next_steps({ ..worn_gear, orbs: Verdict.no_orbs })) == ["count"]
 
-# Once the stash has shown that there are none, there's nothing to point at.
-expect next_steps({ ..worn_gear, orbs: Verdict.no_orbs, has_counted_orbs: True }) == []
+# Once the stash has shown that there are none, there's nothing to point at, until that's old.
+expect {
+	advice = |level|
+		next_steps({
+			..worn_gear,
+			orbs: Verdict.no_orbs,
+			in_stash: counted_stash(Ok(at_level(8))),
+			now: at_level(level),
+		})
+	[advice(8), advice(9), advice(10)] == [[], [], [CountOrbs(Old(AtLevel(8)))]]
+}
+
+# A stack that was used up says nothing about the other orbs.
+expect {
+	one_count = [{ orb: Regal, at: at_level(8) }]
+	in_stash = { ..counted_stash(Err(NeverRead)), is_counted: False, counts: one_count }
+	next_steps({ ..worn_gear, orbs: Verdict.no_orbs, in_stash }) == [CountOrbs(NeverRead)]
+}
+
+# Runes seen a while ago are worth another look, unless one of them is already for a socket.
+expect {
+	advice = |level, stashed_runes|
+		next_steps({
+			..all_done,
+			worn: [rare_gloves],
+			in_stash: counted_stash(Ok(at_level(8))),
+			stashed_runes,
+			now: at_level(level),
+		})
+	there = [{ rune, is_in_sight: False }]
+	use_rune = UseRune({
+		rune,
+		item: rare_gloves,
+		stat: "+10% to Fire Resistance",
+		rune_place: InStash(Old(AtLevel(8))),
+		basis: LookFirst(NeverRead),
+	})
+	[advice(12, []), advice(13, []), advice(13, there)] == [
+		[],
+		[SeeRunes(Old(AtLevel(8)))],
+		[use_rune],
+	]
+}
 
 # A rune that isn't at hand comes last, because it's for good and has to be fetched.
 expect {
@@ -571,7 +679,7 @@ expect {
 				..worn_gear,
 				worn: worn_gear.worn.append(rare_gloves),
 				orbs,
-				has_counted_orbs: True,
+				in_stash: counted_stash(Ok(at_level(8))),
 				stashed_runes: [{ rune, is_in_sight }],
 			}),
 		)
@@ -587,7 +695,13 @@ expect next_steps({ ..all_done, worn: [rare_gloves] }) == []
 expect {
 	hidden = checked([rune]).map(|entry| { ..entry, is_in_sight: False })
 	next_steps({ ..all_done, worn: [rare_gloves], checked: hidden }) == [
-		UseRune({ rune, item: rare_gloves, stat: "+10% to Fire Resistance", rune_place: InBag }),
+		UseRune({
+			rune,
+			item: rare_gloves,
+			stat: "+10% to Fire Resistance",
+			rune_place: InBag,
+			basis: LookFirst(NeverRead),
+		}),
 	]
 }
 
@@ -615,10 +729,14 @@ expect {
 # The rune tab is only worth opening for gear that a rune could go in.
 expect [rare_gloves, boots].map(
 	|item| names(
-		next_steps({ ..all_done, worn: [item], has_counted_orbs: True, has_seen_runes: False }),
+		next_steps({ ..all_done, worn: [item], in_stash: counted_stash(Err(NeverRead)) }),
 	),
 ) == [["see runes"], []]
-expect next_steps({ ..all_done, worn: [rare_gloves], has_seen_runes: False }) == []
+expect next_steps({
+	..all_done,
+	worn: [rare_gloves],
+	in_stash: { ..counted_stash(Err(NeverRead)), is_counted: False },
+}) == []
 
 # An orb goes on what's worn before it goes on a find that could be better, unless only the find's
 # is at hand. Nothing is improved that may have been replaced.
@@ -728,9 +846,9 @@ says_the_same = |{ worn, found, orbs }| {
 				| UseRune(_)
 				| LevelUp(_)
 				| Died(_)
-				| CountOrbs
-				| SeeRunes
-				| LookAtSellers => Err(NoOrb)
+				| CountOrbs(_)
+				| SeeRunes(_)
+				| LookAtSellers(_) => Err(NoOrb)
 			},
 	)
 	has_orb_to_use = cards.any(|{ orb, is_put_on_first, .. }| orb.is_ok() and !is_put_on_first)

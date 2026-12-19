@@ -56,6 +56,18 @@ Worn :: [].{
 		{ kept: worn.drop_if(|other| replaced.contains(other)), replaced }
 	}
 
+	## The first kind of gear that isn't the same as before. Flasks are left out, because they
+	## change nothing about the character.
+	changed : List(Item), List(Item) -> Try(Kind.Class, [NoneChanged])
+	changed = |before, now| {
+		times_in = |items, item| items.count_if(|other| other == item)
+		is_other = |item| times_in(before, item) != times_in(now, item)
+		now.concat(before)
+			.find_first(|item| !Kind.is_flask(item.class) and is_other(item))
+			.map_ok(|item| item.class)
+			.map_err(|_| NoneChanged)
+	}
+
 	## The score of everything an item would replace, or 0 for an empty slot.
 	score_to_beat : List(Item), { item : Item, profile : Verdict.Profile } -> Dec
 	score_to_beat = |worn, { item, profile }|
@@ -139,6 +151,27 @@ expect Worn.wear([ring("5"), ring("9")], { item: ring("5"), profile: test_profil
 	ring("9"),
 	ring("5"),
 ]
+
+# Gear that's put on, taken off or swapped has changed, and a flask or another order hasn't.
+expect {
+	flask = test_item("Life Flasks", "5")
+	before = [ring("5"), ring("5"), wand]
+	[
+		[wand, ring("5"), ring("5")],
+		[ring("5"), ring("5"), wand, flask],
+		[ring("5"), ring("5")],
+		[ring("5"), wand],
+		[ring("5"), ring("5"), test_item("Wands", "4")],
+		[ring("5"), ring("5"), wand, test_item("Belts", "4")],
+	].map(|now| Worn.changed(before, now)) == [
+		Err(NoneChanged),
+		Err(NoneChanged),
+		Ok(Wands),
+		Ok(Rings),
+		Ok(Wands),
+		Ok(Belts),
+	]
+}
 
 focus : Item
 focus = test_item("Foci", "4")

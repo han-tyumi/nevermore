@@ -1,5 +1,7 @@
 import pf.Overlay
 
+import Age
+import Kind
 import Percent
 import Tooltip
 
@@ -11,6 +13,62 @@ Resistances :: [].{
 
 	## The resistances that could be read, as percentages that can be below 0.
 	Known : List({ damage : Damage, percent : I64 })
+
+	## What's remembered of them, unless gear that can change them has changed since.
+	Remembered : [
+		NeverRead,
+		GearChanged(Kind.Class),
+		Read({ known : Known, at : Age.Moment }),
+	]
+
+	## Why they have to be read before going by them.
+	WhyLook : [NeverRead, GearChanged(Kind.Class), GameLowered, LongAgo(Age.When)]
+
+	## The resistances to go by.
+	Current : Try({ known : Known, age : Age.Known }, WhyLook)
+
+	## The resistances to go by, or why to read them first. Without fire, cold or lightning, there's
+	## nothing to go by.
+	current : Remembered, Age.Moment -> Current
+	current = |remembered, now| {
+		{ known, at } = still_true(remembered, now)?
+		if Resistances.lowest(known).is_err() {
+			return Err(NeverRead)
+		}
+		Ok({ known, age: Resistances.age(at, now) })
+	}
+
+	## How old what was read at a moment is.
+	age : Age.Moment, Age.Moment -> Age.Known
+	age = |at, now| Age.of(Ok(at), { now, levels_it_lasts: levels_they_last })
+
+	## What's remembered after a look that read some of them. One that couldn't be read stays as it
+	## was, if that's still true, and then they're all as old as that one.
+	after_look : Remembered, { just_read : Known, now : Age.Moment } -> Remembered
+	after_look = |before, { just_read, now }| {
+		if just_read.is_empty() {
+			return before
+		}
+		match still_true(before, now) {
+			Ok({ known, at }) => {
+				is_read = |damage| just_read.any(|entry| entry.damage == damage)
+				has_old_one = known.any(|{ damage, .. }| !is_read(damage))
+				Read({
+					known: Resistances.update(known, just_read),
+					at: if (has_old_one) at else now,
+				})
+			}
+			Err(_) => Read({ known: just_read, at: now })
+		}
+	}
+
+	## What's remembered once some gear has changed.
+	after_gear : Remembered, Kind.Class -> Remembered
+	after_gear = |before, class|
+		match before {
+			NeverRead => NeverRead
+			GearChanged(_) | Read(_) => GearChanged(class)
+		}
 
 	## The resistances on the character screen, if it's open. A row of the stats list names its
 	## resistance and has three numbers, so it comes first if they agree. If they don't all show,
@@ -138,6 +196,32 @@ Resistances :: [].{
 			place: "in the campaign",
 		}
 }
+
+still_true :
+	Resistances.Remembered, Age.Moment -> Try({ known : Resistances.Known, at : Age.Moment }, _)
+still_true = |remembered, now|
+	match remembered {
+		NeverRead => Err(NeverRead)
+		GearChanged(class) => Err(GearChanged(class))
+		Read({ at, .. }) if times_lowered(now) > times_lowered(at) => Err(GameLowered)
+		Read({ known, at }) =>
+			match Resistances.age(at, now) {
+				Old(when) => Err(LongAgo(when))
+				NeverRead | Fresh | Aged(_) => Ok({ known, at })
+			}
+	}
+
+## How many times the game has lowered fire, cold and lightning resistance by 10% in the area the
+## character is in. It goes by the area's level, as the client of 1.0.0 has it:
+## https://exiledb.com/tools/defence.
+times_lowered : Age.Moment -> U64
+times_lowered = |{ area_level, .. }|
+	[16, 33, 45, 54, 60, 65].count_if(|lowered_from| (area_level ?? 0) >= lowered_from)
+
+## Passives and rewards can change them without any sign of it. Some of either comes within this
+## many levels.
+levels_they_last : U64
+levels_they_last = 5
 
 ## The most that fire, cold or lightning resistance can be, unless something raises it.
 cap : I64
@@ -435,6 +519,103 @@ expect Resistances.update(
 	{ damage: Fire, percent: 6 },
 	{ damage: Cold, percent: 18 },
 ]
+
+at : { level : U64, area_level : U64 } -> Age.Moment
+at = |{ level, area_level }| { level: Ok(level), area_level: Ok(area_level), day: Err(Untold) }
+
+fire_and_cold : Resistances.Known
+fire_and_cold = [{ damage: Fire, percent: 6 }, { damage: Cold, percent: 18 }]
+
+# They can be gone by for a few levels, and until the game lowers them. Going back to where it
+# hadn't yet doesn't make them old.
+expect {
+	read = Read({ known: fire_and_cold, at: at({ level: 12, area_level: 15 }) })
+	read_later = Read({ known: fire_and_cold, at: at({ level: 12, area_level: 16 }) })
+	[
+		Resistances.current(read, at({ level: 12, area_level: 15 })),
+		Resistances.current(read, at({ level: 16, area_level: 15 })),
+		Resistances.current(read, at({ level: 17, area_level: 15 })),
+		Resistances.current(read, at({ level: 12, area_level: 16 })),
+		Resistances.current(read_later, at({ level: 12, area_level: 15 })),
+	] == [
+		Ok({ known: fire_and_cold, age: Fresh }),
+		Ok({ known: fire_and_cold, age: Aged(AtLevel(12)) }),
+		Err(LongAgo(AtLevel(12))),
+		Err(GameLowered),
+		Ok({ known: fire_and_cold, age: Fresh }),
+	]
+}
+
+# The game lowers them six times.
+expect {
+	lowered_at = |area_level| times_lowered(at({ level: 12, area_level }))
+	[1, 15, 16, 32, 33, 44, 45, 53, 54, 59, 60, 64, 65, 80].map(lowered_at) == [
+		0,
+		0,
+		1,
+		1,
+		2,
+		2,
+		3,
+		3,
+		4,
+		4,
+		5,
+		5,
+		6,
+		6,
+	]
+}
+
+# An area that isn't known says nothing about when they were lowered since.
+expect {
+	unknown = { ..at({ level: 12, area_level: 1 }), area_level: Err(Unsure) }
+	read_in = |moment| Read({ known: fire_and_cold, at: moment })
+	[
+		Resistances.current(read_in(unknown), at({ level: 12, area_level: 16 })).is_ok(),
+		Resistances.current(read_in(at({ level: 12, area_level: 16 })), unknown).is_ok(),
+	] == [False, True]
+}
+
+# Chaos alone is nothing to go by, and neither is what was read before some gear changed.
+expect {
+	now = at({ level: 12, area_level: 15 })
+	read = |known| Read({ known, at: now })
+	changed = |remembered| Resistances.after_gear(remembered, Belts)
+	[
+		read([{ damage: Chaos, percent: 0 }]),
+		NeverRead,
+		changed(NeverRead),
+		changed(read(fire_and_cold)),
+	].map(|remembered| Resistances.current(remembered, now)) == [
+		Err(NeverRead),
+		Err(NeverRead),
+		Err(NeverRead),
+		Err(GearChanged(Belts)),
+	]
+}
+
+# One that couldn't be read stays, with the age it had. Once they're old, only new ones count.
+expect {
+	before = at({ level: 12, area_level: 15 })
+	later = at({ level: 13, area_level: 15 })
+	lowered = at({ level: 13, area_level: 16 })
+	fire = [{ damage: Fire, percent: 30 }]
+	both = [{ damage: Fire, percent: 30 }, { damage: Cold, percent: 18 }]
+	read = Read({ known: fire_and_cold, at: before })
+	looks = [
+		{ just_read: [], now: later },
+		{ just_read: fire, now: later },
+		{ just_read: both, now: later },
+		{ just_read: fire, now: lowered },
+	]
+	looks.map(|look| Resistances.after_look(read, look)) == [
+		read,
+		Read({ known: both, at: before }),
+		Read({ known: both, at: later }),
+		Read({ known: fire, at: lowered }),
+	]
+}
 
 # Chaos is never named as lowest, even when it's below the rest or the only one known.
 expect Resistances.lowest([

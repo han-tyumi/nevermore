@@ -143,7 +143,13 @@ Once your resistances have been read on the character screen, the card for a hel
 gloves or boots that you're wearing or should wear names the rune for its socket: Desert for fire,
 Glacial for cold or Storm for lightning, whichever is lowest with that item on. It says so whether or
 not you have the rune. At 75% there's nothing to raise, so it says nothing. The next step goes by the
-same resistance.
+same resistance. Until they've been read, or once they're likely out of date, the card asks you to look
+at the character screen first. That's after gear other than a flask changed, after five levels, or once
+you're in an area where the game lowers them.
+
+A card that goes by something read before says at which level that was, such as "You last had 7, at level
+11", unless it was at your level on the same day. From two levels later, for orbs, gear and skills, or
+five, for runes, it asks you to look again. It only says so when you press a shortcut.
 
 The numbers under the icons on the character screen can only be read surely on a screen 1600 pixels
 tall. If the card has a ? for one, scroll the stats beneath them down to Resistances and look again.

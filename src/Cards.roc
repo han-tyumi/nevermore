@@ -1,5 +1,6 @@
 import pf.Overlay
 
+import Age
 import Build
 import Color
 import Fixture
@@ -277,35 +278,43 @@ Cards :: [].{
 			NotWritten(name) => message("I couldn't save your filter", name)
 		}
 
-	## For an item that's worn. A new one is remembered as worn from now on.
-	worn : { name : Str, is_new : Bool, orb_tip : Verdict.OrbTip } -> Draft
-	worn = |{ name, is_new, orb_tip }|
+	## For an item that's worn. A new one is remembered as worn from now on. The orb to use on it
+	## comes with how old its count is.
+	worn : {
+		name : Str,
+		is_new : Bool,
+		orb_tip : Verdict.OrbTip,
+		count_age : Age.Known,
+	} -> Draft
+	worn = |{ name, is_new, orb_tip, count_age }|
 		draft(
 			[
 				heading(if (is_new) "Remembered as worn" else "You're wearing this"),
 				body(name, muted),
-				tip(use_orb(orb_tip)),
+				tip(use_orb(orb_tip, count_age)),
 			],
 			explained_by_tip(orb_tip),
 		)
 
 	## Adds the resistances to a card, and which of fire, cold and lightning is lowest. One that
-	## couldn't be read now is the one last seen, with the same gear. For one that isn't known at
-	## all, it says where else on the character screen it is.
+	## couldn't be read now is the one last seen, with the same gear, and how long ago that was. For
+	## one that isn't known at all, it says where else on the character screen it is.
 	with_resistances :
 		Draft,
 		{
 			known : Resistances.Known,
 			unread : List(Resistances.Damage),
+			age : Age.Known,
 			target : Try({ percent : I64, place : Str }, [Unsure]),
 		} -> Draft
-	with_resistances = |shown, { known, unread, target }| {
+	with_resistances = |shown, { known, unread, age, target }| {
+		last_seen = passed(age).map_ok(|when| " last seen ${when_words(when)}") ?? " last seen"
 		percents = Resistances.damage_types.map(
 			|damage| {
 				name = Resistances.damage_name(damage).with_ascii_lowercased()
 				match known.find_first(|entry| entry.damage == damage) {
 					Ok({ percent, .. }) if unread.contains(damage) =>
-						"${name} ${percent.to_str()}% last seen"
+						"${name} ${percent.to_str()}%${last_seen}"
 					Ok({ percent, .. }) => "${name} ${percent.to_str()}%"
 					Err(_) => "${name} ?"
 				}
@@ -338,14 +347,33 @@ Cards :: [].{
 
 	## Adds the rune to put in the item that the card is about.
 	with_rune : Draft, Runes.Tip -> Draft
-	with_rune = |shown, { rune, damage, is_surely_empty }| {
+	with_rune = |shown, { rune, damage, age, is_surely_empty }| {
 		put_in = if is_surely_empty {
 			"Put a ${rune} in its socket"
 		} else {
 			"If its socket is empty, put a ${rune} in it"
 		}
 		lowest = "${Resistances.damage_name(damage)} is your lowest resistance."
-		{ ..shown, lines: shown.lines.append(tip("${put_in}. ${lowest}")) }
+		{ ..shown, lines: shown.lines.append(tip("${put_in}. ${lowest}${read_resistances(age)}")) }
+	}
+
+	## Says why to look at the resistances before putting a rune in the item that the card is about.
+	look_before_rune :
+		Draft, { why : Resistances.WhyLook, is_surely_empty : Bool } -> Draft
+	look_before_rune = |shown, { why, is_surely_empty }| {
+		socket = if (is_surely_empty) "its socket" else "its socket if that's empty"
+		said = "${look_at_resistances(why)}, so I can pick a rune for ${socket}."
+		{ ..shown, lines: shown.lines.append(tip(said)) }
+	}
+
+	## Adds how long ago the skills that the card goes by were seen, unless that was just now.
+	with_skills_age : Draft, Age.Known -> Draft
+	with_skills_age = |shown, age| {
+		said = age_words(
+			age,
+			{ read: "I last saw your skills", look_again: "with the skills window open" },
+		)
+		{ ..shown, lines: shown.lines.concat(card([body(said, plain)]).lines) }
 	}
 
 	## Adds a line on why to use another item on screen.
@@ -361,21 +389,32 @@ Cards :: [].{
 
 	## Says what to do next and what the checked items are for, or how things are when there's
 	## nothing to do. The items that aren't for this build were never checked, so it isn't known
-	## what else to do with them.
+	## what else to do with them. From memory, it says how long ago the gear was seen, if what it
+	## says depends on that.
 	status : {
 		steps : List(Next.Step),
 		to_do : List({ action : Verdict.Action, count : U64 }),
 		not_for_build : U64,
 		seen_now : SeenNow,
+		gear_age : Age.Known,
 		level : Level.Known,
 		orbs : Verdict.Orbs,
+		orbs_age : Age.Known,
 		play : Try(Planned, [NothingPlanned]),
 		look : Look.Choices,
 	} -> Draft
-	status = |{ steps, to_do, not_for_build, seen_now, level, orbs, play, look }| {
+	status = |about| {
+		{ steps, to_do, not_for_build, seen_now, gear_age, .. } = about
+		{ level, orbs, orbs_age, play, look, .. } = about
 		in_bag = you_have(to_do)
 		if !steps.is_empty() or !in_bag.is_empty() or not_for_build > 0 {
 			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
+			goes_by_gear = !in_bag.is_empty() or steps.any(is_about_gear)
+			gear_seen = if seen_now == Nothing and goes_by_gear {
+				gear_age_words(gear_age)
+			} else {
+				""
+			}
 			to_count = |{ action, count }|
 				meaning_of(action).map_ok(
 					|meaning| { meaning, count, color: action_color(action, look) },
@@ -383,6 +422,7 @@ Cards :: [].{
 			shown = draft(
 				[heading(title)]
 					.concat(steps.map(|step| step_line(step, look)))
+					.append(body(gear_seen, muted))
 					.append(body(if (look.shows_color_key) "" else in_bag, plain))
 					.append(body(outlined_to_point_at(not_for_build), point_at_color)),
 				steps.join_map(explained_by_step)
@@ -393,6 +433,12 @@ Cards :: [].{
 			match seen_now {
 				Everything({ free_squares }) => {
 					owned = counted(orbs)
+					when_counted =
+						passed(orbs_age).map_ok(|when| " ${when_words(when)}") ?? ""
+					count_again = match orbs_age {
+						Old(_) => ". Point at them again to count them."
+						NeverRead | Fresh | Aged(_) => ""
+					}
 					known_level = match level {
 						Ok(known) => "Level ${known.to_str()}"
 						Err(UnknownLevel) => "I'll know your level once you level up"
@@ -405,7 +451,11 @@ Cards :: [].{
 								muted,
 							),
 							body(
-								if (owned.is_empty()) "" else "Orbs last counted: ${owned}",
+								if owned.is_empty() {
+									""
+								} else {
+									"Orbs last counted${when_counted}: ${owned}${count_again}"
+								},
 								muted,
 							),
 						].concat(play.map_ok(skills_in_short) ?? []),
@@ -520,7 +570,7 @@ Cards :: [].{
 
 	## An item that's for the window that's open has to read differently from one for another. An
 	## unidentified item has no score, because its stats aren't known yet. The score of what's worn
-	## can be out of date when it can't be seen.
+	## can be out of date when it can't be seen, and so can the count of the orb to use.
 	verdict :
 		Item,
 		Verdict,
@@ -528,8 +578,9 @@ Cards :: [].{
 			look : Look.Choices,
 			is_for_window : Bool,
 			can_see_worn : Bool,
+			count_age : Age.Known,
 		} -> Draft
-	verdict = |item, verdict_on_it, { look, is_for_window, can_see_worn }| {
+	verdict = |item, verdict_on_it, { look, is_for_window, can_see_worn, count_age }| {
 		{ action, score, worn_score, .. } = verdict_on_it
 		title = if (is_for_window) "${action_word(action)} here" else action_word(action)
 		is_scored = item.is_identified and (score > 0 or worn_score > 0)
@@ -542,7 +593,7 @@ Cards :: [].{
 			body(taking_off(verdict_on_it.takes_off), plain),
 		]
 		stats = verdict_on_it.good_stats.map(|stat| body(stat, stat_color))
-		orb_tip = tip(use_orb(verdict_on_it.orb_tip))
+		orb_tip = tip(use_orb(verdict_on_it.orb_tip, count_age))
 		draft(
 			said.concat(stats).append(body(scores, muted)).append(orb_tip),
 			explained_by(action).concat(explained_by_tip(verdict_on_it.orb_tip)),
@@ -844,9 +895,9 @@ step_line = |step, look|
 			}
 			body(check, plain)
 		}
-		UseOrb({ orb, item, item_place, last_count, is_in_sight }) => {
+		UseOrb({ orb, item, item_place, last_count, count_age, is_in_sight }) => {
 			which = if (is_in_sight) "the outlined ${short_orb(orb)}" else an_orb(orb)
-			count = if (is_in_sight) "" else " You last had ${last_count.to_str()}."
+			count = if (is_in_sight) "" else " ${last_had(last_count, count_age)}"
 			target = match item_place {
 				Worn => Worn.your(item)
 				InSight => "the outlined ${item.name}"
@@ -862,18 +913,26 @@ step_line = |step, look|
 			}
 			tip("Use ${which} on ${target}, then ${then}.${count}")
 		}
-		UseRune({ rune, item, stat, rune_place }) => {
-			which = match rune_place {
-				InSight => "the outlined ${rune.name}"
-				InBag => "the ${rune.name} from your bag"
-				InStash => "a ${rune.name} from your stash"
+		UseRune({ rune, item, stat, rune_place, basis }) => {
+			{ which, seen } = match rune_place {
+				InSight => { which: "the outlined ${rune.name}", seen: "" }
+				InBag => { which: "the ${rune.name} from your bag", seen: "" }
+				InStash(age) => {
+					which: "a ${rune.name} from your stash",
+					seen: passed(age).map_ok(|when| " You had one ${when_words(when)}.") ?? "",
+				}
+			}
+			resistances = match basis {
+				NoResistance => ""
+				Lowest(age) => read_resistances(age)
+				LookFirst(why) => " ${look_at_resistances(why)} first, to see which is lowest."
 			}
 			put_in = if item.socket == Empty {
 				"Put ${which} in ${Worn.your(item)}"
 			} else {
 				"If the socket in ${Worn.your(item)} is empty, put ${which} in it"
 			}
-			tip("${put_in}: ${stat}. You can't take it back out.")
+			tip("${put_in}: ${stat}. You can't take it back out.${seen}${resistances}")
 		}
 		LevelUp({ level, area, level_to_reach }) => {
 			area_level = if area.is_there {
@@ -891,24 +950,60 @@ step_line = |step, look|
 			what_to_do = match fix {
 				ReachLevel(level) =>
 					" Reach level ${level.to_str()} in lower-level areas before ${then}."
-				RaiseResistance({ damages, percent, target }) => {
+				RaiseResistance({ damages, percent, target, age }) => {
 					lowercase = |damage| Resistances.damage_name(damage).with_ascii_lowercased()
 					names = joined(damages.map(lowercase))
 					resistances = if (damages.len() > 1) "resistances" else "resistance"
 					" Raise your ${names} ${resistances} from ${percent.to_str()}%"
-						.concat(" to ${target.to_str()}% before ${then}.")
+						.concat(" to ${target.to_str()}% before ${then}.${read_resistances(age)}")
 				}
+				SeeResistances(why) =>
+					" ${look_at_resistances(why)}, so I can say if one is too low."
 				NothingKnown => ""
 			}
 			body("You've died ${area.deaths.to_str()} times in ${which_area}.${what_to_do}", plain)
 		}
-		CountOrbs => body("Point at your orbs once, so I can say where to use them.", plain)
-		SeeRunes => body(
-			"Look once with the rune tab of your stash open, so I can say where to use one.",
+		CountOrbs(age) => body(
+			match passed(age) {
+				Ok(when) =>
+					"You had no orbs ${when_words(when)}. Look again with your currency tab open."
+				Err(JustNow) => "Point at your orbs once, so I can say where to use them."
+			},
 			plain,
 		)
-		LookAtSellers => body("Sellers may have new things. Look at what they sell.", plain)
+		SeeRunes(age) => body(
+			match passed(age) {
+				Ok(when) =>
+					"I last saw your runes ${when_words(when)}."
+						.concat(" Look again with the rune tab of your stash open.")
+				Err(JustNow) =>
+					"Look once with the rune tab of your stash open, so I can say where to use one."
+			},
+			plain,
+		)
+		LookAtSellers({ last_seen_at }) => {
+			since = last_seen_at.map_ok(|level| " since level ${level.to_str()}") ?? ""
+			body("Sellers may have new things${since}. Look at what they sell.", plain)
+		}
 	}
+
+## Why to look at the resistances, and where they are.
+look_at_resistances : Resistances.WhyLook -> Str
+look_at_resistances = |why| {
+	again = "Look again with the character screen open"
+	match why {
+		NeverRead => "Look once with the character screen open"
+		GearChanged(class) =>
+			"Your ${Kind.called(class)} may have changed since I read your resistances. ${again}"
+		GameLowered => "The game has lowered your resistances since I read them. ${again}"
+		LongAgo(when) => "I read your resistances ${when_words(when)}. ${again}"
+	}
+}
+
+## Follows what goes by the resistances, unless they were read just now.
+read_resistances : Age.Known -> Str
+read_resistances = |age|
+	passed(age).map_ok(|when| " I read your resistances ${when_words(when)}.") ?? ""
 
 name_to_wear : { name : Str, level_to_check : Try(U64, [LevelIsFine]) } -> Str
 name_to_wear = |{ name, level_to_check }|
@@ -927,9 +1022,50 @@ explained_by_step = |step|
 		| UseRune(_)
 		| LevelUp(_)
 		| Died(_)
-		| CountOrbs
-		| SeeRunes
-		| LookAtSellers => []
+		| CountOrbs(_)
+		| SeeRunes(_)
+		| LookAtSellers(_) => []
+	}
+
+## Whether a step is only right for the gear that was seen.
+is_about_gear : Next.Step -> Bool
+is_about_gear = |step|
+	match step {
+		Wear(_) | UseOrb(_) | UseRune(_) => True
+		PointAtGear
+		| CheckBag(_)
+		| LevelUp(_)
+		| Died(_)
+		| CountOrbs(_)
+		| SeeRunes(_)
+		| LookAtSellers(_) => False
+	}
+
+gear_age_words : Age.Known -> Str
+gear_age_words = |age| {
+	look_again = "with just your inventory open"
+	if age == NeverRead {
+		"I haven't seen all of your gear yet. Look once ${look_again}."
+	} else {
+		age_words(age, { read: "I last saw your gear", look_again })
+	}
+}
+
+## How long ago something was read, and how to read it again once it's old.
+age_words : Age.Known, { read : Str, look_again : Str } -> Str
+age_words = |age, { read, look_again }|
+	match age {
+		NeverRead | Fresh => ""
+		Aged(when) => "${read} ${when_words(when)}."
+		Old(when) => "${read} ${when_words(when)}. Look again ${look_again}."
+	}
+
+## When something was read, if that wasn't just now.
+passed : Age.Known -> Try(Age.When, [JustNow])
+passed = |age|
+	match age {
+		NeverRead | Fresh => Err(JustNow)
+		Aged(when) | Old(when) => Ok(when)
 	}
 
 ## How many checked items there are to do something with, such as "You have 2 to sell and 1 to
@@ -974,11 +1110,29 @@ short = |number| ((number * 10).round() / 10).to_str().drop_suffix(".0")
 stat_color : U32
 stat_color = 0xe39a63
 
-use_orb : Verdict.OrbTip -> Str
-use_orb = |orb_tip|
+use_orb : Verdict.OrbTip, Age.Known -> Str
+use_orb = |orb_tip, count_age|
 	match orb_tip {
-		Ok({ orb, last_count }) => "Use ${an_orb(orb)}. You last had ${last_count.to_str()}."
+		Ok({ orb, last_count }) => "Use ${an_orb(orb)}. ${last_had(last_count, count_age)}"
 		Err(NoOrb) => ""
+	}
+
+## How many orbs of a kind there were, and when, unless that was just now.
+last_had : U64, Age.Known -> Str
+last_had = |count, age| {
+	had = "You last had ${count.to_str()}"
+	match age {
+		NeverRead | Fresh => "${had}."
+		Aged(when) => "${had}, ${when_words(when)}."
+		Old(when) => "${had}, ${when_words(when)}. Point at them again to be sure."
+	}
+}
+
+when_words : Age.When -> Str
+when_words = |when|
+	match when {
+		AtLevel(level) => "at level ${level.to_str()}"
+		BeforeToday => "before today"
 	}
 
 an_orb : Verdict.Orb -> Str
@@ -2152,7 +2306,9 @@ expect {
 			not_for_build: 0,
 			seen_now: Part,
 			level: Ok(8),
+			gear_age: Fresh,
 			orbs: Verdict.no_orbs,
+			orbs_age: Fresh,
 			play: Err(NothingPlanned),
 			look: Look.defaults,
 		})
@@ -2165,10 +2321,11 @@ expect {
 		item: belt,
 		item_place: Worn,
 		last_count: 1,
+		count_age: Fresh,
 		is_in_sight: True,
 	})
 	wear_belt = Wear([{ name: belt.name, level_to_check: Err(LevelIsFine) }])
-	[CountOrbs, PointAtGear, wear_belt, use_orb_on_belt].map(after_step) == [
+	[CountOrbs(NeverRead), PointAtGear, wear_belt, use_orb_on_belt].map(after_step) == [
 		["1 to wear", "1 to use", "1 to point at"],
 		["1 to wear", "1 to use"],
 		["1 to use", "1 to point at"],
@@ -2196,16 +2353,19 @@ expect {
 		look: Look.defaults,
 	})
 	status = |not_for_build| Cards.status({
-		steps: [CountOrbs],
+		steps: [CountOrbs(NeverRead)],
 		to_do: [],
 		not_for_build,
 		seen_now: Part,
 		level: Ok(8),
+		gear_age: Fresh,
 		orbs: Verdict.no_orbs,
+		orbs_age: Fresh,
 		play: Err(NothingPlanned),
 		look: Look.defaults,
 	})
-	worn = |orb_tip| Cards.worn({ name: "Linen Belt", is_new: False, orb_tip })
+	worn = |orb_tip|
+		Cards.worn({ name: "Linen Belt", is_new: False, orb_tip, count_age: Fresh })
 	[
 		key(worn(Err(NoOrb))),
 		key(worn(Ok({ orb: Augmentation, last_count: 1 }))),
@@ -2282,7 +2442,9 @@ expect {
 		not_for_build: 0,
 		seen_now: Part,
 		level: Ok(8),
+		gear_age: Fresh,
 		orbs: Verdict.no_orbs,
+		orbs_age: Fresh,
 		play: Err(NothingPlanned),
 		look: Look.defaults,
 	})
@@ -2446,7 +2608,9 @@ shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
 		not_for_build,
 		seen_now,
 		level: Ok(8),
+		gear_age: Fresh,
 		orbs: Verdict.no_orbs,
+		orbs_age: Fresh,
 		play: Err(NothingPlanned),
 		look: Look.defaults,
 	})
@@ -2486,7 +2650,9 @@ expect {
 			not_for_build: 0,
 			seen_now: Part,
 			level: Ok(8),
+			gear_age: Fresh,
 			orbs: Verdict.no_orbs,
+			orbs_age: Fresh,
 			play: Err(NothingPlanned),
 			look,
 		})
@@ -2507,7 +2673,9 @@ expect {
 			not_for_build: 0,
 			seen_now: Part,
 			level: Ok(8),
+			gear_age: Fresh,
 			orbs: Verdict.no_orbs,
+			orbs_age: Fresh,
 			play: Err(NothingPlanned),
 			look,
 		})
@@ -2554,13 +2722,19 @@ expect {
 		died({ is_there: True, fix: ReachLevel(11) }),
 		died({
 			is_there: False,
-			fix: RaiseResistance({ damages: [Lightning], percent: 0, target: 30 }),
+			fix: RaiseResistance({ damages: [Lightning], percent: 0, target: 30, age: Fresh }),
 		}),
 		died({
 			is_there: True,
-			fix: RaiseResistance({ damages: [Fire, Cold], percent: -5, target: 30 }),
+			fix: RaiseResistance({
+				damages: [Fire, Cold],
+				percent: -5,
+				target: 30,
+				age: Aged(AtLevel(7)),
+			}),
 		}),
 		died({ is_there: False, fix: NothingKnown }),
+		died({ is_there: True, fix: SeeResistances(GameLowered) }),
 	] == [
 		["You've died 3 times in this area. Reach level 11 in lower-level areas before going on."],
 		[
@@ -2569,9 +2743,16 @@ expect {
 		],
 		[
 			"You've died 3 times in this area."
-				.concat(" Raise your fire and cold resistances from -5% to 30% before going on."),
+				.concat(" Raise your fire and cold resistances from -5% to 30% before going on.")
+				.concat(" I read your resistances at level 7."),
 		],
 		["You've died 3 times in the last area."],
+		[
+			"You've died 3 times in this area."
+				.concat(" The game has lowered your resistances since I read them.")
+				.concat(" Look again with the character screen open,")
+				.concat(" so I can say if one is too low."),
+		],
 	]
 }
 
@@ -2598,12 +2779,14 @@ expect {
 				not_for_build: 0,
 				seen_now: Everything({ free_squares: 27 }),
 				level: Ok(8),
+				gear_age: Fresh,
 				orbs: Verdict.no_orbs,
+				orbs_age: Fresh,
 				play,
 				look: Look.defaults,
 			}),
 		)
-	[shown([]), shown([CountOrbs])] == [
+	[shown([]), shown([CountOrbs(NeverRead)])] == [
 		[
 			"Nothing to do right now",
 			"Level 8, 27 of 60 bag squares free",
@@ -2740,6 +2923,7 @@ expect {
 				item,
 				item_place,
 				last_count: 2,
+				count_age: Old(AtLevel(8)),
 				is_in_sight: True,
 			})
 			step_line(orb_use, Look.defaults).text
@@ -2755,23 +2939,26 @@ expect {
 }
 
 expect {
-	line = |is_surely_empty| {
-		tip_on_rune = { rune: "Lesser Storm Rune", damage: Lightning, is_surely_empty }
+	line = |age, is_surely_empty| {
+		tip_on_rune = { rune: "Lesser Storm Rune", damage: Lightning, age, is_surely_empty }
 		Cards.with_rune(draft([], []), tip_on_rune).lines.map(|{ text, .. }| text)
 	}
-	[line(False), line(True)] == [
+	[line(Fresh, False), line(Aged(BeforeToday), True)] == [
 		[
 			"If its socket is empty, put a Lesser Storm Rune in it."
 				.concat(" Lightning is your lowest resistance."),
 		],
-		["Put a Lesser Storm Rune in its socket. Lightning is your lowest resistance."],
+		[
+			"Put a Lesser Storm Rune in its socket. Lightning is your lowest resistance."
+				.concat(" I read your resistances before today."),
+		],
 	]
 }
 
 resistance_line : Resistances.Known -> Str
 resistance_line = |known| {
 	target = Ok({ percent: 30, place: "in the campaign" })
-	shown = Cards.with_resistances(draft([], []), { known, unread: [], target })
+	shown = Cards.with_resistances(draft([], []), { known, unread: [], age: Fresh, target })
 	Str.join_with(texts_of(shown), "")
 }
 
@@ -2848,3 +3035,155 @@ expect [
 	"It takes the place of your staff.",
 	"",
 ]
+
+# What's remembered says how old it is in the player's terms, and only once it's old what to do.
+expect [NeverRead, Fresh, Aged(AtLevel(11)), Aged(BeforeToday), Old(AtLevel(9))].map(
+	|age| last_had(7, age),
+) == [
+	"You last had 7.",
+	"You last had 7.",
+	"You last had 7, at level 11.",
+	"You last had 7, before today.",
+	"You last had 7, at level 9. Point at them again to be sure.",
+]
+expect [NeverRead, Fresh, Aged(AtLevel(11)), Old(AtLevel(9))].map(gear_age_words) == [
+	"I haven't seen all of your gear yet. Look once with just your inventory open.",
+	"",
+	"I last saw your gear at level 11.",
+	"I last saw your gear at level 9. Look again with just your inventory open.",
+]
+expect [NeverRead, Fresh, Aged(AtLevel(11)), Old(AtLevel(9))].map(
+	|age| texts_of(Cards.with_skills_age(Cards.nothing, age)).drop_first(2),
+) == [
+	[],
+	[],
+	["I last saw your skills at level 11."],
+	["I last saw your skills at level 9. Look again with the skills window open."],
+]
+
+# Why to look at the resistances first goes with a rune for the socket.
+expect {
+	line = |why, is_surely_empty|
+		texts_of(Cards.look_before_rune(draft([], []), { why, is_surely_empty }))
+	[
+		line(NeverRead, True),
+		line(GearChanged(Belts), False),
+		line(GameLowered, True),
+		line(LongAgo(AtLevel(7)), True),
+	] == [
+		["Look once with the character screen open, so I can pick a rune for its socket."],
+		[
+			"Your belt may have changed since I read your resistances."
+				.concat(" Look again with the character screen open,")
+				.concat(" so I can pick a rune for its socket if that's empty."),
+		],
+		[
+			"The game has lowered your resistances since I read them."
+				.concat(" Look again with the character screen open,")
+				.concat(" so I can pick a rune for its socket."),
+		],
+		[
+			"I read your resistances at level 7."
+				.concat(" Look again with the character screen open,")
+				.concat(" so I can pick a rune for its socket."),
+		],
+	]
+}
+
+# Only a rune that raises a resistance goes by the lowest one, and only one in the stash could be
+# gone since.
+expect {
+	gloves = Fixture.item("Item Class: Gloves\nRarity: Rare\nFoe Grip\nGloves")
+	desert = Fixture.item(
+		"Item Class: Stackable Currency\nRarity: Currency\nDesert Rune",
+	)
+	after_advice = |rune_place, basis| {
+		rune_use = UseRune({ rune: desert, item: gloves, stat: "+10", rune_place, basis })
+		step_line(rune_use, Look.defaults).text.split_last("back out.").map_ok(|parts| parts.after)
+	}
+	[
+		after_advice(InBag, NoResistance),
+		after_advice(InStash(Fresh), Lowest(Fresh)),
+		after_advice(InStash(Aged(AtLevel(9))), Lowest(Aged(AtLevel(10)))),
+		after_advice(InSight, LookFirst(NeverRead)),
+	] == [
+		Ok(""),
+		Ok(""),
+		Ok(" You had one at level 9. I read your resistances at level 10."),
+		Ok(" Look once with the character screen open first, to see which is lowest."),
+	]
+}
+
+# What's worth another look says when it was seen.
+expect [
+	CountOrbs(NeverRead),
+	CountOrbs(Old(AtLevel(9))),
+	SeeRunes(NeverRead),
+	SeeRunes(Old(AtLevel(5))),
+	LookAtSellers({ last_seen_at: Err(NeverSeen) }),
+	LookAtSellers({ last_seen_at: Ok(10) }),
+].map(|step| step_line(step, Look.defaults).text) == [
+	"Point at your orbs once, so I can say where to use them.",
+	"You had no orbs at level 9. Look again with your currency tab open.",
+	"Look once with the rune tab of your stash open, so I can say where to use one.",
+	"I last saw your runes at level 5. Look again with the rune tab of your stash open.",
+	"Sellers may have new things. Look at what they sell.",
+	"Sellers may have new things since level 10. Look at what they sell.",
+]
+
+# One that wasn't read this time says when it was.
+expect {
+	shown = Cards.with_resistances(
+		draft([], []),
+		{
+			known: [{ damage: Fire, percent: 6 }, { damage: Cold, percent: 18 }],
+			unread: [Cold],
+			age: Aged(AtLevel(11)),
+			target: Err(Unsure),
+		},
+	)
+	texts_of(shown).any(|text| text.contains("fire 6%, cold 18% last seen at level 11, "))
+}
+
+## The card for what to do next or, without steps, for nothing to do, with gear and orbs of an age.
+shown_with_age : { steps : List(Next.Step), seen_now : Cards.SeenNow, age : Age.Known } -> List(Str)
+shown_with_age = |{ steps, seen_now, age }|
+	texts_of(
+		Cards.status({
+			steps,
+			to_do: [],
+			not_for_build: 0,
+			seen_now,
+			gear_age: age,
+			level: Ok(12),
+			orbs: { ..Verdict.no_orbs, transmutation: 11 },
+			orbs_age: age,
+			play: Err(NothingPlanned),
+			look: Look.defaults,
+		}),
+	)
+
+# The age of the gear is only said from memory, and only for a step that depends on it.
+expect {
+	wear_belt = Wear([{ name: "Belt", level_to_check: Err(LevelIsFine) }])
+	says_age = |step, seen_now| {
+		shown = shown_with_age({ steps: [step], seen_now, age: Aged(AtLevel(11)) })
+		shown.contains("I last saw your gear at level 11.")
+	}
+	[
+		says_age(wear_belt, Nothing),
+		says_age(wear_belt, Part),
+		says_age(LookAtSellers({ last_seen_at: Ok(10) }), Nothing),
+	] == [True, False, False]
+}
+
+# With nothing to do, the orbs say when they were counted.
+expect {
+	orbs_line = |age|
+		shown_with_age({ steps: [], seen_now: Everything({ free_squares: 9 }), age }).last()
+	[Fresh, Aged(AtLevel(11)), Old(AtLevel(9))].map(orbs_line) == [
+		Ok("Orbs last counted: 11 Transmutation"),
+		Ok("Orbs last counted at level 11: 11 Transmutation"),
+		Ok("Orbs last counted at level 9: 11 Transmutation. Point at them again to count them."),
+	]
+}

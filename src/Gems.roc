@@ -1,5 +1,6 @@
 import pf.Overlay
 
+import Age
 import Color
 import Level
 import Skill
@@ -56,15 +57,24 @@ Gems :: [].{
 		)
 	}
 
-	## Each skill's level when the window was last seen.
-	Known : List({ name : Str, level : U64, is_raised : Bool })
+	## Each skill's level when its row was last seen. The ones seen last come last.
+	Known : List({ name : Str, level : U64, is_raised : Bool, seen_at : Age.Moment })
 
 	## Keeps the level of a skill that wasn't read this time, which can be scrolled out of sight.
-	remember : Known, List(Row) -> Known
-	remember = |known, rows| {
-		seen = rows.map(|{ name, level, is_raised, .. }| { name, level, is_raised })
+	remember : Known, { rows : List(Row), now : Age.Moment } -> Known
+	remember = |known, { rows, now }| {
+		seen = rows.map(|{ name, level, is_raised, .. }| { name, level, is_raised, seen_at: now })
 		known.drop_if(|old| seen.any(|row| row.name == old.name)).concat(seen)
 	}
+
+	## How old the level of one of the build's skills is.
+	level_age : Known, { skill : Str, now : Age.Moment } -> Age.Known
+	level_age = |known, { skill, now }|
+		age_at(known.find_first(|row| Skill.is_named_in(skill, row.name)), now)
+
+	## How long ago the skills window was last seen, which tells what isn't in it.
+	window_age : Known, Age.Moment -> Age.Known
+	window_age = |known, now| age_at(known.last(), now)
 
 	## An uncut gem, from a name such as "Uncut Skill Gem (level 2)".
 	Uncut : { gem : [SkillGem, SpiritGem], level : U64 }
@@ -158,6 +168,13 @@ Gems :: [].{
 		rows.find_first(|row| Skill.is_named_in(skill, row.name))
 			.map_ok(|row| row.area)
 			.map_err(|_| NotInSight)
+}
+
+## An uncut gem for a higher level comes about every other level.
+age_at : Try({ seen_at : Age.Moment, ..others }, _), Age.Moment -> Age.Known
+age_at = |row, now| {
+	read_at = row.map_ok(|{ seen_at, .. }| seen_at).map_err(|_| NeverRead)
+	Age.of(read_at, { now, levels_it_lasts: 2 })
 }
 
 ## The name on the same row, read apart from its level.
@@ -257,20 +274,41 @@ expect Gems.rows_in(window.drop_if(|line| line.text == "BONE CAGE")).map(|row| r
 
 # Another look can miss a row, or show it with a new level.
 expect {
-	known = Gems.remember([], Gems.rows_in(window))
-	later = Gems.remember(
-		known,
-		[
-			{
-				name: "BONE CAGE",
-				level: 5,
-				is_raised: True,
-				area: { left: 0, top: 0, right: 0, bottom: 0 },
-			},
-		],
-	)
-	later.map(|row| row.level) == [3, 1, 5]
+	after_window.map(|row| row.level) == [3, 1, 5]
 }
+
+## What's remembered after the whole window was seen at level 8, and only one skill at level 10.
+after_window : Gems.Known
+after_window = {
+	whole = Gems.remember([], { rows: Gems.rows_in(window), now: at_level(8) })
+	row = {
+		name: "BONE CAGE",
+		level: 5,
+		is_raised: True,
+		area: { left: 0, top: 0, right: 0, bottom: 0 },
+	}
+	Gems.remember(whole, { rows: [row], now: at_level(10) })
+}
+
+at_level : U64 -> Age.Moment
+at_level = |level| { level: Ok(level), area_level: Err(Unsure), day: Err(Untold) }
+
+# A skill's level is as old as the last look at its row, and what's not in the window as old as the
+# last look at any.
+expect {
+	now = at_level(11)
+	level_age = |skill| Gems.level_age(after_window, { skill, now })
+	[level_age("BoneCage"), level_age("Bone Blast"), level_age("Unearth")] == [
+		Aged(AtLevel(10)),
+		Old(AtLevel(8)),
+		NeverRead,
+	]
+}
+expect [10, 11, 12].map(|level| Gems.window_age(after_window, at_level(level))) == [
+	Fresh,
+	Aged(AtLevel(10)),
+	Old(AtLevel(10)),
+]
 
 expect {
 	names = [
@@ -289,21 +327,17 @@ expect {
 
 use_at : Str, { level : Level.Known, rows : List(Str) } -> Try(Gems.Use, [NotSeen, NoneBelow])
 use_at = |gem_name, { level, rows }| {
-	known = Gems.remember(
-		[],
-		Gems.rows_in(
-			rows.map(
-				|text| {
-					text,
-					left: 558,
-					top: 625,
-					right: 986,
-					bottom: 670,
-					color: if (text.contains("BONE CAGE")) 0xa5a4ea else 0xd8d1b7,
-				},
-			),
-		),
+	lines = rows.map(
+		|text| {
+			text,
+			left: 558,
+			top: 625,
+			right: 986,
+			bottom: 670,
+			color: if (text.contains("BONE CAGE")) 0xa5a4ea else 0xd8d1b7,
+		},
 	)
+	known = Gems.remember([], { rows: Gems.rows_in(lines), now: at_level(8) })
 	uncut = Gems.uncut_in(gem_name) ? |_| NotSeen
 	Gems.use_on(uncut, { known, level, skills: test_skills })
 }
@@ -375,7 +409,7 @@ socket_at = |orb_name, { level, rows }|
 		orb_name,
 		{
 			support_order: ["Ravenous Swarm", "Bone Blast", "Bone Cage", "Unearth"],
-			known: rows.map(|name| { name, level: 1, is_raised: False }),
+			known: rows.map(|name| { name, level: 1, is_raised: False, seen_at: at_level(8) }),
 			level,
 			skills: test_skills,
 		},

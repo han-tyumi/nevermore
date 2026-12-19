@@ -1,3 +1,4 @@
+import Age
 import Fixture
 import Item
 import Squares
@@ -7,9 +8,15 @@ import Verdict
 ## Keeps count of the orbs and remembers the runes, going by what the stash and bag show.
 Owned :: [].{
 
-	## What was last seen in the stash, whether every orb in it was counted in one look, and whether
-	## the runes were ever seen.
-	InStash : { orbs : Verdict.Orbs, runes : List(Str), is_counted : Bool, has_seen_runes : Bool }
+	## What was last seen in the stash, whether every orb in it was counted in one look, and when
+	## each was last counted and the runes last seen. The oldest count comes first.
+	InStash : {
+		orbs : Verdict.Orbs,
+		runes : List(Str),
+		is_counted : Bool,
+		counts : List({ orb : Verdict.Orb, at : Age.Moment }),
+		runes_seen_at : Try(Age.Moment, [NeverRead]),
+	}
 
 	## The orbs in the stash and bag together, and what's in the stash.
 	Known : { orbs : Verdict.Orbs, in_stash : InStash }
@@ -21,11 +28,12 @@ Owned :: [].{
 		bag : List(Item),
 		stack : Try({ item : Item, is_in_bag : Bool }, [NoStack]),
 		spent : Try(Verdict.Orb, [NoneSpent]),
+		now : Age.Moment,
 	}
 
 	## Adds what was last seen in the stash to the stacks in the bag, for every orb there's news of.
 	update : Known, Signs -> Known
-	update = |before, { tab, bag, stack, spent }| {
+	update = |before, { tab, bag, stack, spent, now }| {
 		in_tab = Stash.count_orbs(tab)
 		read = match stack {
 			Ok({ item, .. }) => Verdict.orb_named(item.name)
@@ -47,6 +55,17 @@ Owned :: [].{
 				counted,
 				{ orb, count: Verdict.count_of(stashed, orb) + in_bag(orb) },
 			),
+		)
+
+		# A stack in the bag says nothing about the ones in the stash, so that count stays as old as
+		# it was.
+		is_whole_count = |orb| {
+			is_in_tab = in_tab.any(|counted| counted.orb == orb)
+			!is_in_bag or is_in_tab or Verdict.count_of(stashed, orb) == 0
+		}
+		counts = news.keep_if(is_whole_count).fold(
+			before.in_stash.counts,
+			|known, orb| known.drop_if(|count| count.orb == orb).append({ orb, at: now }),
 		)
 
 		# A count from this look already leaves out the orb that was used.
@@ -72,18 +91,50 @@ Owned :: [].{
 				},
 				runes,
 				is_counted: before.in_stash.is_counted or in_tab.len() == Verdict.every_orb.len(),
-				has_seen_runes: before.in_stash.has_seen_runes or !runes_in_tab.is_empty(),
+				counts,
+				runes_seen_at: if runes_in_tab.is_empty() {
+					before.in_stash.runes_seen_at
+				} else {
+					Ok(now)
+				},
 			},
 		}
 	}
+
+	## How old the oldest count of some orbs is.
+	count_age : InStash, { orbs : List(Verdict.Orb), now : Age.Moment } -> Age.Known
+	count_age = |{ counts, .. }, { orbs, now }| {
+		oldest = counts.find_first(|{ orb, .. }| orbs.contains(orb))
+		read_at = oldest.map_ok(|{ at, .. }| at).map_err(|_| NeverRead)
+		Age.of(read_at, { now, levels_it_lasts: levels_a_count_lasts })
+	}
+
+	## How old what's known about the runes in the stash is.
+	runes_age : InStash, Age.Moment -> Age.Known
+	runes_age = |{ runes_seen_at, .. }, now|
+		Age.of(runes_seen_at, { now, levels_it_lasts: levels_runes_last })
 
 	## Before any orb or rune was counted.
 	nothing : Known
 	nothing = {
 		orbs: Verdict.no_orbs,
-		in_stash: { orbs: Verdict.no_orbs, runes: [], is_counted: False, has_seen_runes: False },
+		in_stash: {
+			orbs: Verdict.no_orbs,
+			runes: [],
+			is_counted: False,
+			counts: [],
+			runes_seen_at: Err(NeverRead),
+		},
 	}
 }
+
+## Orbs drop all the time, and a few can be used up within a level without a look.
+levels_a_count_lasts : U64
+levels_a_count_lasts = 2
+
+## Runes are found far less often than orbs.
+levels_runes_last : U64
+levels_runes_last = 5
 
 after_tab : Owned.Known
 after_tab = Owned.update(
@@ -92,7 +143,16 @@ after_tab = Owned.update(
 )
 
 no_signs : Owned.Signs
-no_signs = { tab: [], bag: [], stack: Err(NoStack), spent: Err(NoneSpent) }
+no_signs = {
+	tab: [],
+	bag: [],
+	stack: Err(NoStack),
+	spent: Err(NoneSpent),
+	now: at_level(8),
+}
+
+at_level : U64 -> Age.Moment
+at_level = |level| { level: Ok(level), area_level: Err(Unsure), day: Err(Untold) }
 
 expect after_tab.orbs == { ..Verdict.no_orbs, transmutation: 11, augmentation: 12 }
 expect after_tab.in_stash.is_counted
@@ -147,7 +207,10 @@ expect {
 }
 expect {
 	after_runes = Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.runes })
-	[after_tab, after_runes].map(|{ in_stash, .. }| in_stash.has_seen_runes) == [False, True]
+	[after_tab, after_runes].map(|{ in_stash, .. }| in_stash.runes_seen_at) == [
+		Err(NeverRead),
+		Ok(at_level(8)),
+	]
 }
 expect {
 	after_runes = Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.runes })
@@ -164,4 +227,60 @@ expect {
 	names = Stash.runes.map(|rune| rune.name)
 	after_desert = Owned.update(after_runes, { ..no_signs, tab: without_desert })
 	after_desert.in_stash.runes == names.drop_first(1)
+}
+
+## How old the count of one orb is at level 11, after the tab was looked at at level 8 and then a
+## stack of it was at level 10.
+age_after_stack : { in_stash : U64, is_in_bag : Bool } -> Age.Known
+age_after_stack = |{ in_stash, is_in_bag }| {
+	before = {
+		..after_tab,
+		in_stash: {
+			..after_tab.in_stash,
+			orbs: { ..after_tab.in_stash.orbs, transmutation: in_stash },
+		},
+	}
+	stack = stack_read("Orb of Transmutation", 3, { is_in_bag: is_in_bag })
+	counted = Owned.update(before, { ..no_signs, stack, now: at_level(10) })
+	Owned.count_age(counted.in_stash, { orbs: [Transmutation], now: at_level(11) })
+}
+
+# Pointing at a stack counts it again, unless it's in the bag and there were some in the stash too.
+expect age_after_stack({ in_stash: 11, is_in_bag: False }) == Aged(AtLevel(10))
+expect age_after_stack({ in_stash: 11, is_in_bag: True }) == Old(AtLevel(8))
+expect age_after_stack({ in_stash: 0, is_in_bag: True }) == Aged(AtLevel(10))
+
+# Of several orbs, the oldest count is the one to go by, whichever was counted first.
+expect {
+	stack = stack_read("Orb of Transmutation", 3, { is_in_bag: False })
+	counted = Owned.update(after_tab, { ..no_signs, stack, now: at_level(10) })
+	age_of = |orbs| Owned.count_age(counted.in_stash, { orbs, now: at_level(10) })
+	[age_of([Transmutation]), age_of([Transmutation, Augmentation]), age_of([])] == [
+		Fresh,
+		Old(AtLevel(8)),
+		NeverRead,
+	]
+}
+
+# The whole tab counts every orb again, even the ones there are none of, and the one that's pointed
+# at in the bag.
+expect {
+	stack = stack_read("Orb of Transmutation", 3, { is_in_bag: True })
+	again = { ..no_signs, tab: Fixture.stash_tabs.currency, stack, now: at_level(10) }
+	counted = Owned.update(after_tab, again)
+	Owned.count_age(counted.in_stash, { orbs: Verdict.every_orb, now: at_level(10) }) == Fresh
+}
+
+# A count is old sooner than what's known about the runes.
+expect {
+	after_runes = Owned.update(after_tab, { ..no_signs, tab: Fixture.stash_tabs.runes })
+	count_age_at = |level|
+		Owned.count_age(after_tab.in_stash, { orbs: [Regal], now: at_level(level) })
+	runes_age_at = |level| Owned.runes_age(after_runes.in_stash, at_level(level))
+	[count_age_at(9), count_age_at(10), runes_age_at(12), runes_age_at(13)] == [
+		Aged(AtLevel(8)),
+		Old(AtLevel(8)),
+		Aged(AtLevel(8)),
+		Old(AtLevel(8)),
+	]
 }

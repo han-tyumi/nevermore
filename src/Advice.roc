@@ -5,6 +5,7 @@ import Item
 import Kind
 import Memory
 import Next
+import Resistances
 import Runes
 import Squares
 import Upgrade
@@ -69,7 +70,7 @@ Advice :: [].{
 
 	## The rune for the socket of an item that's worn, unless it's about to be replaced.
 	rune_for_worn :
-		Item, { memory : Memory, profile : Verdict.Profile } -> Try(Runes.Tip, [NoneFits])
+		Item, { memory : Memory, profile : Verdict.Profile } -> Try(Runes.Tip, Runes.NoTip)
 	rune_for_worn = |item, { memory, profile }| {
 		staying = Upgrade.staying(Advice.known_to(memory, profile))
 		if Worn.holds(staying, { item, profile }) {
@@ -81,9 +82,12 @@ Advice :: [].{
 
 	## The rune for the socket of an item that's worn or to be worn.
 	rune_for :
-		Item, { memory : Memory, profile : Verdict.Profile } -> Try(Runes.Tip, [NoneFits])
-	rune_for = |item, { memory: { worn, level, resistances, .. }, profile }|
+		Item, { memory : Memory, profile : Verdict.Profile } -> Try(Runes.Tip, Runes.NoTip)
+	rune_for = |item, { memory, profile }| {
+		{ worn, level, .. } = memory
+		resistances = Resistances.current(memory.resistances, memory.now())
 		Runes.tip_for(item, { worn, level, resistances, profile })
+	}
 
 	## Whether to use an orb on an item in the crafting menu.
 	on_orb :
@@ -367,7 +371,8 @@ expect {
 		{ action, reason, .. } = Advice.on_item(gem?, memory, { unsure_of: [], profile })
 		Ok((action, reason))
 	}
-	seen_at = |level| [{ name: "BONE CAGE", level, is_raised: False }]
+	now = Memory.fresh.now()
+	seen_at = |level| [{ name: "BONE CAGE", level, is_raised: False, seen_at: now }]
 	[[], seen_at(2), seen_at(3)].map(advice_with) == [
 		Ok((Use, SeeSkills)),
 		Ok((Use, LevelSkill({ skill: "BoneCage", to: 3 }))),

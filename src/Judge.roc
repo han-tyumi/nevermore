@@ -1,6 +1,7 @@
 import pf.Overlay
 
 import Advice
+import Age
 import Bag
 import Build
 import Cards
@@ -17,6 +18,7 @@ import Look
 import Memory
 import Next
 import Options
+import Owned
 import Play
 import Resistances
 import Runes
@@ -297,7 +299,8 @@ sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 		NotForSale | Unclear => Err(Unclear)
 	}
 	advice = Advice.on_sale(item, memory, { price: cost, gold, profile })
-	Cards.verdict(item, advice, { look, is_for_window: False, can_see_worn })
+	count_age = tip_age(advice.orb_tip, memory)
+	Cards.verdict(item, advice, { look, is_for_window: False, can_see_worn, count_age })
 }
 
 ## Where the worn item is that a forgemark material goes on, the orb to use on any other item, or
@@ -421,7 +424,7 @@ stash_tab_card = |known| {
 	in_tab = {
 		..known_for_steps(known),
 		has_unchecked: False,
-		has_seen_runes: True,
+		in_stash: { ..memory.in_stash, runes_seen_at: Ok(memory.now()) },
 		area: Err(Unsure),
 	}
 	steps = Next.steps(in_tab, profile)
@@ -472,13 +475,26 @@ to_do_card = |known| {
 		Part
 	}
 	used = to_use_in_steps(steps, known, { needs_both: !seen.is_gear_shown })
+	has_any = |orb| Verdict.count_of(memory.orbs, orb) > 0
+
+	# The gear can't be seen on a screen of an unknown shape, so there's no use in asking to look.
+	gear_age = if seen.panel_side.is_ok() {
+		Gear.age(memory.gear_seen_at, memory.now())
+	} else {
+		Fresh
+	}
 	Cards.status({
 		steps,
 		to_do,
 		not_for_build: not_for_build.len(),
 		seen_now,
+		gear_age,
 		level: memory.level,
 		orbs: memory.orbs,
+		orbs_age: Owned.count_age(
+			memory.in_stash,
+			{ orbs: Verdict.every_orb.keep_if(has_any), now: memory.now() },
+		),
 		play: planned_now(known),
 		look,
 	})
@@ -515,13 +531,13 @@ known_for_steps = |known| {
 		checked: bag.keep_if(|{ place, .. }| still_there.contains(place)).map(to_checked),
 		has_unchecked,
 		some_not_for_build: !not_for_build.is_empty() or !with_empty_socket.is_empty(),
-		has_seen_runes: memory.in_stash.has_seen_runes,
+		in_stash: memory.in_stash,
+		now: memory.now(),
 		seller_seen_at: memory.seller_seen_at,
 		area: memory.area,
-		resistances: memory.resistances,
+		resistances: Resistances.current(memory.resistances, memory.now()),
 		level: memory.level,
 		orbs: memory.orbs,
-		has_counted_orbs: memory.in_stash.is_counted,
 		orbs_in_sight: Verdict.every_orb.keep_if(|orb| find(Verdict.orb_name(orb), known).is_ok()),
 		stashed_runes: Stash.runes.keep_if(is_stashed).map(stashed_rune),
 	}
@@ -553,9 +569,9 @@ to_use_in_steps = |steps, known, { needs_both }| {
 			| CheckBag(_)
 			| LevelUp(_)
 			| Died(_)
-			| CountOrbs
-			| SeeRunes
-			| LookAtSellers => []
+			| CountOrbs(_)
+			| SeeRunes(_)
+			| LookAtSellers(_) => []
 		}
 	steps.join_map(to_use)
 }
@@ -597,9 +613,9 @@ suggest_sockets = |card, { steps, memory: { options, suggested, .. } }| {
 			| UseOrb(_)
 			| LevelUp(_)
 			| Died(_)
-			| CountOrbs
-			| SeeRunes
-			| LookAtSellers => False
+			| CountOrbs(_)
+			| SeeRunes(_)
+			| LookAtSellers(_) => False
 		}
 	can_suggest = options.sockets() == Hidden and !suggested.contains(Options.sockets_name)
 	if (steps.any(is_left_to_you) and can_suggest) Cards.suggest_sockets(card) else card
@@ -713,7 +729,14 @@ with_resistances = |card, { seen, looked: { memory, .. }, .. }|
 			is_read = |damage| read.any(|entry| entry.damage == damage)
 			unread = Resistances.damage_types.drop_if(is_read)
 			target = memory.area.map_ok(|area| Resistances.target(area.level))
-			Cards.with_resistances(card, { known: memory.resistances, unread, target })
+			{ known: remembered, age } = match memory.resistances {
+				Read({ known, at }) => {
+					known,
+					age: Resistances.age(at, memory.now()),
+				}
+				NeverRead | GearChanged(_) => { known: [], age: NeverRead }
+			}
+			Cards.with_resistances(card, { known: remembered, unread, age, target })
 		}
 	}
 
@@ -761,10 +784,12 @@ forgemark_card = |material, { target, action, reason }|
 
 worn_card : Memory, Item, { profile : Verdict.Profile, is_newly_worn : Bool } -> Cards.Draft
 worn_card = |memory, item, { profile, is_newly_worn }| {
+	orb_tip = Advice.on_worn(item, { memory, profile })
 	card = Cards.worn({
 		name: item.name,
 		is_new: is_newly_worn,
-		orb_tip: Advice.on_worn(item, { memory, profile }),
+		orb_tip,
+		count_age: tip_age(orb_tip, memory),
 	})
 	with_rune_tip(card, Advice.rune_for_worn(item, { memory, profile }))
 }
@@ -781,7 +806,9 @@ verdict_card :
 	} -> Cards.Draft
 verdict_card = |item, verdict, { memory, profile, look, window, can_see_worn }| {
 	is_for_window = window == Ok(verdict.action)
-	card = Cards.verdict(item, verdict, { look, is_for_window, can_see_worn })
+	count_age = tip_age(verdict.orb_tip, memory)
+	about = Cards.verdict(item, verdict, { look, is_for_window, can_see_worn, count_age })
+	card = Cards.with_skills_age(about, skills_age(verdict.reason, memory))
 	if verdict.action == Wear {
 		with_rune_tip(card, Advice.rune_for(item, { memory, profile }))
 	} else {
@@ -789,8 +816,33 @@ verdict_card = |item, verdict, { memory, profile, look, window, can_see_worn }| 
 	}
 }
 
-with_rune_tip : Cards.Draft, Try(Runes.Tip, [NoneFits]) -> Cards.Draft
-with_rune_tip = |card, rune| rune.map_ok(|tip| Cards.with_rune(card, tip)) ?? card
+## How old the count of the orb to use is.
+tip_age : Verdict.OrbTip, Memory -> Age.Known
+tip_age = |orb_tip, memory|
+	match orb_tip {
+		Ok({ orb, .. }) =>
+			Owned.count_age(memory.in_stash, { orbs: [orb], now: memory.now() })
+		Err(NoOrb) => Fresh
+	}
+
+## How old what's known about the skills is, for what to do with an uncut gem.
+skills_age : Verdict.Reason, Memory -> Age.Known
+skills_age = |reason, memory| {
+	known = memory.skill_levels
+	match reason {
+		LevelSkill({ skill, .. }) => Gems.level_age(known, { skill, now: memory.now() })
+		CutSkill(_) | NoneBelow(_) => Gems.window_age(known, memory.now())
+		_ => Fresh
+	}
+}
+
+with_rune_tip : Cards.Draft, Try(Runes.Tip, Runes.NoTip) -> Cards.Draft
+with_rune_tip = |card, rune|
+	match rune {
+		Ok(tip) => Cards.with_rune(card, tip)
+		Err(LookFirst(reason)) => Cards.look_before_rune(card, reason)
+		Err(NoneFits) => card
+	}
 
 texts : Judge.Judged -> List(Str)
 texts = |judged| judged.card.lines.map(|line| line.text)
@@ -864,7 +916,7 @@ expect {
 		..new_memory,
 		level: Ok(8),
 		pictures: screen_from(Fixture.character).slots,
-		resistances: [{ damage: Cold, percent: 18 }],
+		resistances: Read({ known: [{ damage: Cold, percent: 18 }], at: new_memory.now() }),
 	}
 	in_area = |level| {
 		area = Ok({ level, is_there: True, deaths: 0 })
@@ -947,7 +999,10 @@ expect {
 		..new_memory,
 		level: Ok(8),
 		worn: [Fixture.item(worn)],
-		resistances: [{ damage: Cold, percent: 6 }],
+		resistances: Read({
+			known: [{ damage: Cold, percent: 6 }],
+			at: { ..new_memory.now(), level: Ok(8) },
+		}),
 	}
 	place = { column: 0, row: 0, columns: 2, rows: 2 }
 	checked = [{ item: Fixture.item(better), place, picture: [], lookalikes: 1 }]
@@ -959,6 +1014,34 @@ expect {
 		has_rune(memory, helmet("Worse", "10"), False),
 		has_rune(memory, better, True),
 	] == [True, True, False, False, False]
+}
+
+# Until the resistances can be gone by, that's what the card asks for.
+expect {
+	gloves =
+		\\Item Class: Gloves
+		\\Rarity: Rare
+		\\Foe Grip
+		\\Torn Gloves
+		\\--------
+		\\Sockets: S
+		\\+9 to maximum Life
+		\\+5 to maximum Mana
+	profile = {
+		..Fixture.profile,
+		slots: [{ class: Gloves, needs_energy_shield: False }],
+		weights: [
+			{ stat: "+# to maximum Life", weight: 1 },
+			{ stat: "+# to maximum Mana", weight: 1 },
+			{ stat: "+#% to Cold Resistance", weight: 1 },
+		],
+	}
+	wearing = { ..new_memory, level: Ok(8), worn: [Fixture.item(gloves)] }
+	judged = judge_copied(wearing, gloves, { profile, puts_on: False, look: Look.defaults })
+	texts(judged).last() == Ok(
+		"Look once with the character screen open,"
+			.concat(" so I can pick a rune for its socket if that's empty."),
+	)
 }
 
 test_play : Play.Plan
@@ -1592,10 +1675,15 @@ expect texts(look_in_stash(after_wand, Fixture.stash_tabs.currency)) == [
 	"11 Transmutation, 12 Augmentation",
 	"Use the outlined Transmutation on your belt, then look at it again.",
 ]
+
+# The same counts are news again at another level, because they were getting old.
 expect {
 	counted = look_in_stash(after_wand, Fixture.stash_tabs.currency).memory
-	again = look_in_stash(counted, Fixture.stash_tabs.currency)
-	texts(again).first() == Ok("Nothing new in this tab")
+	again = |memory| texts(look_in_stash(memory, Fixture.stash_tabs.currency)).first()
+	[again(counted), again(at_twelve(counted))] == [
+		Ok("Nothing new in this tab"),
+		Ok("I've counted your orbs"),
+	]
 }
 
 expect texts(look_in_stash(after_wand, Fixture.stash_tabs.runes)).take_first(2) == [
@@ -2168,7 +2256,7 @@ expect {
 	dressed = {
 		..after_belt,
 		worn: [Fixture.item(Fixture.copied_belt)],
-		in_stash: { ..after_belt.in_stash, is_counted: True },
+		in_stash: counted_stash(new_memory.now()),
 	}
 	card_on = |trip, subject|
 		judge_shown(dressed, Sight.unreadable, { ..usual_press, subject, trip })
@@ -2181,6 +2269,108 @@ expect {
 		["What to do next, from memory", "1 to sell"],
 		["What to do next, from memory", "1 to sell"],
 		["Nothing to do that I know of", "Look again with just your inventory open to be sure."],
+	]
+}
+
+## A stash whose orbs were all counted at some time.
+counted_stash : Age.Moment -> Owned.InStash
+counted_stash = |at| {
+	..after_belt.in_stash,
+	is_counted: True,
+	counts: Verdict.every_orb.map(|orb| { orb, at }),
+}
+
+## Level 12, or an earlier one, on one day.
+at_level : U64 -> Age.Moment
+at_level = |level| { level: Ok(level), area_level: Ok(4), day: Ok("2026-12-15") }
+
+at_twelve : Memory -> Memory
+at_twelve = |memory| { ..memory, level: Ok(12), area_level: Ok(4), today: Ok("2026-12-15") }
+
+# The cards say how old the count of an orb to use is, wherever they name one.
+expect {
+	counted = at_twelve({ ..with_blue_wand, in_stash: counted_stash(at_level(11)) })
+	had = "You last had 1, at level 11."
+	next_step(counted) == Ok("Use an Augmentation on your wand, then look at it again. ${had}")
+}
+expect {
+	counted = at_twelve({
+		..after_orb,
+		in_stash: counted_stash(at_level(10)),
+	})
+	better_belt = { ..counted, worn: [Fixture.item(Fixture.copied_belt)] }
+	screen = screen_from(Fixture.linen_belt)
+	with_gold = |line| if (line.text == "523") { ..line, text: "8,001" } else line
+	for_sale = { ..screen, lines: screen.lines.map(with_gold).concat(sale_lines) }
+	tip = "Use a Transmutation. You last had 1, at level 10. Point at them again to be sure."
+	[
+		wear(counted, Fixture.worn_linen_belt),
+		look(better_belt, Fixture.linen_belt),
+		judge_shown(better_belt, for_sale, usual_press),
+	].map(|judged| (texts(judged).first(), texts(judged).contains(tip))) == [
+		(Ok("Remembered as worn"), True),
+		(Ok("Upgrade"), True),
+		(Ok("Buy to upgrade"), True),
+	]
+}
+
+# From memory, the card says how old the gear is, unless the gear can't be seen on this screen.
+expect {
+	dressed = at_twelve({ ..with_blue_wand, gear_seen_at: Ok(at_level(10)) })
+	advice = "I last saw your gear at level 10. Look again with just your inventory open."
+	says_so = |width| texts(ask_status(dressed, { ..Sight.unreadable, width })).contains(advice)
+	[says_so(Ok(5120)), says_so(Err(UnknownLayout))] == [True, False]
+}
+
+# With nothing to do, the oldest count of the orbs there are some of is the one that's said.
+expect {
+	counts = [{ orb: Regal, at: at_level(8) }, { orb: Exalted, at: at_level(11) }]
+	dressed = at_twelve({
+		..new_memory,
+		worn: [Fixture.item(Fixture.copied_belt)],
+		pictures: screen_from(Fixture.full_bag).slots,
+		orbs: { ..Verdict.no_orbs, exalted: 1 },
+		in_stash: { ..after_belt.in_stash, is_counted: True, counts },
+		seller_seen_at: Ok(12),
+	})
+	all_checked = { ..screen_from(Fixture.full_bag), bag: Squares.hidden }
+	texts(ask_status(dressed, all_checked)).contains(
+		"Orbs last counted at level 11: 1 Exalted",
+	)
+}
+
+# An uncut gem says how old what's known about the skills is: the one to level, or the window when
+# the skill isn't in it or none is below the gem.
+expect {
+	row = |name, level, seen_at| { name, level, is_raised: False, seen_at }
+	about_gem = |skill_levels| {
+		gem = "Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 3)"
+		skill = |name, from_level| { name, note: Err(NoNote), from_level, is_cut: True }
+		profile = {
+			..Fixture.wand_and_belt_profile,
+			skills: [skill("Unearth", 1), skill("BoneCage", 6)],
+		}
+		press = { profile, puts_on: False, look: Look.defaults }
+		memory = at_twelve({ ..new_memory, skill_levels })
+		texts(judge_copied(memory, gem, press)).drop_first(2)
+	}
+	cage = |level, at| row("BONE CAGE", level, at_level(at))
+	[
+		about_gem([row("UNEARTH", 2, at_level(11)), cage(5, 12)]),
+		about_gem([row("UNEARTH", 5, at_level(10))]),
+		about_gem([row("UNEARTH", 5, at_level(10)), cage(5, 11)]),
+		about_gem([row("UNEARTH", 2, at_level(12)), cage(5, 12)]),
+	] == [
+		["Level Unearth to 3.", "I last saw your skills at level 11."],
+		[
+			"Cut Bone Cage from it.",
+			"I last saw your skills at level 10. Look again with the skills window open.",
+		],
+		[
+			"None of your build's skills is below level 3. Save it for later.",
+			"I last saw your skills at level 11.",
+		],
+		["Level Unearth to 3."],
 	]
 }
 
@@ -2218,7 +2408,7 @@ expect {
 		..after_belt,
 		worn: [Fixture.item(Fixture.copied_belt)],
 		pictures: full_bag.slots,
-		in_stash: { ..after_belt.in_stash, is_counted: True },
+		in_stash: counted_stash(new_memory.now()),
 	}
 	in_town = {
 		..dressed,
@@ -2228,7 +2418,8 @@ expect {
 	}
 	says_sellers = |lines| {
 		judged = ask_status(in_town, with_text(full_bag, lines))
-		texts(judged).contains("Sellers may have new things. Look at what they sell.")
+		new_things = "Sellers may have new things since level 10. Look at what they sell."
+		texts(judged).contains(new_things)
 	}
 	[says_sellers([]), says_sellers(["BUY OR SELL"])] == [True, False]
 }

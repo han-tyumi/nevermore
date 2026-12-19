@@ -3,6 +3,7 @@ app [main!] { pf: platform "../overlay/platform/main.roc" }
 
 import pf.Overlay
 
+import Age
 import Build
 import Cards
 import Crafting
@@ -346,12 +347,14 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 		Ok({ character: Ok(name), .. }) => Ready.last_area(log, name)
 		_ => Err(Unsure)
 	}
+	area_level = Trip.area_level(log)
+	today = Age.day_in(Overlay.local_time!())
 	trip = match reading {
 		Showed(_) => Trip.current(log)
 		Copied(_) | NothingCopied(_) => Err(Untold)
 	}
 	judged = Judge.press(
-		{ ..memory, level, area, options },
+		{ ..memory, level, area, area_level, today, options },
 		reading,
 		{ subject, build: build.map_ok(|picked| picked.profile), trip, look: settings.look },
 	)
@@ -372,6 +375,8 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 			state: memory.to_saved(),
 			level,
 			area,
+			area_level,
+			today,
 			trip,
 			options: options.to_lines(),
 			builds,
@@ -710,7 +715,7 @@ replay! = |paths, { subject, save_to }| {
 			Look.defaults
 		}
 	}
-	var $memory = load_memory!()
+	var $memory = { ..load_memory!(), today: Age.day_in(Overlay.local_time!()) }
 	var $all_read = True
 	for path in paths {
 		Overlay.log!(path)

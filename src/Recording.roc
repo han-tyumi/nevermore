@@ -1,5 +1,6 @@
 import pf.Overlay
 
+import Age
 import Build
 import Cards
 import Digits
@@ -13,6 +14,7 @@ import Ready
 import Settings
 import Sight
 import Trip
+import Verdict
 
 ## Keeps what a press read, knew and showed, to find out later whether its card was right, and why.
 Recording :: [].{
@@ -27,6 +29,8 @@ Recording :: [].{
 		state : Str,
 		level : Level.Known,
 		area : Try(Ready.Area, [Unsure]),
+		area_level : Try(U64, [Unsure]),
+		today : Try(Str, [Untold]),
 		trip : Trip.Known,
 		options : List(Str),
 		builds : List(Build.File),
@@ -53,10 +57,19 @@ Recording :: [].{
 	## The card the press gives now, going by what was known then. What it read can be read again
 	## from the picture.
 	judge_again : Press, Judge.Reading -> Overlay.Card
-	judge_again = |{ subject, state, level, area, trip, options, builds, settings, .. }, reading| {
+	judge_again = |press, reading| {
+		{ subject, state, level, area, area_level, today, .. } = press
+		{ trip, options, builds, settings, .. } = press
 		look = Settings.read(settings).map_ok(|chosen| chosen.look) ?? Look.defaults
 		build = Build.profile_of(builds).map_ok(|picked| picked.profile)
-		known = { ..Memory.from_saved(state), level, area, options: Options.from_lines(options) }
+		known = {
+			..Memory.from_saved(state),
+			level,
+			area,
+			area_level,
+			today,
+			options: Options.from_lines(options),
+		}
 		judged = Judge.press(known, reading, { subject, build, trip, look })
 		judged.card
 	}
@@ -269,6 +282,8 @@ recorded_with = |{ worn_belt, build, settings }| {
 		state: { ..new_memory, worn: [Fixture.item(worn_belt)] }.to_saved(),
 		level: Ok(8),
 		area: Err(Unsure),
+		area_level: Ok(4),
+		today: Ok("2026-12-15"),
 		trip: Ok("2026/12/15 21:06:10 30892781 2caa05ff [DEBUG"),
 		options: [],
 		builds: [
@@ -417,10 +432,46 @@ expect {
 	}
 	says_so = |press|
 		Recording.judge_again(press, press.reading).lines.any(
-			|line| line.text == "You've died 2 times in this area.",
+			|line| line.text.starts_with("You've died 2 times in this area."),
 		)
 	says_so(died)
 }
+
+# The area's level and the day are kept, which tell whether what's remembered is old.
+expect {
+	worn = { ..new_memory, gear_seen_at: Ok(at_level_seven), worn: [Fixture.item(worse_belt)] }
+	orbs = { ..Verdict.no_orbs, transmutation: 2 }
+	press = {
+		..recorded,
+		subject: Status,
+		reading: Showed({ ..Sight.unreadable, width: Ok(5120) }),
+		state: { ..worn, orbs }.to_saved(),
+		level: Err(UnknownLevel),
+	}
+	says_so = |known|
+		Recording.judge_again(known, known.reading).lines.any(
+			|line| line.text.starts_with("I last saw your gear before today."),
+		)
+	[says_so(press), says_so({ ..press, today: Ok("2026-12-16") })] == [False, True]
+}
+expect {
+	resistances = Read({ known: [{ damage: Fire, percent: 6 }], at: at_level_seven })
+	press = {
+		..recorded,
+		subject: Status,
+		reading: Showed(Sight.unreadable),
+		state: { ..new_memory, resistances }.to_saved(),
+		area: Ok({ level: 8, is_there: True, deaths: 2 }),
+	}
+	says_so = |known|
+		Recording.judge_again(known, known.reading).lines.any(
+			|line| line.text.contains("The game has lowered your resistances"),
+		)
+	[says_so(press), says_so({ ..press, area_level: Ok(16) })] == [False, True]
+}
+
+at_level_seven : Age.Moment
+at_level_seven = { level: Ok(7), area_level: Ok(4), day: Ok("2026-12-15") }
 
 # The game's options are kept.
 expect {
@@ -456,7 +507,7 @@ expect {
 	memory = {
 		..new_memory,
 		worn: [Fixture.item(wand)],
-		in_stash: { ..new_memory.in_stash, runes: ["Lesser Desert Rune"], has_seen_runes: True },
+		in_stash: { ..new_memory.in_stash, runes: ["Lesser Desert Rune"] },
 	}
 	press = {
 		..recorded,
@@ -477,12 +528,21 @@ expect {
 	press = {
 		..recorded,
 		reading: Showed(Fixture.read(Fixture.character)),
-		state: { ..new_memory, resistances: [{ damage: Cold, percent: 18 }] }.to_saved(),
+		state: {
+			..new_memory,
+			resistances: Read({
+				known: [{ damage: Cold, percent: 18 }],
+				at: { level: Ok(7), area_level: Ok(4), day: Ok("2026-12-15") },
+			}),
+		}.to_saved(),
 	}
 	last_line = |known|
 		Recording.judge_again(known, known.reading).lines.last().map_ok(|line| line.text)
 	read_back(press).map_ok(last_line) == Ok(
-		Ok("Resistances: fire 6%, cold 18% last seen, lightning 0%, chaos 0%. Lowest: lightning."),
+		Ok(
+			"Resistances: fire 6%, cold 18% last seen at level 7, lightning 0%, chaos 0%."
+				.concat(" Lowest: lightning."),
+		),
 	)
 }
 
@@ -493,7 +553,7 @@ expect Recording.from_text("") == Err(NotARecording)
 
 # What was remembered then was saved by another version, so judging by it would go by nothing.
 expect {
-	state = recorded.state.replace_first("\"version\":2", "\"version\":1")
+	state = recorded.state.replace_first("\"version\":3", "\"version\":2")
 	state != recorded.state and read_back({ ..recorded, state }) == Err(NotARecording)
 }
 
