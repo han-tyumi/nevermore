@@ -48,17 +48,6 @@ Kind :: [].{
 	].{
 		is_eq : _
 
-		## What the game calls it where it copies an item, such as "Body Armours".
-		name : Kind.Class -> Str
-		name = |class| facts(class).name
-
-		## The class with a name, such as "Body Armours".
-		named : Str -> Kind.Class
-		named = |text|
-			Kind.all_classes.concat([QuestItems, SkillGems, StackableCurrency, UncutGems])
-				.find_first(|class| name(class) == text)
-				?? Other(text)
-
 		encoder_for : encoding -> (Kind.Class, state -> Try(state, err))
 			where [encoding.encode_str : Str, state -> Try(state, err)]
 		encoder_for = |_encoding| {
@@ -75,6 +64,17 @@ Kind :: [].{
 				Ok({ value: named(value), rest })
 			}
 		}
+
+		## The class with a name, such as "Body Armours".
+		named : Str -> Kind.Class
+		named = |text|
+			Kind.all_classes.concat([QuestItems, SkillGems, StackableCurrency, UncutGems])
+				.find_first(|class| name(class) == text)
+				?? Other(text)
+
+		## What the game calls it where it copies an item, such as "Body Armours".
+		name : Kind.Class -> Str
+		name = |class| facts(class).name
 	}
 
 	## Finds the class that a tooltip names its own way, such as "WAND".
@@ -205,28 +205,6 @@ Kind :: [].{
 	].{
 		is_eq : _
 
-		## What it's called, such as "left ring".
-		name : Kind.Slot -> Str
-		name = |slot|
-			match slot {
-				Weapon => "weapon"
-				OffHand => "off hand"
-				Helmet => "helmet"
-				Amulet => "amulet"
-				LeftRing => "left ring"
-				RightRing => "right ring"
-				BodyArmour => "body armour"
-				Gloves => "gloves"
-				Belt => "belt"
-				Boots => "boots"
-				LifeFlask => "life flask"
-				ManaFlask => "mana flask"
-			}
-
-		## The slot with a name, such as "left ring".
-		named : Str -> Try(Kind.Slot, [UnknownSlot])
-		named = |text| Kind.all_slots.find_first(|slot| name(slot) == text).map_err(|_| UnknownSlot)
-
 		encoder_for : encoding -> (Kind.Slot, state -> Try(state, err))
 			where [encoding.encode_str : Str, state -> Try(state, err)]
 		encoder_for = |_encoding| {
@@ -244,6 +222,28 @@ Kind :: [].{
 				Ok({ value: slot, rest })
 			}
 		}
+
+		## The slot with a name, such as "left ring".
+		named : Str -> Try(Kind.Slot, [UnknownSlot])
+		named = |text| Kind.all_slots.find_first(|slot| name(slot) == text).map_err(|_| UnknownSlot)
+
+		## What it's called, such as "left ring".
+		name : Kind.Slot -> Str
+		name = |slot|
+			match slot {
+				Weapon => "weapon"
+				OffHand => "off hand"
+				Helmet => "helmet"
+				Amulet => "amulet"
+				LeftRing => "left ring"
+				RightRing => "right ring"
+				BodyArmour => "body armour"
+				Gloves => "gloves"
+				Belt => "belt"
+				Boots => "boots"
+				LifeFlask => "life flask"
+				ManaFlask => "mana flask"
+			}
 	}
 
 	## Every gear slot.
