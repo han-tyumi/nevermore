@@ -98,10 +98,17 @@ var shows_sign = false;
 var hold_buffer: [8]held_shortcuts.Hold = undefined;
 var holds: std.ArrayList(held_shortcuts.Hold) = .initBuffer(&hold_buffer);
 
-/// The last press, for as long as it can become a double one, and the thread that watches for that.
-var double: held_shortcuts.DoublePress = undefined;
-var double_watcher: ?std.Thread = null;
+/// What's seen of the keys that can be pressed twice, and the thread that watches them. While that
+/// runs, only it changes the presses.
+var watch: held_shortcuts.Watch = .{};
+var watch_clock: keys.Clock = undefined;
+var watcher: ?std.Thread = null;
 var stops_watching: std.atomic.Value(bool) = .init(false);
+var is_watch_over: std.atomic.Value(bool) = .init(false);
+
+/// Whether a press is being handled, or others that came meanwhile are still waiting. The watch
+/// goes on as long, as any of them can be the first of a double one.
+var is_handling: std.atomic.Value(bool) = .init(false);
 
 /// The last shortcut, unless something from the menu came after it, and the one that keeps the card
 /// up while it's held.
@@ -177,9 +184,10 @@ pub fn open(allocator: std.mem.Allocator, title: []const u8) !void {
 
 pub fn close() void {
     if (handle == null) return;
-    if (watched) |watch| watch.stop();
+    if (watched) |file_watch| file_watch.stop();
     watched = null;
-    forgetDouble();
+    stopWatching();
+    watch = .{};
     menu.close();
     _ = win32.DestroyWindow(handle);
     _ = win32.DestroyWindow(outline_handle);
@@ -237,7 +245,7 @@ fn shortcutId(shortcut: Shortcut) i32 {
 /// Makes `nextChoice` tell when this file is saved with something new in it, instead of any other.
 /// Without its folder, nothing is watched.
 pub fn watchFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8) void {
-    if (watched) |watch| watch.stop();
+    if (watched) |file_watch| file_watch.stop();
     watched = saves.Watch.start(allocator, io, path) catch null;
 }
 
@@ -263,7 +271,10 @@ pub fn nextChoice(can_double: []const Shortcut) ?Choice {
         history.add(.{ .at = win32.GetTickCount64(), .key = shortcut.key, .what = .handled });
         being_handled = null;
     }
-    if (isPressedTwice()) return secondPress();
+    if (watch.taken()) |press| {
+        const shortcut = press.shortcut;
+        if (isPressedTwice()) return secondPress(shortcut, can_double);
+    }
     if (shows_sign) hide();
     var message: win32.MSG = undefined;
     while (true) {
@@ -278,11 +289,10 @@ pub fn nextChoice(can_double: []const Shortcut) ?Choice {
         if (message.message == win32.WM_HOTKEY) {
             const shortcut = shortcutOf(message.wParam);
             const pressed_at = timeOf(message);
-            const before = if (double_watcher != null) &double else null;
             const kind = held_shortcuts.kindOf(
                 &holds,
                 shortcut,
-                .{ .pressed_at = pressed_at, .before = before },
+                .{ .pressed_at = pressed_at, .before = watch.taken() },
             );
             history.add(.{
                 .at = win32.GetTickCount64(),
@@ -291,16 +301,14 @@ pub fn nextChoice(can_double: []const Shortcut) ?Choice {
             });
             switch (kind) {
                 .repeated => continue,
-                .second => return secondPress(),
+                .second => return secondPress(shortcut, can_double),
                 .new => {},
             }
             _ = win32.SetTimer(handle, hold_timer, hold_check_milliseconds, null);
             last_shortcut = shortcut;
             being_handled = shortcut;
-            forgetDouble();
-            for (can_double) |other| {
-                if (std.meta.eql(other, shortcut)) watchForDouble(shortcut, pressed_at);
-            }
+            const taken: Taken = .{ .shortcut = shortcut, .pressed_at = pressed_at };
+            watchKeys(can_double, .{ .taken = taken });
             return .{ .shortcut = .{ .keys = shortcut, .is_double = false } };
         }
         if (message.message == double_press_over) return .no_second_press;
@@ -315,8 +323,9 @@ pub fn nextChoice(can_double: []const Shortcut) ?Choice {
 /// Like `GetMessageW`, but it also wakes up when the watched file is saved.
 fn nextMessage(message: *win32.MSG) enum { message, file_saved, closed } {
     while (win32.PeekMessageW(message, null, 0, 0, win32.PM_REMOVE) == 0) {
-        if (watched) |*watch| {
-            if (watch.waitForMessageOrSave()) return .file_saved;
+        is_handling.store(false, .release);
+        if (watched) |*file_watch| {
+            if (file_watch.waitForMessageOrSave()) return .file_saved;
         } else _ = win32.WaitMessage();
     }
     return if (message.message == win32.WM_QUIT) .closed else .message;
@@ -328,58 +337,86 @@ fn shortcutOf(id: usize) Shortcut {
 
 /// Whether the last press is or can still become a double one.
 pub fn canBeDouble() bool {
-    if (isPressedTwice()) return true;
-    return double_watcher != null and !double.isTooLate(win32.GetTickCount64());
+    const press = watch.taken() orelse return false;
+    return isPressedTwice() or !press.isTooLate(win32.GetTickCount64());
 }
 
 /// Whether the last shortcut has been pressed again since, which makes it a double press.
 pub fn isPressedTwice() bool {
-    return double_watcher != null and double.has_second.load(.acquire);
+    const press = watch.taken() orelse return false;
+    return press.has_second.load(.acquire);
 }
 
-fn secondPress() Choice {
-    const shortcut = double.shortcut;
-    forgetDouble();
+fn secondPress(shortcut: Shortcut, can_double: []const Shortcut) Choice {
+    watchKeys(can_double, .{ .taken = null });
     _ = win32.SetTimer(handle, hold_timer, hold_check_milliseconds, null);
     last_shortcut = shortcut;
     being_handled = shortcut;
     return .{ .shortcut = .{ .keys = shortcut, .is_double = true } };
 }
 
-/// Without a thread for it, the press just can't become a double one.
-fn watchForDouble(shortcut: Shortcut, pressed_at: u64) void {
-    double = .of(shortcut, pressed_at);
-    stops_watching.store(false, .release);
-    double_watcher = std.Thread.spawn(.{}, watchDouble, .{}) catch null;
+const Taken = struct { shortcut: Shortcut, pressed_at: u64 };
+
+/// Watches the keys that can be pressed twice while a press is handled, and for the second press of
+/// the one that was taken. If the last watch is still going, this goes on with what it saw, such as
+/// a press that was waiting to be taken. Without a thread for it, no press can become a double one.
+fn watchKeys(can_double: []const Shortcut, options: struct { taken: ?Taken }) void {
+    const goes_on = watcher != null and !is_watch_over.load(.acquire);
+    stopWatching();
+    if (options.taken == null) watch.drop();
+    if (!goes_on or !watch.isOf(can_double)) {
+        watch = .of(can_double);
+        watch_clock = .start();
+    }
+    if (options.taken) |taken| watch.take(taken.shortcut, .{ .pressed_at = taken.pressed_at });
+    if (can_double.len > 0) startWatching();
 }
 
-fn forgetDouble() void {
-    const watcher = double_watcher orelse return;
+fn startWatching() void {
+    stops_watching.store(false, .release);
+    is_watch_over.store(false, .release);
+    is_handling.store(true, .release);
+    watcher = std.Thread.spawn(.{}, checkKeys, .{}) catch null;
+    if (watcher == null) watch = .{};
+}
+
+fn stopWatching() void {
+    const thread = watcher orelse return;
     stops_watching.store(true, .release);
-    watcher.join();
-    double_watcher = null;
-    history.addWatch(&double);
+    thread.join();
+    watcher = null;
+    for (watch.keys()) |*key| {
+        const press = if (key.press) |*seen| seen else continue;
+        history.addWatch(press);
+        press.sighting_count = 0;
+    }
 }
 
 /// Writes what was seen of the shortcuts' keys lately, and what each press was taken for.
 pub fn writeHistory(writer: *std.Io.Writer) !void {
-    if (!canBeDouble()) forgetDouble();
+    if (is_watch_over.load(.acquire)) stopWatching();
     try history.write(writer, win32.GetTickCount64());
 }
 
-fn watchDouble() void {
+fn checkKeys() void {
     defer _ = win32.PostMessageW(handle, double_press_over, 0, 0);
+    defer is_watch_over.store(true, .release);
 
     // Reading keeps every core busy for a moment, and a hold mustn't look like two presses.
     _ = win32.SetThreadPriority(win32.GetCurrentThread(), win32.THREAD_PRIORITY_HIGHEST);
     const ticker: keys.Ticker = keys.Ticker.start() catch return;
     defer ticker.stop();
-    const clock: keys.Clock = .start();
-    while (!stops_watching.load(.acquire) and !double.has_second.load(.acquire)) {
-        const asked_at = clock.now();
-        if (double.isTooLate(asked_at)) return;
-        const is_down = keys.isDown(double.shortcut.key);
-        double.check(is_down, .{ .asked_at = asked_at, .answered_at = clock.now() });
+    while (!stops_watching.load(.acquire)) {
+        for (watch.keys(), 0..) |*key, index| {
+            const asked_at = watch_clock.now();
+            const is_down = keys.isDown(key.shortcut.key);
+            watch.check(index, .{
+                .is_down = is_down,
+                .asked_at = asked_at,
+                .answered_at = watch_clock.now(),
+            });
+        }
+        if (!is_handling.load(.acquire) and watch.isDone(watch_clock.now())) return;
         ticker.wait();
     }
 }
@@ -1189,25 +1226,40 @@ test "another program's request takes the card away" {
     try std.testing.expect(!isCardUp());
 }
 
+/// Keys that nothing presses while the tests run.
+const test_shortcuts = [_]Shortcut{
+    .{ .modifiers = 0, .key = @backingInt(win32.VK_F24) },
+    .{ .modifiers = 0, .key = @backingInt(win32.VK_F23) },
+};
+
+/// Tells the window what Windows tells it when a shortcut is pressed. No key is pressed.
+fn postPress(shortcut: Shortcut) void {
+    _ = win32.PostMessageW(handle, win32.WM_HOTKEY, @intCast(shortcutId(shortcut)), 0);
+}
+
+fn forgetPresses() void {
+    stopWatching();
+    history = .{};
+    holds.clearRetainingCapacity();
+    last_shortcut = null;
+    being_handled = null;
+}
+
 test "how each press was taken is told, with what was seen of its key and when it was handled" {
     try open(std.testing.allocator, "");
     defer closeAfterTest();
-    defer {
-        history = .{};
-        holds.clearRetainingCapacity();
-        last_shortcut = null;
-    }
-    const shortcut: Shortcut = .{ .modifiers = 0, .key = @backingInt(win32.VK_F24) };
-    const id: usize = @intCast(shortcutId(shortcut));
-    for (0..2) |_| _ = win32.PostMessageW(handle, win32.WM_HOTKEY, id, 0);
+    defer forgetPresses();
+    const shortcut = test_shortcuts[0];
+    for (0..2) |_| postPress(shortcut);
     const first = nextChoice(&.{shortcut}) orelse return error.Closed;
     try std.testing.expect(!first.shortcut.is_double);
 
     // The key is up all along, so the watch is sure of that after a moment.
-    while (double.let_go_at.load(.acquire) == 0) win32.Sleep(1);
+    const press = watch.taken() orelse return error.NotWatched;
+    while (press.let_go_at.load(.acquire) == 0) win32.Sleep(1);
     _ = win32.PostMessageW(handle, menu.entry_picked, 0, 0);
     _ = nextChoice(&.{shortcut});
-    double.has_second.store(true, .release);
+    press.has_second.store(true, .release);
     const second = nextChoice(&.{shortcut}) orelse return error.Closed;
     try std.testing.expect(second.shortcut.is_double);
     _ = win32.PostMessageW(handle, menu.entry_picked, 0, 0);
@@ -1221,6 +1273,73 @@ test "how each press was taken is told, with what was seen of its key and when i
         try std.testing.expectEqual(1, std.mem.count(u8, told, expected));
     }
     try std.testing.expectEqual(2, std.mem.count(u8, told, "handled"));
+}
+
+test "two presses of a key are noticed while the press of another is handled" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    defer forgetPresses();
+    postPress(test_shortcuts[0]);
+    const another = nextChoice(&test_shortcuts) orelse return error.Closed;
+    try std.testing.expectEqual(test_shortcuts[0], another.shortcut.keys);
+
+    // As if the thread that watches had seen them.
+    stopWatching();
+    var pressed_twice: held_shortcuts.DoublePress =
+        .of(test_shortcuts[1], win32.GetTickCount64());
+    pressed_twice.check(false, .{
+        .asked_at = pressed_twice.pressed_at,
+        .answered_at = pressed_twice.pressed_at,
+    });
+    pressed_twice.has_second.store(true, .release);
+    watch.keys()[1].press = pressed_twice;
+    startWatching();
+
+    postPress(test_shortcuts[1]);
+    for ([_]bool{ false, true }) |is_double| {
+        const choice = while (true) {
+            const choice = nextChoice(&test_shortcuts) orelse return error.Closed;
+            if (choice != .no_second_press) break choice;
+        };
+        try std.testing.expectEqual(test_shortcuts[1], choice.shortcut.keys);
+        try std.testing.expectEqual(is_double, choice.shortcut.is_double);
+    }
+    try std.testing.expect(!isPressedTwice());
+
+    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output.deinit();
+    try writeHistory(&output.writer);
+    try std.testing.expectEqual(1, std.mem.count(u8, output.written(), "0x86 seen up"));
+}
+
+test "keys are watched until a press has been handled, and no press is waiting" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    defer forgetPresses();
+    postPress(test_shortcuts[0]);
+
+    // Its own second press would mean nothing, so only the other key is watched.
+    const can_double = test_shortcuts[1..];
+    _ = nextChoice(can_double);
+    win32.Sleep(50);
+    try std.testing.expect(!is_watch_over.load(.acquire));
+
+    _ = win32.PostMessageW(handle, menu.entry_picked, 0, 0);
+    _ = nextChoice(can_double);
+    win32.Sleep(50);
+    try std.testing.expect(!is_watch_over.load(.acquire));
+
+    const last = nextChoice(can_double) orelse return error.Closed;
+    try std.testing.expectEqual(.no_second_press, std.meta.activeTag(last));
+    try std.testing.expect(is_watch_over.load(.acquire));
+
+    // What it saw is of no use any more.
+    watch.keys()[0].press = .of(can_double[0], 0);
+    watch.keys()[0].press.?.has_second.store(true, .release);
+    holds.clearRetainingCapacity();
+    postPress(test_shortcuts[0]);
+    _ = nextChoice(can_double);
+    try std.testing.expectEqual(null, watch.keys()[0].press);
 }
 
 test "a few short lines of a row make the card one row taller" {
