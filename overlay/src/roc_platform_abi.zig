@@ -1107,6 +1107,52 @@ comptime {
     }
 }
 
+/// Element type for __AnonStruct_18bbf881f2dd5c16
+pub const __AnonStruct_18bbf881f2dd5c16 = if (@sizeOf(usize) == 4) extern struct {
+    class: RocStr,
+    title: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.class.decref(roc_host);
+        value.title.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.class.incref(amount);
+        value.title.incref(amount);
+    }
+} else extern struct {
+    class: RocStr,
+    title: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.class.decref(roc_host);
+        value.title.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.class.incref(amount);
+        value.title.incref(amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(__AnonStruct_18bbf881f2dd5c16) != 48) @compileError("__AnonStruct_18bbf881f2dd5c16 size mismatch");
+        if (@alignOf(__AnonStruct_18bbf881f2dd5c16) != 8) @compileError("__AnonStruct_18bbf881f2dd5c16 alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(__AnonStruct_18bbf881f2dd5c16) != 24) @compileError("__AnonStruct_18bbf881f2dd5c16 size mismatch");
+        if (@alignOf(__AnonStruct_18bbf881f2dd5c16) != 4) @compileError("__AnonStruct_18bbf881f2dd5c16 alignment mismatch");
+    }
+}
+
 /// Element type for __AnonStruct_11b12631e9ef5fc7
 pub const __AnonStruct_11b12631e9ef5fc7 = if (@sizeOf(usize) == 4) extern struct {
     text: RocStr,
@@ -1921,6 +1967,34 @@ comptime {
     }
 }
 
+/// Tag union: Try
+pub const HostPaste_intoResult = enum(u8) {
+    err = 0,
+    ok = 1,
+    /// Recursively decrement Roc-owned payloads.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        _ = self;
+        _ = roc_host;
+    }
+
+    /// Increment Roc-owned payloads.
+    pub fn incref(self: @This(), amount: isize) void {
+        _ = self;
+        _ = amount;
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostPaste_intoResult) != 1) @compileError("HostPaste_intoResult size mismatch");
+        if (@alignOf(HostPaste_intoResult) != 1) @compileError("HostPaste_intoResult alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostPaste_intoResult) != 1) @compileError("HostPaste_intoResult size mismatch");
+        if (@alignOf(HostPaste_intoResult) != 1) @compileError("HostPaste_intoResult alignment mismatch");
+    }
+}
+
 /// Tag discriminant for Try.
 pub const HostProgram_folderResultTag = enum(u8) {
     Err = 0,
@@ -2442,6 +2516,54 @@ pub const HostOpen_fileArgs = extern struct {
     arg0: RocStr,
 };
 
+/// Arguments for Host.paste_into!
+/// Roc signature: { class : Str, title : Str } => Try({}, [NotInFront])
+/// Refcounted fields are owned by the hosted function.
+pub const HostPaste_intoArgs = if (@sizeOf(usize) == 4) extern struct {
+    class: RocStr,
+    title: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.class.decref(roc_host);
+        value.title.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.class.incref(amount);
+        value.title.incref(amount);
+    }
+} else extern struct {
+    class: RocStr,
+    title: RocStr,
+    /// Recursively decrement Roc-owned fields.
+    pub fn decref(self: @This(), roc_host: *RocHost) void {
+        const value = self;
+        value.class.decref(roc_host);
+        value.title.decref(roc_host);
+    }
+
+    /// Increment Roc-owned fields.
+    pub fn incref(self: @This(), amount: isize) void {
+        const value = self;
+        value.class.incref(amount);
+        value.title.incref(amount);
+    }
+};
+
+comptime {
+    if (@sizeOf(usize) == 8) {
+        if (@sizeOf(HostPaste_intoArgs) != 48) @compileError("HostPaste_intoArgs size mismatch");
+        if (@alignOf(HostPaste_intoArgs) != 8) @compileError("HostPaste_intoArgs alignment mismatch");
+    }
+    if (@sizeOf(usize) == 4) {
+        if (@sizeOf(HostPaste_intoArgs) != 24) @compileError("HostPaste_intoArgs size mismatch");
+        if (@alignOf(HostPaste_intoArgs) != 4) @compileError("HostPaste_intoArgs alignment mismatch");
+    }
+}
+
 /// Arguments for Host.program_folder!
 /// Roc signature: Str => Try(Str, [NotRunning])
 /// Refcounted fields are owned by the hosted function.
@@ -2961,6 +3083,7 @@ pub const HostNext_choiceOkPayload = FileSavedOrMenuEntryOrShortcutPayload;
 pub const HostNext_choiceOkTag = FileSavedOrMenuEntryOrShortcutTag;
 pub const HostNext_choiceOkShortcut = __AnonStruct_4ef0ed256747833f;
 pub const FileSavedOrMenuEntryOrShortcutShortcut = __AnonStruct_4ef0ed256747833f;
+pub const HostPaste_intoArg0 = __AnonStruct_18bbf881f2dd5c16;
 pub const HostRead_areaArg0 = __AnonStruct_99d16cc1b71aee2b;
 pub const HostRead_area = __AnonStruct_11b12631e9ef5fc7;
 pub const HostRead_pictureOk = __AnonStruct_6092f05dd8d464e9;
@@ -3123,6 +3246,12 @@ pub const __AnonStruct_6174d69e702171ccRelease = struct {
 
 pub const __AnonStruct_dffaa93267ee0100Release = struct {
     pub fn release(value: __AnonStruct_dffaa93267ee0100, roc_host: *RocHost) void {
+        value.decref(roc_host);
+    }
+};
+
+pub const __AnonStruct_18bbf881f2dd5c16Release = struct {
+    pub fn release(value: __AnonStruct_18bbf881f2dd5c16, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
@@ -3330,6 +3459,7 @@ fn rocReleasePolicy(comptime T: type) type {
     if (T == __AnonStruct_b48dc60e7ed613aa) return __AnonStruct_b48dc60e7ed613aaRelease;
     if (T == __AnonStruct_6174d69e702171cc) return __AnonStruct_6174d69e702171ccRelease;
     if (T == RocListWith(__AnonStruct_dffaa93267ee0100, false)) return RocListSpineRelease(RocListWith(__AnonStruct_dffaa93267ee0100, false));
+    if (T == __AnonStruct_18bbf881f2dd5c16) return __AnonStruct_18bbf881f2dd5c16Release;
     if (T == HostProgram_folderResult) return HostProgram_folderResultRelease;
     if (T == RocList(__AnonStruct_11b12631e9ef5fc7)) return RocListRelease(RocList(__AnonStruct_11b12631e9ef5fc7), __AnonStruct_11b12631e9ef5fc7Release);
     if (T == __AnonStruct_11b12631e9ef5fc7) return __AnonStruct_11b12631e9ef5fc7Release;
@@ -3484,6 +3614,13 @@ pub extern fn overlay_open(arg0: RocStr) callconv(.c) bool;
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);
 pub extern fn overlay_open_file(arg0: RocStr) callconv(.c) bool;
+
+/// Hosted symbol for Host.paste_into!
+/// Roc signature: { class : Str, title : Str } => Try({}, [NotInFront])
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn overlay_paste_into(arg0: HostPaste_intoArgs) callconv(.c) HostPaste_intoResult;
 
 /// Hosted symbol for Host.program_folder!
 /// Roc signature: Str => Try(Str, [NotRunning])

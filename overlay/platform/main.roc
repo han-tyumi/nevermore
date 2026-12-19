@@ -25,6 +25,7 @@ platform ""
 		"overlay_next_choice": Host.next_choice!,
 		"overlay_open": Host.open!,
 		"overlay_open_file": Host.open_file!,
+		"overlay_paste_into": Host.paste_into!,
 		"overlay_program_folder": Host.program_folder!,
 		"overlay_put_on_clipboard": Host.put_on_clipboard!,
 		"overlay_read_area": Host.read_area!,

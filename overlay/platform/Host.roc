@@ -29,6 +29,7 @@ Host := [].{
 	)
 	open! : Str => Bool
 	open_file! : Str => Bool
+	paste_into! : { title : Str, class : Str } => Try({}, [NotInFront])
 	program_folder! : Str => Try(Str, [NotRunning])
 	put_on_clipboard! : Str => Bool
 	read_area! : { left : U32, top : U32, right : U32, bottom : U32 } => List(

@@ -74,6 +74,15 @@ fn copyFrom(title: abi.RocStr) callconv(.c) abi.HostCopy_fromResult {
     return result;
 }
 
+fn pasteInto(window_wanted: abi.HostPaste_intoArgs) callconv(.c) abi.HostPaste_intoResult {
+    defer window_wanted.decref(&roc_host);
+    programs.pasteInto(allocator, programs.Keyboard{}, .{
+        .title = window_wanted.title.asSlice(),
+        .class = window_wanted.class.asSlice(),
+    }) catch return .err;
+    return .ok;
+}
+
 fn putOnClipboard(text: abi.RocStr) callconv(.c) bool {
     defer text.decref(&roc_host);
     window.setClipboardText(text.asSlice()) catch return false;
@@ -167,7 +176,7 @@ fn handOverLines(lines: []screen.Line) abi.RocList(abi.HostRead_screenOkLines) {
 const Reading = struct { lines: []screen.Line, width: usize };
 
 fn linesOnScreen(title: []const u8) !Reading {
-    const front = try programs.frontWindow(allocator, title);
+    const front = try programs.frontWindow(allocator, .{ .title = title });
     window.hide();
     forgetPicture();
     const original: screen.Picture = try .of(front, .{ .with_card = false });
@@ -208,7 +217,8 @@ fn savePicture(path: abi.RocStr) callconv(.c) void {
 fn saveWithCard(picture: abi.HostSave_with_cardArgs) callconv(.c) void {
     defer picture.decref(&roc_host);
     if (!window.isCardUp()) return;
-    const front = programs.frontWindow(allocator, picture.title.asSlice()) catch return;
+    const title = picture.title.asSlice();
+    const front = programs.frontWindow(allocator, .{ .title = title }) catch return;
     saveInBackground(
         screen.Picture.of(front, .{ .with_card = true }) catch return,
         picture.path.asSlice(),
@@ -542,6 +552,7 @@ comptime {
         .{ &colorsIn, "overlay_colors_in" },
         .{ &copyFrom, "overlay_copy_from" },
         .{ &createFile, "overlay_create_file" },
+        .{ &pasteInto, "overlay_paste_into" },
         .{ &programFolder, "overlay_program_folder" },
         .{ &putOnClipboard, "overlay_put_on_clipboard" },
         .{ &deleteFile, "overlay_delete_file" },

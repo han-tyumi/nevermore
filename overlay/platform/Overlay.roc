@@ -123,8 +123,8 @@ Overlay :: [].{
 	is_pressed_twice! = || Host.is_pressed_twice!()
 
 	## Reads a shortcut such as "F9", "Ctrl+Alt+D" or "F9 twice". No other program gets the keys of
-	## a shortcut, so a letter or digit needs Ctrl or Alt, and Ctrl+C is left for
-	## [Overlay.copy_from!].
+	## a shortcut, so a letter or digit needs Ctrl or Alt, and Ctrl+C and Ctrl+V are left for
+	## [Overlay.copy_from!] and [Overlay.paste_into!].
 	parse_keys : Str -> Try(Keys, [UnknownKeys, NeededElsewhere])
 	parse_keys = |name| {
 		lowercase = name.with_ascii_lowercased().trim()
@@ -139,8 +139,8 @@ Overlay :: [].{
 		modifier = |part, number| if (held.contains(part)) number else 0
 		modifiers = modifier("alt", 1) + modifier("ctrl", 2) + modifier("shift", 4)
 		is_typed = is_for_typing and (modifiers == 0 or modifiers == 4)
-		is_copy = modifiers == 2 and key == 67
-		if (is_typed or is_copy) Err(NeededElsewhere) else Ok({ name, modifiers, key, is_double })
+		is_sent = modifiers == 2 and [key_of_c, key_of_v].contains(key)
+		if (is_typed or is_sent) Err(NeededElsewhere) else Ok({ name, modifiers, key, is_double })
 	}
 
 	## Whether two shortcuts are the same, however they're written. One key can be used both ways,
@@ -185,6 +185,19 @@ Overlay :: [].{
 	## Presses Ctrl+C in the window with this title, and returns what it copied.
 	copy_from! : Str => Try(Str, [NotInFront, NothingCopied])
 	copy_from! = |window_title| Host.copy_from!(window_title)
+
+	## Presses Ctrl+V once in the window with this title and class, and nothing else. Nothing is
+	## pressed unless that window is in front. The class is there because other windows can have the
+	## same title, such as a folder's.
+	paste_into! : { title : Str, class : Str } => Try({}, [NotInFront])
+	paste_into! = |window| Host.paste_into!(window)
+
+	## Whether holding a shortcut leaves [Overlay.paste_into!] at one paste. Sending a V lets go of
+	## one that's held, so holding it on would count as another press. Alt and Shift stay lifted
+	## without Ctrl, so the key that's held with them would reach the window by itself.
+	can_hold_while_pasting : Keys -> Bool
+	can_hold_while_pasting = |{ modifiers, key, .. }|
+		key != key_of_v and ![1, 4, 5].contains(modifiers)
 
 	## Puts text on the clipboard, in place of what was copied before.
 	put_on_clipboard! : Str => Try({}, [NotCopied])
@@ -340,6 +353,12 @@ missing_from = |known, others| {
 	others.fold([], add_if_missing)
 }
 
+key_of_c : U32
+key_of_c = 67
+
+key_of_v : U32
+key_of_v = 86
+
 ## Letters and digits have their own character codes, and the function keys are in order.
 key_named : Str -> Try({ key : U32, is_for_typing : Bool }, [NotFound])
 key_named = |name|
@@ -394,8 +413,19 @@ expect {
 	unknown.all(|name| numbers_of(name) == Err(UnknownKeys))
 }
 
-# These are for typing and copying.
-expect ["D", "7", "Shift+D", "Ctrl+C"].all(|name| numbers_of(name) == Err(NeededElsewhere))
+# These are for typing, copying and pasting.
+expect ["D", "7", "Shift+D", "Ctrl+C", "Ctrl+V"].all(
+	|name| numbers_of(name) == Err(NeededElsewhere),
+)
+expect numbers_of("Ctrl+Alt+V") == Ok((3, 86))
+
+# Holding any of the others would paste again, or send the window the key without Alt or Shift.
+expect {
+	names = ["F9", "Ctrl+K", "Ctrl+Alt+K", "Ctrl+Shift+F9", "Ctrl+Alt+Shift+K"]
+		.concat(["Ctrl+Alt+V", "Alt+V", "Alt+K", "Shift+F9", "Alt+Shift+K"])
+	can_hold = |name| Overlay.parse_keys(name).map_ok(Overlay.can_hold_while_pasting)
+	names.map(can_hold) == List.repeat(Ok(True), 5).concat(List.repeat(Ok(False), 5))
+}
 
 # Only what changed is let go of or asked for, so a shortcut that stays can't be lost on the way.
 expect {
