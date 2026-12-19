@@ -107,17 +107,6 @@ pub fn build(builder: *std.Build) !void {
     );
     builder.getInstallStep().dependOn(&copy.step);
 
-    const check_style = builder.addRunArtifact(builder.addExecutable(.{
-        .name = "roc_style",
-        .root_module = builder.createModule(.{
-            .root_source_file = builder.path("src/roc_style.zig"),
-            .target = builder.graph.host,
-        }),
-    }));
-    check_style.addPassthruArgs();
-    const style_step = builder.step("style", "Check the Roc files in the folders after --");
-    style_step.dependOn(&check_style.step);
-
     const test_step = builder.step("test", "Run the tests");
     const tested = builder.createModule(.{
         .root_source_file = builder.path("src/tests.zig"),

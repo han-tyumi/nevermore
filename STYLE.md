@@ -75,8 +75,8 @@ could be options.
 
 A comment explains why, or what the names can't say, about the code as it is now. It never tells
 the history of the code or names a process. It starts with a capital and ends with a full stop, or
-with `?`, `!`, `:` or `…`. Code in a comment and a `###` header need no end. A blank line goes above
-it, unless it's the first line of a block.
+with `?`, `!`, `:` or `…`. Code in a comment, a `###` header and a Markdown heading in a doc
+comment need no end. A blank line goes above it, unless it's the first line of a block.
 
 ```roc
 # Chat lines have the same words after a player's name, so the header has to be the log's own.
@@ -186,9 +186,6 @@ nothing (langref `naming.md` › Constants).
 
 [preen](https://github.com/han-tyumi/preen) runs in `mise run check` with the rules `preen.roc`
 turns on, which is every rule it has. `preen explain import-order` says what a rule wants.
-`overlay/src/roc_style.zig` holds what preen leaves out: a comment whose last line is empty, has no
-end and starts with a second `#` in a doc comment, or is a name and a colon before what could be a
-type, as in `# Note: Unused`.
 
 ### Formatted, and no warnings
 

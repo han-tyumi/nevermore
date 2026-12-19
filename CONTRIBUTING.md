@@ -76,9 +76,8 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
     for the filter and cards. `Lenient` finds what's wrong in that or the build file.
 - `overlay/platform/` is the Roc platform: what any overlay app can ask for.
 - `overlay/src/` is its Zig host, the only code that calls Windows. `roc_platform_abi.zig` is
-  generated. `icon.zig` draws the icon during the build. `roc_style.zig` checks the Roc files for
-  what [STYLE.md](STYLE.md) asks and preen leaves out. `tests.zig` runs the tests of every file
-  but `host.zig`.
+  generated. `icon.zig` draws the icon during the build. `tests.zig` runs the tests of every file but
+  `host.zig`.
 
 ## The game's rules
 

@@ -11,7 +11,7 @@ actionlint = "1.7.12"
 committed = "1.1.12"
 dprint = "0.67.1"
 lefthook = "2.3.3"
-preen = "0.3.0"
+preen = "0.3.1"
 typos = "1.53.0"
 ziglint = "0.11.1"
 
@@ -75,10 +75,6 @@ run = "ziglint"
 # The rules in STYLE.md that preen holds, which preen.roc turns on.
 [tasks."check:preen"]
 run = "preen check src overlay/platform"
-
-# What preen leaves out of one of those rules: some comments without an end.
-[tasks."check:roc-style"]
-run = "zig build --build-file overlay/build.zig style -- src overlay/platform"
 
 [tasks."check:zig"]
 depends = ["host"]
