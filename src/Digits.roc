@@ -16,6 +16,28 @@ Digits :: [].{
 	grid : { columns : U32, rows : U32 }
 	grid = { columns: 56, rows: 20 }
 
+	## A cell of a shape that has to be white, or has to be dark.
+	Mark : { column : U64, row : U64, is_white : Bool }
+
+	## The shapes in a drawing, which has them side by side with a space between. Each line is a row
+	## of cells, where "#" is white and "o" is dark. Anything goes for the rest.
+	shapes_in : List(Str) -> List({ width : U64, marks : List(Mark) })
+	shapes_in = |drawing_rows| {
+		names = (drawing_rows.first() ?? "").split_on(" ")
+		names.map_with_index(
+			|_, index| {
+				pictured = drawing_rows.map(|line| (line.split_on(" ").get(index) ?? "").to_utf8())
+				marks = pictured
+					.map_with_index(
+						|line, row| line.map_with_index(|mark, column| { mark, column, row }),
+					)
+					.join_map(|line| line.drop_if(|{ mark, .. }| mark == '.'))
+					.map(|{ mark, column, row }| { column, row, is_white: mark == '#' })
+				{ width: (pictured.first() ?? []).len(), marks }
+			},
+		)
+	}
+
 	## Whether a byte of text is a digit from 0 to 9.
 	is_digit : U8 -> Bool
 	is_digit = |byte| byte >= '0' and byte <= '9'
@@ -69,23 +91,10 @@ next_digit = |colors, left| {
 	$best
 }
 
-Mark : { column : U64, row : U64, is_white : Bool }
-
-Digit : { value : U64, width : U64, marks : List(Mark) }
+Digit : { value : U64, width : U64, marks : List(Digits.Mark) }
 
 digits : List(Digit)
-digits = {
-	var $digits = []
-	for value in 0..<10 {
-		pictured = drawn.map(|line| (line.split_on(" ").get(value) ?? "").to_utf8())
-		marks = pictured
-			.map_with_index(|line, row| line.map_with_index(|mark, column| { mark, column, row }))
-			.join_map(|line| line.drop_if(|{ mark, .. }| mark == '.'))
-			.map(|{ mark, column, row }| { column, row, is_white: mark == '#' })
-		$digits = $digits.append({ value, width: (pictured.first() ?? []).len(), marks })
-	}
-	$digits
-}
+digits = Digits.shapes_in(drawn).map_with_index(|{ width, marks }, value| { value, width, marks })
 
 ## The white insides of each digit are "#", and the black outline right beside them is "o". The rest
 ## shows what's behind the digit, or blends with it.
@@ -140,7 +149,7 @@ five_to_nine = [
 	".....o####o. ............. ..ooo...... ............ ..oo..ooo...",
 ]
 
-fits : List(U32), { mark : Mark, left : U64 } -> Bool
+fits : List(U32), { mark : Digits.Mark, left : U64 } -> Bool
 fits = |colors, { mark: { column, row, is_white }, left }| {
 	color = colors.get(row * columns + left + column) ?? 0
 	if (is_white) is_bright(color) else is_dark(color)

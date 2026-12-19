@@ -145,6 +145,9 @@ Glacial for cold or Storm for lightning, whichever is lowest with that item on. 
 not you have the rune. At 75% there's nothing to raise, so it says nothing. The next step goes by the
 same resistance.
 
+The numbers under the icons on the character screen can only be read surely on a screen 1600 pixels
+tall. If the card has a ? for one, scroll the stats beneath them down to Resistances and look again.
+
 Point at a skill in the game's build plan, and the card says which uncut gem makes it, and its least
 level. The game lists skills from spirit gems when you cut a skill gem too, but picking one of those does
 nothing. The build's note on the skill follows.

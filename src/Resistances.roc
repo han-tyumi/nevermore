@@ -1,5 +1,6 @@
 import pf.Overlay
 
+import Percent
 import Tooltip
 
 ## Reads the resistances on the character screen, and says what to aim for.
@@ -11,19 +12,21 @@ Resistances :: [].{
 	## The resistances that could be read, as percentages that can be below 0.
 	Known : List({ damage : Damage, percent : I64 })
 
-	## The resistances on the character screen, if it's open. The stats list names each one, so it
-	## comes first. It can be scrolled away, and the numbers under the icons can be missed, so
-	## either one fills in for the other.
+	## The resistances on the character screen, if it's open. A row of the stats list names its
+	## resistance and has three numbers, so it comes first if they agree. If they don't all show,
+	## the number under the icon does. The list can be scrolled away, and the numbers under the
+	## icons can be missed, so either one fills in for the other.
 	read : List(Tooltip.Line) -> Try(Known, [NotShown])
 	read = |lines| {
 		label = lines.find_first(is_label) ? |_| NotShown
 		under_icons = lines.keep_if(|line| is_under(line, label))
 		resistance_of = |damage, column| {
-			from_list = match list_row(lines, { damage, label }) {
-				Ok(row) => percent_in_row(row.value)
-				Err(NotFound) => Err(NotRead)
+			under_icon = percent_under_icon(under_icons, { column, label })
+			percent = match list_row(lines, { damage, label }) {
+				Ok({ value, .. }) if numbers_agree(value) => percent_in_row(value)
+				Ok({ value, .. }) => under_icon.on_err(|_| percent_in_row(value))
+				Err(NotFound) => under_icon
 			}
-			percent = from_list.on_err(|_| percent_under_icon(under_icons, { column, label }))
 			percent.map_ok(|known| { damage, percent: known })
 		}
 		Ok(damage_types.map_with_index(resistance_of).keep_oks(|known| known))
@@ -44,6 +47,30 @@ Resistances :: [].{
 			Lightning => "Lightning"
 			Chaos => "Chaos"
 		}
+
+	## Where the number under each icon is, for [Percent.read]. The word over them says where that
+	## is, so there are none without it.
+	number_areas : List(Tooltip.Line) -> List(Overlay.ScreenArea)
+	number_areas = |lines|
+		match lines.find_first(is_label) {
+			Err(_) => []
+			Ok(label) => damage_types.map_with_index(
+				|_, column| Percent.area({
+					middle: icon_middle(label, column).max(0).to_u32_wrap(),
+					top: label.bottom + 15,
+				}),
+			)
+		}
+
+	## Puts the number that [Percent.read] found in one of those places with the lines, instead of
+	## what Windows read there.
+	with_number :
+		List(Tooltip.Line), { area : Overlay.ScreenArea, percent : I64 } -> List(Tooltip.Line)
+	with_number = |lines, { area, percent }| {
+		{ left, top, right, bottom } = area
+		number = { text: "${percent.to_str()}%", left, top, right, bottom, color: number_color }
+		Tooltip.replace_area(lines, { area, found: [number] })
+	}
 
 	## The rows of the stats list whose number is missing. Read by itself, such a row gives numbers
 	## that are missed when the whole screen is read. The frame on the right of the list can stop
@@ -119,15 +146,20 @@ cap = 75
 is_under : Tooltip.Line, Tooltip.Line -> Bool
 is_under = |line, label| line.top >= label.bottom and line.top < label.bottom + 120
 
-## The number under an icon, which is the first one if there are more.
+## The number under an icon. Windows can read several numbers as one line, with its middle under an
+## icon too, so the last line goes: what [Resistances.with_number] adds comes after the rest.
 percent_under_icon :
 	List(Tooltip.Line), { column : U64, label : Tooltip.Line } -> Try(I64, [NotRead])
 percent_under_icon = |under_icons, { column, label }| {
-	middle = center_of(label).to_i64() + (column.to_i64_wrap() * 2 - 3) * icon_spacing // 2
+	middle = icon_middle(label, column)
 	near =
-		under_icons.find_first(|line| center_of(line).to_i64().abs_diff(middle) < 90) ? |_| NotRead
+		under_icons.find_last(|line| center_of(line).to_i64().abs_diff(middle) < 90) ? |_| NotRead
 	first_percent(near.text)
 }
+
+icon_middle : Tooltip.Line, U64 -> I64
+icon_middle = |label, column|
+	center_of(label).to_i64() + (column.to_i64_wrap() * 2 - 3) * icon_spacing // 2
 
 ## How far apart the numbers under the icons are, and how far right a row of the stats list is read,
 ## from the middle of the label.
@@ -169,6 +201,14 @@ percent_in_row = |text| {
 	}
 }
 
+## Whether all three numbers of a row were read, and the first is the lower of the other two.
+numbers_agree : Str -> Bool
+numbers_agree = |text|
+	match (first_percent(text), lower_of_others(text)) {
+		(Ok(percent), Ok(lower)) => percent == lower
+		_ => False
+	}
+
 lower_of_others : Str -> Try(I64, [NotRead])
 lower_of_others = |text| {
 	uncapped = percent_after(text, "Uncapped") ? |_| NotRead
@@ -201,6 +241,10 @@ percent_in = |word| {
 		Err(_) => I64.from_str(number).map_err(|_| NotRead)
 	}
 }
+
+## The colour of the numbers under the icons.
+number_color : U32
+number_color = 0xd2d0c6
 
 center_of : Tooltip.Line -> U32
 center_of = |line| (line.left + line.right) // 2
@@ -283,6 +327,57 @@ expect percents(
 		line("18% (Uncapped 18% Max 75%)", (1312, 2424, 1974, 2475)),
 	]),
 ) == [18]
+
+# If the numbers of a row don't agree or the other two are missing, its first has or can have lost a
+# digit, so the number under the icon goes first.
+expect {
+	cold_with = |row| percents(
+		Resistances.read([
+			label_line,
+			line("18%", (430, 1338, 530, 1380)),
+			line("Cold Resistance", (168, 2424, 516, 2463)),
+			line(row, (1312, 2424, 1974, 2475)),
+		]),
+	)
+	rows = ["8% (Uncapped 18% Max 75%)", "8% (Uncapped Max 75%)"]
+	rows.map(cold_with) == [[18], [18]]
+}
+
+# Each number has its place under the word, at an even place even if the word isn't.
+expect Resistances.number_areas([label_line]).map(|area| (area.left, area.right, area.top)) == [
+	(144, 336, 1320),
+	(368, 560, 1320),
+	(592, 784, 1320),
+	(816, 1008, 1320),
+]
+expect Resistances.number_areas(icons.concat(stats_list)) == []
+
+# The same word at the left edge of the screen has no room for the first icons.
+expect Resistances.number_areas([line("RESISTANCES", (0, 1270, 258, 1305))]).map(
+	|area| area.left,
+) == [0, 0, 144, 368]
+
+## With what was found in the picture under each icon.
+with_numbers : List(Tooltip.Line), List(I64) -> List(Tooltip.Line)
+with_numbers = |lines, numbers|
+	Resistances.number_areas(lines)
+		.map2(numbers, |area, percent| { area, percent })
+		.fold(lines, Resistances.with_number)
+
+# Windows found only the last number, and what's in the picture goes before what it read.
+expect percents(
+	Resistances.read(
+		with_numbers([label_line, line("0%", (878, 1338, 952, 1380))], [18, 16, -28, 0]),
+	),
+) == [18, 16, -28, 0]
+expect {
+	misread = [label_line, line("8%", (208, 1338, 280, 1379))]
+	merged = [label_line, line("18% 16% 28%", (190, 1338, 745, 1380))]
+	read = [misread, merged].map(
+		|lines| percents(Resistances.read(with_numbers(lines, [18, 16, 28, 0]))),
+	)
+	read == [[18, 16, 28, 0], [18, 16, 28, 0]]
+}
 
 # A first number that doesn't fit the others has lost a digit, so the row is read again by itself.
 expect ["8% (Uncapped 18% Max 75%)", "5% (Uncapped 102% Max 75%)", "18% (Uncapped 18% Max 7"]

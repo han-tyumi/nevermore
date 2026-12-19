@@ -15,6 +15,7 @@ import Look
 import Memory
 import Options
 import Panel
+import Percent
 import Ready
 import Recording
 import Resistances
@@ -786,7 +787,8 @@ read_again! = |path, recorded_screen, { memory }|
 look_closer! : List(Overlay.ScreenLine), { width : Panel.Width, memory : Memory } => Sight.Screen
 look_closer! = |first_read, { width, memory }| {
 	panel = Panel.side(width)
-	lines = find_gold!(clear_up!(first_read.map(Tooltip.mark_unmet)), panel)
+	cleared_up = clear_up!(first_read.map(Tooltip.mark_unmet))
+	lines = find_resistances!(find_gold!(cleared_up, panel))
 	match panel {
 		Ok(panel_side) if Gear.is_shown(lines, panel_side) => {
 			var $slots = []
@@ -875,6 +877,22 @@ find_gold! = |lines, panel|
 		}
 		Err(NotMissed) => lines
 	}
+
+## Reads the numbers under the icons of the resistances from the picture, if the character screen is
+## open, because Windows misses most of them.
+find_resistances! : List(Tooltip.Line) => List(Tooltip.Line)
+find_resistances! = |lines| {
+	var $lines = lines
+	for area in Resistances.number_areas(lines) {
+		match Percent.read(Overlay.colors_in!(area, Percent.grid)) {
+			Ok(percent) => {
+				$lines = Resistances.with_number($lines, { area, percent })
+			}
+			Err(Unsure) => {}
+		}
+	}
+	$lines
+}
 
 ## Reads the parts of a tooltip with missing text again, and the resistances with a missing number.
 clear_up! : List(Tooltip.Line) => List(Tooltip.Line)

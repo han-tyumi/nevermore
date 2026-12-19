@@ -845,7 +845,8 @@ expect {
 	texts(look(dressed, Fixture.character)) == [
 		"What to do next",
 		"Point at the items in your bag to check them.",
-		"Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning.",
+		"Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning."
+			.concat(" For each ?, scroll the stats down to Resistances and look again."),
 	]
 }
 
@@ -1534,13 +1535,15 @@ expect {
 		[
 			"Nothing to do right now",
 			"I'll know your level once you level up, 60 of 60 bag squares free",
-			"Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning.",
+			"Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning."
+				.concat(" For each ?, scroll the stats down to Resistances and look again."),
 		],
 		[
 			"Nothing to do right now",
 			"Level 12, 60 of 60 bag squares free",
 			"On a pack: Contagion",
-			"Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning.",
+			"Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning."
+				.concat(" For each ?, scroll the stats down to Resistances and look again."),
 		],
 		[
 			"Nothing to do right now",

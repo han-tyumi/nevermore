@@ -290,7 +290,8 @@ Cards :: [].{
 		)
 
 	## Adds the resistances to a card, and which of fire, cold and lightning is lowest. One that
-	## couldn't be read now is the one last seen, with the same gear.
+	## couldn't be read now is the one last seen, with the same gear. For one that isn't known at
+	## all, it says where else on the character screen it is.
 	with_resistances :
 		Draft,
 		{
@@ -322,10 +323,15 @@ Cards :: [].{
 				" Lowest: ${joined(damages.map(lowercase))}.${aim}"
 			}
 		}
+		missing = if known.len() == Resistances.damage_types.len() {
+			""
+		} else {
+			" For each ?, scroll the stats down to Resistances and look again."
+		}
 		{
 			..shown,
 			lines: shown.lines.append(
-				body("Resistances: ${Str.join_with(percents, ", ")}.${lowest}", plain),
+				body("Resistances: ${Str.join_with(percents, ", ")}.${lowest}${missing}", plain),
 			),
 		}
 	}
@@ -2776,7 +2782,11 @@ expect resistance_line([
 	{ damage: Lightning, percent: 45 },
 	{ damage: Chaos, percent: -10 },
 ]) == "Resistances: fire 40%, cold 40%, lightning 45%, chaos -10%. Lowest: fire and cold."
-expect resistance_line([]) == "Resistances: fire ?, cold ?, lightning ?, chaos ?."
+
+# With one or more missing, it says how to read the rest.
+expect resistance_line([{ damage: Chaos, percent: 0 }]) == "Resistances: fire ?, cold ?, "
+	.concat("lightning ?, chaos 0%.")
+	.concat(" For each ?, scroll the stats down to Resistances and look again.")
 
 # The reasons that need nothing else to be said.
 expect [NotForBuild, ForQuest, UnknownKind, UniqueToIdentify, UniqueWithStats, UniqueWithoutStats]
