@@ -6,6 +6,7 @@ const wide = std.unicode.utf8ToUtf16LeStringLiteral;
 
 const win32 = @import("win32").everything;
 
+const History = @import("history.zig").History;
 const held_shortcuts = @import("holds.zig");
 const keys = @import("keys_windows.zig");
 const menu = @import("menu_windows.zig");
@@ -106,6 +107,11 @@ var stops_watching: std.atomic.Value(bool) = .init(false);
 /// up while it's held.
 var last_shortcut: ?Shortcut = null;
 var card_holder: ?Shortcut = null;
+
+/// What was seen of the shortcuts' keys lately, and the shortcut that was returned last, until it
+/// has been handled.
+var history: History = .{};
+var being_handled: ?Shortcut = null;
 
 var watched: ?saves.Watch = null;
 
@@ -253,6 +259,10 @@ pub fn isCardUp() bool {
 /// means the window closed.
 pub fn nextChoice(can_double: []const Shortcut) ?Choice {
     menu.leaveFront();
+    if (being_handled) |shortcut| {
+        history.add(.{ .at = win32.GetTickCount64(), .key = shortcut.key, .what = .handled });
+        being_handled = null;
+    }
     if (isPressedTwice()) return secondPress();
     if (shows_sign) hide();
     var message: win32.MSG = undefined;
@@ -274,6 +284,11 @@ pub fn nextChoice(can_double: []const Shortcut) ?Choice {
                 shortcut,
                 .{ .pressed_at = pressed_at, .before = before },
             );
+            history.add(.{
+                .at = win32.GetTickCount64(),
+                .key = shortcut.key,
+                .what = .{ .pressed = .{ .at = pressed_at, .taken_as = kind } },
+            });
             switch (kind) {
                 .repeated => continue,
                 .second => return secondPress(),
@@ -281,6 +296,7 @@ pub fn nextChoice(can_double: []const Shortcut) ?Choice {
             }
             _ = win32.SetTimer(handle, hold_timer, hold_check_milliseconds, null);
             last_shortcut = shortcut;
+            being_handled = shortcut;
             forgetDouble();
             for (can_double) |other| {
                 if (std.meta.eql(other, shortcut)) watchForDouble(shortcut, pressed_at);
@@ -326,6 +342,7 @@ fn secondPress() Choice {
     forgetDouble();
     _ = win32.SetTimer(handle, hold_timer, hold_check_milliseconds, null);
     last_shortcut = shortcut;
+    being_handled = shortcut;
     return .{ .shortcut = .{ .keys = shortcut, .is_double = true } };
 }
 
@@ -341,6 +358,13 @@ fn forgetDouble() void {
     stops_watching.store(true, .release);
     watcher.join();
     double_watcher = null;
+    history.addWatch(&double);
+}
+
+/// Writes what was seen of the shortcuts' keys lately, and what each press was taken for.
+pub fn writeHistory(writer: *std.Io.Writer) !void {
+    if (!canBeDouble()) forgetDouble();
+    try history.write(writer, win32.GetTickCount64());
 }
 
 fn watchDouble() void {
@@ -1163,6 +1187,40 @@ test "another program's request takes the card away" {
 
     _ = win32.SendMessageW(handle, hide_asked, 0, 0);
     try std.testing.expect(!isCardUp());
+}
+
+test "how each press was taken is told, with what was seen of its key and when it was handled" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    defer {
+        history = .{};
+        holds.clearRetainingCapacity();
+        last_shortcut = null;
+    }
+    const shortcut: Shortcut = .{ .modifiers = 0, .key = @backingInt(win32.VK_F24) };
+    const id: usize = @intCast(shortcutId(shortcut));
+    for (0..2) |_| _ = win32.PostMessageW(handle, win32.WM_HOTKEY, id, 0);
+    const first = nextChoice(&.{shortcut}) orelse return error.Closed;
+    try std.testing.expect(!first.shortcut.is_double);
+
+    // The key is up all along, so the watch is sure of that after a moment.
+    while (double.let_go_at.load(.acquire) == 0) win32.Sleep(1);
+    _ = win32.PostMessageW(handle, menu.entry_picked, 0, 0);
+    _ = nextChoice(&.{shortcut});
+    double.has_second.store(true, .release);
+    const second = nextChoice(&.{shortcut}) orelse return error.Closed;
+    try std.testing.expect(second.shortcut.is_double);
+    _ = win32.PostMessageW(handle, menu.entry_picked, 0, 0);
+    _ = nextChoice(&.{shortcut});
+
+    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output.deinit();
+    try writeHistory(&output.writer);
+    const told = output.written();
+    for ([_][]const u8{ "taken as new", "taken as repeated", "seen up" }) |expected| {
+        try std.testing.expectEqual(1, std.mem.count(u8, told, expected));
+    }
+    try std.testing.expectEqual(2, std.mem.count(u8, told, "handled"));
 }
 
 test "a few short lines of a row make the card one row taller" {

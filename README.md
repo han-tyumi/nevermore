@@ -316,7 +316,9 @@ screen or copies an item saves:
 It saves nothing between presses, and does its work once the card is up. When a card looks wrong, or you
 aren't sure about it, press `mark_card` before the next press. That puts `marked_` in front of the
 recording's name. If the card is still up, it also takes a picture of how the card and outlines look
-over the game, and saves it beside the recording with `_card` at the end of its name.
+over the game, and saves it beside the recording with `_card` at the end of its name. The next press
+saves when Nevermore's own shortcuts were pressed, and how each press was taken, in a file that ends in
+`_keys.txt`. It shows why pressing a shortcut twice marked the card instead of doing something else.
 
 Recordings are in `%LOCALAPPDATA%/Nevermore/recordings`, named by date and time. Each is a `.json` file,
 with a `.png` file beside it if there's a picture, of about 4 MB at 2560x1600. `recording_space_gb` in

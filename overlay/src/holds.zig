@@ -29,6 +29,11 @@ const longest_double_milliseconds = 600;
 /// With longer between two checks, a key could have been down and up again unseen.
 const longest_unseen_milliseconds = 40;
 
+/// With this long between two checks, a key that's held could have been up and down again unseen.
+const shortest_gap_milliseconds = 13;
+
+const most_sightings = 64;
+
 pub const Hold = struct {
     shortcut: Shortcut,
 
@@ -43,6 +48,14 @@ pub const Hold = struct {
     }
 };
 
+/// Something that was seen of a key while it was watched for a second press.
+pub const Sighting = struct {
+    at: u64,
+    what: What,
+
+    pub const What = union(enum) { down, up, second, unwatched_since: u64 };
+};
+
 /// Watches the key of a press for a second one. Another thread does that, because this can't wait
 /// until the first press is handled.
 pub const DoublePress = struct {
@@ -55,6 +68,10 @@ pub const DoublePress = struct {
     /// When it was certain that the key was let go, or 0 until then.
     let_go_at: std.atomic.Value(u64) = .init(0),
     has_second: std.atomic.Value(bool) = .init(false),
+
+    was_down: bool = true,
+    sighting_buffer: [most_sightings]Sighting = undefined,
+    sighting_count: usize = 0,
 
     pub fn of(shortcut: Shortcut, pressed_at: u64) DoublePress {
         return .{
@@ -75,10 +92,14 @@ pub const DoublePress = struct {
     ) void {
         const asked_at = times.asked_at;
         defer double.checked_at = times.answered_at;
+        double.noticeChanges(is_down, .{ .asked_at = asked_at, .answered_at = times.answered_at });
         if (is_down) {
             if (double.up_since != null) double.down_since = asked_at;
             double.up_since = null;
-            if (double.isSecond(asked_at)) double.has_second.store(true, .release);
+            if (double.isSecond(asked_at)) {
+                double.addSighting(.{ .at = asked_at, .what = .second });
+                double.has_second.store(true, .release);
+            }
             return;
         }
         if (asked_at -| double.checked_at > longest_unseen_milliseconds) double.up_since = null;
@@ -95,6 +116,35 @@ pub const DoublePress = struct {
         }
     }
 
+    /// What the checks saw so far. Only for once the thread that does them is done.
+    pub fn sightings(double: *const DoublePress) []const Sighting {
+        return double.sighting_buffer[0..double.sighting_count];
+    }
+
+    fn noticeChanges(
+        double: *DoublePress,
+        is_down: bool,
+        times: struct { asked_at: u64, answered_at: u64 },
+    ) void {
+        defer double.was_down = is_down;
+        if (is_down != double.was_down) {
+            double.addSighting(.{ .at = times.asked_at, .what = if (is_down) .down else .up });
+        }
+        if (times.answered_at -| double.checked_at >= shortest_gap_milliseconds) {
+            double.addSighting(.{
+                .at = times.answered_at,
+                .what = .{ .unwatched_since = double.checked_at },
+            });
+        }
+    }
+
+    /// Without room, the first ones are the ones to keep, as they're the closest to the press.
+    fn addSighting(double: *DoublePress, sighting: Sighting) void {
+        if (double.sighting_count == most_sightings) return;
+        double.sighting_buffer[double.sighting_count] = sighting;
+        double.sighting_count += 1;
+    }
+
     /// Whether a press at this time is the second one.
     fn isSecond(double: *const DoublePress, pressed_at: u64) bool {
         const let_go_at = double.let_go_at.load(.acquire);
@@ -106,13 +156,15 @@ pub const DoublePress = struct {
     }
 };
 
+pub const Kind = enum { repeated, new, second };
+
 /// Tells what a press is, going by the holds there are and the press before it if that can be
 /// doubled.
 pub fn kindOf(
     holds: *std.ArrayList(Hold),
     shortcut: Shortcut,
     options: struct { pressed_at: u64, before: ?*const DoublePress },
-) enum { repeated, new, second } {
+) Kind {
     const pressed_at = options.pressed_at;
     const is_new = isNewPress(holds, shortcut, .{ .pressed_at = pressed_at });
     if (options.before) |double| {
@@ -451,4 +503,21 @@ test "a key that wasn't watched for a while may have been held" {
     double.check(false, .{ .asked_at = 133, .answered_at = 133 });
     double.check(true, .{ .asked_at = 141, .answered_at = 141 });
     try std.testing.expect(!double.has_second.raw);
+}
+
+test "a wait between two checks is told once it's long enough to hide a gap in a hold" {
+    var double: DoublePress = .of(look, 0);
+    double.check(true, .{ .asked_at = 10, .answered_at = 12 });
+    double.check(true, .{ .asked_at = 14, .answered_at = 25 });
+    const expected: Sighting = .{ .at = 25, .what = .{ .unwatched_since = 12 } };
+    try std.testing.expectEqualSlices(Sighting, &.{expected}, double.sightings());
+}
+
+test "only the first sightings are kept once there's no room" {
+    var double: DoublePress = .of(look, 0);
+    for (1..most_sightings + 2) |at| {
+        double.check(at % 2 == 0, .{ .asked_at = at, .answered_at = at });
+    }
+    try std.testing.expectEqual(most_sightings, double.sightings().len);
+    try std.testing.expectEqual(1, double.sightings()[0].at);
 }

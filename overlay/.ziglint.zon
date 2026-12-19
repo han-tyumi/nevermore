@@ -5,6 +5,7 @@
     .paths = .{
         "build.zig",
         "src/files.zig",
+        "src/history.zig",
         "src/holds.zig",
         "src/host.zig",
         "src/icon.zig",

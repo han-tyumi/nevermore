@@ -18,6 +18,7 @@ platform ""
 		"overlay_hide_card": Host.hide_card!,
 		"overlay_hide_other": Host.hide_other!,
 		"overlay_is_pressed_twice": Host.is_pressed_twice!,
+		"overlay_key_history": Host.key_history!,
 		"overlay_lines_with": Host.lines_with!,
 		"overlay_local_time": Host.local_time!,
 		"overlay_log": Host.log!,

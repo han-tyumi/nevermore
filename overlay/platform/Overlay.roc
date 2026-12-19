@@ -122,6 +122,12 @@ Overlay :: [].{
 	is_pressed_twice! : () => Bool
 	is_pressed_twice! = || Host.is_pressed_twice!()
 
+	## What was seen of the shortcuts' keys lately, a line for each thing: when Windows said one was
+	## pressed and what that was taken for, when the press had been handled, and what the watch for
+	## its second press saw. It's there to find out why a press wasn't taken the way it was meant.
+	key_history! : () => Str
+	key_history! = || Host.key_history!()
+
 	## Reads a shortcut such as "F9", "Ctrl+Alt+D" or "F9 twice". No other program gets the keys of
 	## a shortcut, so a letter or digit needs Ctrl or Alt, and Ctrl+C and Ctrl+V are left for
 	## [Overlay.copy_from!] and [Overlay.paste_into!].

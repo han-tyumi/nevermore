@@ -3570,6 +3570,11 @@ pub extern fn overlay_hide_other(arg0: RocStr) callconv(.c) HostHide_otherResult
 /// Roc signature: {} => Bool
 pub extern fn overlay_is_pressed_twice() callconv(.c) bool;
 
+/// Hosted symbol for Host.key_history!
+/// Roc signature: {} => Str
+/// The result is owned by Roc: return exactly one owned reference.
+pub extern fn overlay_key_history() callconv(.c) RocStr;
+
 /// Hosted symbol for Host.lines_with!
 /// Roc signature: { path : Str, texts : List(Str) } => List(Str)
 /// Owned arguments. Release each exactly once before returning, unless it is

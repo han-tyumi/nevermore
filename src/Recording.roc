@@ -86,6 +86,11 @@ Recording :: [].{
 	card_picture : Str -> Str
 	card_picture = |name| "${name}${card_picture_end}"
 
+	## The file with what was seen of the shortcuts' keys around the mark, which only a marked press
+	## has.
+	key_history : Str -> Str
+	key_history = |name| "${name}${key_history_end}"
+
 	## The files to delete to stay within a limit, starting with the oldest. Marked ones only go
 	## once there's nothing else left, and any file that isn't a recording is left alone.
 	to_delete : List({ name : Str, bytes : U64 }), { limit : U64 } -> List(Str)
@@ -116,7 +121,10 @@ Recording :: [].{
 ## Reads the name of a recording's file, with its time as one number to sort by.
 time_in : Str -> Try({ time : U64, is_marked : Bool }, [NotARecording])
 time_in = |file| {
-	name = file.drop_suffix(".json").drop_suffix(card_picture_end).drop_suffix(".png")
+	name = file.drop_suffix(".json")
+		.drop_suffix(card_picture_end)
+		.drop_suffix(".png")
+		.drop_suffix(key_history_end)
 	bytes = name.drop_prefix(mark).to_utf8()
 	pattern = "0000-00-00_00-00-00-000".to_utf8()
 	fits = bytes.map2(
@@ -132,6 +140,9 @@ time_in = |file| {
 
 card_picture_end : Str
 card_picture_end = "_card.png"
+
+key_history_end : Str
+key_history_end = "_keys.txt"
 
 ## Puts marked recordings together in the folder.
 mark : Str
@@ -183,7 +194,8 @@ marked_press : List({ name : Str, bytes : U64 })
 marked_press = [
 	{ name: "marked_2026-12-14_09-00-00-000.json", bytes: 1 },
 	{ name: "marked_2026-12-14_09-00-00-000.png", bytes: 50 },
-	{ name: Recording.card_picture("marked_2026-12-14_09-00-00-000"), bytes: 50 },
+	{ name: Recording.card_picture("marked_2026-12-14_09-00-00-000"), bytes: 49 },
+	{ name: Recording.key_history("marked_2026-12-14_09-00-00-000"), bytes: 1 },
 ]
 
 # A marked one is older, but it's the last to go.

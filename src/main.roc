@@ -190,12 +190,17 @@ after_unreadable = |kept| { is_saving: kept.is_ok(), card: Cards.started_afresh(
 act! : Running, MenuAction => { model : Running, card : Try(Overlay.Card, [NoCard]) }
 act! = |running, chosen|
 	match chosen {
-		Act(shortcut) => update!(
-			{ ..running, first_reading: Err(NotRead), unmarked_name: Err(NotMarked) },
-			shortcut,
-		)
+		Act(shortcut) => {
+			keep_key_history!(running.last_recording)
+			update!(
+				{ ..running, first_reading: Err(NotRead), unmarked_name: Err(NotMarked) },
+				shortcut,
+			)
+		}
 		ActOnSecondPress(shortcut) => {
-			{ model, card } = update!(unmark!(running), shortcut)
+			unmarked = unmark!(running)
+			keep_key_history!(unmarked.last_recording)
+			{ model, card } = update!(unmarked, shortcut)
 			{ model: { ..model, first_reading: Err(NotRead) }, card }
 		}
 		OpenSettings =>
@@ -210,6 +215,21 @@ act! = |running, chosen|
 			{ settings, card } = use_settings!(running.settings)
 			{ model: { ..running, settings }, card: Ok(card) }
 		}
+	}
+
+## Saves what was seen of the shortcuts' keys beside the last recording if that's marked, to tell
+## why a press that was meant to do something else marked it. What came after the mark matters most,
+## so this waits for the next press.
+keep_key_history! : Try(Str, Cards.Unmarkable) => {}
+keep_key_history! = |last_recording|
+	match last_recording {
+		Ok(name) if Recording.marked_name(name) == name => {
+			_ = Overlay.write_file!({
+				path: "${recordings_folder!()}/${Recording.key_history(name)}",
+				text: Overlay.key_history!(),
+			})
+		}
+		_ => {}
 	}
 
 update! : Running, Settings.Action => { model : Running, card : Try(Overlay.Card, [NoCard]) }

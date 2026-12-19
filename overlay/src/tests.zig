@@ -4,6 +4,7 @@
 const std = @import("std");
 
 pub const files = @import("files.zig");
+pub const history = @import("history.zig");
 pub const holds = @import("holds.zig");
 pub const icon = @import("icon.zig");
 pub const keys = @import("keys_windows.zig");

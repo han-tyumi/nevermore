@@ -18,6 +18,7 @@ Host := [].{
 	files_in! : Str => List({ name : Str, bytes : U64 })
 	hide_card! : () => {}
 	hide_other! : Str => Try({}, [NotRunning])
+	key_history! : () => Str
 	lines_with! : { path : Str, texts : List(Str) } => List(Str)
 	local_time! : () => Str
 	log! : Str => {}

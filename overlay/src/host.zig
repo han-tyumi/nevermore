@@ -469,6 +469,13 @@ fn isPressedTwice() callconv(.c) bool {
     return window.isPressedTwice();
 }
 
+fn keyHistory() callconv(.c) abi.RocStr {
+    var output: std.Io.Writer.Allocating = .init(allocator);
+    defer output.deinit();
+    window.writeHistory(&output.writer) catch return abi.RocStr.empty();
+    return abi.RocStr.fromSlice(output.written(), &roc_host);
+}
+
 fn waitForKey(wanted: abi.HostWait_for_keyArgs) callconv(.c) bool {
     keys.waitFor(wanted.key, wanted.is_down) catch return false;
     return true;
@@ -560,6 +567,7 @@ comptime {
         .{ &filesIn, "overlay_files_in" },
         .{ &hideCard, "overlay_hide_card" },
         .{ &hideOther, "overlay_hide_other" },
+        .{ &keyHistory, "overlay_key_history" },
         .{ &linesWith, "overlay_lines_with" },
         .{ &localTime, "overlay_local_time" },
         .{ &milliseconds, "overlay_milliseconds" },
