@@ -43,12 +43,14 @@ one-letter names at all is **Ours**, to keep the rule simple.
 ### Two arguments, then an options record
 
 A function takes at most two arguments, then a record of options, last, so that three or more
-values are each named where the function is called. A record that isn't options, such as a
-`Point`, counts as an argument. Options are a closed record, so a record with `..` is always a
-value.
+values are each named where the function is called.
 
-In Zig, the value a method is called on, an `Allocator` and an `Io` come first and aren't counted:
-the call already says what they are.
+In Roc, a last argument is options when its type is a closed record or an alias of one. Anything
+else counts as an argument, and a record with `..` is always a value.
+
+In Zig, a struct that isn't options, such as a `Point`, counts as an argument. The value a method is
+called on, an `Allocator` and an `Io` come first and aren't counted: the call already says what they
+are.
 
 ```roc
 decide = |item, { profile, worn, level }|   # This
@@ -64,13 +66,15 @@ picture.rowOf(row, .{ .left = left, .right = right })   // This
 Source: options last as `Builtin` and `std` take them, and an `Allocator` and `Io` first as `std`
 takes them. The limit is **Ours**, after Deno's style guide.
 **Checked** in Roc for how many arguments come before the record, and that no closed record comes
-before the last argument, in each annotation.
+before the last argument, in each annotation. A last argument whose type is from a package or the
+platform is let through, as it could be options.
 
 ### Comments say what the code can't
 
 A comment explains why, or what the names can't say, about the code as it is now. It never tells
-the history of the code or names a process. It starts with a capital and ends with a full stop. A
-blank line goes above it, unless it's the first line of a block.
+the history of the code or names a process. It starts with a capital and ends with a full stop, or
+with `?`, `!`, `:` or `…`. Code in a comment and a `###` header need no end. A blank line goes above
+it, unless it's the first line of a block.
 
 ```roc
 # Chat lines have the same words after a player's name, so the header has to be the log's own.
@@ -79,8 +83,8 @@ blank line goes above it, unless it's the first line of a block.
 Not `# Was 0.17 apart before, which was too close.`
 
 Source: Zig's langref › Style Guide › Doc Comment Guidance, and Roc's
-`docs/langref-style-guide.md` › Be Definitive. The full stop is **Ours**.
-**Checked** in Roc for the blank line and the full stop, on a comment with a line of its own.
+`docs/langref-style-guide.md` › Be Definitive. How it ends is **Ours**.
+**Checked** in Roc for the blank line and the end, on a comment with a line of its own.
 
 ### Lines of at most 100 characters
 
@@ -178,10 +182,15 @@ nothing (langref `naming.md` › Constants).
 
 ## Roc
 
-[preen](https://github.com/han-tyumi/preen) runs in `mise run check` with the rules `check:preen`
-turns on in `mise.toml`. `preen explain import-order` says what a rule wants. What preen doesn't
-hold, `overlay/src/roc_style.zig` does: the full stop, a third argument whose type is only a name, and
-a field or tag of one letter. A `git grep` finds `{} ->` inside another type.
+[preen](https://github.com/han-tyumi/preen) runs in `mise run check` with every rule it has, which
+`check:preen` turns on in `mise.toml`. `preen explain import-order` says what a rule wants.
+`overlay/src/roc_style.zig` holds what preen leaves out of them:
+
+- a third argument whose type is an alias of something other than a record, or is named after the
+  module it's in, as `Item.Rarity` is in `Item`
+- a comment without an end that preen reads as code, as it does `# Note: unused`, or that has an
+  empty last line
+- a field or tag of one letter in a value or a pattern
 
 ### Formatted, and no warnings
 
@@ -333,6 +342,9 @@ new : {} -> Counter   # Not this
 new = |{}| { value: 0 }
 ```
 
+`{} -> T` stays for an argument that the function passes on instead of calling, and for a method
+that a `where` asks for.
+
 Source: langref `static-dispatch.md` › Methods.
 **Checked**, apart from a `|{}|` that's given to another function, which can have to take one.
 
@@ -407,7 +419,8 @@ and not `a == 1 and b == 2` in one `expect`.
 
 Source: langref `statements.md` › Top-level `expect`. At the end, and `Fixture`, are **Ours**: the
 code reads without the tests.
-**Checked** for a definition after the first `expect` that the code above it uses.
+**Checked** for what the module exposes and what that uses, which go above the first `expect`, and for
+what only the tests use, which goes below the code.
 
 ## Zig
 

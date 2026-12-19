@@ -11,7 +11,7 @@ actionlint = "1.7.12"
 committed = "1.1.12"
 dprint = "0.67.1"
 lefthook = "2.3.3"
-preen = "0.1.1"
+preen = "0.2.0"
 typos = "1.53.0"
 ziglint = "0.11.1"
 
@@ -72,19 +72,21 @@ run = ["roc check src/main.roc", "roc test src/main.roc"]
 dir = "overlay"
 run = "ziglint"
 
-# The rules in STYLE.md that preen holds. Its `comment-full-stop` is off, as it also takes a `?`, a
-# `:` or what could be code for an end, so `check:roc-style` holds that one.
+# The rules in STYLE.md that preen holds: every one it has, with the four that run by default.
 [tasks."check:preen"]
 run = """
 preen check \
   --rule=argument-count \
   --rule=callers-first \
   --rule=comment-blank-line \
+  --rule=comment-full-stop \
   --rule=doc-comments \
   --rule=import-order \
   --rule=line-length \
   --rule=method-calls \
+  --rule=one-letter-fields \
   --rule=one-letter-names \
+  --rule=one-letter-tags \
   --rule=options-last \
   --rule=simpler-builtin \
   --rule=tests-last \
@@ -93,8 +95,8 @@ preen check \
   src overlay/platform\
 """
 
-# What STYLE.md asks and preen doesn't hold: the full stop, and the arguments and names that preen
-# leaves out.
+# What preen leaves out of three of those rules: some third arguments, ends of comments, and fields
+# and tags of one letter.
 [tasks."check:roc-style"]
 run = "zig build --build-file overlay/build.zig style -- src overlay/platform"
 
@@ -102,8 +104,3 @@ run = "zig build --build-file overlay/build.zig style -- src overlay/platform"
 depends = ["host"]
 dir = "overlay"
 run = "zig build test"
-
-# A function type with `{}` for no arguments, where it's inside another type and preen leaves it out.
-# The line fails when `git grep` finds something.
-[tasks."check:style"]
-run = 'git grep --untracked -nE "[(,{.] ?([a-z_]+!? : )?\{\} (=>|->)|^[[:space:]]*[A-Z][A-Za-z]* : \{\} (=>|->)|\{\} (=>|->).*,$" -- src overlay/platform && exit /b 1 || exit /b 0'

@@ -1,8 +1,8 @@
-//! Checks the Roc files for what STYLE.md asks and `roc fmt`, `roc check` and preen don't hold, and
-//! prints `file:line: what's wrong` for each problem. It reads lines, not Roc: the formatter puts
-//! one definition on a line, with a tab for each level of depth.
+//! Checks the Roc files for what STYLE.md asks and preen leaves out, and prints
+//! `file:line: what's wrong` for each problem. It reads lines, not Roc: the formatter puts one
+//! definition on a line, with a tab for each level of depth.
 //!
-//! `zig build style -- <folder or file>...` checks the `.roc` files in each folder.
+//! `zig build style -- <folder>...` checks the `.roc` files in each folder.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -14,53 +14,69 @@ pub const Problem = struct { line_number: usize, rule: Rule, message: []const u8
 /// How many strings' `${…}` a name in a line of code can be inside at once.
 const deepest_nesting = 16;
 
+/// How many aliases of aliases a type's name is followed through.
+const most_aliases = 16;
+
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const io = init.io;
-    var paths: std.ArrayList([]const u8) = .empty;
-    for ((try init.minimal.args.toSlice(arena))[1..]) |argument| {
-        if (std.mem.endsWith(u8, argument, ".roc")) {
-            try paths.append(arena, argument);
-        } else {
-            var folder = try std.Io.Dir.cwd().openDir(io, argument, .{ .iterate = true });
-            defer folder.close(io);
-            var names: std.ArrayList([]const u8) = .empty;
-            var entries = folder.iterate();
-            while (try entries.next(io)) |entry| {
-                if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".roc")) continue;
-                try names.append(arena, try arena.dupe(u8, entry.name));
-            }
-            std.mem.sort([]const u8, names.items, {}, isBefore);
-            for (names.items) |name| {
-                try paths.append(arena, try arena.print("{s}/{s}", .{ argument, name }));
-            }
-        }
-    }
-
+    var problem_count: usize = 0;
     var buffer: [4096]u8 = undefined;
     var stdout = std.Io.File.stdout().writer(io, &buffer);
     const output = &stdout.interface;
-    var problem_count: usize = 0;
-    for (paths.items) |path| {
-        const source = try std.Io.Dir.cwd().readFileAlloc(io, path, arena, .unlimited);
-        for (try check(arena, source)) |problem| {
-            try output.print("{s}:{d}: {s}\n", .{ path, problem.line_number, problem.message });
-            problem_count += 1;
+    for ((try init.minimal.args.toSlice(arena))[1..]) |path| {
+        var folder = try std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true });
+        defer folder.close(io);
+        var modules: std.ArrayList(Module) = .empty;
+        var entries = folder.iterate();
+        while (try entries.next(io)) |entry| {
+            if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".roc")) continue;
+            const source = try folder.readFileAlloc(io, entry.name, arena, .unlimited);
+            const name = entry.name[0 .. entry.name.len - ".roc".len];
+            try modules.append(arena, try .of(arena, .{ .name = name, .source = source }));
+        }
+        std.mem.sort(Module, modules.items, {}, Module.isBefore);
+        for (modules.items) |module| {
+            for (try check(arena, module, modules.items)) |problem| {
+                try output.print(
+                    "{s}/{s}.roc:{d}: {s}\n",
+                    .{ path, module.name, problem.line_number, problem.message },
+                );
+                problem_count += 1;
+            }
         }
     }
     try output.flush();
     if (problem_count > 0) std.process.exit(1);
 }
 
-/// Every problem in a Roc file, for every rule, in the order of its lines.
-pub fn check(allocator: Allocator, source: []const u8) ![]Problem {
-    var checker: Checker = .{ .allocator = allocator, .lines = try linesOf(allocator, source) };
-    try checker.checkArguments(checker.lines, 0);
+/// Every problem in a module, for every rule, in the order of its lines. A type can come from any
+/// module in its folder.
+pub fn check(allocator: Allocator, module: Module, folder: []const Module) ![]Problem {
+    var checker: Checker = .{ .allocator = allocator, .module = module, .folder = folder };
+    try checker.checkArguments(module.lines, 0);
     try checker.checkComments();
     try checker.checkNames();
     std.mem.sort(Problem, checker.problems.items, {}, isEarlier);
     return checker.problems.items;
 }
+
+/// One Roc file.
+pub const Module = struct {
+    name: []const u8,
+    lines: []const Line,
+
+    fn of(allocator: Allocator, file: struct { name: []const u8, source: []const u8 }) !Module {
+        return .{
+            .name = try allocator.dupe(u8, file.name),
+            .lines = try linesOf(allocator, file.source),
+        };
+    }
+
+    fn isBefore(_: void, module: Module, other: Module) bool {
+        return std.mem.lessThan(u8, module.name, other.name);
+    }
+};
 
 const Line = struct {
     number: usize,
@@ -101,11 +117,12 @@ fn linesOf(allocator: Allocator, source: []const u8) ![]Line {
 
 const Checker = struct {
     allocator: Allocator,
-    lines: []const Line,
+    module: Module,
+    folder: []const Module,
     problems: std.ArrayList(Problem) = .empty,
 
     /// A function takes at most two arguments before its options record. preen counts them too, but
-    /// leaves out a last one whose type has a name that could stand for that record.
+    /// leaves out a last one whose type it doesn't follow to a record or to something else.
     fn checkArguments(checker: *Checker, lines: []const Line, depth: usize) !void {
         var statements: Statements = .{ .lines = lines, .depth = depth };
         while (statements.next()) |index| {
@@ -115,43 +132,72 @@ const Checker = struct {
             const annotation = try statementText(checker.allocator, lines[index..]);
             const arguments = Arguments.of(annotation[definition.name.len + " :".len ..]) orelse
                 continue;
-            if (arguments.count != 3 or !checker.couldBeRecord(arguments.last)) continue;
+            if (arguments.count != 3 or !try checker.isLeftOut(arguments.last)) continue;
             try checker.report(.{
                 .line_number = lines[index].number,
                 .rule = .argument_count,
                 .message = try checker.allocator.print(
-                    "`{s}` takes 3 arguments, and `{s}` isn't an options record written out",
+                    "`{s}` takes 3 arguments, and `{s}` isn't a record of options",
                     .{ definition.name, arguments.last },
                 ),
             });
         }
     }
 
-    /// Whether a type comes from inside another module, or is an alias here of a record or of
-    /// another name.
-    fn couldBeRecord(checker: *Checker, type_text: []const u8) bool {
-        if (!std.ascii.isUpper(type_text[0])) return false;
-        const name = type_text[0 .. std.mem.findScalar(u8, type_text, '(') orelse type_text.len];
-        if (std.mem.findScalar(u8, name, '.') != null) return true;
-        for (checker.lines) |line| {
+    /// Whether a type isn't a record of options, where preen can't tell: it's named after its own
+    /// module, as `Item.Kind` is in `Item`, or is an alias of another name. A type from outside the
+    /// folder could be one.
+    fn isLeftOut(checker: *Checker, argument: []const u8) !bool {
+        var module = checker.module;
+        var type_text = argument;
+        var is_left_out = false;
+        for (0..most_aliases) |_| {
+            if (isClosedRecord(type_text)) return false;
+            if (!startsUpper(type_text)) return is_left_out;
+            var name = type_text[0 .. std.mem.findScalar(u8, type_text, '(') orelse type_text.len];
+            if (std.mem.cutScalar(u8, name, '.')) |parts| {
+                const owner, name = parts;
+                if (std.mem.eql(u8, owner, module.name)) is_left_out = true;
+                module = checker.moduleNamed(owner) orelse return false;
+            }
+            const alias = try checker.aliasNamed(name, module) orelse return is_left_out;
+            if (startsUpper(alias)) is_left_out = true;
+            type_text = alias;
+        }
+        return is_left_out;
+    }
+
+    fn moduleNamed(checker: *Checker, name: []const u8) ?Module {
+        for (checker.folder) |module| {
+            if (std.mem.eql(u8, module.name, name)) return module;
+        }
+        return null;
+    }
+
+    /// What a module's alias stands for, if the name is one's.
+    fn aliasNamed(checker: *Checker, name: []const u8, module: Module) !?[]const u8 {
+        for (module.lines, 0..) |line, index| {
             if (line.kind != .code) continue;
             const alias = Definition.of(line.body) orelse continue;
             if (alias.kind != .annotation or !std.mem.eql(u8, alias.name, name)) continue;
-            return alias.type_text.len == 0 or alias.type_text[0] == '{' or
-                std.ascii.isUpper(alias.type_text[0]);
+            const text = try statementText(checker.allocator, module.lines[index..]);
+            return (Definition.of(text) orelse return null).type_text;
         }
-        return false;
+        return null;
     }
 
-    /// A comment ends with a full stop. preen's rule isn't turned on, as it also takes a `?`, a `:`
-    /// or what could be code for an end.
+    /// A comment ends with a full stop, or with what STYLE.md lets it end with instead. preen finds
+    /// most that don't.
     fn checkComments(checker: *Checker) !void {
-        for (checker.lines, 0..) |line, index| {
+        const lines = checker.module.lines;
+        for (lines, 0..) |line, index| {
             if (line.kind != .comment and line.kind != .doc_comment) continue;
-            const is_last_line = index + 1 == checker.lines.len;
-            if (!is_last_line and checker.lines[index + 1].kind == line.kind) continue;
-            const words = std.mem.trim(u8, std.mem.trimStart(u8, line.body, "#"), " ");
-            if (std.mem.endsWith(u8, std.mem.trimEnd(u8, words, "\")`"), ".")) continue;
+            if (std.mem.startsWith(u8, line.body, "###")) continue;
+            const is_last_line = index + 1 == lines.len;
+            if (!is_last_line and lines[index + 1].kind == line.kind) continue;
+            const marker: []const u8 = if (line.kind == .doc_comment) "##" else "#";
+            const words = std.mem.trim(u8, line.body[marker.len..], " ");
+            if (!isEndLeftOut(words)) continue;
             try checker.report(.{
                 .line_number = line.number,
                 .rule = .comment_ending,
@@ -160,19 +206,29 @@ const Checker = struct {
         }
     }
 
-    /// No field or tag has a one-letter name. preen finds every other name, where it's bound.
+    /// No field or tag has a one-letter name. preen finds it in a type, and this in a value or a
+    /// pattern, as its type may not be written anywhere.
     fn checkNames(checker: *Checker) !void {
-        for (checker.lines) |line| {
-            if (line.kind != .code or std.mem.startsWith(u8, line.body, "import ")) continue;
-            const is_field = std.mem.endsWith(u8, line.body, ",");
-            const is_definition = !is_field and Definition.of(line.body) != null;
+        var type_depth: ?usize = null;
+        for (checker.module.lines) |line| {
+            if (line.kind != .code) continue;
+            if (type_depth) |depth| {
+                if (line.depth < depth or startsStatement(line, depth)) type_depth = null;
+            }
+            if (Definition.of(line.body)) |definition| {
+                if (type_depth == null and definition.kind != .value) type_depth = line.depth;
+            }
+            const is_in_type = type_depth != null;
+            if (std.mem.endsWith(u8, line.body, ".{")) type_depth = null;
+            const is_header = std.mem.startsWith(u8, line.body, "import ") or
+                std.mem.startsWith(u8, line.body, "app ");
+            if (is_in_type or is_header) continue;
             var names: Names = .{ .code = line.body };
             while (names.next()) |name| {
                 const letters = std.mem.trim(u8, name.text, "$!");
-                if (letters.len != 1 or !std.ascii.isAlphabetic(letters[0])) continue;
-                if (is_definition and name.start == 0) continue;
-                const is_tag = std.ascii.isUpper(letters[0]);
-                if (!is_tag and isUse(.{ .code = line.body, .name = name })) continue;
+                if (letters.len != 1 or !isFieldOrTag(.{ .code = line.body, .name = name })) {
+                    continue;
+                }
                 try checker.report(.{
                     .line_number = line.number,
                     .rule = .one_letter_name,
@@ -298,7 +354,9 @@ fn blockOf(lines: []const Line, statement: usize) ?[]const Line {
 /// The index after a statement's last line.
 fn statementEnd(lines: []const Line, statement: usize) usize {
     for (lines[statement + 1 ..], statement + 1..) |line, index| {
-        if (startsStatement(line, lines[statement].depth)) return index;
+        const depth = lines[statement].depth;
+        if (line.kind == .code and line.depth < depth) return index;
+        if (startsStatement(line, depth)) return index;
     }
     return lines.len;
 }
@@ -395,24 +453,50 @@ const Names = struct {
 
 const Name = struct { text: []const u8, start: usize };
 
-/// Whether a name refers to a definition, and isn't a record's field, as in `item.level` or
-/// `{ level: 8 }`.
-fn isUse(found: struct { code: []const u8, name: Name }) bool {
-    const start = found.name.start;
-    const is_field = start > 0 and found.code[start - 1] == '.' and
-        !(start > 1 and found.code[start - 2] == '.');
-    const after = std.mem.trimStart(u8, found.code[start + found.name.text.len ..], " ");
-    const is_label = after.len > 0 and after[0] == ':' and
-        !(after.len > 1 and (after[1] == ':' or after[1] == '='));
-    return !is_field and !is_label;
+/// Whether a name in a value or a pattern is a field's, as in `item.level` or `{ level: 8 }`, or a
+/// tag. A method or a module is bound somewhere, where preen finds it.
+fn isFieldOrTag(found: struct { code: []const u8, name: Name }) bool {
+    const before = found.code[0..found.name.start];
+    const after = found.code[found.name.start + found.name.text.len ..];
+    if (startsUpper(found.name.text)) return !std.mem.startsWith(u8, after, ".");
+    const is_read = std.mem.endsWith(u8, before, ".") and !std.mem.endsWith(u8, before, "..");
+    return (is_read and !std.mem.startsWith(u8, after, "(")) or std.mem.startsWith(u8, after, ":");
+}
+
+/// Whether a type is a record with no `..` of its own. One inside it can have that.
+fn isClosedRecord(type_text: []const u8) bool {
+    if (!std.mem.startsWith(u8, type_text, "{")) return false;
+    const parts = std.mem.cutLast(u8, type_text, "..") orelse return true;
+    return std.mem.countScalar(u8, parts[1], '}') > 1;
+}
+
+/// Whether preen takes the last line of a comment for one that ends, where STYLE.md doesn't: it's
+/// empty, starts with another `#`, or reads as a type's annotation.
+fn isEndLeftOut(words: []const u8) bool {
+    if (words.len == 0) return true;
+    const unwrapped = std.mem.trimEnd(u8, words, "\")`]*'");
+    for ([_][]const u8{ ".", "?", "!", ":", "…" }) |end| {
+        if (std.mem.endsWith(u8, unwrapped, end)) return false;
+    }
+    return words[0] == '#' or isLabelled(words);
+}
+
+/// Whether words start with a name and a colon, as in `Note: unused`. The formatter puts a space
+/// before a type's colon.
+fn isLabelled(words: []const u8) bool {
+    const label = words[0 .. std.mem.findScalar(u8, words, ':') orelse return false];
+    for (std.mem.trimEnd(u8, label, "!")) |character| {
+        if (!isNameCharacter(character)) return false;
+    }
+    return label.len > 0 and !std.ascii.isDigit(label[0]);
+}
+
+fn startsUpper(text: []const u8) bool {
+    return text.len > 0 and std.ascii.isUpper(text[0]);
 }
 
 fn isNameCharacter(character: u8) bool {
     return std.ascii.isAlphanumeric(character) or character == '_';
-}
-
-fn isBefore(_: void, name: []const u8, other: []const u8) bool {
-    return std.mem.lessThan(u8, name, other);
 }
 
 fn isEarlier(_: void, problem: Problem, other: Problem) bool {
@@ -426,13 +510,19 @@ const Expected = struct {
     lines: []const usize,
 };
 
-/// Checks a Roc file written with four spaces for a tab, as Zig's strings can't hold a tab.
+/// Checks a module called `Module`, in a folder with `Other`. It's written with four spaces for a
+/// tab, as Zig's strings can't hold a tab.
 fn expectProblems(source: []const u8, expected: Expected) !void {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
-    const tabbed = try std.mem.replaceOwned(u8, allocator, source, "    ", "\t");
-    const problems = try check(allocator, tabbed);
+    var folder: [2]Module = undefined;
+    const sources = [_][]const u8{ source, other_source };
+    for (&folder, sources, [_][]const u8{ "Module", "Other" }) |*module, spaced, name| {
+        const tabbed = try std.mem.replaceOwned(u8, allocator, spaced, "    ", "\t");
+        module.* = try .of(allocator, .{ .name = name, .source = tabbed });
+    }
+    const problems = try check(allocator, folder[0], &folder);
     var found: std.ArrayList(usize) = .empty;
     for (problems) |problem| {
         if (problem.rule == expected.rule) try found.append(allocator, problem.line_number);
@@ -440,87 +530,135 @@ fn expectProblems(source: []const u8, expected: Expected) !void {
     try std.testing.expectEqualSlices(usize, expected.lines, found.items);
 }
 
-test "a third argument is options only when its record is written out" {
-    try expectProblems(
-        \\import Kind
-        \\
-        \\Shape : { level : U64 }
-        \\
-        \\Choice : [Left, Right]
-        \\
-        \\decide : Item, Profile, { worn : List(Item), level : U64 } -> Verdict
-        \\
-        \\two : Item, (Item, Item, Kind.Class -> Bool) -> Verdict
-        \\
-        \\# preen counts these.
-        \\number : Item, Profile, U64 -> Verdict
-        \\
-        \\tag : Item, Profile, Choice -> Verdict
-        \\
-        \\four : Item, Profile, U64, Shape -> Verdict
-    , .{ .rule = .argument_count, .lines = &.{} });
+const other_source =
+    \\Other :: [].{
+    \\    Class : [Left, Right]
+    \\
+    \\    Options : { level : U64 }
+    \\
+    \\    Known : Try(U64, [Unknown])
+    \\
+    \\    Same : Options
+    \\}
+;
+
+test "a third argument is options when its type is a closed record's alias" {
     try expectProblems(
         \\Module :: [].{
-        \\    ## From inside another module.
-        \\    is_worn : Item, Profile, Kind.Class -> Bool
+        \\    Options : {
+        \\        level : U64,
+        \\        inner : { gold : U64, .. },
+        \\    }
+        \\
+        \\    is_worn : Item, Profile, Options -> Bool
+        \\
+        \\    is_held : Item, Profile, Module.Options -> Bool
         \\}
         \\
-        \\Shape : {
-        \\    level : U64,
+        \\decide : Item, Profile, Other.Same -> Verdict
+        \\
+        \\two : Item, (Item, Item, Module.Side -> Bool) -> Verdict
+        \\
+        \\# These can be records, as far as anyone can tell from the folder.
+        \\draw : Item, Profile, Overlay.Card -> Verdict
+        \\
+        \\# preen finds these.
+        \\number : Item, Profile, U64 -> Verdict
+        \\
+        \\tag : Item, Profile, Other.Class -> Verdict
+        \\
+        \\four : Item, Profile, U64, Options -> Verdict
+    , .{ .rule = .argument_count, .lines = &.{} });
+}
+
+test "a third argument isn't options when preen can't tell that its type isn't a record" {
+    try expectProblems(
+        \\Module :: [].{
+        \\    Side : [Left, Right]
+        \\
+        \\    ## In its own module.
+        \\    is_worn : Item, Profile, Module.Side -> Bool
         \\}
         \\
-        \\Sized(item) : { level : item }
+        \\Sides : List(Module.Side)
+        \\
+        \\Open(rest) : { level : U64, ..rest }
+        \\
+        \\AlsoOpen : Open({})
         \\
         \\draw! :
         \\    Item,
         \\    Profile,
-        \\    Shape
+        \\    Sides
         \\        => {}
         \\
-        \\size : Item, Profile, Sized(U64) -> U64
-    , .{ .rule = .argument_count, .lines = &.{ 3, 12, 18 } });
+        \\size : Item, Profile, AlsoOpen -> U64
+        \\
+        \\level : Item, Profile, Other.Known -> U64
+    , .{ .rule = .argument_count, .lines = &.{ 5, 14, 20, 22 } });
 }
 
-test "a comment ends with a full stop" {
+test "a comment has an end" {
     try expectProblems(
         \\# A first line,
         \\# and a last one.
         \\## A doc comment, such as "You have 2 to sell."
         \\helper = 8   # Not a line of its own
-    , .{ .rule = .comment_ending, .lines = &.{} });
-    try expectProblems(
-        \\# A first line
-        \\
-        \\## A doc comment, then a list:
-        \\## - which ends without one
         \\
         \\# Is it a question?
         \\
-        \\# for each item
-    , .{ .rule = .comment_ending, .lines = &.{ 1, 4, 6, 8 } });
+        \\# (It's one!)
+        \\
+        \\## A list:
+        \\
+        \\### A header
+        \\
+        \\# total : U64
+        \\
+        \\# total = 8
+        \\
+        \\# preen finds this one
+    , .{ .rule = .comment_ending, .lines = &.{} });
+    try expectProblems(
+        \\# The sentence before this has no end
+        \\#
+        \\
+        \\## The text is
+        \\## # to # Damage
+        \\
+        \\# Note: unused
+        \\
+        \\# Note: unused while this is so
+    , .{ .rule = .comment_ending, .lines = &.{ 2, 5, 7, 9 } });
 }
 
-test "no field or tag is one letter" {
+test "no field or tag in a value is one letter" {
     try expectProblems(
         \\total = stashes.map(|stash| stash.gold).sum()
         \\text = "a ${name} x ${"y"} b"   # z
         \\digit = 'a' + 0x1f + 1e3
         \\
-        \\# preen finds these where they're bound.
-        \\count = |x| x + 1
+        \\# preen finds these, in a type or where they're bound.
+        \\count = |x| x + I.level(x).y()
         \\y : U64
-        \\T : U64
+        \\T : { z : [A, Left] }
+        \\Side : [
+        \\    A,
+        \\    Left,
+        \\]
         \\import Item as I
     , .{ .rule = .one_letter_name, .lines = &.{} });
     try expectProblems(
-        \\Point : { x : U64 }
+        \\Module :: [].{
+        \\    made = { x: 8, gold: 2 }
         \\
-        \\Size : {
-        \\    y : U64,
+        \\    left = "${made.x}"
+        \\
+        \\    side : Side
+        \\    side = [
+        \\        A,
+        \\        Left,
+        \\    ]
         \\}
-        \\
-        \\Side : [A, Left]
-        \\
-        \\left = point.x
-    , .{ .rule = .one_letter_name, .lines = &.{ 1, 4, 7, 9 } });
+    , .{ .rule = .one_letter_name, .lines = &.{ 2, 4, 8 } });
 }
