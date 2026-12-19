@@ -11,7 +11,7 @@ actionlint = "1.7.12"
 committed = "1.1.12"
 dprint = "0.67.1"
 lefthook = "2.3.3"
-preen = "0.1.0"
+preen = "0.1.1"
 typos = "1.53.0"
 ziglint = "0.11.1"
 
@@ -78,6 +78,7 @@ run = "ziglint"
 run = """
 preen check \
   --rule=argument-count \
+  --rule=callers-first \
   --rule=comment-blank-line \
   --rule=doc-comments \
   --rule=import-order \
@@ -92,8 +93,8 @@ preen check \
   src overlay/platform\
 """
 
-# What STYLE.md asks and preen doesn't hold: callers first, the full stop, and the arguments and
-# names that preen leaves out.
+# What STYLE.md asks and preen doesn't hold: the full stop, and the arguments and names that preen
+# leaves out.
 [tasks."check:roc-style"]
 run = "zig build --build-file overlay/build.zig style -- src overlay/platform"
 

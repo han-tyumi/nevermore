@@ -7,14 +7,9 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-pub const Rule = enum { argument_count, callers_first, comment_ending, one_letter_name };
+pub const Rule = enum { argument_count, comment_ending, one_letter_name };
 
 pub const Problem = struct { line_number: usize, rule: Rule, message: []const u8 };
-
-pub const CheckOptions = struct {
-    /// The file's name without `.roc`, which is the name of the module's type.
-    module_name: []const u8,
-};
 
 /// How many strings' `${…}` a name in a line of code can be inside at once.
 const deepest_nesting = 16;
@@ -48,8 +43,7 @@ pub fn main(init: std.process.Init) !void {
     var problem_count: usize = 0;
     for (paths.items) |path| {
         const source = try std.Io.Dir.cwd().readFileAlloc(io, path, arena, .unlimited);
-        const module_name = std.Io.Dir.path.stem(path);
-        for (try check(arena, source, .{ .module_name = module_name })) |problem| {
+        for (try check(arena, source)) |problem| {
             try output.print("{s}:{d}: {s}\n", .{ path, problem.line_number, problem.message });
             problem_count += 1;
         }
@@ -59,14 +53,9 @@ pub fn main(init: std.process.Init) !void {
 }
 
 /// Every problem in a Roc file, for every rule, in the order of its lines.
-pub fn check(allocator: Allocator, source: []const u8, options: CheckOptions) ![]Problem {
-    var checker: Checker = .{
-        .allocator = allocator,
-        .lines = try linesOf(allocator, source),
-        .module_name = options.module_name,
-    };
+pub fn check(allocator: Allocator, source: []const u8) ![]Problem {
+    var checker: Checker = .{ .allocator = allocator, .lines = try linesOf(allocator, source) };
     try checker.checkArguments(checker.lines, 0);
-    try checker.checkOrder();
     try checker.checkComments();
     try checker.checkNames();
     std.mem.sort(Problem, checker.problems.items, {}, isEarlier);
@@ -113,7 +102,6 @@ fn linesOf(allocator: Allocator, source: []const u8) ![]Line {
 const Checker = struct {
     allocator: Allocator,
     lines: []const Line,
-    module_name: []const u8,
     problems: std.ArrayList(Problem) = .empty,
 
     /// A function takes at most two arguments before its options record. preen counts them too, but
@@ -153,110 +141,6 @@ const Checker = struct {
                 std.ascii.isUpper(alias.type_text[0]);
         }
         return false;
-    }
-
-    /// A definition comes after what uses it, at the top and in a block.
-    fn checkOrder(checker: *Checker) !void {
-        const units = try checker.unitsOf(checker.lines, 0);
-        try checker.checkCallersFirst(units);
-        for (units) |unit| try checker.checkCallersFirst(unit.members);
-    }
-
-    /// No definition comes before one that uses it, unless they use each other. What only tests use
-    /// comes after the code, above the first test that needs it, so it can use what's above that.
-    /// Types go above what uses them, so they're left out.
-    fn checkCallersFirst(checker: *Checker, units: []const Unit) !void {
-        for (units, 0..) |unit, index| {
-            if (unit.name.len == 0 or std.ascii.isUpper(unit.name[0])) continue;
-            for (units[index + 1 ..]) |later| {
-                if (!later.uses(unit) or unit.uses(later)) continue;
-                const is_in_same_part = unit.is_code == later.is_code and
-                    unit.tests_above == later.tests_above;
-                if (later.name.len == 0 or (!later.is_code and !is_in_same_part)) continue;
-                try checker.report(.{
-                    .line_number = unit.line_number,
-                    .rule = .callers_first,
-                    .message = try checker.allocator.print(
-                        "`{s}` comes before `{s}`, which uses it",
-                        .{ unit.name, later.name },
-                    ),
-                });
-                break;
-            }
-        }
-    }
-
-    /// The values, types with a block and tests that start at one depth, in order.
-    fn unitsOf(checker: *Checker, lines: []const Line, depth: usize) ![]Unit {
-        var units: std.ArrayList(Unit) = .empty;
-        var statements: Statements = .{ .lines = lines, .depth = depth };
-        var annotation: ?Definition = null;
-        var annotation_line: usize = 0;
-        var tests_above: usize = 0;
-        while (statements.next()) |index| {
-            const line = lines[index];
-            const is_test = std.mem.startsWith(u8, line.body, "expect");
-            if (is_test) tests_above += 1;
-            const definition: Definition = if (is_test)
-                .{ .name = "", .kind = .value, .type_text = "" }
-            else
-                Definition.of(line.body) orelse continue;
-            if (definition.kind == .annotation) {
-                annotation = definition;
-                annotation_line = line.number;
-                continue;
-            }
-            const is_annotated = if (annotation) |above| definition.isDefinedBy(above) else false;
-            const block = if (is_test) null else blockOf(lines, index);
-            const members: []const Unit = if (block) |inside|
-                try checker.unitsOf(inside, depth + 1)
-            else
-                &.{};
-            var names: std.ArrayList([]const u8) = .empty;
-            for (members) |member| try names.appendSlice(checker.allocator, member.names);
-            if (block == null) {
-                try checker.addNames(&names, lines[index..statementEnd(lines, index)]);
-            }
-            var unit: Unit = .{
-                .name = definition.name,
-                .line_number = if (is_annotated) annotation_line else line.number,
-                .names = names.items,
-                .members = members,
-                .is_member = depth > 0,
-                .is_code = depth > 0 or block != null or std.mem.eql(u8, definition.name, "main!"),
-                .tests_above = tests_above,
-            };
-            for (units.items) |earlier| {
-                if (earlier.is_code and earlier.uses(unit)) unit.is_code = true;
-            }
-            try units.append(checker.allocator, unit);
-        }
-        return units.items;
-    }
-
-    /// Adds the names some code refers to. A name it also binds for itself, which Roc allows, could
-    /// mean either, so it's left alone.
-    fn addNames(checker: *Checker, used: *std.ArrayList([]const u8), lines: []const Line) !void {
-        var bound: std.StringHashMapUnmanaged(void) = .empty;
-        var found: std.ArrayList([]const u8) = .empty;
-        for (lines, 0..) |line, index| {
-            if (line.kind != .code) continue;
-            const binding_end = if (index > 0) bindingEnd(line.body) else 0;
-            var names: Names = .{ .code = line.body };
-            while (names.next()) |name| {
-                if (name.is_argument or name.start < binding_end) {
-                    try bound.put(checker.allocator, name.text, {});
-                } else if (isUse(.{ .code = line.body, .name = name })) {
-                    try found.append(checker.allocator, name.text);
-                } else if (isMember(checker.module_name, .{ .code = line.body, .name = name })) {
-                    const with_dot = line.body[name.start - 1 ..][0 .. name.text.len + 1];
-                    try used.append(checker.allocator, with_dot);
-                }
-            }
-        }
-        for (found.items) |name| {
-            if (!bound.contains(name)) try used.append(checker.allocator, name);
-        }
     }
 
     /// A comment ends with a full stop. preen's rule isn't turned on, as it also takes a `?`, a `:`
@@ -306,36 +190,6 @@ const Checker = struct {
     }
 };
 
-/// A value, a type with a block or a test, with what's needed to tell whether it's in its place.
-const Unit = struct {
-    /// Empty for a test.
-    name: []const u8,
-    line_number: usize,
-
-    /// The names its code refers to, with a dot first if the module's name is before it, as in
-    /// `Level.last_of`. A method called on a value isn't one, as its type isn't known here.
-    names: []const []const u8,
-
-    /// What's in a type's block.
-    members: []const Unit,
-    is_member: bool,
-
-    /// Whether the app uses it: the module's type, `main!`, and what either of them uses.
-    is_code: bool,
-
-    /// How many tests there are up to here.
-    tests_above: usize,
-
-    fn uses(unit: Unit, definition: Unit) bool {
-        for (unit.names) |name| {
-            const is_after_module = definition.is_member and std.mem.startsWith(u8, name, ".");
-            const own_name = if (is_after_module) name[1..] else name;
-            if (std.mem.eql(u8, own_name, definition.name)) return true;
-        }
-        return false;
-    }
-};
-
 /// The start of a definition: `name : Type`, `name = value`, or `Name :: Type` or `Name := Type`.
 const Definition = struct {
     name: []const u8,
@@ -371,12 +225,6 @@ const Definition = struct {
             return .{ .name = name, .kind = kind, .type_text = std.mem.trimStart(u8, after, " ") };
         }
         return null;
-    }
-
-    /// Whether this is the value an annotation just above it gives the type of.
-    fn isDefinedBy(definition: Definition, annotation: Definition) bool {
-        return definition.kind == .value and annotation.kind == .annotation and
-            std.mem.eql(u8, definition.name, annotation.name);
     }
 };
 
@@ -473,10 +321,6 @@ const Names = struct {
     index: usize = 0,
     is_in_text: bool = false,
 
-    /// Between the bars of a lambda's `|arguments|`. A bar with a space after it, as in
-    /// `Helmet | Gloves`, is between patterns instead, and `|>` passes a value along.
-    is_in_arguments: bool = false,
-
     /// For each `${` the name is in, how many of its own `{` are open.
     open_braces: [deepest_nesting]usize = undefined,
     interpolations: usize = 0,
@@ -504,12 +348,6 @@ const Names = struct {
             }
             switch (character) {
                 '#' => names.index = code.len,
-                '|' => {
-                    names.index += 1;
-                    if (names.index < code.len and code[names.index] == '>') continue;
-                    const is_followed = names.index < code.len and code[names.index] != ' ';
-                    names.is_in_arguments = !names.is_in_arguments and is_followed;
-                },
                 '"' => {
                     names.is_in_text = true;
                     names.index += 1;
@@ -547,11 +385,7 @@ const Names = struct {
                         !std.mem.startsWith(u8, code[names.index..], "!=");
                     if (is_effect) names.index += 1;
                     if (std.ascii.isDigit(character)) continue;
-                    return .{
-                        .text = code[start..names.index],
-                        .start = start,
-                        .is_argument = names.is_in_arguments,
-                    };
+                    return .{ .text = code[start..names.index], .start = start };
                 },
             }
         }
@@ -559,30 +393,7 @@ const Names = struct {
     }
 };
 
-const Name = struct { text: []const u8, start: usize, is_argument: bool };
-
-/// Where the names a line of a function binds for itself end: those of a local definition, a
-/// pattern before `=>`, or what `for` takes apart.
-fn bindingEnd(body: []const u8) usize {
-    var end: usize = 0;
-    if (std.mem.find(u8, body, " =>")) |arrow| end = arrow;
-    if (std.mem.startsWith(u8, body, "for ")) {
-        end = @max(end, std.mem.find(u8, body, " in ") orelse 0);
-    }
-    if (Definition.of(body)) |definition| end = @max(end, definition.name.len);
-    const is_taken_apart = std.mem.startsWith(u8, body, "{") or std.mem.startsWith(u8, body, "(");
-    if (is_taken_apart) end = @max(end, std.mem.find(u8, body, " = ") orelse 0);
-    return end;
-}
-
-/// Whether a name is a member of a module, as in `Level.last_of`.
-fn isMember(module_name: []const u8, found: struct { code: []const u8, name: Name }) bool {
-    const before = std.mem.cutSuffix(u8, found.code[0..found.name.start], ".") orelse return false;
-    const start = std.mem.cutSuffix(u8, before, module_name) orelse return false;
-    if (start.len == 0) return true;
-    const last = start[start.len - 1];
-    return !isNameCharacter(last) and last != '.';
-}
+const Name = struct { text: []const u8, start: usize };
 
 /// Whether a name refers to a definition, and isn't a record's field, as in `item.level` or
 /// `{ level: 8 }`.
@@ -613,7 +424,6 @@ const Expected = struct {
 
     /// The lines, from 1, where the rule finds a problem.
     lines: []const usize,
-    module_name: []const u8 = "Module",
 };
 
 /// Checks a Roc file written with four spaces for a tab, as Zig's strings can't hold a tab.
@@ -622,7 +432,7 @@ fn expectProblems(source: []const u8, expected: Expected) !void {
     defer arena.deinit();
     const allocator = arena.allocator();
     const tabbed = try std.mem.replaceOwned(u8, allocator, source, "    ", "\t");
-    const problems = try check(allocator, tabbed, .{ .module_name = expected.module_name });
+    const problems = try check(allocator, tabbed);
     var found: std.ArrayList(usize) = .empty;
     for (problems) |problem| {
         if (problem.rule == expected.rule) try found.append(allocator, problem.line_number);
@@ -669,82 +479,6 @@ test "a third argument is options only when its record is written out" {
         \\
         \\size : Item, Profile, Sized(U64) -> U64
     , .{ .rule = .argument_count, .lines = &.{ 3, 12, 18 } });
-}
-
-test "a definition comes after what uses it" {
-    try expectProblems(
-        \\Level :: [].{
-        \\    ## The caller first.
-        \\    last_of : List(Str) -> U64
-        \\    last_of = |lines| lines.map(Level.level_in).max() ?? lowest
-        \\
-        \\    ## Read by the one above.
-        \\    level_in : Str -> U64
-        \\    level_in = |line| match line {
-        \\        "level ${digits}" => parsed(digits)
-        \\        _ => other.twice(line)
-        \\    }
-        \\
-        \\    ## Not the one above, but a method of something else.
-        \\    twice : Str -> U64
-        \\    twice = |line| 2 * line.level_in()
-        \\}
-        \\
-        \\parsed : Str -> U64
-        \\parsed = |digits| if (digits == "") lowest else again(digits)
-        \\
-        \\## These two use each other.
-        \\again : Str -> U64
-        \\again = |digits| parsed(digits.drop_first(1)) + Level.last_of([])
-        \\
-        \\lowest : U64
-        \\lowest = 1
-        \\
-        \\own_name : Str -> U64
-        \\own_name = |lowest| lowest
-        \\
-        \\## Only tests use this, so it's below what it uses.
-        \\read : Str -> U64
-        \\read = |digits| parsed(digits) + extra
-        \\
-        \\extra : U64
-        \\extra = 0
-        \\
-        \\expect read("8") == 8
-        \\
-        \\read_twice : Str -> U64
-        \\read_twice = |digits| 2 * read(digits)
-        \\
-        \\expect read_twice("8") == 16
-    , .{ .rule = .callers_first, .lines = &.{}, .module_name = "Level" });
-    try expectProblems(
-        \\Level :: [].{
-        \\    ## Above the one that uses it.
-        \\    level_in : Str -> U64
-        \\    level_in = |line| line.len()
-        \\
-        \\    ## Uses it by its full name.
-        \\    last_of! : List(Str) => U64
-        \\    last_of! = |lines| lines.map(Level.level_in).max() ?? second!()
-        \\}
-        \\
-        \\lowest : U64
-        \\lowest = 1
-        \\
-        \\first! : () => U64
-        \\first! = || lowest
-        \\
-        \\second! : () => U64
-        \\second! = || first!() + lowest
-        \\
-        \\extra : U64
-        \\extra = 0
-        \\
-        \\read : Str -> U64
-        \\read = |digits| digits.len() + extra
-        \\
-        \\expect read("8") == 1
-    , .{ .rule = .callers_first, .lines = &.{ 3, 11, 14, 20 }, .module_name = "Level" });
 }
 
 test "a comment ends with a full stop" {

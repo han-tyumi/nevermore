@@ -136,8 +136,8 @@ module uses.
 Source: langref `modules.md` › Hiding implementation details, and fields and tests as `std` orders
 them. Callers first is **Ours**: the authors' code goes both ways, and it's the order the type and
 its helpers already have.
-**Checked** in Roc for tests last, and for callers first apart from types. Neither check knows which
-type a method called on a value is from.
+**Checked** in Roc for tests last, and for callers first apart from where a type goes. Neither counts
+a method called on a value as a use, as nothing says which type it's from.
 
 ### Imports in groups
 
@@ -180,8 +180,8 @@ nothing (langref `naming.md` › Constants).
 
 [preen](https://github.com/han-tyumi/preen) runs in `mise run check` with the rules `check:preen`
 turns on in `mise.toml`. `preen explain import-order` says what a rule wants. What preen doesn't
-hold, `overlay/src/roc_style.zig` does: callers first, the full stop, a third argument whose type is
-only a name, and a field or tag of one letter. A `git grep` finds `{} ->` inside another type.
+hold, `overlay/src/roc_style.zig` does: the full stop, a third argument whose type is only a name, and
+a field or tag of one letter. A `git grep` finds `{} ->` inside another type.
 
 ### Formatted, and no warnings
 
