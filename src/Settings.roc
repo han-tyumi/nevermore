@@ -17,6 +17,7 @@ Settings :: [].{
 		WearCopy,
 		MarkCard,
 		CopySearch,
+		PasteSearch,
 		UpdateFilter,
 		Quit,
 	]
@@ -41,6 +42,7 @@ Settings :: [].{
 		UnknownField(Str),
 		UnknownKeys({ place : Str, keys : Str }),
 		NeededElsewhere({ place : Str, keys : Str }),
+		SpoilsPaste({ place : Str, keys : Str }),
 		KeysUsedTwice({ keys : Str, first : Str, second : Str }),
 		NotAColor({ place : Str, text : Str }),
 		NotAGameColor({ place : Str, text : Str }),
@@ -124,9 +126,10 @@ read_shortcuts = |text| {
 	var $named = []
 	for { name, message, default_keys } in actions {
 		raw = given.get(name) ?? Fine(default_keys.map(|keys| Fine(keys)))
+		read_entry = if (message == PasteSearch) read_paste_keys else read_keys
 		for keys in Lenient.read_list(
 			raw,
-			{ list: "shortcuts: ${name}", each_is: "text", read_entry: read_keys },
+			{ list: "shortcuts: ${name}", each_is: "text", read_entry },
 		)? {
 			match $named.find_first(|other| Overlay.is_same_keys(other.keys, keys)) {
 				Ok(first) => {
@@ -139,6 +142,12 @@ read_shortcuts = |text| {
 		}
 	}
 	Ok($named.map(|{ keys, message, .. }| { keys, message }))
+}
+
+read_paste_keys : Str, Str -> Try(Overlay.Keys, Settings.Problem)
+read_paste_keys = |text, place| {
+	keys = read_keys(text, place)?
+	if (Overlay.can_hold_while_pasting(keys)) Ok(keys) else Err(SpoilsPaste({ place, keys: text }))
 }
 
 read_keys : Str, Str -> Try(Overlay.Keys, Settings.Problem)
@@ -326,6 +335,7 @@ actions = [
 	{ name: "wear_copy", message: WearCopy, default_keys: [] },
 	{ name: "mark_card", message: MarkCard, default_keys: [] },
 	{ name: "copy_search", message: CopySearch, default_keys: [] },
+	{ name: "paste_search", message: PasteSearch, default_keys: [] },
 	{ name: "update_filter", message: UpdateFilter, default_keys: [] },
 	{ name: "quit", message: Quit, default_keys: [] },
 ]
@@ -619,6 +629,16 @@ expect {
 	shortcuts = shortcuts_in("{ \"shortcuts\": { \"copy_search\": [\"F14\"] } }")
 	shortcuts == Ok([{ keys: "F9", message: LookAtScreen }, { keys: "F14", message: CopySearch }])
 }
+
+# Pasting is a shortcut of its own, with keys that can be held without pasting again.
+expect {
+	shortcuts = shortcuts_in("{ \"shortcuts\": { \"paste_search\": [\"F14\"] } }")
+	shortcuts == Ok([{ keys: "F9", message: LookAtScreen }, { keys: "F14", message: PasteSearch }])
+}
+expect shortcuts_in("{ \"shortcuts\": { \"paste_search\": [\"Ctrl+Alt+V\"] } }") == Err(
+	SpoilsPaste({ place: "shortcuts: paste_search entry 1", keys: "Ctrl+Alt+V" }),
+)
+expect shortcuts_in("{ \"shortcuts\": { \"hide\": [\"Ctrl+Alt+V\"] } }").is_ok()
 
 opacity_in : Str -> Try(U64, Settings.Problem)
 opacity_in = |text| Settings.read(text).map_ok(|chosen| chosen.card_opacity)

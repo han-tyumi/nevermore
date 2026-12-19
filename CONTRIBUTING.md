@@ -85,7 +85,9 @@ and breaking them could cost someone their account.
 
 - Read the screen or clipboard only when someone presses a shortcut, and once per press.
 - Never read the game's memory, change how it runs, or play for anyone. The only input it may get is
-  the Ctrl+C of the copy shortcuts.
+  the Ctrl+C of the copy shortcuts and the Ctrl+V of `paste_search`.
+- A press of `paste_search` sends exactly one Ctrl+V, only while the game's window is in front. Nothing
+  else may send it: no timer, log, screen or other shortcut.
 - Change a file the game reads only when asked to, and only between Nevermore's own markers.
 
 ## Conventions

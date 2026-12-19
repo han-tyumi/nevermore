@@ -70,6 +70,7 @@ Cards :: [].{
 			| UnknownField(_)
 			| UnknownKeys(_)
 			| NeededElsewhere(_)
+			| SpoilsPaste(_)
 			| KeysUsedTwice(_)
 			| NotAColor(_)
 			| NotAGameColor(_)
@@ -131,27 +132,27 @@ Cards :: [].{
 
 	## What a copied search looks for, given the stats in it, most valuable first.
 	search_copied : List(Str) -> Overlay.Card
-	search_copied = |stats| {
-		named = stats.take_first(3).map(|stat| "\"${stat}\"")
-		with_stats = match named {
-			[] => ""
-			[only] if stats.len() == 1 => " with ${only}"
-			[.. as first, last] if stats.len() == named.len() => {
-				" with ${Str.join_with(first, ", ")} or ${last}"
-			}
-			_ => " with ${Str.join_with(named, ", ")} or another stat your build wants"
-		}
+	search_copied = |stats|
 		card([
 			heading("Search copied"),
-			body("It finds the kinds of gear you wear${with_stats}.", muted),
+			body(what_search_finds(stats), muted),
 			tip("Paste it where a seller or your stash says \"Enter keywords here\"."),
 		])
-	}
 
-	## Why there's no search to paste.
-	SearchFailure : [NoGear, NotCopied]
+	## What a pasted search looks for, as [Cards.search_copied] says it. Nothing tells whether the
+	## cursor was in a search box, so the card says where it has to be.
+	search_pasted : List(Str) -> Overlay.Card
+	search_pasted = |stats|
+		card([
+			heading("Search pasted"),
+			body(what_search_finds(stats), muted),
+			tip("Nothing there? Put the cursor in the game's search box and press again."),
+		])
 
-	## Why there's no search to paste, and what to do about it.
+	## Why no search was copied or pasted.
+	SearchFailure : [NoGear, NotCopied, NotInFront]
+
+	## Why no search was copied or pasted, and what to do about it.
 	search_failure : SearchFailure -> Overlay.Card
 	search_failure = |problem|
 		match problem {
@@ -159,6 +160,10 @@ Cards :: [].{
 				message("Your build names no gear", "Add the kinds it wears to its build file.")
 			NotCopied =>
 				message("I couldn't copy the search", "The clipboard may be busy. Try again.")
+			NotInFront => message(
+				"Open the game's search box first",
+				"Put the cursor in it, then press again to paste the search.",
+			)
 		}
 
 	## What the colour of an outline stands for.
@@ -734,7 +739,10 @@ describe_setting = |problem|
 		UnknownKeys({ place, keys }) =>
 			"${place}: I don't know the shortcut \"${keys}\". The README lists the keys."
 		NeededElsewhere({ place, keys }) =>
-			"${place}: \"${keys}\" is needed for typing or copying. Try it with Ctrl+Alt."
+			"${place}: \"${keys}\" is needed to type, copy or paste. Try it with Ctrl+Alt."
+		SpoilsPaste({ place, keys }) =>
+			"${place}: holding \"${keys}\" would spoil the paste."
+				.concat(" Choose a key that isn't V, and add Ctrl to Alt or Shift.")
 		KeysUsedTwice({ keys, first, second }) =>
 			"shortcuts: \"${keys}\" is used twice, for ${first} and for ${second}"
 		NotAColor({ place, text }) =>
@@ -765,6 +773,21 @@ describe = |problem|
 	}
 
 ## A heading, and a line under it in a quieter colour.
+## The stats a search looks for, most valuable first. Only the first three are named.
+what_search_finds : List(Str) -> Str
+what_search_finds = |stats| {
+	named = stats.take_first(3).map(|stat| "\"${stat}\"")
+	with_stats = match named {
+		[] => ""
+		[only] if stats.len() == 1 => " with ${only}"
+		[.. as first, last] if stats.len() == named.len() => {
+			" with ${Str.join_with(first, ", ")} or ${last}"
+		}
+		_ => " with ${Str.join_with(named, ", ")} or another stat your build wants"
+	}
+	"It finds the kinds of gear you wear${with_stats}."
+}
+
 message : Str, Str -> Overlay.Card
 message = |title, detail| card([heading(title), body(detail, muted)])
 
@@ -2001,6 +2024,7 @@ expect [
 	WrongType({ place: "shortcuts: look", should_be: "a list" }),
 	UnknownKeys({ place: "shortcuts: look entry 2", keys: "F25" }),
 	NeededElsewhere({ place: "shortcuts: look entry 1", keys: "K" }),
+	SpoilsPaste({ place: "shortcuts: paste_search entry 1", keys: "Alt+V" }),
 	KeysUsedTwice({ keys: "F9", first: "look", second: "quit" }),
 	NotAColor({ place: "filter: try_color", text: "purple" }),
 	NotAGameColor({ place: "filter: marker_color", text: "Gray" }),
@@ -2019,7 +2043,13 @@ expect [
 	],
 	[
 		"Fix settings.json",
-		"shortcuts: look entry 1: \"K\" is needed for typing or copying. Try it with Ctrl+Alt.",
+		"shortcuts: look entry 1: \"K\" is needed to type, copy or paste. Try it with Ctrl+Alt.",
+		"Then open Nevermore again.",
+	],
+	[
+		"Fix settings.json",
+		"shortcuts: paste_search entry 1: holding \"Alt+V\" would spoil the paste."
+			.concat(" Choose a key that isn't V, and add Ctrl to Alt or Shift."),
 		"Then open Nevermore again.",
 	],
 	[
@@ -2759,19 +2789,31 @@ expect [NotForBuild, ForQuest, UnknownKind, UniqueToIdentify, UniqueWithStats, U
 	"It's unique, but has no stats this build wants. Keep it for another character.",
 ]
 
-search_words : List(Str) -> Str
-search_words = |stats| texts_of(Cards.search_copied(stats)).get(1) ?? ""
-
-expect search_words([]) == "It finds the kinds of gear you wear."
-expect search_words(["to spirit"]) == "It finds the kinds of gear you wear with \"to spirit\"."
+# Copied or pasted, the card says what the search looks for, and where the cursor has to be.
+expect texts_of(Cards.search_copied(["to spirit"])) == [
+	"Search copied",
+	"It finds the kinds of gear you wear with \"to spirit\".",
+	"Paste it where a seller or your stash says \"Enter keywords here\".",
+]
+expect texts_of(Cards.search_pasted(["to spirit"])) == [
+	"Search pasted",
+	"It finds the kinds of gear you wear with \"to spirit\".",
+	"Nothing there? Put the cursor in the game's search box and press again.",
+]
+expect texts_of(Cards.search_failure(NotInFront)) == [
+	"Open the game's search box first",
+	"Put the cursor in it, then press again to paste the search.",
+]
+expect what_search_finds([]) == "It finds the kinds of gear you wear."
+expect what_search_finds(["to spirit"]) == "It finds the kinds of gear you wear with \"to spirit\"."
 expect {
-	shown = search_words(["to spirit", "cast speed"])
+	shown = what_search_finds(["to spirit", "cast speed"])
 	shown == "It finds the kinds of gear you wear with \"to spirit\" or \"cast speed\"."
 }
 
 # The card names the first three, and says there are more.
 expect {
-	shown = search_words(["to spirit", "cast speed", "maximum life", "fire resistance"])
+	shown = what_search_finds(["to spirit", "cast speed", "maximum life", "fire resistance"])
 	shown.ends_with(" \"maximum life\" or another stat your build wants.")
 }
 

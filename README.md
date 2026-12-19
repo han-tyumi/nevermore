@@ -24,6 +24,9 @@ Paste the search where a seller or the stash says "Enter keywords here". It ligh
 gear your build wears that have a stat it looks for, or the skill it needs from that kind. Your
 [build](#your-build) can say which stats. It takes the place of what you had copied.
 
+The `paste_search` shortcut in the [settings](#settings) copies it and pastes it into the game in one
+press. Open a seller or your stash first, with the cursor in its search box.
+
 There are commands for a terminal opened in Nevermore's folder too, such as `.\nevermore quit`:
 
 | Command              | What it does                            |
@@ -168,10 +171,11 @@ Nevermore knew about this has to be pointed at once more.
 Once you can salvage items, look once near the salvage bench, with its name on screen. From then on
 the cards say when to salvage something, instead of stashing it for later.
 
-Looking only reads the screen, once per press, however long you hold it. The copy shortcuts in the
-settings send the game one Ctrl+C. Your level and the area's come from the game's log. From the game's
-settings file it reads only the build and filter you picked, and the options that change what's on screen.
-It does nothing to the game on its own, and never reads its memory.
+Looking only reads the screen, once per press, however long you hold it. A press of
+`judge_copy` or `wear_copy` sends the game one Ctrl+C, and one of `paste_search` one Ctrl+V, only while
+the game is in front. Nothing else is ever sent. Your level and the area's come from the game's log.
+From the game's settings file it reads only the build and filter you picked, and the options that change
+what's on screen. It does nothing to the game on its own, and never reads its memory.
 
 ## Settings
 
@@ -189,6 +193,7 @@ Nevermore never changes a file that's there. Anything you leave out keeps its de
     "wear_copy": [],
     "mark_card": [],
     "copy_search": [],
+    "paste_search": [],
     "update_filter": [],
     "quit": []
   },
@@ -236,12 +241,14 @@ such as `"hide": ["F14 twice"]`.
 | `wear_copy`     | Copy the item and remember it as one you're wearing              |
 | `mark_card`     | Mark the last card to look at later, for [recording](#recording) |
 | `copy_search`   | Copy a search for the gear your build wants, to paste in sellers |
+| `paste_search`  | Copy that search and paste it into the game's search box         |
 | `update_filter` | The same as `nevermore filter`                                   |
 | `quit`          | The same as `nevermore quit`                                     |
 
 The keys are F1 to F24, Insert, Delete, Home, End, PageUp, PageDown, Pause and ScrollLock, with any of
-Ctrl, Alt and Shift. Letters and digits need Ctrl or Alt, and Ctrl+C is taken by copying. While
-Nevermore runs, no other program gets the shortcuts, so avoid ones you use elsewhere.
+Ctrl, Alt and Shift. Letters and digits need Ctrl or Alt, and Ctrl+C and Ctrl+V are taken by copying and
+pasting. While Nevermore runs, no other program gets the shortcuts, so avoid ones you use elsewhere. So
+that holding it can't paste twice or type, `paste_search` can't use V, and needs Ctrl with Alt or Shift.
 
 The second press has to come within 600 milliseconds of the first, with the key up for at least 70 in
 between. A single press never waits for another. When the second one comes while the screen is still being

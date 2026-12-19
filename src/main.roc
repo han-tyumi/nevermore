@@ -27,6 +27,7 @@ import Tooltip
 import Trip
 import Verdict
 import Window
+import "main.roc" as source : Str
 
 main! : List(Str) => Try({}, _)
 main! = |arguments|
@@ -78,7 +79,8 @@ fail_to_start! = |card| {
 ## What the icon's menu adds to the actions that shortcuts have.
 MenuAction : [Act(Settings.Action), ActOnSecondPress(Settings.Action), OpenSettings, UseSettings]
 
-## The game isn't in front when the menu is used, so nothing here may read the screen or copy.
+## The game isn't in front when the menu is used, so nothing here may read the screen, copy or
+## paste.
 menu : List({ label : Str, message : MenuAction })
 menu = [
 	{ label: "Update item filter", message: Act(UpdateFilter) },
@@ -222,6 +224,7 @@ update! = |running, shortcut|
 		WearCopy => use_copy!(running, { puts_on: True })
 		MarkCard => mark_card!(running)
 		CopySearch => { model: running, card: Ok(copy_search!(running.memory)) }
+		PasteSearch => { model: running, card: Ok(paste_search!(running.memory)) }
 		UpdateFilter =>
 			match update_filter!() {
 				Ok(card) | Err(card) => { model: running, card: Ok(card) }
@@ -436,24 +439,47 @@ mark_card! = |running|
 		}
 	}
 
-## Puts a search made from the build on the clipboard, in place of what was copied before.
 copy_search! : Memory => Overlay.Card
-copy_search! = |memory| {
+copy_search! = |memory|
+	match put_search_on_clipboard!(memory) {
+		Ok(stats) => Cards.search_copied(stats)
+		Err(card) => card
+	}
+
+## Sends the game one Ctrl+V, which is only for the player's own press of this shortcut to do.
+paste_search! : Memory => Overlay.Card
+paste_search! = |memory|
+	match put_search_on_clipboard!(memory) {
+		Ok(stats) =>
+			match Overlay.paste_into!({ title: game_title, class: game_class }) {
+				Ok({}) => Cards.search_pasted(stats)
+				Err(NotInFront) => Cards.search_failure(NotInFront)
+			}
+		Err(card) => card
+	}
+
+## Puts a search made from the build on the clipboard, in place of what was copied before. Returns
+## the stats in it, or the card that says why there's none.
+put_search_on_clipboard! : Memory => Try(List(Str), Overlay.Card)
+put_search_on_clipboard! = |memory| {
 	build = Build.profile_of(read_builds!())
 	level = level_in(logged!([Level.line_part]), { build, remembered: memory.level })
 	match build {
-		Err(failure) => Cards.build_failure(failure)
+		Err(failure) => Err(Cards.build_failure(failure))
 		Ok({ profile, .. }) =>
 			match Search.for_build(Verdict.at_level(profile, level)) {
-				Err(NoGear) => Cards.search_failure(NoGear)
+				Err(NoGear) => Err(Cards.search_failure(NoGear))
 				Ok({ text, stats }) =>
 					match Overlay.put_on_clipboard!(text) {
-						Ok({}) => Cards.search_copied(stats)
-						Err(NotCopied) => Cards.search_failure(NotCopied)
+						Ok({}) => Ok(stats)
+						Err(NotCopied) => Err(Cards.search_failure(NotCopied))
 					}
 			}
 	}
 }
+
+game_class : Str
+game_class = "POEWindowClass"
 
 ## The lines in the game's log with any of these texts in them.
 logged! : List(Str) => List(Str)
@@ -962,6 +988,15 @@ expect {
 		what_shortcuts_do(shortcuts).map(|shortcut| shortcut.message)
 	}
 	messages(["F9", "F13 twice"]) == [Act(ShowStatus), Act(ShowStatus)]
+}
+
+# The game gets a Ctrl+V from a press of one shortcut only, and using the menu isn't one.
+expect !menu.any(|entry| entry.message == Act(PasteSearch))
+expect !menu.any(|entry| entry.message == ActOnSecondPress(PasteSearch))
+expect {
+	calls = |name| source.split_on("${name}!(").len() - 1
+	from_its_shortcut = "PasteSearch => { model: running, card: Ok(paste_search"
+	["Overlay.paste_into", "paste_search", from_its_shortcut].map(calls) == [1, 1, 1]
 }
 
 expect file_name("C:\\Pictures\\one.two.png") == "one.two"
