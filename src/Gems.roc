@@ -441,6 +441,12 @@ expect {
 	unnamed = offer_lines.replace_each("3954|1032|4182|1067|226|205|150|BONE CAGE", "")
 	Gems.offers_in(Fixture.lines(unnamed)).map(|offer| offer.name) == ["UNEARTH", "CONTAGION"]
 }
+expect {
+	in_one_column =
+		\\3954|1032|4182|1067|226|205|150|BONE CAGE
+		\\3947|1414|4189|1444|156|156|226|Level 3 > Level 4
+	Gems.offers_in(Fixture.lines(in_one_column)) == []
+}
 
 # The gem that's spent is the kind that makes what it can level.
 expect [["Ravenous Swarm"], ["Skeletal Warrior", "BONE CAGE"], []]

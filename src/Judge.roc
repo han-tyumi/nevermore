@@ -1180,6 +1180,13 @@ expect shown_while_spending(
 	"2283|575|2463|608|230|224|159|UNCUT\n1306|798|2090|862|173|160|131|UNCUT SKILL GEM (LEVEL 4)",
 ) == ["Use", "Uncut Skill Gem (level 4)", "Level Bone Cage to 4. You use it most."]
 
+# The skill that's pointed at is offered even when the list beside it wasn't read.
+expect {
+	lines = spending_lines({ name: "BONE CAGE", levels: "3>4" })
+	tooltip = lines.split_on("\n").take_first(5) |> Str.join_with("\n")
+	shown_while_spending(tooltip).first() == Ok("Pick this")
+}
+
 # A skill the build needs by now comes first, with how old the look at the window is that it wasn't
 # in.
 expect {
