@@ -1009,13 +1009,17 @@ expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArm
 expect verdict_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nSockets: S")
 	.action == Stash
 
-# Of two bows that the build doesn't use, only the white one says why it isn't disenchanted.
-expect ["Normal\nCrude Bow", "Magic\nCrude Bow\n--------\nUnidentified"].map(
+# Of the bows that the build doesn't use, only the white one says why it isn't disenchanted.
+expect ["Normal\nCrude Bow", "Magic\nCrude Bow\n--------\nUnidentified", "Relic\nCrude Bow"].map(
 	|bow| {
 		{ action, reason, .. } = verdict_for("Item Class: Bows\nRarity: ${bow}")
 		(action, reason)
 	},
-) == [(Sell, TooPlainToDisenchant(NotForBuild)), (Disenchant, Recycle(NotForBuild))]
+) == [
+	(Sell, TooPlainToDisenchant(NotForBuild)),
+	(Disenchant, Recycle(NotForBuild)),
+	(Sell, Recycle(NotForBuild)),
+]
 
 buying :
 	Str,

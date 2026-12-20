@@ -865,6 +865,15 @@ expect {
 	became([wide, wide.replace_first("25%", "20%")])? == [{ can_become: True, is_before: False }]
 }
 
+# More stats aren't a gain when one of those from before is gone.
+expect {
+	ring = |stats| Item.parse("Item Class: Rings\nRarity: Rare\nDoom Loop\n--------\n${stats}")
+	before = ring("+5 to maximum Life")?
+	kept = ring("+5 to maximum Life\n+7 to Strength")?
+	lost = ring("+9 to maximum Mana\n+7 to Strength")?
+	[kept, lost].map(|now| before.gained_stat(now)) == [True, False]
+}
+
 # A rarity the game hasn't shown before is kept as it's written, so it matches none of the others.
 expect ["Rare", "Relic"].map(
 	|rarity| Item.parse("Item Class: Rings\nRarity: ${rarity}\nRing").map_ok(|item| item.rarity),

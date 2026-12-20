@@ -1279,3 +1279,30 @@ expect Memory.from_saved(with_pictures).pictures == [
 	{ slot: LeftRing, picture: [90] },
 	{ slot: BodyArmour, picture: [20] },
 ]
+
+# The belt that was worn comes off, even if one of its stats is missed when it's read in the bag.
+expect {
+	yellow_belt = |name, stats| Fixture.item(
+		\\Item Class: Belts
+		\\Rarity: Rare
+		\\${name}
+		\\Linen Belt
+		\\--------
+		\\${stats}
+	)
+	known = yellow_belt("Doom Cord", "13% increased Evasion Rating\n+5 to maximum Life")
+	misread = yellow_belt("Doom Cord", "+5 to maximum Life")
+	put_on = yellow_belt("Grim Lash", "+9 to maximum Life")
+	place = { column: 0, row: 3, columns: 2, rows: 1 }
+	swapped = swapped_in(
+		[known],
+		{
+			gone: [{ item: put_on, place, picture: [], lookalikes: 1 }],
+			pointed_at: Ok(misread),
+			place: Ok(place),
+			unsure_of: [],
+			profile: Fixture.profile,
+		},
+	)
+	swapped == Ok({ item: put_on, worn: [] })
+}
