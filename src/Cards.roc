@@ -1258,6 +1258,7 @@ reason_words = |reason|
 		CouldSuit => "It could suit this build."
 		Recycle(waste) => waste_words(waste)
 		SalvageLater(waste) => "${waste_words(waste)} Salvage it once that's unlocked."
+		TooPlainToDisenchant(waste) => "${waste_words(waste)} White items can't be disenchanted."
 		Needs({ missing, near }) =>
 			"It's better, but needs ${joined(missing.map(missing_words))}.${passive_words(near)}"
 		Better => "It's better than what you're wearing."
@@ -1920,6 +1921,7 @@ expect {
 		Recycle(NoBetter),
 		Recycle(Unreachable([{ name: Strength, amount: 60, is_unmet: True }])),
 		SalvageLater(WantsSkill("Skeletal Warrior")),
+		TooPlainToDisenchant(NotForBuild),
 		Recycle(NotForBuild),
 		Recycle(Outgrown),
 		Recycle(SkillBeaten),
@@ -1928,6 +1930,7 @@ expect {
 		"It's no better than what you're wearing.",
 		"This build won't reach 60 Strength.",
 		"This build wants one with Skeletal Warrior. Salvage it once that's unlocked.",
+		"This build doesn't use it. White items can't be disenchanted.",
 		"This build doesn't use it.",
 		"This build only wants pure energy shield armour by now.",
 		"This build doesn't use its skill, and its stats are unlikely to beat yours.",

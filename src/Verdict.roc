@@ -70,6 +70,7 @@ Verdict := {
 		CouldSuit,
 		Recycle(Waste),
 		SalvageLater(Waste),
+		TooPlainToDisenchant(Waste),
 		Needs({ missing : List(Missing), near : List({ name : Item.Attribute, passives : U64 }) }),
 		Better,
 		WouldBeat({ missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) }),
@@ -531,10 +532,12 @@ recycle = |item, { player, waste }|
 		} else {
 			{ action: Stash, reason: SalvageLater(waste) }
 		}
-	} else if item.rarity == Magic or item.rarity == Rare {
-		{ action: Disenchant, reason: Recycle(waste) }
 	} else {
-		{ action: Sell, reason: Recycle(waste) }
+		match item.rarity {
+			Magic | Rare => { action: Disenchant, reason: Recycle(waste) }
+			Normal => { action: Sell, reason: TooPlainToDisenchant(waste) }
+			Unique | Currency | Gem | Other(_) => { action: Sell, reason: Recycle(waste) }
+		}
 	}
 
 ## The attributes this build won't have enough of, or nothing.
@@ -1005,7 +1008,14 @@ expect verdict_for("Item Class: Gloves\nRarity: Rare\nIron Gloves\n--------\nArm
 	.action == Disenchant
 expect verdict_for("Item Class: Gloves\nRarity: Normal\nIron Gloves\n--------\nSockets: S")
 	.action == Stash
-expect verdict_for("Item Class: Bows\nRarity: Normal\nCrude Bow").action == Sell
+
+# Of two bows that the build doesn't use, only the white one says why it isn't disenchanted.
+expect ["Normal\nCrude Bow", "Magic\nCrude Bow\n--------\nUnidentified"].map(
+	|bow| {
+		{ action, reason, .. } = verdict_for("Item Class: Bows\nRarity: ${bow}")
+		(action, reason)
+	},
+) == [(Sell, TooPlainToDisenchant(NotForBuild)), (Disenchant, Recycle(NotForBuild))]
 
 buying :
 	Str,
