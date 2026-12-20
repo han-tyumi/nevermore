@@ -100,28 +100,9 @@ Squares :: [].{
 
 	## The squares the cursor is around, if it's in the bag.
 	pointed_at : Seen -> Try(Place, [NotInBag])
-	pointed_at = |{ edges, .. }| {
-		gold_rows = |edge|
-			(0..<bag_rows)
-				.iter()
-				.keep_if(
-					|row| edges.get((edge * bag_rows + row) * 4 + 3).map_ok(is_cursor) ?? False,
-				)
-				|> List.from_iter
-		gold_columns = |side|
-			(0..<bag_columns).iter().keep_if(|column| !gold_rows(column * 2 + side).is_empty())
-				|> List.from_iter
-		match (gold_columns(0), gold_columns(1)) {
-			([first], [last]) if first <= last => {
-				rows = gold_rows(first * 2)
-				row = rows.first() ? |_| NotInBag
-				bottom = rows.last() ? |_| NotInBag
-				if (rows == gold_rows(last * 2 + 1) and rows.len() == bottom + 1 - row) Ok(
-					{ column: first, row, columns: last + 1 - first, rows: rows.len() },
-				) else Err(NotInBag)
-			}
-			_ => Err(NotInBag)
-		}
+	pointed_at = |{ edges, .. }| match resting_around(edges) {
+		Ok(place) => Ok(place)
+		Err(NotInBag) => sliding_to(edges)
 	}
 
 	## How green each colour is. The blue or red background that shows around an item doesn't differ
@@ -400,6 +381,96 @@ cover = |squares, places| {
 	squares.map_with_index(|color, index| if (places.any(|place| is_in(index, place))) 0 else color)
 }
 
+## The squares that both sides of the cursor are drawn on the edges of.
+resting_around : Squares.Picture -> Try(Squares.Place, [NotInBag])
+resting_around = |edges| {
+	gold_rows = |edge|
+		(0..<Squares.bag_rows)
+			.iter()
+			.keep_if(
+				|row| edges.get((edge * Squares.bag_rows + row) * 4 + 3).map_ok(is_cursor) ?? False,
+			)
+			|> List.from_iter
+	gold_columns = |side|
+		(0..<Squares.bag_columns).iter().keep_if(|column| !gold_rows(column * 2 + side).is_empty())
+			|> List.from_iter
+	match (gold_columns(0), gold_columns(1)) {
+		([first], [last]) if first <= last => {
+			rows = gold_rows(first * 2)
+			row = rows.first() ? |_| NotInBag
+			bottom = rows.last() ? |_| NotInBag
+			if (rows == gold_rows(last * 2 + 1) and rows.len() == bottom + 1 - row) Ok(
+				{ column: first, row, columns: last + 1 - first, rows: rows.len() },
+			) else Err(NotInBag)
+		}
+		_ => Err(NotInBag)
+	}
+}
+
+## The squares the cursor has nearly slid to. They have to be the only ones it could be around.
+sliding_to : Squares.Picture -> Try(Squares.Place, [NotInBag])
+sliding_to = |edges| {
+	# No item is wider than two squares.
+	slid_to = [1, 2].join_map(|columns| Squares.places_like({ columns, rows: 1 }))
+		.keep_if(|place| is_sliding_to(sides_at(edges, place)))
+	top = slid_to.first() ? |_| NotInBag
+	bottom = slid_to.last() ? |_| NotInBag
+	cursor = sides_at(edges, top)
+
+	# A hint can be over one side of the cursor, and then the other shows that it goes on.
+	with_either_side = (0..<Squares.bag_rows).iter().map(|row| { ..top, row })
+		.keep_if(
+			|place| {
+				{ left, right } = sides_at(edges, place)
+				is_same_side(left, cursor.left) or is_same_side(right, cursor.right)
+			},
+		)
+		|> List.from_iter
+	if (slid_to == with_either_side and slid_to.len() == bottom.row + 1 - top.row) Ok(
+		{ ..top, rows: slid_to.len() },
+	) else Err(NotInBag)
+}
+
+## Whether the cursor is drawn a few pixels to one side of a place one row tall. Both of its sides
+## are then equally far off: as much of one shows inside the place as of the other, and the rest
+## shows outside it on only one side. An item's own edges don't do all of that.
+is_sliding_to : { left : Side, right : Side } -> Bool
+is_sliding_to = |{ left, right }| {
+	outside = left.outside.max(right.outside)
+	[
+		is_as_bright(left.inside, right.inside),
+		left.outside.min(right.outside) <= 36,
+		is_as_bright(left.inside + outside, 250),
+		left.inside.min(outside) >= 60,
+	].all(|is_so| is_so)
+}
+
+## How green the edge of a place is, and the edge of the square beside it.
+Side : { inside : U32, outside : U32 }
+
+sides_at : Squares.Picture, Squares.Place -> { left : Side, right : Side }
+sides_at = |edges, { column, row, columns, .. }| {
+	# The bottom of the cursor is in the last quarter of a square.
+	green_at = |edge|
+		edges.get((edge * Squares.bag_rows + row) * 4 + 2)
+			.map_ok(|color| Color.channels(color).green) ?? 0
+	next = (column + columns) * 2
+	{
+		left: {
+			inside: green_at(column * 2),
+			outside: if (column == 0) 0 else green_at(column * 2 - 1),
+		},
+		right: { inside: green_at(next - 1), outside: green_at(next) },
+	}
+}
+
+is_same_side : Side, Side -> Bool
+is_same_side = |one, other|
+	is_as_bright(one.inside, other.inside) and is_as_bright(one.outside, other.outside)
+
+is_as_bright : U32, U32 -> Bool
+is_as_bright = |one, other| one.abs_diff(other) <= 24
+
 ## The cursor is only two pixels wide at 1080p, so it can blend with what's beside it.
 is_cursor : U32 -> Bool
 is_cursor = |color| color_apart(color, 0xebd37f) < 56
@@ -454,6 +525,77 @@ belt_bag : Squares.Seen
 belt_bag = Fixture.bag_in(Fixture.linen_belt)
 
 expect Squares.pointed_at(belt_bag) == Ok({ column: 0, row: 3, columns: 2, rows: 1 })
+
+pointed_at_in : List((Squares.Place, (U32, U32, U32, U32))) -> Try(Squares.Place, [NotInBag])
+pointed_at_in = |rows| Squares.pointed_at({ ..Squares.hidden, edges: edges_with(rows) })
+
+## The edges of the bag's columns with these greens at the edges of one row or more: outside a
+## place's left, inside its left, inside its right and outside its right.
+edges_with : List((Squares.Place, (U32, U32, U32, U32))) -> Squares.Picture
+edges_with = |rows| {
+	var $edges = List.repeat(0x110d06, Squares.bag_columns * 2 * Squares.bag_rows * 4)
+	for ({ column, row, columns, .. }, (before, left, right, after)) in rows {
+		next = (column + columns) * 2
+		for (edge, green) in [
+			(column * 2 - 1, before),
+			(column * 2, left),
+			(next - 1, right),
+			(next, after),
+		] {
+			index = (edge * Squares.bag_rows + row) * 4 + 2
+			$edges = $edges.set(index, green * 0x100) ?? $edges
+		}
+	}
+	$edges
+}
+
+## Two squares side by side, in the second row from the top.
+two_wide : Squares.Place
+two_wide = { column: 4, row: 1, columns: 2, rows: 1 }
+
+# The cursor is found while it's still a few pixels off to the left or to the right.
+expect [(153, 103, 93, 6), (79, 160, 157, 10), (13, 83, 102, 153), (13, 154, 159, 79)].all(
+	|greens|
+		pointed_at_in([(two_wide, greens), ({ ..two_wide, row: 2 }, greens)]) == Ok(
+			{ ..two_wide, rows: 2 },
+		),
+)
+expect {
+	last_column = { column: 11, row: 0, columns: 1, rows: 1 }
+	pointed_at_in([(last_column, (153, 103, 93, 0))]) == Ok(last_column)
+}
+
+# Both sides have to be equally far off, with the rest of them outside on one side only. What's too
+# dim or too bright together is an item's own edge.
+expect [
+	(153, 103, 60, 6),
+	(153, 103, 93, 60),
+	(110, 103, 93, 6),
+	(190, 103, 93, 6),
+	(220, 40, 35, 6),
+	(40, 200, 200, 6),
+].all(|greens| pointed_at_in([(two_wide, greens)]) == Err(NotInBag))
+
+# Two places it could be around, or one that goes on under a hint, don't tell which squares it is.
+expect {
+	greens = (153, 103, 93, 6)
+	pointed_at_in([(two_wide, greens), ({ ..two_wide, column: 8 }, greens)]) == Err(NotInBag)
+}
+expect {
+	greens = (153, 103, 93, 6)
+	pointed_at_in([(two_wide, greens), ({ ..two_wide, row: 3 }, greens)]) == Err(NotInBag)
+}
+expect [(40, 22, 93, 6), (153, 103, 13, 40)].all(
+	|below|
+		pointed_at_in(
+			[(two_wide, (153, 103, 93, 6)), ({ ..two_wide, row: 2 }, below)],
+		) == Err(NotInBag),
+)
+
+# What the edges look like in the row below doesn't matter if it isn't the cursor.
+expect pointed_at_in(
+	[(two_wide, (153, 103, 93, 6)), ({ ..two_wide, row: 2 }, (92, 92, 60, 66))],
+) == Ok(two_wide)
 
 full_bag : Squares.Seen
 full_bag = Fixture.bag_in(Fixture.full_bag)
