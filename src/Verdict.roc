@@ -106,8 +106,9 @@ Verdict := {
 	OrbTip : Try({ orb : Orb, last_count : U64 }, [NoOrb])
 
 	## The kinds of gear that another kind takes the place of, and the skills this build wants that
-	## go with them. A staff takes the place of what's in both hands.
-	TakesOff : { gear : List(Kind.Class), skills : List(Str) }
+	## go with them. A staff takes the place of what's in both hands. A ring takes the place of one
+	## of two, which goes by its name.
+	TakesOff : { gear : List(Kind.Class), skills : List(Str), one_of_two : List(Str) }
 
 	## A kind of item that has to come with a skill, and the bases that do.
 	GrantedSkill : { class : Kind.Class, skill : Str, bases : List(Str) }
@@ -234,19 +235,21 @@ Verdict := {
 			takes_off: if action == Wear {
 				Verdict.takes_off(item.class, { replaced: player.gear.replaced, profile })
 			} else {
-				{ gear: [], skills: [] }
+				{ gear: [], skills: [], one_of_two: [] }
 			},
 			orb_tip: no_orb_tip,
 		}
 	}
 
-	## What wearing a kind of gear takes off, besides another of its kind.
+	## What wearing a kind of gear takes off, besides the only one of its kind.
 	takes_off : Kind.Class, { replaced : List(Item), profile : Profile } -> TakesOff
 	takes_off = |class, { replaced, profile }| {
 		others = replaced.drop_if(|other| other.class == class)
+		is_one_of_two = Kind.slots_for(class).len() == 2
 		{
 			gear: others.map(|other| other.class),
 			skills: others.keep_oks(|other| wanted_skill(other, profile)),
+			one_of_two: if (is_one_of_two) replaced.map(|ring| ring.name) else [],
 		}
 	}
 
@@ -1713,6 +1716,18 @@ granting = |class, skill| test_item(
 	\\Grants Skill: Level 3 ${skill}
 )
 
+# A ring takes the place of one of two, and gloves of the only ones there are.
+expect {
+	white = |class| test_item("Item Class: ${class}\nRarity: Normal\nThing")
+	named = |class, replaced|
+		Verdict.takes_off(class, { replaced, profile: staves_later }).one_of_two
+	[named(Rings, [white("Rings")]), named(Rings, []), named(Gloves, [white("Gloves")])] == [
+		["Thing"],
+		[],
+		[],
+	]
+}
+
 # The skills this build wants go with the weapons a staff takes the place of. One it has no use for,
 # or weighs at 0, isn't missed, and another wand takes nothing else off.
 expect {
@@ -1729,9 +1744,9 @@ expect {
 		Verdict.takes_off(Staves, { replaced, profile: weightless }),
 		Verdict.takes_off(Wands, { replaced: useless, profile: staves_later }),
 	] == [
-		{ gear: [Wands, Sceptres], skills: ["Bone Blast", "Skeletal Warrior"] },
-		{ gear: [Wands], skills: [] },
-		{ gear: [Wands, Sceptres], skills: [] },
-		{ gear: [], skills: [] },
+		{ gear: [Wands, Sceptres], skills: ["Bone Blast", "Skeletal Warrior"], one_of_two: [] },
+		{ gear: [Wands], skills: [], one_of_two: [] },
+		{ gear: [Wands, Sceptres], skills: [], one_of_two: [] },
+		{ gear: [], skills: [], one_of_two: [] },
 	]
 }

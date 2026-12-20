@@ -1184,11 +1184,13 @@ could_go_here = |count|
 				.concat(" Point at each to see if it goes here.")
 	}
 
-## What comes off for an item that takes the place of another kind.
+## What comes off for an item that takes the place of another kind, or of one of two rings.
 taking_off : Verdict.TakesOff -> Str
-taking_off = |{ gear, skills }| {
+taking_off = |{ gear, skills, one_of_two }| {
 	replaced = "It takes the place of your ${joined(gear.map(Kind.called))}"
-	if gear.is_empty() {
+	if !one_of_two.is_empty() {
+		"In place of ${joined(one_of_two)}."
+	} else if gear.is_empty() {
 		""
 	} else if skills.is_empty() {
 		"${replaced}."
@@ -3197,12 +3199,14 @@ expect {
 
 # An item that takes the place of another kind says what comes off, and what goes with it.
 expect [
-	{ gear: [Wands, Sceptres], skills: ["Bone Blast", "Skeletal Warrior"] },
-	{ gear: [Staves], skills: [] },
-	{ gear: [], skills: [] },
+	{ gear: [Wands, Sceptres], skills: ["Bone Blast", "Skeletal Warrior"], one_of_two: [] },
+	{ gear: [Staves], skills: [], one_of_two: [] },
+	{ gear: [], skills: [], one_of_two: ["Doom Loop"] },
+	{ gear: [], skills: [], one_of_two: [] },
 ].map(taking_off) == [
 	"It takes the place of your wand and sceptre, so you'd lose Bone Blast and Skeletal Warrior.",
 	"It takes the place of your staff.",
+	"In place of Doom Loop.",
 	"",
 ]
 
