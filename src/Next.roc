@@ -34,6 +34,7 @@ Next :: [].{
 		in_stash : Owned.InStash,
 		orbs_in_sight : List(Verdict.Orb),
 		stashed_runes : List({ rune : Item, is_in_sight : Bool }),
+		materials : List({ material : Verdict.Material, is_in_sight : Bool }),
 		seller_seen_at : Try(U64, [NeverSeen]),
 		now : Age.Moment,
 	}
@@ -83,6 +84,14 @@ Next :: [].{
 				stat : Str,
 				rune_place : RunePlace,
 				basis : Runes.Basis,
+			},
+		),
+		UseMaterial(
+			{
+				material : Verdict.Material,
+				gear : Item,
+				is_worn : Bool,
+				is_in_sight : Bool,
 			},
 		),
 		LevelUp({ level : U64, area : Ready.Area, level_to_reach : U64 }),
@@ -188,6 +197,76 @@ after_deaths = |{ level, area, resistances, .. }|
 		_ => []
 	}
 
+## Enough to be worth counting, with the common ones going on almost anything.
+a_few : Verdict.Orbs
+a_few = { transmutation: 3, augmentation: 3, regal: 2, exalted: 2 }
+
+## One orb, rune or material to use. What's in sight comes first, because it can be used now. An Orb
+## of Alchemy does the most where it's worth using at all, and Orbs of Transmutation would go on the
+## same gear. Another orb comes before a rune, which can't be taken back out, and quality adds the
+## least.
+improvement : Next.Known, { kept : List(Item), profile : Verdict.Profile } -> List(Next.Step)
+improvement = |known, { kept, profile }| {
+	{ checked, level, resistances, orbs_in_sight, stashed_runes, in_stash, now, .. } = known
+	in_bag = checked.map(|{ item, is_in_sight, .. }| { rune: item, is_in_sight })
+	runes = in_bag.concat(stashed_runes)
+	use_orb = |{ orb, item, item_place, last_count }, { is_in_sight }| {
+		count_age = Owned.count_age(in_stash, { orbs: [orb], now })
+		UseOrb({ orb, item, item_place, last_count, count_age, is_in_sight })
+	}
+	use_rune = |{ rune, item, stat }, { is_in_sight }| {
+		rune_place = if is_in_sight {
+			InSight
+		} else if in_bag.any(|other| other.rune == rune) {
+			InBag
+		} else {
+			InStash(Owned.runes_age(in_stash, now))
+		}
+		UseRune({ rune, item, stat, rune_place, basis: Runes.basis(stat, resistances) })
+	}
+	uses_when = |is_in_sight| {
+		materials = material_uses(known, profile).keep_if(|use| use.is_in_sight == is_in_sight)
+		alchemy = materials.keep_if(|{ material, .. }| material == Alchemy)
+		quality = materials.drop_if(|{ material, .. }| material == Alchemy)
+		orbs = orb_uses(known, profile).keep_if(
+			|{ orb, .. }| orbs_in_sight.contains(orb) == is_in_sight,
+		)
+		at_hand = runes.keep_if(|rune| rune.is_in_sight == is_in_sight).map(|{ rune, .. }| rune)
+		best_rune = Verdict.best_rune(
+			Runes.lowest_first(at_hand, resistances),
+			{ worn: kept, level, profile },
+		)
+		alchemy.map(|use| UseMaterial(use))
+			.concat(orbs.map(|use| use_orb(use, { is_in_sight: is_in_sight })))
+			.concat(best_rune.map_ok(|use| [use_rune(use, { is_in_sight: is_in_sight })]) ?? [])
+			.concat(quality.map(|use| UseMaterial(use)))
+	}
+	uses_when(True).concat(uses_when(False)).take_first(1)
+}
+
+MaterialToUse : {
+	material : Verdict.Material,
+	gear : Item,
+	is_worn : Bool,
+	is_in_sight : Bool,
+}
+
+## The materials that have a use now, without those for gear that may have changed or that has to be
+## put on first.
+material_uses : Next.Known, Verdict.Profile -> List(MaterialToUse)
+material_uses = |known, profile| {
+	about = for_orbs(known, profile)
+	to_put_on = better_items(known)
+	is_unsure = |item| Next.is_unsure(item, known.unsure_of) or to_put_on.contains(item)
+	known.materials.keep_oks(
+		|{ material, is_in_sight }|
+			match Upgrade.material_use(material, about, { is_unsure: is_unsure }) {
+				UseOn({ gear, is_worn }) => Ok({ material, gear, is_worn, is_in_sight })
+				SaveUntil(_) | NoneGoodEnough | NothingTakesIt => Err(NoUse)
+			},
+	)
+}
+
 ## The checked items to wear now, without any that would take each other's place.
 better_items : Next.Known -> List(Item)
 better_items = |{ checked, unsure_of, .. }|
@@ -204,52 +283,6 @@ better_items = |{ checked, unsure_of, .. }|
 				better.append(item)
 			},
 		)
-
-## Enough to be worth counting, with the common ones going on almost anything.
-a_few : Verdict.Orbs
-a_few = { transmutation: 3, augmentation: 3, regal: 2, exalted: 2 }
-
-## One orb or rune to use. What's in sight comes first, because it can be used now. An orb comes
-## before a rune, which can't be taken back out.
-improvement : Next.Known, { kept : List(Item), profile : Verdict.Profile } -> List(Next.Step)
-improvement = |known, { kept, profile }| {
-	{ checked, level, resistances, orbs_in_sight, stashed_runes, in_stash, now, .. } = known
-	uses = orb_uses(known, profile)
-	orb_use_in_sight = uses.find_first(|{ orb, .. }| orbs_in_sight.contains(orb))
-	best_rune = |runes|
-		Verdict.best_rune(Runes.lowest_first(runes, resistances), { worn: kept, level, profile })
-	in_bag = checked.map(|{ item, is_in_sight, .. }| { rune: item, is_in_sight })
-	runes = in_bag.concat(stashed_runes)
-	rune_place = |rune| if in_bag.any(|other| other.rune == rune) {
-		InBag
-	} else {
-		InStash(Owned.runes_age(in_stash, now))
-	}
-	use_orb = |{ orb, item, item_place, last_count }, { is_in_sight }| {
-		count_age = Owned.count_age(in_stash, { orbs: [orb], now })
-		UseOrb({ orb, item, item_place, last_count, count_age, is_in_sight })
-	}
-	use_rune = |{ rune, item, stat }, place|
-		UseRune({
-			rune,
-			item,
-			stat,
-			rune_place: place,
-			basis: Runes.basis(stat, resistances),
-		})
-	match (
-		orb_use_in_sight,
-		best_rune(runes.keep_if(|{ is_in_sight, .. }| is_in_sight).map(|{ rune, .. }| rune)),
-		uses.first(),
-		best_rune(runes.map(|{ rune, .. }| rune)),
-	) {
-		(Ok(orb_use), _, _, _) => [use_orb(orb_use, { is_in_sight: True })]
-		(_, Ok(rune_use), _, _) => [use_rune(rune_use, InSight)]
-		(_, _, Ok(orb_use), _) => [use_orb(orb_use, { is_in_sight: False })]
-		(_, _, _, Ok(rune_use)) => [use_rune(rune_use, rune_place(rune_use.rune))]
-		_ => []
-	}
-}
 
 OrbUse : { orb : Verdict.Orb, item : Item, item_place : Next.ItemPlace, last_count : U64 }
 
@@ -333,6 +366,8 @@ names = |found|
 				CheckBag(_) => "bag"
 				UseOrb({ orb, item, .. }) => "${Verdict.orb_name(orb)} on ${item.name}"
 				UseRune({ rune: used, item, .. }) => "${used.name} in ${item.name}"
+				UseMaterial({ material, gear, .. }) =>
+					"${Verdict.material_name(material)} on ${gear.name}"
 				LevelUp({ level_to_reach, .. }) => "reach ${level_to_reach.to_str()}"
 				Died({ area, .. }) => "died ${area.deaths.to_str()}"
 				CountOrbs(_) => "count"
@@ -371,6 +406,7 @@ all_done = {
 	in_stash: { ..Owned.nothing.in_stash, runes_seen_at: Ok(at_level(8)) },
 	orbs_in_sight: [],
 	stashed_runes: [],
+	materials: [],
 	seller_seen_at: Ok(8),
 	now: at_level(8),
 }
@@ -701,6 +737,79 @@ expect {
 }
 expect next_steps({ ..all_done, worn: [rare_gloves] }) == []
 
+## A white wand, boots with energy shield, and what to use on them.
+with_materials : Next.Known
+with_materials = {
+	..all_done,
+	worn: [white_wand, rare_boots],
+	level: Ok(30),
+	in_stash: counted_stash(Ok(at_level(8))),
+	materials: [Alchemy, Scrap].map(|material| { material, is_in_sight: False }),
+}
+
+white_wand : Item
+white_wand = test_item("Wands\nRarity: Normal\nWhite Wand\n--------\nRequires: Level 28")
+
+rare_boots : Item
+rare_boots = test_item(
+	\\Boots
+	\\Rarity: Rare
+	\\Good Boots
+	\\--------
+	\\Energy Shield: 20
+	\\--------
+	\\+30 to maximum Life
+	\\+31 to maximum Life
+	\\+32 to maximum Life
+)
+
+material_steps : Next.Known -> List(Str)
+material_steps = |known| {
+	profile = {
+		..test_profile,
+		slots: test_profile.slots.append({ class: Wands, needs_energy_shield: False }),
+		energy_shield_weight: 1,
+	}
+	names(Next.steps(known, profile))
+}
+
+# An Orb of Alchemy comes first and quality last, unless only the quality is in sight.
+expect {
+	orbs = { ..Verdict.no_orbs, transmutation: 5, exalted: 5 }
+	steps_for = |orbs_in_sight, scrap_in_sight| material_steps({
+		..with_materials,
+		orbs,
+		orbs_in_sight,
+		materials: [
+			{ material: Scrap, is_in_sight: scrap_in_sight },
+			{ material: Alchemy, is_in_sight: False },
+		],
+	})
+	[steps_for([], False), steps_for([], True), steps_for([Exalted], True)] == [
+		["Orb of Alchemy on White Wand"],
+		["Armourer's Scrap on Good Boots"],
+		["Exalted Orb on Good Boots"],
+	]
+}
+expect material_steps({
+	..with_materials,
+	orbs: { ..Verdict.no_orbs, exalted: 5 },
+	materials: [{ material: Scrap, is_in_sight: False }],
+}) == ["Exalted Orb on Good Boots"]
+expect material_steps({ ..with_materials, level: Ok(29) }) == ["Orb of Alchemy on White Wand"]
+
+# Neither is used on gear that may have changed, or that's put on first.
+expect material_steps({ ..with_materials, unsure_of: [Weapon] }) == [
+	"gear",
+	"Armourer's Scrap on Good Boots",
+]
+expect material_steps({
+	..with_materials,
+	worn: [],
+	materials: [{ material: Scrap, is_in_sight: True }],
+	checked: checked([rare_boots]),
+}) == ["wear Good Boots"]
+
 # The same rune is in the bag here, where it's out of sight.
 expect {
 	hidden = checked([rune]).map(|entry| { ..entry, is_in_sight: False })
@@ -863,6 +972,7 @@ says_the_same = |{ worn, found, orbs }| {
 				| Wear(_)
 				| CheckBag(_)
 				| UseRune(_)
+				| UseMaterial(_)
 				| LevelUp(_)
 				| Died(_)
 				| CountOrbs(_)

@@ -11,8 +11,8 @@ import Verdict
 ## dims the picture of a kind that isn't there.
 Stash :: [].{
 
-	## What a slot is for: an orb, or a rune by its name.
-	Holds : [Orb(Verdict.Orb), Rune(Str)]
+	## What a slot is for: an orb, a rune by its name, or another material to use on gear.
+	Holds : [Orb(Verdict.Orb), Rune(Str), Material(Verdict.Material)]
 
 	## A kind's square on a picture 3200 pixels tall, and the two parts of it that are compared. One
 	## is below the number, which changes with each use. The other is the top of the border, which
@@ -43,7 +43,7 @@ Stash :: [].{
 	has_number = |known, picture|
 		match known.holds {
 			Orb(_) => look_of(known, picture) == Owned
-			Rune(_) => False
+			Rune(_) | Material(_) => False
 		}
 
 	## How many there are of each orb that can be told. What's seen is each slot in turn: the part
@@ -52,7 +52,7 @@ Stash :: [].{
 	count_orbs = |seen| {
 		count_in = |known, picture|
 			match known.holds {
-				Rune(_) => Err(Unsure)
+				Rune(_) | Material(_) => Err(Unsure)
 				Orb(orb) =>
 					match look_of(known, picture) {
 						Owned => {
@@ -73,12 +73,12 @@ Stash :: [].{
 			match (known.holds, look_of(known, picture)) {
 				(Rune(rune), Owned) => Ok({ rune, is_owned: True })
 				(Rune(rune), Dimmed) => Ok({ rune, is_owned: False })
-				(Rune(_), Unsure) | (Orb(_), _) => Err(NotARune)
+				(Rune(_), Unsure) | (Orb(_), _) | (Material(_), _) => Err(NotARune)
 			}
 		slots.map2(seen, rune_in).keep_oks(|found| found)
 	}
 
-	## Where an orb or rune is, if it's surely there.
+	## Where an orb, rune or material is, if it's surely there.
 	find : List(Squares.Picture), Str -> Try(Overlay.ScreenArea, [NotInSight])
 	find = |seen, name| {
 		slots_holding_it = slots.map2(seen, |known, picture| { known, picture }).keep_if(
@@ -92,7 +92,7 @@ Stash :: [].{
 
 	## The Exalted Orb was only ever seen dimmed, and the others only owned, apart from the Regal
 	## Orb. The game dims by drawing the same picture at a fifth of its strength, so the rest
-	## follows.
+	## follows. Nothing asks whether a material is dimmed, so those have no such picture.
 	slots : List(Slot)
 	slots = [
 		slot({
@@ -359,6 +359,86 @@ Stash :: [].{
 				0x0b0a0a,
 			],
 		}),
+		slot({
+			holds: Material(Alchemy),
+			left: 1382,
+			top: 578,
+			owned: [
+				0x4c402f,
+				0x846e4a,
+				0x896b44,
+				0x9b7d55,
+				0x483c2d,
+				0x6b573c,
+				0x5d482e,
+				0x543d22,
+				0x36312c,
+				0x2d261d,
+				0x564229,
+				0x372916,
+			],
+			dimmed: [],
+		}),
+		slot({
+			holds: Material(Etcher),
+			left: 1981,
+			top: 1038,
+			owned: [
+				0x0e0f25,
+				0x323a41,
+				0x201f24,
+				0x09081f,
+				0x363944,
+				0x16171f,
+				0x101028,
+				0x07071f,
+				0x202531,
+				0x08081f,
+				0x07071f,
+				0x06061f,
+			],
+			dimmed: [],
+		}),
+		slot({
+			holds: Material(Scrap),
+			left: 2182,
+			top: 1038,
+			owned: [
+				0x252322,
+				0x35322f,
+				0x423f3c,
+				0x4a484a,
+				0x171417,
+				0x2e2b29,
+				0x302d2d,
+				0x3c393a,
+				0x1e1a1c,
+				0x282220,
+				0x231f1e,
+				0x28272b,
+			],
+			dimmed: [],
+		}),
+		slot({
+			holds: Material(Whetstone),
+			left: 2381,
+			top: 1038,
+			owned: [
+				0x5b5755,
+				0x6d6660,
+				0x5d5652,
+				0x141020,
+				0x635f5b,
+				0x474340,
+				0x171422,
+				0x100e20,
+				0x585551,
+				0x1c1b23,
+				0x06061d,
+				0x06061e,
+			],
+			dimmed: [],
+		}),
 	]
 
 	## What those runes do, as their tooltips say. Nothing in the tab itself says it.
@@ -396,6 +476,7 @@ name_of = |holds|
 	match holds {
 		Orb(orb) => Verdict.orb_name(orb)
 		Rune(rune) => rune
+		Material(material) => Verdict.material_name(material)
 	}
 
 compared_cells : U64
@@ -458,6 +539,17 @@ expect [
 	Err(NotInSight),
 ]
 
+expect Verdict.every_material.map(Verdict.material_name)
+	.all(|name| Stash.find(Fixture.stash_tabs.runes, name) == Err(NotInSight))
+
+# Each material is found in its own place, and only in the currency tab.
+expect {
+	lefts = Verdict.every_material.map(Verdict.material_name)
+		.keep_oks(|name| Stash.find(Fixture.stash_tabs.currency, name))
+		.map(|area| area.left)
+	lefts == [1382, 2182, 2381, 1981]
+}
+
 # An orb that's dimmed is one there's none of.
 expect Stash.count_orbs(Fixture.stash_tabs.currency) == [
 	{ orb: Transmutation, count: 11 },
@@ -507,11 +599,11 @@ expect {
 	rune_of = |{ holds, .. }|
 		match holds {
 			Rune(rune) => Ok(rune)
-			Orb(_) => Err(NotARune)
+			Orb(_) | Material(_) => Err(NotARune)
 		}
 	Stash.slots.keep_oks(rune_of) == Stash.runes.map(|rune| rune.name)
 }
-expect [5120, 5688].map(|screen_width| Stash.slots_on(Ok(screen_width)).len()) == [8, 0]
+expect [5120, 5688].map(|screen_width| Stash.slots_on(Ok(screen_width)).len()) == [12, 0]
 
 # A rune isn't counted as an orb, even when a number shows on its square.
 expect {

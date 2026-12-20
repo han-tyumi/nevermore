@@ -82,8 +82,8 @@ Fixture :: [].{
 	boots : { unusable : List(U32), usable : List(U32) }
 	boots = read(boots_in_bag_text)
 
-	## The currency tab has 11 Transmutation, 12 Augmentation and nothing else, and the other tab
-	## has runes.
+	## The currency tab has 11 Transmutation, 12 Augmentation, an Orb of Alchemy and some of each
+	## quality material for gear. The other tab has runes.
 	stash_tabs : { currency : List(List(U32)), runes : List(List(U32)) }
 	stash_tabs = read(stash_tabs_text)
 

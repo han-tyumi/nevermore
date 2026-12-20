@@ -183,7 +183,8 @@ judge_bag = |memory, profile| {
 	)
 }
 
-## Says where to use an Artificer's Orb, a Jeweller's Orb or an uncut gem, if that's what it is.
+## Says where to use an Artificer's Orb, a Jeweller's Orb, an uncut gem, an Orb of Alchemy or a
+## quality material, if that's what it is.
 with_place_for :
 	Verdict,
 	{
@@ -193,8 +194,6 @@ with_place_for :
 		profile : Verdict.Profile,
 	} -> Verdict
 with_place_for = |verdict, { item, memory, unsure_of, profile }| {
-	{ skill_levels: known, level, .. } = memory
-	{ support_order, skills, .. } = profile
 	match Gems.uncut_in(item.name) {
 		Ok(uncut) =>
 			match Advice.on_uncut(uncut, memory, { offers: [], profile }) {
@@ -203,27 +202,41 @@ with_place_for = |verdict, { item, memory, unsure_of, profile }| {
 				Err(NotSeen) => { ..verdict, reason: SeeSkills }
 				Err(NoneBelow) => { ..verdict, action: Keep, reason: NoneBelow(uncut.level) }
 			}
-		Err(NotUncut) => {
-			without_socket = Upgrade.without_socket(Advice.known_to(memory, profile))
-			match without_socket.find_first(|gear| !Next.is_unsure(gear, unsure_of)) {
-				Ok(gear) if item.name == "Artificer's Orb" => {
-					..verdict,
-					reason: ArtificerFor({
-						count: item.stack_size,
-						gear,
-						is_worn: memory.worn.contains(gear),
-					}),
-				}
-				_ =>
-					match Gems.socket_on(item.name, { support_order, known, level, skills }) {
-						Ok({ skill, next, sockets }) => {
-							..verdict,
-							reason: JewellerFor({ count: item.stack_size, skill, next, sockets }),
-						}
-						Err(_) => verdict
-					}
-			}
+		Err(NotUncut) => with_gear_for(verdict, { item, memory, unsure_of, profile })
+	}
+}
+
+## Says which gear or skill an orb or a material is for.
+with_gear_for :
+	Verdict,
+	{
+		item : Item,
+		memory : Memory,
+		unsure_of : List(Kind.Slot),
+		profile : Verdict.Profile,
+	} -> Verdict
+with_gear_for = |verdict, { item, memory, unsure_of, profile }| {
+	{ skill_levels: known, level, worn, .. } = memory
+	{ support_order, skills, .. } = profile
+	count = item.stack_size
+	is_unsure = |gear| Next.is_unsure(gear, unsure_of)
+	about = Advice.known_to(memory, profile)
+	without_socket = Upgrade.without_socket(about).drop_if(is_unsure)
+	skill_row = Gems.socket_on(item.name, { support_order, known, level, skills })
+	match (Verdict.material_named(item.name), without_socket.first(), skill_row) {
+		(Ok(material), _, _) => {
+			use = Upgrade.material_use(material, about, { is_unsure: is_unsure })
+			{ ..verdict, reason: MaterialFor({ count, material, use }) }
 		}
+		(_, Ok(gear), _) if item.name == "Artificer's Orb" => {
+			..verdict,
+			reason: ArtificerFor({ count, gear, is_worn: worn.contains(gear) }),
+		}
+		(_, _, Ok({ skill, next, sockets })) => {
+			..verdict,
+			reason: JewellerFor({ count, skill, next, sockets }),
+		}
+		_ => verdict
 	}
 }
 
@@ -359,6 +372,22 @@ expect {
 	[[], [Weapon]].map(on_orb_with) == [
 		Item.parse(wand).map_ok(|gear| ArtificerFor({ count: 2, gear, is_worn: True })),
 		Ok(Stack({ name: "Artificer's Orb", count: 2 })),
+	]
+}
+
+# An Orb of Alchemy does too.
+expect {
+	orb = "Stackable Currency\nRarity: Currency\nOrb of Alchemy\n--------\nStack Size: 2/20"
+	wand = "Item Class: Wands\nRarity: Normal\nWhite Wand\n--------\nRequires: Level 18"
+	on_orb_with = |unsure_of| {
+		memory = remember({ worn: [wand], in_bag: [] })
+		item = Item.parse("Item Class: ${orb}")?
+		Ok(Advice.on_item(item, memory, { unsure_of, profile: test_profile }).reason)
+	}
+	reason = |use| MaterialFor({ count: 2, material: Alchemy, use })
+	[[], [Weapon]].map(on_orb_with) == [
+		Item.parse(wand).map_ok(|gear| reason(UseOn({ gear, is_worn: True }))),
+		Ok(reason(NoneGoodEnough)),
 	]
 }
 

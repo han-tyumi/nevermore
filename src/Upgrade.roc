@@ -119,7 +119,7 @@ Upgrade :: [].{
 	gold_needed_to_risk = |price| price * share_to_risk
 
 	## An orb the crafting menu can show, going by its name there.
-	MenuOrb : [Counted(Verdict.Orb), Artificers, Unknown]
+	MenuOrb : [Counted(Verdict.Orb), Artificers, Material(Verdict.Material), Unknown]
 
 	## Why to use an orb in the crafting menu or not, for `Cards` to word. What to do with the item
 	## as it is can be the reason.
@@ -136,6 +136,7 @@ Upgrade :: [].{
 		NeedsItMore({ name : Str, class : Kind.Class, is_worn : Bool }),
 		NeedsTwoGoodStats,
 		AddsSocket,
+		MaterialFor({ material : Verdict.Material, use : Verdict.MaterialUse }),
 		AsItIs(Verdict.Reason),
 	]
 
@@ -152,6 +153,7 @@ Upgrade :: [].{
 		}
 		match in_menu {
 			Artificers => add_socket(item, known)
+			Material(material) => use_material(item, { material, known })
 			Unknown => { action: YourCall, reason: UnknownOrb }
 			Counted(orb) => {
 				# The menu only lets an orb be used that's owned, on an item with room for what it
@@ -217,16 +219,38 @@ Upgrade :: [].{
 	## most out of a rune.
 	without_socket : Known -> List(Item)
 	without_socket = |known| {
-		gear = gear_to_keep(known, next_worn(known, judge_each(known)))
-			.map(|{ item, .. }| item)
-			.keep_if(
-				|item| item.socket == NoSocket and !item.is_corrupted and Verdict.is_keeper(
-					item,
-					known.profile,
-				),
-			)
-		weapons = gear.keep_if(|item| Kind.is_martial(item.class) or Kind.is_caster(item.class))
+		gear = keepers(known).keep_if(|item| item.socket == NoSocket)
+		weapons = gear.keep_if(is_weapon)
 		weapons.concat(gear.keep_if(|item| Kind.is_armour(item.class)))
+	}
+
+	## What to use an Orb of Alchemy or a quality material on, or why to save it. Gear that may not
+	## be worn any more is left out.
+	material_use :
+		Verdict.Material, Known, { is_unsure : (Item -> Bool) } -> Verdict.MaterialUse
+	material_use = |material, known, { is_unsure }| {
+		{ worn, level, profile, .. } = known
+		is_for_build = match material {
+			Alchemy => True
+			Scrap => profile.energy_shield_weight > 0
+			Whetstone | Etcher => profile.slots.any(|{ class, .. }| takes(material, class))
+		}
+		has_started = material == Alchemy or (level.map_ok(|now| now >= quality_level) ?? False)
+		gear = if material == Alchemy {
+			gear_for_alchemy(known)
+		} else {
+			gear_for_quality(material, known)
+		}
+		if !is_for_build {
+			NothingTakesIt
+		} else if !has_started {
+			SaveUntil(quality_level)
+		} else {
+			match gear.find_first(|item| !is_unsure(item)) {
+				Ok(item) => UseOn({ gear: item, is_worn: worn.contains(item) })
+				Err(_) => NoneGoodEnough
+			}
+		}
 	}
 
 	## Which orb the crafting menu shows, going by its name there.
@@ -235,9 +259,67 @@ Upgrade :: [].{
 		match Verdict.orb_named(name) {
 			Ok(orb) => Counted(orb)
 			Err(NotAnOrb) if name == "Artificer's Orb" => Artificers
-			Err(NotAnOrb) => Unknown
+			Err(NotAnOrb) =>
+				Verdict.material_named(name).map_ok(|material| Material(material)) ?? Unknown
 		}
 }
+
+## The white gear an Orb of Alchemy makes the most of, with the best first. It goes by where Orbs of
+## Transmutation would go if there were enough. The orb is too rare for anything but a weapon that
+## isn't far behind, which does the most, or an amulet, which lasts.
+gear_for_alchemy : Upgrade.Known -> List(Item)
+gear_for_alchemy = |known| {
+	orbs = { ..Verdict.no_orbs, transmutation: known.worn.len() + known.found.len() }
+	is_recent = |item| !Level.is_above(known.level, item.level_needed + levels_between_bases)
+	white = Upgrade.uses({ ..known, orbs }).map(|{ item, .. }| item).keep_if(is_recent)
+	white.keep_if(is_weapon).concat(white.keep_if(|item| item.class == Amulets))
+}
+
+## A better base for the same kind of gear comes up within this many levels.
+levels_between_bases : U64
+levels_between_bases = 10
+
+## The gear that gets something this build wants from more quality, with the best first.
+gear_for_quality : Verdict.Material, Upgrade.Known -> List(Item)
+gear_for_quality = |material, known| {
+	gains = |item|
+		match material {
+			Scrap => item.energy_shield > 0
+			Etcher => Verdict.grants_wanted_skill(item, known.profile)
+			Whetstone | Alchemy => True
+		}
+	keepers(known).keep_if(
+		|item| takes(material, item.class) and gains(item) and item.quality < most_quality,
+	)
+}
+
+## Whether the game lets a quality material be used on a kind of gear.
+takes : Verdict.Material, Kind.Class -> Bool
+takes = |material, class|
+	match material {
+		Scrap => Kind.is_armour(class)
+		Whetstone => Kind.is_martial(class)
+		Etcher => Kind.is_caster(class) or class == Sceptres
+		Alchemy => False
+	}
+
+## The gear worth something that can't be undone, with the best first.
+keepers : Upgrade.Known -> List(Item)
+keepers = |known|
+	gear_to_keep(known, next_worn(known, judge_each(known)))
+		.map(|{ item, .. }| item)
+		.keep_if(|item| !item.is_corrupted and Verdict.is_keeper(item, known.profile))
+
+is_weapon : Item -> Bool
+is_weapon = |item| Kind.is_martial(item.class) or Kind.is_caster(item.class)
+
+## Below this level, gear is replaced too soon to be worth a quality material.
+quality_level : U64
+quality_level = 30
+
+## Quality materials don't raise it above this.
+most_quality : Dec
+most_quality = 20
 
 ## The best of the other items to wear in the place of one that's worth wearing too.
 best_rival :
@@ -305,6 +387,24 @@ add_socket = |item, known| {
 			_ => { action: UseIt, reason: AddsSocket }
 		}
 	}
+}
+
+## Whether to use a material on an item. There may be only one, so it goes on the best.
+use_material :
+	Item,
+	{ material : Verdict.Material, known : Upgrade.Known } -> {
+		action : Verdict.Action,
+		reason : Upgrade.Reason,
+	}
+use_material = |item, { material, known }| {
+	is_same = |other| Worn.holds([other], { item, profile: known.profile })
+	about = if (known.worn.any(is_same)) known else { ..known, found: known.found.append(item) }
+	use = Upgrade.material_use(material, about, { is_unsure: |_| False })
+	action = match use {
+		UseOn({ gear, .. }) if is_same(gear) => UseIt
+		UseOn(_) | SaveUntil(_) | NoneGoodEnough | NothingTakesIt => SaveIt
+	}
+	{ action, reason: MaterialFor({ material, use }) }
 }
 
 ## Why an orb that suits an item goes to something else.
@@ -932,9 +1032,10 @@ expect ["Rings", "Life Flasks"].map(
 ) == [Ok(Regal), Err(NoOrb)]
 
 # The menu shows any orb, and only some are counted.
-expect ["Regal Orb", "Artificer's Orb", "Chaos Orb"].map(Upgrade.menu_orb) == [
+expect ["Regal Orb", "Artificer's Orb", "Orb of Alchemy", "Chaos Orb"].map(Upgrade.menu_orb) == [
 	Counted(Regal),
 	Artificers,
+	Material(Alchemy),
 	Unknown,
 ]
 
@@ -1289,4 +1390,179 @@ expect {
 		List.repeat(Err(NoneBetter), 2),
 		List.repeat(Err(NoneBetter), 2),
 	]
+}
+
+## What a material is for, as the name of the gear to use it on or why to save it.
+use_at : U64, Verdict.Material, Upgrade.Known -> Str
+use_at = |level, material, about|
+	match Upgrade.material_use(material, { ..about, level: Ok(level) }, { is_unsure: |_| False }) {
+		UseOn({ gear, is_worn }) => if (is_worn) "worn ${gear.name}" else "found ${gear.name}"
+		SaveUntil(needed_level) => "level ${needed_level.to_str()}"
+		NoneGoodEnough => "none good enough"
+		NothingTakesIt => "nothing"
+	}
+
+white : Str, { name : Str, level : U64 } -> Item
+white = |class, { name, level }|
+	test_item(
+		\\${class}
+		\\Rarity: Normal
+		\\${name}
+		\\--------
+		\\Requires: Level ${level.to_str()}
+	)
+
+with_amulets : Upgrade.Known
+with_amulets = {
+	slot = |class| { class, needs_energy_shield: False }
+	{ ..known, profile: { ..test_profile, slots: test_profile.slots.append(slot(Amulets)) } }
+}
+
+# An Orb of Alchemy goes on a white weapon first, then on an amulet. Other gear isn't worth one.
+expect {
+	gloves = white("Gloves", { name: "Mitts", level: 5 })
+	amulet = white("Amulets", { name: "Old Amulet", level: 5 })
+	wand = white("Wands", { name: "Old Wand", level: 5 })
+	use_with = |worn| use_at(8, Alchemy, { ..with_amulets, worn })
+	[
+		use_with([gloves, amulet, wand]),
+		use_with([gloves, amulet]),
+		use_with([gloves]),
+		use_with([blue("Wands", "+1 to Accuracy")]),
+	] == ["worn Old Wand", "worn Old Amulet", "none good enough", "none good enough"]
+}
+
+# It isn't for a base the character has left behind.
+expect {
+	about = { ..known, worn: [white("Wands", { name: "Old Wand", level: 5 })] }
+	[15, 16].map(|level| use_at(level, Alchemy, about)) == ["worn Old Wand", "none good enough"]
+}
+
+# A white one that was found is worth it when one good stat would beat what's worn.
+expect {
+	wand = white("Wands", { name: "New Wand", level: 5 })
+	use_beside = |amount|
+		use_at(
+			8,
+			Alchemy,
+			{ ..known, worn: known.worn.append(blue("Wands", life(amount))), found: [wand] },
+		)
+	[use_beside(9), use_beside(30)] == ["found New Wand", "none good enough"]
+}
+
+## Gear with two good stats, and these lines above them.
+good_gear : Str, { life : U64, top : Str } -> Item
+good_gear = |class, { life: amount, top }|
+	test_item(
+		\\${class}
+		\\Rarity: Magic
+		\\${class} of Life ${amount.to_str()}
+		\\--------
+		\\${top}
+		\\--------
+		\\${life(amount)}
+		\\+1 to maximum Mana
+	)
+
+quality_profile : Verdict.Profile
+quality_profile = {
+	..test_profile,
+	energy_shield_weight: 1,
+	granted_skills: [{ class: Wands, skill: "Bone Blast", bases: ["Bone Wand"] }],
+}
+
+# Quality goes on what's worth the most, has energy shield and isn't at 20% yet, from level 30 on.
+expect {
+	gloves = good_gear("Gloves", { life: 5, top: "Energy Shield: 9" })
+	boots = good_gear("Boots", { life: 9, top: "Quality: +19%\nEnergy Shield: 9" })
+	full_boots = good_gear("Boots", { life: 9, top: "Quality: +20%\nEnergy Shield: 9" })
+	plain_boots = good_gear("Boots", { life: 9, top: "Armour: 9" })
+	dressed = |worn| { ..known, worn, profile: quality_profile }
+	[
+		use_at(30, Scrap, dressed([gloves, boots])),
+		use_at(30, Scrap, dressed([gloves, full_boots])),
+		use_at(30, Scrap, dressed([gloves, plain_boots])),
+		use_at(30, Scrap, dressed([full_boots, plain_boots])),
+		use_at(29, Scrap, dressed([gloves, boots])),
+		use_at(30, Scrap, { ..known, worn: [gloves, boots] }),
+	] == [
+		"worn Boots of Life 9",
+		"worn Gloves of Life 5",
+		"worn Gloves of Life 5",
+		"none good enough",
+		"level 30",
+		"nothing",
+	]
+}
+
+# An unknown level is no reason to use it.
+expect Upgrade.material_use(
+	Scrap,
+	{ ..known, level: Err(UnknownLevel), profile: quality_profile },
+	{ is_unsure: |_| False },
+) == SaveUntil(30)
+
+# An etcher is only for a skill this build uses, and a whetstone for a martial weapon.
+expect {
+	wand = |skill| good_gear("Wands", { life: 5, top: "Grants Skill: Level 3 ${skill}" })
+	bow = good_gear("Bows", { life: 5, top: "Item Level: 5" })
+	with_bow = {
+		..quality_profile,
+		slots: quality_profile.slots.append({ class: Bows, needs_energy_shield: False }),
+	}
+	use_on = |material, item, profile| use_at(30, material, { ..known, worn: [item], profile })
+	[
+		use_on(Etcher, wand("Bone Blast"), quality_profile),
+		use_on(Etcher, wand("Spark"), { ..quality_profile, granted_skills: [] }),
+		use_on(Etcher, bow, with_bow),
+		use_on(Whetstone, wand("Bone Blast"), quality_profile),
+		use_on(Whetstone, wand("Bone Blast"), with_bow),
+		use_on(Whetstone, bow, with_bow),
+	] == [
+		"worn Wands of Life 5",
+		"none good enough",
+		"none good enough",
+		"nothing",
+		"none good enough",
+		"worn Bows of Life 5",
+	]
+}
+
+# A sceptre takes an etcher too.
+expect {
+	sceptre = good_gear("Sceptres", { life: 5, top: "Grants Skill: Level 3 Bone Blast" })
+	profile = {
+		..quality_profile,
+		slots: [{ class: Sceptres, needs_energy_shield: False }],
+		granted_skills: [{ class: Sceptres, skill: "Bone Blast", bases: [] }],
+	}
+	use_at(30, Etcher, { ..known, worn: [sceptre], profile }) == "worn Sceptres of Life 5"
+}
+
+# Gear that may have changed is left out.
+expect {
+	gloves = good_gear("Gloves", { life: 5, top: "Energy Shield: 9" })
+	about = { ..known, worn: [gloves], level: Ok(30), profile: quality_profile }
+	Upgrade.material_use(Scrap, about, { is_unsure: |item| item == gloves }) == NoneGoodEnough
+}
+
+# In the menu, a material is for the same gear as on its own card, whether it's worn or found.
+expect {
+	wand = white("Wands", { name: "Old Wand", level: 5 })
+	gloves = white("Gloves", { name: "Mitts", level: 5 })
+	action_on = |item, worn|
+		crafting(item, { orb: "Orb of Alchemy", known: { ..known, worn } }).action
+	[action_on(wand, [wand, gloves]), action_on(gloves, [wand, gloves]), action_on(gloves, [])]
+		== [UseIt, SaveIt, SaveIt]
+}
+expect {
+	wand = white("Wands", { name: "New Wand", level: 5 })
+	worn = known.worn.append(blue("Wands", life(9)))
+	crafting(wand, { orb: "Orb of Alchemy", known: { ..known, worn } }) == {
+		action: UseIt,
+		reason: MaterialFor({
+			material: Alchemy,
+			use: UseOn({ gear: wand, is_worn: False }),
+		}),
+	}
 }

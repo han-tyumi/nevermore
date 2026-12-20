@@ -97,7 +97,9 @@ Item := {
 			),
 			flask_strength: lines.find_first(|line| line.starts_with("Recovers "))
 				.map_ok(recovery_strength) ?? 0,
-			quality: property(lines, "Quality").map_ok(first_number) ?? 0,
+			quality: property(lines, "Quality").map_ok(
+				|shown| first_number(shown.replace_each(misread_percent, "%")),
+			) ?? 0,
 			socket: socket_in(lines),
 			is_corrupted: lines.contains("Corrupted"),
 			is_identified: !lines.contains("Unidentified"),
@@ -381,6 +383,10 @@ recovery_strength = |line|
 		_ => first_number(line)
 	}
 
+## What a percent sign can be read as.
+misread_percent : Str
+misread_percent = "0/0"
+
 first_number : Str -> Dec
 first_number = |text| to_stat(text).value
 
@@ -534,6 +540,12 @@ wand =
 expect Item.parse(wand).map_ok(|item| item.base) == Ok("Bone Wand")
 expect Item.parse(wand).map_ok(|item| item.level_needed) == Ok(12)
 expect Item.parse(wand).map_ok(|item| item.quality) == Ok(8)
+
+# A percent sign can be read as "0/0".
+expect ["+6%", "+60/0", "+200/0"].map(
+	|shown| Item.parse("Item Class: Boots\nRarity: Normal\nBoots\n--------\nQuality: ${shown}")
+		.map_ok(|item| item.quality),
+) == [Ok(6), Ok(6), Ok(20)]
 expect Item.parse(wand).map_ok(|item| item.socket) == Ok(Empty)
 expect {
 	runed = Item.parse("${wand}\n+10% to Fire Resistance (rune)")

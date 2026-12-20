@@ -41,8 +41,8 @@ your gear looks different from last time, the slots to point at are outlined, an
 matters names them.
 
 Look with nothing pointed at and no window open, and it says what to do next, with the most useful
-first: gear to point at, checked items that are better than yours, bag items to check, and an orb or
-rune to use. If you're too far below the level of the area you're in, or were last in, for full
+first: gear to point at, checked items that are better than yours, bag items to check, and an orb,
+rune or quality material to use. If you're too far below the level of the area you're in, or were last in, for full
 experience, it says which level to reach first. Then it counts the checked items to identify, use,
 sell, disenchant, salvage and stash. When nothing is left, it shows your level, free bag squares and orbs,
 and the skills your build says to use.
@@ -110,6 +110,13 @@ next orb if one is worth it.
 The cards, the next step and the crafting menu all go by that. An Artificer's Orb adds a socket for a
 rune, so it goes to your weapon first, then to your armour in the same order.
 
+An Orb of Alchemy is rare, so it's only for a white weapon that isn't more than ten levels behind you,
+or else a white amulet. Armourer's Scraps, Blacksmith's Whetstones and Arcanist's Etchers add quality.
+That's wasted on gear you soon replace, so they're to be saved until level 30. From then on, the cards
+name what to use them on: what you'll wear the longest, with two good stats and less than 20% quality.
+Scraps are for armour with energy shield, if your build wants that. An etcher only improves the skill
+a wand, staff or sceptre grants, so it has to be one your build uses.
+
 A good stat is taken to be worth what one usually is on the gear you're wearing, so this works better
 once you've pointed at all of it, and with a build that gives many stats a weight.
 
@@ -129,7 +136,8 @@ whether it's worth the gold, or look with nothing pointed at to see what's worth
 
 When an item's card says to use an orb, only the orb's stack is outlined, so it stands out. The card
 about what to do next outlines the gear to use it on too. That works for checked stacks in your bag,
-and for transmutation, augmentation, regal and exalted orbs in the stash's currency tab.
+and in the stash's currency tab for transmutation, augmentation, regal, exalted and alchemy orbs and for
+those three quality materials.
 
 Look with the currency tab open, and it counts those orbs without you pointing at them, as long as
 no tooltip is in the way. The total is what the tab last showed and the checked stacks in your bag.

@@ -102,7 +102,21 @@ Verdict := {
 		SeeSkills,
 		NoneBelow(U64),
 		ArtificerFor({ count : U64, gear : Item, is_worn : Bool }),
+		MaterialFor({ count : U64, material : Material, use : MaterialUse }),
 		JewellerFor({ count : U64, skill : Str, next : Try(Str, [NoneNext]), sockets : U64 }),
+	]
+
+	## An Orb of Alchemy, an Armourer's Scrap, a Blacksmith's Whetstone or an Arcanist's Etcher. How
+	## many there are isn't counted.
+	Material : [Alchemy, Scrap, Whetstone, Etcher]
+
+	## What to use a material on, or why to save it: until a level, until something that's worn is
+	## good for it, or because the build never wears anything that is.
+	MaterialUse : [
+		UseOn({ gear : Item, is_worn : Bool }),
+		SaveUntil(U64),
+		NoneGoodEnough,
+		NothingTakesIt,
 	]
 
 	## The orbs that are counted, and suggested for gear.
@@ -320,6 +334,27 @@ Verdict := {
 			Exalted => "Exalted Orb"
 		}
 
+	## The material the game calls this, as on its stack.
+	material_named : Str -> Try(Material, [NotAMaterial])
+	material_named = |name|
+		Verdict.every_material
+			.find_first(|material| Verdict.material_name(material) == name)
+			.map_err(|_| NotAMaterial)
+
+	## Every material that can be used on gear and isn't counted.
+	every_material : List(Material)
+	every_material = [Alchemy, Scrap, Whetstone, Etcher]
+
+	## What the game calls a material, on its stack.
+	material_name : Material -> Str
+	material_name = |material|
+		match material {
+			Alchemy => "Orb of Alchemy"
+			Scrap => "Armourer's Scrap"
+			Whetstone => "Blacksmith's Whetstone"
+			Etcher => "Arcanist's Etcher"
+		}
+
 	## What the character lacks to use an item at a level: the level, then the attributes.
 	missing_for : Item, Level.Known -> List(Missing)
 	missing_for = |item, level| {
@@ -430,6 +465,10 @@ Verdict := {
 			levels.min().map_err(|_| NotLater)
 		}
 	}
+
+	## Whether the skill an item grants is worth something to this build.
+	grants_wanted_skill : Item, Profile -> Bool
+	grants_wanted_skill = |item, profile| wanted_skill(item, profile).is_ok()
 
 	## Whether this build uses the item.
 	suits : Item, Profile -> Bool

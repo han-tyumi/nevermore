@@ -567,10 +567,20 @@ known_for_steps = |known| {
 	}
 	is_stashed = |rune| memory.in_stash.runes.contains(rune.name)
 	stashed_rune = |rune| { rune, is_in_sight: find(rune.name, known).is_ok() }
+	checked = bag.keep_if(|{ place, .. }| still_there.contains(place)).map(to_checked)
+	owned_material = |material| {
+		name = Verdict.material_name(material)
+		is_in_sight = find(name, known).is_ok()
+		if is_in_sight or checked.any(|{ item, .. }| item.name == name) {
+			Ok({ material, is_in_sight })
+		} else {
+			Err(NotOwned)
+		}
+	}
 	{
 		worn: memory.worn,
 		unsure_of,
-		checked: bag.keep_if(|{ place, .. }| still_there.contains(place)).map(to_checked),
+		checked,
 		has_unchecked,
 		some_not_for_build: !not_for_build.is_empty() or !with_empty_socket.is_empty(),
 		in_stash: memory.in_stash,
@@ -583,11 +593,12 @@ known_for_steps = |known| {
 		refused: memory.refused,
 		orbs_in_sight: Verdict.every_orb.keep_if(|orb| find(Verdict.orb_name(orb), known).is_ok()),
 		stashed_runes: Stash.runes.keep_if(is_stashed).map(stashed_rune),
+		materials: Verdict.every_material.keep_oks(owned_material),
 	}
 }
 
-## Where the orb or rune to use is, and the item to use it on. The item can be left out when there's
-## nothing in sight to use on it.
+## Where the orb, rune or material to use is, and the item to use it on. The item can be left out
+## when there's nothing in sight to use on it.
 to_use_in_steps : List(Next.Step), Known, { needs_both : Bool } -> List(Overlay.ScreenArea)
 to_use_in_steps = |steps, known, { needs_both }| {
 	with_target = |name, target|
@@ -607,6 +618,11 @@ to_use_in_steps = |steps, known, { needs_both }| {
 				with_target(Verdict.orb_name(orb), target)
 			}
 			UseRune({ rune, item, .. }) => with_target(rune.name, frames_of(item, known))
+			UseMaterial({ material, gear, is_worn, .. }) => {
+				in_bag = checked_in_sight(known).keep_if(|{ item, .. }| item == gear)
+				target = if (is_worn) frames_of(gear, known) else in_bag.map(|{ area, .. }| area)
+				with_target(Verdict.material_name(material), target)
+			}
 			PointAtGear(_)
 			| Wear(_)
 			| CheckBag(_)
@@ -619,7 +635,7 @@ to_use_in_steps = |steps, known, { needs_both }| {
 	steps.join_map(to_use)
 }
 
-## Where an orb or rune can be seen, in the bag or the stash.
+## Where an orb, rune or material can be seen, in the bag or the stash.
 find : Str, Known -> Try(Overlay.ScreenArea, [NotInSight])
 find = |name, known|
 	checked_in_sight(known)
@@ -652,6 +668,7 @@ suggest_sockets = |card, { steps, memory: { options, suggested, .. } }| {
 			| Wear(_)
 			| CheckBag(_)
 			| UseOrb(_)
+			| UseMaterial(_)
 			| LevelUp(_)
 			| Died(_)
 			| CountOrbs(_)
@@ -1733,6 +1750,60 @@ expect {
 	]
 }
 
+## What's remembered once an Orb of Alchemy in the bag has been checked.
+after_alchemy : Memory
+after_alchemy = { ..after_stack("Orb of Alchemy\n--------\nStack Size: 1/20"), level: Ok(8) }
+
+white_wand : Str
+white_wand =
+	\\Item Class: Wands
+	\\Rarity: Normal
+	\\White Wand
+	\\--------
+	\\4% increased Mana Regeneration Rate (implicit)
+
+# An Orb of Alchemy in the bag is for a white wand that's worn, whether or not either is in sight.
+expect {
+	judged = look_at_bag(after_alchemy, { worn: [white_wand] })
+	outlines = judged.card.outlines.count_if(|outline| outline.color == 0x78b4ff)
+	(texts(judged).last(), outlines) == (
+		Ok("Use the outlined Orb of Alchemy on your wand, for four random stats."),
+		2,
+	)
+}
+expect {
+	judged = ask_status(
+		{ ..after_alchemy, worn: [Fixture.item(white_wand)] },
+		Sight.unreadable,
+	)
+	texts(judged).contains(
+		"Use the Orb of Alchemy from your bag on your wand, for four random stats.",
+	)
+}
+
+# A white wand in the bag is outlined with it when one good stat would beat what's worn.
+expect {
+	blue_wand =
+		\\Item Class: Wands
+		\\Rarity: Magic
+		\\Bone Wand of Excitement
+		\\--------
+		\\12% increased Mana Regeneration Rate
+	is_belt = |item| item.class == Belts
+	with_wand = after_alchemy.bag.checked.map(
+		|entry| if is_belt(entry.item) {
+			{ ..entry, item: Fixture.item(white_wand) }
+		} else {
+			entry
+		},
+	)
+	memory = { ..after_alchemy, bag: { ..after_alchemy.bag, checked: with_wand } }
+	judged = look_at_bag(memory, { worn: [blue_wand] })
+	blue = judged.card.outlines.keep_if(|outline| outline.color == 0x78b4ff)
+	advice = "Use the outlined Orb of Alchemy on the White Wand in your bag, for four random stats."
+	(texts(judged).get(2), blue.map(|outline| outline.area)) == (Ok(advice), [belt_area, orb_area])
+}
+
 # So is the wand for a rune that was read in the bag.
 expect {
 	after_rune = after_stack(
@@ -1871,6 +1942,21 @@ expect texts(look_in_stash(after_wand, Fixture.stash_tabs.currency)) == [
 	"11 Transmutation, 12 Augmentation",
 	"Use the outlined Transmutation on your belt, then look at it again.",
 ]
+
+# An Orb of Alchemy in the tab is outlined with the white weapon to use it on.
+expect {
+	wand = Fixture.item("Item Class: Wands\nRarity: Normal\nWhite Wand")
+	screen = screen_from(Fixture.full_bag)
+	dressed = { ..after_wand, level: Ok(8), worn: [wand], pictures: screen.slots }
+	judged = judge_shown(dressed, { ..screen, stash: orbs_in_stash }, usual_press)
+	(texts(judged).get(2), judged.card.outlines.map(|{ area, .. }| area)) == (
+		Ok("Use the outlined Orb of Alchemy on your wand, for four random stats."),
+		[
+			{ left: 3285, top: 524, right: 3608, bottom: 1138 },
+			{ left: 1382, top: 578, right: 1538, bottom: 734 },
+		],
+	)
+}
 
 # The same counts are news again at another level, because they were getting old.
 expect {

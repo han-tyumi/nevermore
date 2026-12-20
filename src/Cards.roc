@@ -1073,6 +1073,11 @@ step_line = |step, look|
 			}
 			tip("${put_in}: ${stat}. You can't take it back out.${seen}${resistances}")
 		}
+		UseMaterial({ material, gear, is_worn, is_in_sight }) => {
+			name = Verdict.material_name(material)
+			which = if (is_in_sight) "the outlined ${name}" else "the ${name} from your bag"
+			tip("Use ${which} ${on_gear(material, { gear, is_worn })}")
+		}
 		LevelUp({ level, area, level_to_reach }) => {
 			area_level = if area.is_there {
 				"this area is level ${area.level.to_str()}"
@@ -1199,7 +1204,7 @@ explained_by_step = |step|
 	match step {
 		PointAtGear(_) => [ToPointAt]
 		Wear(_) => [ToWear]
-		UseOrb(_) => [ToUse]
+		UseOrb(_) | UseMaterial(_) => [ToUse]
 		CheckBag(_)
 		| UseRune(_)
 		| LevelUp(_)
@@ -1213,7 +1218,7 @@ explained_by_step = |step|
 is_about_gear : Next.Step -> Bool
 is_about_gear = |step|
 	match step {
-		Wear(_) | UseOrb(_) | UseRune(_) => True
+		Wear(_) | UseOrb(_) | UseRune(_) | UseMaterial(_) => True
 		PointAtGear(_)
 		| CheckBag(_)
 		| LevelUp(_)
@@ -1355,6 +1360,7 @@ craft_words = |reason|
 		NeedsItMore(other) => "${needs(other)} it more."
 		NeedsTwoGoodStats => "Use it on an item with two good stats."
 		AddsSocket => "It adds a socket for a rune."
+		MaterialFor({ material, use }) => material_words(material, use)
 		AsItIs(as_it_is) => reason_words(as_it_is)
 	}
 
@@ -1437,6 +1443,8 @@ reason_words = |reason|
 			named = if (is_worn) Worn.your(gear) else gear.name
 			"You have ${count.to_str()}. Use one on ${named}, for a rune."
 		}
+		MaterialFor({ count, material, use }) =>
+			"You have ${count.to_str()}. ${material_words(material, use)}"
 		JewellerFor({ count, skill, next, sockets }) => {
 			named = Skill.readable(skill)
 			has_enough = "has ${sockets.to_str()} sockets"
@@ -1519,12 +1527,60 @@ use_of = |name|
 		"Regal Orb" => "Use them on blue gear with two good stats."
 		"Exalted Orb" => "Save them for yellow gear with three good stats."
 		"Artificer's Orb" => "Save them for gear with two good stats."
-		"Blacksmith's Whetstone" => "They only improve martial weapons."
-		"Armourer's Scrap" => "They improve armour."
-		"Arcanist's Etcher" => "They improve a wand, staff or sceptre."
+		"Glassblower's Bauble" => "They improve a flask. Save them for level 60 ones."
+		"Gemcutter's Prism" => "They improve a skill gem. Use them on one you'll keep using."
 		"Scroll of Wisdom" => "They identify items."
 		_ => ""
 	}
+
+## What to use an Orb of Alchemy or a quality material on, or why to save it.
+material_words : Verdict.Material, Verdict.MaterialUse -> Str
+material_words = |material, use| {
+	purpose = match material {
+		Alchemy => "They add four random stats."
+		Scrap => "They improve armour."
+		Whetstone => "They only improve martial weapons."
+		Etcher => "They only improve the skill a wand, staff or sceptre grants."
+	}
+	match use {
+		UseOn(target) => {
+			some = if (material == Alchemy) "one" else "them"
+			"Use ${some} ${on_gear(material, target)}"
+		}
+		SaveUntil(level) =>
+			"${purpose} Save them until level ${level.to_str()}. You replace gear too soon before."
+		NoneGoodEnough => {
+			good_enough = match material {
+				Alchemy => "a white weapon or amulet close to your level"
+				Scrap => "energy shield armour with two good stats"
+				Whetstone => "a weapon with two good stats"
+				Etcher => "one with two good stats and a skill you use"
+			}
+			"${purpose} Save them for ${good_enough}."
+		}
+		NothingTakesIt => {
+			why = if material == Scrap {
+				"That isn't worth it for this build while you level."
+			} else {
+				"Nothing you wear takes them."
+			}
+			"${purpose} ${why}"
+		}
+	}
+}
+
+## Which gear to use a material on, and what for.
+on_gear : Verdict.Material, { gear : Item, is_worn : Bool } -> Str
+on_gear = |material, { gear, is_worn }| {
+	named = if (is_worn) Worn.your(gear) else "the ${gear.name} in your bag"
+	gain = match material {
+		Alchemy => ", for four random stats"
+		Scrap => " up to 20% quality, for more energy shield"
+		Whetstone => " up to 20% quality, for more damage"
+		Etcher => " up to 20% quality, to improve the skill it grants"
+	}
+	"on ${named}${gain}."
+}
 
 ## Why to use a forgemark material on an item, or what to keep it for.
 forgemark_words : Forgemark.Reason -> Str
@@ -2002,6 +2058,63 @@ expect {
 		Ok("You have 2. Use one on your wand, for a rune."),
 		Ok("You have 2. Use one on Doom Song, for a rune."),
 	]
+}
+
+# A material names the gear to use it on, or says why to save it.
+expect {
+	gear = Fixture.item("Item Class: Wands\nRarity: Normal\nBone Wand")
+	words = |material, use| reason_words(MaterialFor({ count: 2, material, use }))
+	worn = UseOn({ gear, is_worn: True })
+	[
+		words(Alchemy, worn),
+		words(Alchemy, UseOn({ gear, is_worn: False })),
+		words(Scrap, worn),
+		words(Whetstone, worn),
+		words(Etcher, worn),
+	] == [
+		"You have 2. Use one on your wand, for four random stats.",
+		"You have 2. Use one on the Bone Wand in your bag, for four random stats.",
+		"You have 2. Use them on your wand up to 20% quality, for more energy shield.",
+		"You have 2. Use them on your wand up to 20% quality, for more damage.",
+		"You have 2. Use them on your wand up to 20% quality, to improve the skill it grants.",
+	]
+}
+expect Verdict.every_material.map(|material| material_words(material, NoneGoodEnough)) == [
+	"They add four random stats. Save them for a white weapon or amulet close to your level.",
+	"They improve armour. Save them for energy shield armour with two good stats.",
+	"They only improve martial weapons. Save them for a weapon with two good stats.",
+	"They only improve the skill a wand, staff or sceptre grants. Save them for one with two good"
+		.concat(" stats and a skill you use."),
+]
+expect [
+	material_words(Scrap, SaveUntil(30)),
+	material_words(Scrap, NothingTakesIt),
+	material_words(Whetstone, NothingTakesIt),
+] == [
+	"They improve armour. Save them until level 30. You replace gear too soon before.",
+	"They improve armour. That isn't worth it for this build while you level.",
+	"They only improve martial weapons. Nothing you wear takes them.",
+]
+
+# The next step says where the material is too.
+expect {
+	gear = Fixture.item("Item Class: Wands\nRarity: Normal\nBone Wand")
+	use = |is_in_sight|
+		step_line(
+			UseMaterial({ material: Alchemy, gear, is_worn: True, is_in_sight }),
+			Look.defaults,
+		).text
+	[True, False].map(use) == [
+		"Use the outlined Orb of Alchemy on your wand, for four random stats.",
+		"Use the Orb of Alchemy from your bag on your wand, for four random stats.",
+	]
+}
+
+# It's only right for the gear that was seen, and its outlines are explained.
+expect {
+	gear = Fixture.item("Item Class: Wands\nRarity: Normal\nBone Wand")
+	step = UseMaterial({ material: Alchemy, gear, is_worn: True, is_in_sight: True })
+	is_about_gear(step) and explained_by_step(step) == [ToUse]
 }
 
 # A Jeweller's Orb names the skill it's for, and what to do when that has no use for it.
