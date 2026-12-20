@@ -671,6 +671,16 @@ test "a press long enough after a string that was a double press is a new one" {
     try expectCards(&expected, &presses, .{ .handling_milliseconds = 100 });
 }
 
+test "a press soon after two clicks with a break between them is a new one" {
+    const presses = [_]Press{
+        .{ .down = 0, .up = 48 },
+        .{ .down = 150, .up = 198 },
+        .{ .down = 400, .up = 448 },
+    };
+    const expected = [_]Card{ .single, .double, .single };
+    try expectCards(&expected, &presses, .{ .handling_milliseconds = 100 });
+}
+
 test "a press of another shortcut doesn't count towards a string" {
     const meanwhile: Press = .{ .down = 60, .up = 108, .shortcut = other };
     const four = shortString(4);
