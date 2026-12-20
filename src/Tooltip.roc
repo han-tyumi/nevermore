@@ -155,7 +155,6 @@ Tooltip :: [].{
 	## edges. Very short lines are usually symbols.
 	covered_areas : List(Line) -> List(Overlay.ScreenArea)
 	covered_areas = |lines| {
-		rows = join_rows(lines)
 		around_text = lines
 			.keep_if(|line| line.text.count_utf8_bytes() > 3)
 			.map(
@@ -166,10 +165,17 @@ Tooltip :: [].{
 					bottom: line.bottom + text_margin,
 				},
 			)
-		boxes = find_tooltips(rows)
+		Tooltip.boxes(lines).concat(around_text)
+	}
+
+	## Where tooltips and other boxes of text are, without any text outside them.
+	boxes : List(Line) -> List(Overlay.ScreenArea)
+	boxes = |lines| {
+		rows = join_rows(lines)
+		find_tooltips(rows)
 			.map(|{ titles, details, center, .. }| { titles, details, center })
 			.concat(find_other_boxes(rows))
-		boxes.map(|box| covered_by(box, rows)).concat(around_text)
+			.map(|box| covered_by(box, rows))
 	}
 
 	## Swaps the lines in an area for the ones found by reading it again.

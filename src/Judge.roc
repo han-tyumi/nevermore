@@ -484,7 +484,7 @@ to_do_card = |known| {
 		.map(|action| { action, count: count_for(action) })
 	seen_now = if !seen.is_gear_shown {
 		Nothing
-	} else if seen.pointed_at == Err(NoTooltip) {
+	} else if seen.pointed_at == Err(NoTooltip) or !seen.is_panel_covered {
 		Everything({ free_squares: seen.free_squares })
 	} else {
 		Part
@@ -2495,6 +2495,32 @@ expect {
 	texts(orb_for_belt).get(1) == Ok(advice)
 }
 expect orb_for_belt.card.outlines == []
+
+# A tooltip on something in the stash only keeps the status from saying how much room there is when
+# it's over the gear or bag.
+expect {
+	full_bag = screen_from(Fixture.full_bag)
+	dressed = {
+		..new_memory,
+		worn: [Fixture.item(Fixture.copied_belt)],
+		pictures: full_bag.slots,
+		in_stash: counted_stash(new_memory.now()),
+	}
+	titles_at = |left| {
+		from = |offset| (left + offset).to_str()
+		tooltip = Fixture.lines(
+			\\${from(0)}|1400|${from(546)}|1448|201|201|201|SANCTUARY SWORD
+			\\${from(0)}|1513|${from(546)}|1553|165|165|165|ONE HAND SWORD
+			\\${from(0)}|1580|${from(546)}|1625|221|218|208|ATTACKS PER SECOND: 1.45
+		)
+		screen = { ..full_bag, lines: full_bag.lines.concat(tooltip), bag: Squares.hidden }
+		texts(ask_status(dressed, screen)).first()
+	}
+	[1868.U32, 3600].map(titles_at) == [
+		Ok("Nothing to do right now"),
+		Ok("Nothing to do that I can see"),
+	]
+}
 
 # A window or stash tab doesn't change what the status is about.
 expect {

@@ -382,7 +382,7 @@ Cards :: [].{
 	with_reason = |shown, { item, reason }|
 		{ ..shown, lines: shown.lines.append(body("${item}: ${reason_words(reason)}", plain)) }
 
-	## How much of the gear and bag is on screen. A tooltip hides part of it.
+	## How much of the gear and bag is on screen. A tooltip can hide part of it.
 	SeenNow : [Everything({ free_squares : U64 }), Part, Nothing]
 
 	## The skills to use at a level, in order, on a pack and on a boss.
@@ -431,41 +431,38 @@ Cards :: [].{
 			)
 			{ ..shown, counts: to_do.drop_if(|{ count, .. }| count == 0).keep_oks(to_count) }
 		} else {
-			match seen_now {
-				Everything({ free_squares }) => {
-					owned = counted(orbs)
-					when_counted =
-						passed(orbs_age).map_ok(|when| " ${when_words(when)}") ?? ""
-					count_again = match orbs_age {
-						Old(_) => ". Point at them again to count them."
-						NeverRead | Fresh | Aged(_) => ""
-					}
-					known_level = match level {
-						Ok(known) => "Level ${known.to_str()}"
-						Err(UnknownLevel) => "I'll know your level once you level up"
-					}
-					draft(
-						[
-							heading("Nothing to do right now"),
-							body(
-								"${known_level}, ${free_squares.to_str()} of 60 bag squares free",
-								muted,
-							),
-							body(
-								if owned.is_empty() {
-									""
-								} else {
-									"Orbs last counted${when_counted}: ${owned}${count_again}"
-								},
-								muted,
-							),
-						].concat(play.map_ok(skills_in_short) ?? []),
-						[],
-					)
+			owned = counted(orbs)
+			when_counted = passed(orbs_age).map_ok(|when| " ${when_words(when)}") ?? ""
+			count_again = match orbs_age {
+				Old(_) => ". Point at them again to count them."
+				NeverRead | Fresh | Aged(_) => ""
+			}
+			last_counted =
+				if owned.is_empty() {
+					""
+				} else {
+					"Orbs last counted${when_counted}: ${owned}${count_again}"
 				}
-				Part => draft_message(
+			known_level = match level {
+				Ok(known) => "Level ${known.to_str()}"
+				Err(UnknownLevel) => "I'll know your level once you level up"
+			}
+			how_things_are = |title, seen|
+				draft(
+					[heading(title)]
+						.concat(seen.map(|text| body(text, muted)))
+						.append(body(last_counted, muted))
+						.concat(play.map_ok(skills_in_short) ?? []),
+					[],
+				)
+			match seen_now {
+				Everything({ free_squares }) => how_things_are(
+					"Nothing to do right now",
+					["${known_level}, ${free_squares.to_str()} of 60 bag squares free"],
+				)
+				Part => how_things_are(
 					"Nothing to do that I can see",
-					"The tooltip is over some of your gear and bag.",
+					["The tooltip is over some of your gear or bag.", known_level],
 				)
 				Nothing => draft_message(
 					"Nothing to do that I know of",
@@ -2829,8 +2826,16 @@ expect [Everything({ free_squares: 27 }), Part, Nothing].map(
 	|seen_now| shown_as_status({ steps: [], to_do: [(Sell, 0)], not_for_build: 0, seen_now }),
 ) == [
 	["Nothing to do right now", "Level 8, 27 of 60 bag squares free"],
-	["Nothing to do that I can see", "The tooltip is over some of your gear and bag."],
+	["Nothing to do that I can see", "The tooltip is over some of your gear or bag.", "Level 8"],
 	["Nothing to do that I know of", "Look again with just your inventory open to be sure."],
+]
+
+# A tooltip over the gear or bag doesn't keep it from saying what it remembers.
+expect shown_with_age({ steps: [], seen_now: Part, age: Fresh }) == [
+	"Nothing to do that I can see",
+	"The tooltip is over some of your gear or bag.",
+	"Level 12",
+	"Orbs last counted: 11 Transmutation",
 ]
 
 # With nothing to do, it says which skills to use, but not when something else comes first.

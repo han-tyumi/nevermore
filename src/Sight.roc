@@ -82,6 +82,9 @@ Sight :: [].{
 		## Where the gear slots are that nothing covers, if the gear is showing.
 		gear_frames : List({ slot : Kind.Slot, frame : Overlay.ScreenArea }),
 
+		## Whether a tooltip is over any of the gear slots or the bag.
+		is_panel_covered : Bool,
+
 		## The gear, without what something on screen makes look different.
 		gear : List(Gear.SlotPicture),
 
@@ -172,6 +175,8 @@ Sight :: [].{
 				)
 				_ => []
 			},
+			is_panel_covered: panel_side.map_ok(|side| covers_panel(Tooltip.boxes(lines), side))
+				?? False,
 			gear,
 			bag: panel_side.map_ok(without_text) ?? bag,
 			free_squares: Squares.count_free(bag),
@@ -201,6 +206,12 @@ Sight :: [].{
 	}
 }
 
+covers_panel : List(Overlay.ScreenArea), U32 -> Bool
+covers_panel = |boxes, panel_side| {
+	uncovered = |areas| Gear.visible_slots(panel_side, areas).len()
+	uncovered(boxes) < uncovered([]) or Squares.is_under(boxes, panel_side)
+}
+
 item_in : Try(Str, Tooltip.Problem) -> Try(Item, Tooltip.Problem)
 item_in = |tooltip|
 	match tooltip {
@@ -211,6 +222,41 @@ item_in = |tooltip|
 ## The name over the bench. It's taken to show only once the bench can be used.
 is_salvage_bench : Tooltip.Line -> Bool
 is_salvage_bench = |line| line.text.caseless_ascii_equals("Salvage Bench")
+
+## An item in the stash pointed at beside the panel, with its name this far from the left.
+beside_panel : { left : U32, top : U32 } -> Sight.Seen
+beside_panel = |{ left, top }| {
+	line = |text, { down, width }| {
+		text,
+		left,
+		top: top + down,
+		right: left + width,
+		bottom: top + down + 48,
+		color: 0xc9c9c9,
+	}
+	Sight.of({
+		..Sight.unreadable,
+		width: Ok(5120),
+		lines: [
+			line("SANCTUARY SWORD", { down: 0, width: 546 }),
+			line("ONE HAND SWORD", { down: 113, width: 546 }),
+			line("ATTACKS PER SECOND: 1.45", { down: 180, width: 546 }),
+		],
+	})
+}
+
+# A tooltip that ends beside the panel covers nothing in it, and one further right covers gear or
+# the bag, depending on how far down it is. Text in the panel, such as the gold, doesn't count.
+expect [
+	beside_panel({ left: 1868, top: 920 }),
+	beside_panel({ left: 2400, top: 920 }),
+	beside_panel({ left: 2400, top: 2000 }),
+	beside_panel({ left: 1868, top: 2000 }),
+].map(|seen| seen.is_panel_covered) == [False, True, True, False]
+expect {
+	gold = { text: "3,300", left: 3981, top: 2832, right: 4106, bottom: 2874, color: 0xc7ac58 }
+	!Sight.of({ ..Sight.unreadable, width: Ok(5120), lines: [gold] }).is_panel_covered
+}
 
 # The gear's slots are only framed while the gear can be seen.
 expect Sight.of({ ..Sight.unreadable, width: Ok(5120) }).gear_frames == []

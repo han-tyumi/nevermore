@@ -241,6 +241,16 @@ Squares :: [].{
 		)
 	}
 
+	## Whether any of these areas is over the bag.
+	is_under : List(Overlay.ScreenArea), U32 -> Bool
+	is_under = |areas, panel_side| {
+		{ left, top, right, bottom } = Squares.area(panel_side)
+		areas.any(
+			|over| over.left < right and left < over.right and over.top < bottom and top
+				< over.bottom,
+		)
+	}
+
 	## Where the bag is, measured on a picture 3200 pixels tall.
 	area : U32 -> Overlay.ScreenArea
 	area = |panel_side|
