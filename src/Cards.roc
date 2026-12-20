@@ -388,6 +388,9 @@ Cards :: [].{
 	## The skills to use at a level, in order, on a pack and on a boss.
 	Planned : { pack : List(Play.Step), boss : List(Play.Step) }
 
+	## How many of an orb there are, and how old that count is.
+	CountedOrb : { orb : Verdict.Orb, count : U64, age : Age.Known }
+
 	## Says what to do next and what the checked items are for, or how things are when there's
 	## nothing to do. The items that aren't for this build were never checked, so it isn't known
 	## what else to do with them. From memory, it says how long ago the gear was seen, if what it
@@ -399,14 +402,13 @@ Cards :: [].{
 		seen_now : SeenNow,
 		gear_age : Age.Known,
 		level : Level.Known,
-		orbs : Verdict.Orbs,
-		orbs_age : Age.Known,
+		orbs : List(CountedOrb),
 		play : Try(Planned, [NothingPlanned]),
 		look : Look.Choices,
 	} -> Draft
 	status = |about| {
 		{ steps, to_do, not_for_build, seen_now, gear_age, .. } = about
-		{ level, orbs, orbs_age, play, look, .. } = about
+		{ level, orbs, play, look, .. } = about
 		in_bag = you_have(to_do)
 		if !steps.is_empty() or !in_bag.is_empty() or not_for_build > 0 {
 			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
@@ -431,18 +433,6 @@ Cards :: [].{
 			)
 			{ ..shown, counts: to_do.drop_if(|{ count, .. }| count == 0).keep_oks(to_count) }
 		} else {
-			owned = counted(orbs)
-			when_counted = passed(orbs_age).map_ok(|when| " ${when_words(when)}") ?? ""
-			count_again = match orbs_age {
-				Old(_) => ". Point at them again to count them."
-				NeverRead | Fresh | Aged(_) => ""
-			}
-			last_counted =
-				if owned.is_empty() {
-					""
-				} else {
-					"Orbs last counted${when_counted}: ${owned}${count_again}"
-				}
 			known_level = match level {
 				Ok(known) => "Level ${known.to_str()}"
 				Err(UnknownLevel) => "I'll know your level once you level up"
@@ -451,7 +441,7 @@ Cards :: [].{
 				draft(
 					[heading(title)]
 						.concat(seen.map(|text| body(text, muted)))
-						.append(body(last_counted, muted))
+						.append(body(last_counted(orbs), muted))
 						.concat(play.map_ok(skills_in_short) ?? []),
 					[],
 				)
@@ -903,6 +893,31 @@ counted = |orbs|
 		.keep_if(|{ count, .. }| count > 0)
 		.map(|{ orb, count }| "${count.to_str()} ${short_orb(orb)}")
 		|> Str.join_with(", ")
+
+## The orbs there are some of, and how old the counts are. When only some were counted just now, or
+## each at another time, each says its own.
+last_counted : List(Cards.CountedOrb) -> Str
+last_counted = |orbs| {
+	named = |{ orb, count, .. }| "${count.to_str()} ${short_orb(orb)}"
+	in_words = |when| " ${when_words(when)}"
+	match orbs {
+		[] => ""
+		[{ age, .. }, ..] if orbs.all(|counted_orb| counted_orb.age == age) => {
+			names = orbs.map(named) |> Str.join_with(", ")
+			again = match age {
+				Old(_) => ". Point at them again to count them."
+				NeverRead | Fresh | Aged(_) => ""
+			}
+			"Orbs last counted${passed(age).map_ok(in_words) ?? ""}: ${names}${again}"
+		}
+		_ => {
+			in_brackets = |when| " (${when_words(when)})"
+			with_age = |counted_orb|
+				"${named(counted_orb)}${passed(counted_orb.age).map_ok(in_brackets) ?? ""}"
+			"Orbs last counted: ${orbs.map(with_age) |> Str.join_with(", ")}"
+		}
+	}
+}
 
 step_line : Next.Step, Look.Choices -> Overlay.Line
 step_line = |step, look|
@@ -2372,8 +2387,7 @@ expect {
 			seen_now: Part,
 			level: Ok(8),
 			gear_age: Fresh,
-			orbs: Verdict.no_orbs,
-			orbs_age: Fresh,
+			orbs: [],
 			play: Err(NothingPlanned),
 			look: Look.defaults,
 		})
@@ -2424,8 +2438,7 @@ expect {
 		seen_now: Part,
 		level: Ok(8),
 		gear_age: Fresh,
-		orbs: Verdict.no_orbs,
-		orbs_age: Fresh,
+		orbs: [],
 		play: Err(NothingPlanned),
 		look: Look.defaults,
 	})
@@ -2508,8 +2521,7 @@ expect {
 		seen_now: Part,
 		level: Ok(8),
 		gear_age: Fresh,
-		orbs: Verdict.no_orbs,
-		orbs_age: Fresh,
+		orbs: [],
 		play: Err(NothingPlanned),
 		look: Look.defaults,
 	})
@@ -2674,8 +2686,7 @@ shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
 		seen_now,
 		level: Ok(8),
 		gear_age: Fresh,
-		orbs: Verdict.no_orbs,
-		orbs_age: Fresh,
+		orbs: [],
 		play: Err(NothingPlanned),
 		look: Look.defaults,
 	})
@@ -2716,8 +2727,7 @@ expect {
 			seen_now: Part,
 			level: Ok(8),
 			gear_age: Fresh,
-			orbs: Verdict.no_orbs,
-			orbs_age: Fresh,
+			orbs: [],
 			play: Err(NothingPlanned),
 			look,
 		})
@@ -2739,8 +2749,7 @@ expect {
 			seen_now: Part,
 			level: Ok(8),
 			gear_age: Fresh,
-			orbs: Verdict.no_orbs,
-			orbs_age: Fresh,
+			orbs: [],
 			play: Err(NothingPlanned),
 			look,
 		})
@@ -2853,8 +2862,7 @@ expect {
 				seen_now: Everything({ free_squares: 27 }),
 				level: Ok(8),
 				gear_age: Fresh,
-				orbs: Verdict.no_orbs,
-				orbs_age: Fresh,
+				orbs: [],
 				play,
 				look: Look.defaults,
 			}),
@@ -3229,8 +3237,7 @@ shown_with_age = |{ steps, seen_now, age }|
 			seen_now,
 			gear_age: age,
 			level: Ok(12),
-			orbs: { ..Verdict.no_orbs, transmutation: 11 },
-			orbs_age: age,
+			orbs: [{ orb: Transmutation, count: 11, age }],
 			play: Err(NothingPlanned),
 			look: Look.defaults,
 		}),
@@ -3258,5 +3265,25 @@ expect {
 		Ok("Orbs last counted: 11 Transmutation"),
 		Ok("Orbs last counted at level 11: 11 Transmutation"),
 		Ok("Orbs last counted at level 9: 11 Transmutation. Point at them again to count them."),
+	]
+}
+
+# An orb that was counted at another time than the rest says so by itself.
+expect {
+	counted_at = |transmutation, augmentation|
+		last_counted([
+			{ orb: Transmutation, count: 18, age: transmutation },
+			{ orb: Augmentation, count: 6, age: augmentation },
+		])
+	[
+		counted_at(Fresh, Fresh),
+		counted_at(Aged(AtLevel(11)), Aged(AtLevel(11))),
+		counted_at(Fresh, Aged(AtLevel(11))),
+		counted_at(Old(AtLevel(9)), Aged(BeforeToday)),
+	] == [
+		"Orbs last counted: 18 Transmutation, 6 Augmentation",
+		"Orbs last counted at level 11: 18 Transmutation, 6 Augmentation",
+		"Orbs last counted: 18 Transmutation, 6 Augmentation (at level 11)",
+		"Orbs last counted: 18 Transmutation (at level 9), 6 Augmentation (before today)",
 	]
 }

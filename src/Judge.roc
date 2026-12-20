@@ -490,7 +490,11 @@ to_do_card = |known| {
 		Part
 	}
 	used = to_use_in_steps(steps, known, { needs_both: !seen.is_gear_shown })
-	has_any = |orb| Verdict.count_of(memory.orbs, orb) > 0
+	counted_orb = |orb| {
+		orb,
+		count: Verdict.count_of(memory.orbs, orb),
+		age: Owned.count_age(memory.in_stash, { orbs: [orb], now: memory.now() }),
+	}
 
 	# The gear can't be seen on a screen of an unknown shape, so there's no use in asking to look.
 	gear_age = if seen.panel_side.is_ok() {
@@ -505,11 +509,7 @@ to_do_card = |known| {
 		seen_now,
 		gear_age,
 		level: memory.level,
-		orbs: memory.orbs,
-		orbs_age: Owned.count_age(
-			memory.in_stash,
-			{ orbs: Verdict.every_orb.keep_if(has_any), now: memory.now() },
-		),
+		orbs: Verdict.every_orb.map(counted_orb).keep_if(|{ count, .. }| count > 0),
 		play: planned_now(known),
 		look,
 	})
@@ -2431,20 +2431,24 @@ expect {
 	[says_so(Ok(5120)), says_so(Err(UnknownLayout))] == [True, False]
 }
 
-# With nothing to do, the oldest count of the orbs there are some of is the one that's said.
+# With nothing to do, each orb there are some of says how old its count is.
 expect {
-	counts = [{ orb: Regal, at: at_level(8) }, { orb: Exalted, at: at_level(11) }]
+	counts = [
+		{ orb: Regal, at: at_level(8) },
+		{ orb: Exalted, at: at_level(11) },
+		{ orb: Transmutation, at: at_level(12) },
+	]
 	dressed = at_twelve({
 		..new_memory,
 		worn: [Fixture.item(Fixture.copied_belt)],
 		pictures: screen_from(Fixture.full_bag).slots,
-		orbs: { ..Verdict.no_orbs, exalted: 1 },
+		orbs: { ..Verdict.no_orbs, exalted: 1, transmutation: 6 },
 		in_stash: { ..after_belt.in_stash, is_counted: True, counts },
 		seller_seen_at: Ok(12),
 	})
 	all_checked = { ..screen_from(Fixture.full_bag), bag: Squares.hidden }
 	texts(ask_status(dressed, all_checked)).contains(
-		"Orbs last counted at level 11: 1 Exalted",
+		"Orbs last counted: 6 Transmutation, 1 Exalted (at level 11)",
 	)
 }
 
