@@ -103,8 +103,8 @@ next orb if one is worth it.
   you have at least three of the orb. What every item of that kind comes with doesn't count. Your last
   Exalted Orb is kept.
 - Orbs go to what you're wearing first, starting with the item whose stats are worth the most, because
-  you'll wear that the longest. Flasks come last. Then they go to the closest item for each slot. Only as
-  many items say "Upgrade" as your orbs can serve.
+  you'll wear that the longest. Flasks come last, and get none before level 26. Then they go to the
+  closest item for each slot. Only as many items say "Upgrade" as your orbs can serve.
 - Gear gets no orbs or runes when something better is in your bag, to wear now or within two levels.
 
 The cards, the next step and the crafting menu all go by that. An Artificer's Orb adds a socket for a

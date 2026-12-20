@@ -131,6 +131,7 @@ Upgrade :: [].{
 		WouldBeat({ missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) }),
 		LastOne,
 		TooFewGoodStats,
+		FlasksWaitUntil(U64),
 		RoomForAugmentation,
 		BetterInBag,
 		NeedsItMore({ name : Str, class : Kind.Class, is_worn : Bool }),
@@ -185,6 +186,10 @@ Upgrade :: [].{
 							missing_stats,
 							level_to_check: Err(LevelIsFine),
 						}),
+					}
+					_ if is_early_flask(item, known.level) => {
+						action: SaveIt,
+						reason: FlasksWaitUntil(flask_level),
 					}
 					_ if fitting_orb.is_err() => {
 						action: SaveIt,
@@ -516,7 +521,8 @@ next_orb = |item, known| {
 	{ profile, .. } = known
 	orbs = orbs_for(item, known)
 	good_stats = Verdict.count_good_stats(item, profile)
-	if item.is_corrupted or !item.is_identified or !Verdict.suits(item, profile) {
+	can_use_one = !item.is_corrupted and item.is_identified and Verdict.suits(item, profile)
+	if !can_use_one or is_early_flask(item, known.level) {
 		return Err(NoOrb)
 	}
 	has_room = item.has_room()
@@ -533,6 +539,15 @@ next_orb = |item, known| {
 		Normal | Magic | Rare | Unique | Currency | Gem | Other(_) => Err(NoOrb)
 	}
 }
+
+## Whether an item is a flask and it's too early to spend an orb on one.
+is_early_flask : Item, Try(U64, [UnknownLevel]) -> Bool
+is_early_flask = |item, level|
+	Kind.is_flask(item.class) and (level.map_ok(|now| now < flask_level) ?? True)
+
+## Below this level, flasks are drunk from too little to be worth an orb.
+flask_level : U64
+flask_level = 26
 
 ## The orbs that are left for an item, without any that the game refuses to use on it.
 orbs_for : Item, Upgrade.Known -> Verdict.Orbs
@@ -1144,16 +1159,36 @@ expect served([blue("Life Flasks", life(30)), blue("Gloves", life(5))], known) =
 	"Orb of Augmentation on Gloves",
 ]
 
-# A white flask gets an Orb of Transmutation like gear does, but only when there's one left for it.
+# From level 26, a flask gets orbs like gear does, but only when there's one left for it.
 expect {
 	flask = test_item("Life Flasks\nRarity: Normal\nFlask\n---\nRecovers 90 Life over 5 Seconds")
 	gloves = test_item("Gloves\nRarity: Normal\nMitts")
-	[1, 2].map(
-		|transmutation|
-			served([flask, gloves], { ..known, orbs: { ..Verdict.no_orbs, transmutation } }),
-	) == [
+	on_both = |level, transmutation|
+		served(
+			[flask, gloves],
+			{ ..known, level, orbs: { ..Verdict.no_orbs, transmutation } },
+		)
+	[on_both(Ok(26), 1), on_both(Ok(26), 2), on_both(Ok(25), 2), on_both(Err(UnknownLevel), 2)] == [
 		["Orb of Transmutation on Gloves"],
 		["Orb of Transmutation on Gloves", "Orb of Transmutation on Life Flasks"],
+		["Orb of Transmutation on Gloves"],
+		["Orb of Transmutation on Gloves"],
+	]
+}
+
+# The flask's own card and the crafting menu agree.
+expect {
+	flask = blue("Life Flasks", life(30))
+	advice_at = |level| {
+		about = { ..known, level: Ok(level), worn: [flask] }
+		(
+			Upgrade.improve(flask, about).map_ok(|{ orb, .. }| orb),
+			crafting(flask, { orb: "Orb of Augmentation", known: about }),
+		)
+	}
+	[25, 26].map(advice_at) == [
+		(Err(NoOrb), { action: SaveIt, reason: FlasksWaitUntil(26) }),
+		(Ok(Augmentation), { action: UseIt, reason: Adds({ orb: Augmentation, good_stats: 1 }) }),
 	]
 }
 

@@ -1383,6 +1383,7 @@ craft_words = |reason|
 		WouldBeat(beaten) => would_beat_words(beaten)
 		LastOne => "It's your last one."
 		TooFewGoodStats => "The item has too few good stats."
+		FlasksWaitUntil(level) => "Flasks can wait until level ${level.to_str()}."
 		RoomForAugmentation => "The item still has room for an Augmentation."
 		BetterInBag => "There's a better one in your bag."
 		NeedsItMore(other) => "${needs(other)} it more."
@@ -2313,6 +2314,7 @@ expect {
 		beat(1),
 		beat(2),
 		TooFewGoodStats,
+		FlasksWaitUntil(26),
 		Adds({ orb: Regal, good_stats: 1 }),
 		Adds({ orb: Exalted, good_stats: 3 }),
 		Adds({ orb: Regal, good_stats: 2 }),
@@ -2340,6 +2342,7 @@ expect {
 		"One more good stat would beat yours.",
 		"Two more good stats would beat yours.",
 		"The item has too few good stats.",
+		"Flasks can wait until level 26.",
 		"It has 1 good stat, and this adds another.",
 		"It has 3 good stats, and this adds another.",
 		"Both stats are good, and it adds a third.",
