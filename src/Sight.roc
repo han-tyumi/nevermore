@@ -56,8 +56,11 @@ Sight :: [].{
 		random_item : Try(Tooltip.Random, [NotRandom]),
 		orb_in_use : Try(Crafting.PickedOrb, [NotCrafting]),
 
-		## The skill gem pointed at in the build plan, as `Tooltip` finds it.
-		planned_gem : Try({ name : Str, level : U64, reserves_spirit : Bool }, [NoGem]),
+		## The skill gem pointed at in the build plan, or where an uncut gem is spent.
+		planned_gem : Try(Tooltip.SkillGem, [NoGem]),
+
+		## The skills that the uncut gem being spent can level, with the one pointed at first.
+		gem_offers : List(Gems.Offer),
 
 		## Where the item is that the crafting menu is open for.
 		crafting_on : Try(Crafting.Target, [NotCrafting]),
@@ -108,6 +111,10 @@ Sight :: [].{
 		pointed_at = item_in(tooltips.pointed_at)
 		worn = item_in(tooltips.worn)
 		purpose = Window.purpose(lines)
+		planned_gem = match Tooltip.gem(lines) {
+			Ok(gem) if gem.can_level or Window.is_build_plan(lines) => Ok(gem)
+			_ => Err(NoGem)
+		}
 		is_gear_shown = panel_side.map_ok(|side| Gear.is_shown(lines, side)) ?? False
 		covered = Tooltip.covered_areas(lines)
 		crafting_on =
@@ -143,7 +150,14 @@ Sight :: [].{
 			random_item: Tooltip.random_item(lines),
 			orb_in_use: Crafting.picked_orb(lines),
 			crafting_on,
-			planned_gem: if (Window.is_build_plan(lines)) Tooltip.gem(lines) else Err(NoGem),
+			planned_gem,
+			gem_offers: match planned_gem {
+				Ok({ name, level: to, can_level, .. }) => {
+					pointed = if (can_level) [{ name, to }] else []
+					pointed.concat(Gems.offers_in(lines))
+				}
+				Err(NoGem) => []
+			},
 			purpose,
 			sells_random: Window.sells_random(lines),
 			is_stash_open: Window.is_stash(lines),

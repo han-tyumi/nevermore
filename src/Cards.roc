@@ -6,6 +6,7 @@ import Color
 import Fixture
 import Forgemark
 import Gamble
+import Gems
 import Item
 import Kind
 import Level
@@ -624,6 +625,34 @@ Cards :: [].{
 			].concat(note.map_ok(|said| [body(said, plain)]) ?? []),
 			[],
 		)
+	}
+
+	## Says whether the skill that's pointed at is the one to spend an uncut gem on, or else which
+	## one is.
+	pick_skill : Str, { use : Try(Gems.Use, [NotSeen, NoneBelow]), gem_level : U64 } -> Draft
+	pick_skill = |name, { use, gem_level }| {
+		say = |skill, why|
+			if Skill.is_same(skill, name) {
+				advise(name, { action: PickThis, reason: why })
+			} else {
+				draft(
+					[
+						headline("Pick ${Skill.readable(skill)}", other_action_color(PickThis)),
+						body("Not ${name}", muted),
+						body(why, plain),
+					],
+					[],
+				)
+			}
+		match use {
+			Ok(Cut(skill)) => say(skill, "You don't have it yet.")
+			Ok(Level({ skill, .. })) => say(skill, "It's next in your build.")
+			Err(NoneBelow) => advise(
+				name,
+				{ action: DontPickOne, reason: reason_words(NoneBelow(gem_level)) },
+			)
+			Err(NotSeen) => advise(name, { action: LookAgain, reason: reason_words(SeeSkills) })
+		}
 	}
 
 	## Whether to use the orb picked in the crafting menu on the item in it.
@@ -2168,6 +2197,26 @@ expect {
 			"Your first Spirit gem.",
 		],
 		["Uncut Skill Gem", "Ravenous Swarm", how],
+	]
+}
+
+# Where an uncut gem is spent, the card names the skill to pick when that's another one.
+expect {
+	shown = |use| texts_of(Cards.pick_skill("Bone Cage", { use, gem_level: 4 }))
+	[
+		shown(Ok(Level({ skill: "BoneCage", to: 4 }))),
+		shown(Ok(Level({ skill: "Unearth", to: 4 }))),
+		shown(Ok(Cut("RavenousSwarm"))),
+		shown(Err(NoneBelow)),
+	] == [
+		["Pick this", "Bone Cage", "It's next in your build."],
+		["Pick Unearth", "Not Bone Cage", "It's next in your build."],
+		["Pick Ravenous Swarm", "Not Bone Cage", "You don't have it yet."],
+		[
+			"Don't pick one",
+			"Bone Cage",
+			"None of your build's skills is below level 4. Save it for later.",
+		],
 	]
 }
 

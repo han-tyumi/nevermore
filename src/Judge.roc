@@ -211,18 +211,7 @@ about_item = |known| {
 	# On a screen of an unknown shape, worn gear is only seen when it's shown next to the item.
 	can_see_worn = seen.panel_side.is_ok() or seen.worn.is_ok()
 	match seen.planned_gem {
-		Ok({ name, level, reserves_spirit: is_spirit }) => {
-			planned = profile.skills.find_first(|skill| Skill.is_same(skill.name, name))
-			return Cards.planned_gem({
-				name,
-				uncut_gem: Skill.uncut_gem(name, { reserves_spirit: is_spirit }),
-				level,
-				note: match planned {
-					Ok({ note, .. }) => note
-					Err(_) => Err(NoNote)
-				},
-			})
-		}
+		Ok(gem) => return planned_gem_card(gem, known)
 		Err(NoGem) => {}
 	}
 	window = seen.purpose.map_ok(window_action)
@@ -261,6 +250,32 @@ about_item = |known| {
 				Err(NotAMaterial) =>
 					verdict_card(item, verdict_on(item, known), about_verdict)
 			}
+	}
+}
+
+## The card for a skill where an uncut gem is spent says whether it's the one to pick. When that gem
+## can't make it, or there's none, it says which one can.
+planned_gem_card : Tooltip.SkillGem, Known -> Cards.Draft
+planned_gem_card = |{ name, level, reserves_spirit: is_spirit, .. }, known| {
+	{ seen: { gem_offers: offers, .. }, looked: { memory, .. }, profile, .. } = known
+	uncut_gem = Skill.uncut_gem(name, { reserves_spirit: is_spirit })
+	match Gems.spent_on(offers) {
+		Ok(spent) if spent.gem == uncut_gem => {
+			use = Advice.on_uncut(spent, memory, { offers, profile })
+			age = match use {
+				Ok(Cut(_)) => Gems.window_age(memory.skill_levels, memory.now())
+				_ => Fresh
+			}
+			Cards.pick_skill(name, { use, gem_level: spent.level }) |> Cards.with_skills_age(age)
+		}
+		_ => {
+			planned = profile.skills.find_first(|skill| Skill.is_same(skill.name, name))
+			note = match planned {
+				Ok({ note: said, .. }) => said
+				Err(_) => Err(NoNote)
+			}
+			Cards.planned_gem({ name, uncut_gem, level, note })
+		}
 	}
 }
 
@@ -693,7 +708,8 @@ skill_row_for = |item, { seen, looked: { memory, .. }, profile, .. }| {
 	{ skill_levels: known, level, .. } = memory
 	{ support_order, skills, .. } = profile
 	row_of = |skill| Gems.row_for(skill, seen.skill_rows).map_ok(|area| [area]) ?? []
-	match Gems.uncut_in(item.name).map_ok(|uncut| Gems.use_on(uncut, { known, level, skills })) {
+	use_on = |uncut| Advice.on_uncut(uncut, memory, { offers: [], profile })
+	match Gems.uncut_in(item.name).map_ok(use_on) {
 		Ok(Ok(Level({ skill, .. }))) => row_of(skill)
 		Ok(_) => []
 		Err(NotUncut) =>
@@ -1100,6 +1116,94 @@ expect {
 		],
 		["Keep", "Ravenous Swarm", "This build uses it."],
 	]
+}
+
+## A skill pointed at where an uncut gem of level 4 is spent, with the skills it can level and a
+## spirit skill that it can't make.
+spending_lines : { name : Str, levels : Str } -> Str
+spending_lines = |{ name, levels }|
+	\\3900|282|4223|324|233|233|191|UPGRADEABLE
+	\\1576|911|1868|961|116|204|192|${name}
+	\\1574|980|1672|1029|112|158|155|Spell
+	\\1417|1167|1559|1207|113|159|156|LEVEL:
+	\\1580|1172|1688|1212|194|216|226|${levels}
+	\\3730|692|3920|727|228|206|152|UNEARTH
+	\\3705|734|3947|764|156|156|226|Level 3 Level 4
+	\\3954|1032|4182|1067|226|205|150|BONE CAGE
+	\\3947|1074|4189|1104|156|156|226|Level 3 Level 4
+	\\3878|1372|4258|1408|227|206|151|RAVENOUS SWARM
+	\\4017|1414|4120|1443|167|167|167|Level 4
+
+## What's on the card for these lines, once the skills window was seen with two levels from the gear
+## in each skill's level. The build wants Bone Cage before Unearth.
+shown_while_spending : Str -> List(Str)
+shown_while_spending = |lines|
+	shown_after_skills(lines, { seen: ["UNEARTH", "BONE CAGE"], at_level: 12 })
+
+## The same once these skills were in the window, at a level.
+shown_after_skills : Str, { seen : List(Str), at_level : U64 } -> List(Str)
+shown_after_skills = |lines, { seen, at_level: seen_at_level }| {
+	skill = |(name, from_level)| { name, note: Err(NoNote), from_level, is_cut: True }
+	profile = {
+		..Fixture.wand_and_belt_profile,
+		skills: [("BoneCage", 6), ("Unearth", 1), ("RavenousSwarm", 1)].map(skill),
+	}
+	wand =
+		\\Item Class: Wands
+		\\Rarity: Rare
+		\\Doom Song
+		\\Bone Wand
+		\\--------
+		\\+2 to Level of All Physical Spell Skills (fractured)
+	at_twelve = { ..new_memory, level: Ok(12), worn: [Fixture.item(wand)] }
+	seen_at = { ..at_twelve, level: Ok(seen_at_level) }.now()
+	row = |name| { name, level: 5, is_raised: True, seen_at }
+	memory = { ..at_twelve, skill_levels: seen.map(row) }
+	screen = { ..Sight.unreadable, width: Ok(5120), lines: Fixture.lines(lines) }
+	texts(judge_shown(memory, screen, { ..usual_press, profile }))
+}
+
+# Where an uncut gem is spent, the card says which skill to pick, and so does the gem's own.
+expect shown_while_spending(spending_lines({ name: "BON E CAGE", levels: "3>4" })) == [
+	"Pick this",
+	"Bone Cage",
+	"It's next in your build.",
+]
+expect shown_while_spending(spending_lines({ name: "i UNEARTH", levels: "3>4" })) == [
+	"Pick Bone Cage",
+	"Not Unearth",
+	"It's next in your build.",
+]
+expect shown_while_spending(
+	"2283|575|2463|608|230|224|159|UNCUT\n1306|798|2090|862|173|160|131|UNCUT SKILL GEM (LEVEL 4)",
+) == ["Use", "Uncut Skill Gem (level 4)", "Level Bone Cage to 4."]
+
+# A skill the build needs by now comes first, with how old the look at the window is that it wasn't
+# in.
+expect {
+	lines = spending_lines({ name: "UNEARTH", levels: "3>4" })
+		.replace_each("3954|1032|4182|1067|226|205|150|BONE CAGE", "")
+	shown_after_skills(lines, { seen: ["UNEARTH"], at_level: 11 }) == [
+		"Pick Bone Cage",
+		"Not Unearth",
+		"You don't have it yet.",
+		"I last saw your skills at level 11.",
+	]
+}
+
+# A skill that another kind of uncut gem makes still says which one.
+expect {
+	plan = spending_lines({ name: "RAVENOUS SWARM", levels: "4" })
+		.replace_each("UPGRADEABLE", "BUILD PLAN")
+		.concat("\n1417|1297|1747|1337|113|158|155|RESERVATION:")
+	shown_while_spending(plan).first() == Ok("Uncut Spirit Gem")
+}
+
+# One that can't be made yet isn't the one to pick either.
+expect {
+	plan = spending_lines({ name: "BONESTORM", levels: "5" })
+		.replace_each("UPGRADEABLE", "BUILD PLAN")
+	shown_while_spending(plan).take_first(2) == ["Pick Bone Cage", "Not Bonestorm"]
 }
 
 # With the skills window open, looking says which skills to use. The status shortcut still says what

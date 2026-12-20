@@ -2,11 +2,14 @@ import pf.Overlay
 
 import Age
 import Color
+import Fixture
+import Item
 import Level
 import Skill
 import Tooltip
 
-## The skills in the game's skills window, and which one an uncut gem goes to.
+## The skills in the game's skills window and on the screen where an uncut gem is spent, and which
+## one the gem goes to.
 Gems :: [].{
 
 	## A row of the skills window, such as "LVL:5 BONE CAGE". A level that gear raises is blue.
@@ -32,9 +35,7 @@ Gems :: [].{
 					}
 					alone => { number: alone, name: Err(ReadApart) }
 				}
-				level = U64.from_str(
-					number.replace_each("I", "1").replace_each("l", "1").replace_each("O", "0"),
-				) ? |_| NotARow
+				level = Tooltip.level_in(number) ? |_| NotARow
 				{ whole_name, right } = match name {
 					Ok(read) => { whole_name: read, right: line.right }
 					Err(ReadApart) => {
@@ -88,28 +89,80 @@ Gems :: [].{
 			_ => Err(NotUncut)
 		}
 
+	## A skill that the uncut gem being spent can level, and the level it gets.
+	Offer : { name : Str, to : U64 }
+
+	## The skills that can be levelled, where an uncut gem is spent. Each has its name above its
+	## levels, such as "Level 3 > Level 4", in which the arrow isn't always read.
+	offers_in : List(Tooltip.Line) -> List(Offer)
+	offers_in = |lines| {
+		rows = Tooltip.join_rows(lines)
+		rows.keep_oks(
+			|row| {
+				to = match row.text {
+					"Level ${_}Level ${after}" => Tooltip.level_in(after)?
+					_ => return Err(NotALevel)
+				}
+				named = rows.find_last(|other| is_right_above(other, row)) ? |_| NotALevel
+				Ok({ name: named.text, to })
+			},
+		)
+	}
+
+	## The uncut gem being spent, going by what it can level.
+	spent_on : List(Offer) -> Try(Uncut, [NothingOffered])
+	spent_on = |offers|
+		offers.keep_oks(
+			|{ name, to, .. }| Skill.cut_from(name).map_ok(|{ gem, .. }| { gem, level: to }),
+		)
+			.first()
+			.map_err(|_| NothingOffered)
+
+	## How many levels the worn gear adds to skills, going by every line about that. Which of them
+	## count for a skill isn't known.
+	levels_from_gear : List(Item) -> U64
+	levels_from_gear = |worn| {
+		adds_levels = |stat|
+			stat.pattern.with_ascii_lowercased().starts_with("+# to level of all ")
+		worn.join_map(|item| item.stats)
+			.keep_if(adds_levels)
+			.map(|stat| stat.value.to_u64_wrap())
+			.sum()
+	}
+
 	## What an uncut gem is for.
 	Use : [Cut(Str), Level({ skill : Str, to : U64 })]
 
 	## Which of the build's skills an uncut gem goes to, in the build's order: a new one the gem can
 	## cut that the build uses by the character's level, or else one below the gem's level. A skill
-	## used from level 1 doesn't count as new, since it can come with the character. A raised level
-	## is taken to be one above the gem's own.
+	## used from level 1 doesn't count as new, since it can come with the character. Where the gem
+	## is spent, what's offered there says which skills are below it. Anywhere else, a raised level
+	## is taken to have everything the gear adds in it, and at least one.
 	use_on :
 		Uncut,
 		{
 			known : Known,
+			offers : List(Offer),
+			from_gear : U64,
 			level : Level.Known,
 			skills : List({ name : Str, from_level : U64, is_cut : Bool, ..others }),
 		} -> Try(
 			Use,
 			[NotSeen, NoneBelow],
 		)
-	use_on = |{ gem, level: gem_level }, { known, level, skills }| {
-		if known.is_empty() {
+	use_on = |{ gem, level: gem_level }, { known, offers, from_gear, level, skills }| {
+		if known.is_empty() and offers.is_empty() {
 			return Err(NotSeen)
 		}
 		row_of = |skill| known.find_first(|row| Skill.is_named_in(skill.name, row.name))
+		is_offered = |skill| offers.any(|offer| Skill.is_same(skill.name, offer.name))
+		is_new = |skill| !known.is_empty() and row_of(skill).is_err() and !is_offered(skill)
+		is_below = |skill|
+			if offers.is_empty() {
+				row_of(skill).map_ok(|row| own_level(row, from_gear) < gem_level) ?? False
+			} else {
+				is_offered(skill)
+			}
 		is_cut_from_gem = |skill| Skill.cut_from(skill.name).map_ok(|cut| cut.gem == gem) ?? False
 		fitting = skills.keep_if(|skill| skill.is_cut and is_cut_from_gem(skill))
 		can_cut = |skill| Skill.cut_from(skill.name).map_ok(|cut| cut.level <= gem_level) ?? False
@@ -117,12 +170,10 @@ Gems :: [].{
 			is_used_by_now = level.map_ok(|now| skill.from_level <= now) ?? False
 			is_used_by_now and skill.from_level > 1 and can_cut(skill)
 		}
-		match fitting.find_first(|skill| is_due(skill) and row_of(skill).is_err()) {
+		match fitting.find_first(|skill| is_due(skill) and is_new(skill)) {
 			Ok(skill) => Ok(Cut(skill.name))
 			Err(NotFound) => {
-				below = fitting.find_first(
-					|skill| row_of(skill).map_ok(|row| own_level(row) < gem_level) ?? False,
-				) ? |_| NoneBelow
+				below = fitting.find_first(is_below) ? |_| NoneBelow
 				Ok(Level({ skill: below.name, to: gem_level }))
 			}
 		}
@@ -200,8 +251,16 @@ uncut_at = |gem, level_text| {
 	Ok({ gem, level })
 }
 
-own_level : { level : U64, is_raised : Bool, ..others } -> U64
-own_level = |{ level, is_raised, .. }| if (is_raised and level > 1) level - 1 else level
+own_level : { level : U64, is_raised : Bool, ..others }, U64 -> U64
+own_level = |{ level, is_raised, .. }, from_gear|
+	if (is_raised) level.minus_saturated(from_gear.max(1)).max(1) else level
+
+## Whether a line is centred right above another, as a name is above the levels.
+is_right_above : Tooltip.Line, Tooltip.Line -> Bool
+is_right_above = |above, line| {
+	is_centred = (above.left + above.right).abs_diff(line.left + line.right) < 40
+	is_centred and above.bottom <= line.top and line.top - above.bottom < line.bottom - line.top
+}
 
 sockets_from : Str -> Try(U64, [NotAJewellersOrb])
 sockets_from = |orb_name|
@@ -325,8 +384,66 @@ expect {
 	]
 }
 
+## Three skills that can be levelled and one that can't, where an uncut gem is spent.
+offer_lines : Str
+offer_lines =
+	\\3730|692|3920|727|228|206|152|UNEARTH
+	\\3705|734|3947|764|156|156|226|Level 3 Level 4
+	\\4188|692|4430|727|228|206|152|CONTAGION
+	\\4189|734|4312|764|167|167|168|Level 3 >
+	\\4326|734|4431|764|156|156|226|Level 4
+	\\3954|1032|4182|1067|226|205|150|BONE CAGE
+	\\3947|1074|4189|1104|156|156|226|Level 3 > Level 4
+	\\3878|1372|4258|1408|227|206|151|RAVENOUS SWARM
+	\\4017|1414|4120|1443|167|167|167|Level 4
+
+expect Gems.offers_in(Fixture.lines(offer_lines)) == [
+	{ name: "UNEARTH", to: 4 },
+	{ name: "CONTAGION", to: 4 },
+	{ name: "BONE CAGE", to: 4 },
+]
+
+# Levels without a name right above them aren't taken for the skill over them.
+expect {
+	unnamed = offer_lines.replace_each("3954|1032|4182|1067|226|205|150|BONE CAGE", "")
+	Gems.offers_in(Fixture.lines(unnamed)).map(|offer| offer.name) == ["UNEARTH", "CONTAGION"]
+}
+
+# The gem that's spent is the kind that makes what it can level.
+expect [["Ravenous Swarm"], ["Skeletal Warrior", "BONE CAGE"], []]
+	.map(|names| Gems.spent_on(names.map(|name| { name, to: 5 }))) == [
+	Ok({ gem: SpiritGem, level: 5 }),
+	Ok({ gem: SkillGem, level: 5 }),
+	Err(NothingOffered),
+]
+
+# Each line on the gear adds its levels, however it's written.
+expect {
+	wand =
+		\\Item Class: Wands
+		\\Rarity: Rare
+		\\Doom Song
+		\\Bone Wand
+		\\--------
+		\\+2 to Level of All Physical Spell Skills (fractured)
+		\\20% increased Mana Regeneration Rate
+	amulet = wand.replace_each("+2 to Level of All", "+1 to Level of all")
+	added_by = |worn| Gems.levels_from_gear(worn.map(Fixture.item))
+	[added_by([]), added_by([wand]), added_by([wand, amulet])] == [0, 2, 3]
+}
+
 use_at : Str, { level : Level.Known, rows : List(Str) } -> Try(Gems.Use, [NotSeen, NoneBelow])
-use_at = |gem_name, { level, rows }| {
+use_at = |gem_name, { level, rows }| use_with(gem_name, { level, rows, offers: [], from_gear: 0 })
+
+use_with :
+	Str,
+	{
+		level : Level.Known,
+		rows : List(Str),
+		offers : List(Str),
+		from_gear : U64,
+	} -> Try(Gems.Use, [NotSeen, NoneBelow])
+use_with = |gem_name, { level, rows, offers, from_gear }| {
 	lines = rows.map(
 		|text| {
 			text,
@@ -339,7 +456,8 @@ use_at = |gem_name, { level, rows }| {
 	)
 	known = Gems.remember([], { rows: Gems.rows_in(lines), now: at_level(8) })
 	uncut = Gems.uncut_in(gem_name) ? |_| NotSeen
-	Gems.use_on(uncut, { known, level, skills: test_skills })
+	offered = offers.map(|name| { name, to: uncut.level })
+	Gems.use_on(uncut, { known, offers: offered, from_gear, level, skills: test_skills })
 }
 
 test_skills : List({ name : Str, from_level : U64, is_cut : Bool })
@@ -391,6 +509,38 @@ expect use_at(
 	"Uncut Skill Gem (level 4)",
 	{ level: Ok(8), rows: ["LVL:5 UNEARTH", "LVL:I SKELETAL WARRIOR MINION", "LVL:5 BONE CAGE"] },
 ) == Err(NoneBelow)
+
+# Gear that adds two levels leaves Bone Cage at 3 here, and one that isn't raised as it was.
+expect [1, 2, 9].map(
+	|from_gear| use_with(
+		"Uncut Skill Gem (level 4)",
+		{ level: Ok(8), rows: ["LVL:4 UNEARTH", "LVL:5 BONE CAGE"], offers: [], from_gear },
+	),
+) == [
+	Err(NoneBelow),
+	Ok(Level({ skill: "BoneCage", to: 4 })),
+	Ok(Level({ skill: "BoneCage", to: 4 })),
+]
+
+# Where the gem is spent, only what's offered can be levelled, whatever the skills window showed.
+# A skill the build needs by now still comes first, but only once that window has been seen.
+expect {
+	spent = |rows, offers|
+		use_with("Uncut Skill Gem (level 4)", { level: Ok(8), rows, offers, from_gear: 0 })
+	[
+		spent(["LVL:2 UNEARTH", "LVL:5 BONE CAGE"], ["BONE CAGE"]),
+		spent([], ["UNEARTH"]),
+		spent(["LVL:2 UNEARTH"], ["UNEARTH"]),
+		spent(["LVL:2 UNEARTH"], ["BONE CAGE"]),
+		spent([], ["SPARK"]),
+	] == [
+		Ok(Level({ skill: "BoneCage", to: 4 })),
+		Ok(Level({ skill: "Unearth", to: 4 })),
+		Ok(Cut("BoneCage")),
+		Ok(Level({ skill: "BoneCage", to: 4 })),
+		Err(NoneBelow),
+	]
+}
 
 # The character's level isn't known yet.
 expect use_at(

@@ -180,9 +180,13 @@ Tooltip :: [].{
 		if (found.is_empty()) lines else lines.drop_if(is_replaced).concat(found)
 	}
 
-	## The skill gem being pointed at, with its level and whether it reserves Spirit, which tell the
-	## uncut gem that makes it. Spirit is all that skills reserve.
-	gem : List(Line) -> Try({ name : Str, level : U64, reserves_spirit : Bool }, [NoGem])
+	## A skill gem with its level and whether it reserves Spirit, which tell the uncut gem that
+	## makes it. Spirit is all that skills reserve. Where an uncut gem is spent, a skill it can
+	## level shows both the level it has and the one it gets, which is the one here.
+	SkillGem : { name : Str, level : U64, can_level : Bool, reserves_spirit : Bool }
+
+	## The skill gem being pointed at.
+	gem : List(Line) -> Try(SkillGem, [NoGem])
 	gem = |lines| {
 		rows = join_rows(lines)
 		name_row = find_tooltips(rows)
@@ -195,12 +199,21 @@ Tooltip :: [].{
 			) < 250,
 		)
 		level_row = below.find_first(|row| row.text.starts_with("LEVEL:")) ? |_| NoGem
-		level = U64.from_str(level_row.text.drop_prefix("LEVEL:").trim()) ? |_| NoGem
+		levels = level_row.text.drop_prefix("LEVEL:").split_on(">")
+		level = Tooltip.level_in(levels.last() ?? "") ? |_| NoGem
 		Ok({
 			name: Skill.titled(tidy(name_row.text)),
 			level,
+			can_level: levels.len() > 1,
 			reserves_spirit: below.any(|row| row.text.starts_with("RESERVATION:")),
 		})
+	}
+
+	## A skill's level as it was read. The digits 1 and 0 can be read as letters.
+	level_in : Str -> Try(U64, [NotALevel])
+	level_in = |text| {
+		digits = text.trim().replace_each("I", "1").replace_each("l", "1").replace_each("O", "0")
+		U64.from_str(digits).map_err(|_| NotALevel)
 	}
 
 	## Text with gaps in it, such as "Recovers 90 Life", can be found as several lines.
@@ -1078,8 +1091,15 @@ planned_gem =
 expect Tooltip.gem(Fixture.lines(planned_gem)) == Ok({
 	name: "Ravenous Swarm",
 	level: 4,
+	can_level: False,
 	reserves_spirit: True,
 })
+
+# A skill that can be levelled shows the level it has and the one it gets.
+expect ["3>4", "3 > 4", "O>I", "3>?"].map(
+	|levels| Tooltip.gem(Fixture.lines(planned_gem.replace_each("206|4", "206|${levels}")))
+		.map_ok(|gem| (gem.can_level, gem.level)),
+) == [Ok((True, 4)), Ok((True, 4)), Ok((True, 1)), Err(NoGem)]
 expect {
 	unreserved = planned_gem.replace_each("30 SPIRIT", "").replace_each("RESERVATION:", "")
 	Tooltip.gem(Fixture.lines(unreserved)).map_ok(|gem| gem.reserves_spirit) == Ok(False)

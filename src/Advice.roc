@@ -109,6 +109,19 @@ Advice :: [].{
 		{ worn, found, level, can_salvage, orbs, profile }
 	}
 
+	## Which skill to spend an uncut gem on. There are only offers where it's spent.
+	on_uncut :
+		Gems.Uncut,
+		Memory,
+		{ offers : List(Gems.Offer), profile : Verdict.Profile } -> Try(
+			Gems.Use,
+			[NotSeen, NoneBelow],
+		)
+	on_uncut = |uncut, { skill_levels: known, level, worn, .. }, { offers, profile }| {
+		from_gear = Gems.levels_from_gear(worn)
+		Gems.use_on(uncut, { known, offers, from_gear, level, skills: profile.skills })
+	}
+
 	## Which worn item to use a forgemark material on.
 	on_material :
 		Item,
@@ -150,7 +163,7 @@ with_place_for = |verdict, { item, memory, unsure_of, profile }| {
 	{ support_order, skills, .. } = profile
 	match Gems.uncut_in(item.name) {
 		Ok(uncut) =>
-			match Gems.use_on(uncut, { known, level, skills }) {
+			match Advice.on_uncut(uncut, memory, { offers: [], profile }) {
 				Ok(Cut(skill)) => { ..verdict, reason: CutSkill(skill) }
 				Ok(Level({ skill, to })) => { ..verdict, reason: LevelSkill({ skill, to }) }
 				Err(NotSeen) => { ..verdict, reason: SeeSkills }
