@@ -451,13 +451,19 @@ tooltip_at = |class_row, rows| {
 	var $bottom = class_row.bottom
 	var $is_worn = False
 	var $next_row = []
-	below_class = rows.keep_if(|lower| lower.top > class_row.top + 16 and is_inside(lower))
+	lower_rows = rows.keep_if(|lower| lower.top > class_row.top + 16)
+	below_class = lower_rows.keep_if(is_inside)
+
+	# Two buttons stand on both sides of the middle, where a short name doesn't reach them.
+	near = lower_rows.keep_if(
+		|row| row.left < center + button_gap and row.right + button_gap > center,
+	)
 	inside = below_class.drop_if(|row| is_price_of_worn(row, below_class))
 	longest_gap = if (rows.any(Tooltip.is_picking_title)) 400 else 110
 	for row in inside {
 		$is_worn = $is_worn or row.text.starts_with("EQUIPPED")
 		is_label = ["EQUIPPED", "CRAFTING TARGET"].any(|start| row.text.starts_with(start))
-		is_after = is_label or is_button_hint(row.text) or is_story(row) or is_worth(row, inside)
+		is_after = is_label or is_button_hint(row.text) or is_story(row) or is_worth(row, near)
 		if is_after {
 			break
 		}
@@ -524,12 +530,16 @@ is_price_of_worn = |row, inside|
 ## Whether a row starts what the item can be turned into: a price, or what's left of it. A price is
 ## the number right above the button that pays it.
 is_worth : Tooltip.Line, List(Tooltip.Line) -> Bool
-is_worth = |row, inside|
+is_worth = |row, near|
 	row.text.ends_with("S FOR:") or (
-		is_number(row.text) and next_below(row, inside).map_ok(
+		is_number(row.text) and next_below(row, near).map_ok(
 			|lower| is_button_hint(lower.text),
 		) ?? False
 	)
+
+## How far from the middle of a tooltip the nearest button can start.
+button_gap : U32
+button_gap = 110
 
 next_below : Tooltip.Line, List(Tooltip.Line) -> Try(Tooltip.Line, [NotFound])
 next_below = |row, others| others.find_first(|lower| lower.top > row.bottom)
@@ -1014,6 +1024,22 @@ expect read_test(
 		"426|834|500|880|162|162|241|17",
 	),
 ) == Err(Unclear)
+
+# Two buttons can both be too far from the middle for a short name to reach.
+expect {
+	belt_to_sell =
+		\\3958|1976|4368|2024|202|202|202|RAWHIDE BELT
+		\\4111|2089|4215|2128|164|164|164|BELT
+		\\3928|2180|4396|2222|162|162|242|HAS 1 CHARM SLOT
+		\\3624|2246|4698|2292|163|163|242|37% INCREASED LIFE RECOVERY FROM FLASKS
+		\\4196|2359|4251|2404|199|172|88|88
+		\\3873|2506|4094|2560|62|112|225|X Equip
+		\\4185|2502|4487|2548|222|211|71|Y Sell Item
+		\\3988|2832|4100|2874|201|174|89|4,197
+	read_test(belt_to_sell).map_ok(
+		|text| text.ends_with("\nHas 1 Charm Slot\n37% Increased Life Recovery from Flasks"),
+	) == Ok(True)
+}
 
 trap : Str
 trap =
