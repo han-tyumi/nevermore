@@ -229,6 +229,10 @@ about_item = |known| {
 				Ok(choice) => return Cards.charm_offer(item.name, choice)
 				Err(NotCompared) => {}
 			}
+			match Advice.on_rune_offer(item, memory, { unsure_of, profile }) {
+				Ok(offer) => return Cards.rune_offer(item.name, offer)
+				Err(NotCompared) => {}
+			}
 		}
 		_ => {}
 	}
@@ -2078,6 +2082,31 @@ expect {
 		["Keep", "Sapphire Charm", charm_use, cold_stat],
 		["Your call", "Sapphire Charm", charm_use, cold_stat],
 	]
+}
+
+# A rune from a reward is compared with the others. One that's already there isn't.
+expect {
+	at_button = |button| {
+		rune =
+			\\1282|778|1801|825|171|159|130|LESSER IRON RUNE
+			\\1642|890|1736|944|221|219|208|1/10
+			\\1347|891|1619|931|164|164|164|STACK SIZE:
+			\\1477|957|1604|997|166|166|165|RUNE
+			\\888|1048|2193|1094|163|163|242|MARTIAL WEAPON: 14% INCREASED PHYSICAL DAMAGE
+			\\956|1114|2121|1160|162|162|241|WAND OR STAFF: 25% INCREASED SPELL DAMAGE
+			\\832|1272|2260|1313|162|162|162|PLACE INTO AN EMPTY AUGMENT SOCKET A WEAPON OR
+			\\1393|1580|1726|1626|67|115|224|${button}
+		weights = [
+			{ stat: "#% more Spell Damage", weight: 1 },
+			{ stat: "#% increased Spell Damage", weight: 1 },
+			{ stat: "#% increased Mana Regeneration Rate", weight: 1 },
+		]
+		profile = { ..Fixture.wand_and_belt_profile, weights }
+		memory = { ..after_wand, worn: [Fixture.item(plain_wand)] }
+		shown = { ..Sight.unreadable, lines: Fixture.lines(rune) }
+		texts(judge_shown(memory, shown, { ..usual_press, profile })).first()
+	}
+	["X Take Item", "A Pick Up"].map(at_button) == [Ok("Pick this"), Ok("Keep")]
 }
 
 ## The button that buys something, with the price.

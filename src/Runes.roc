@@ -63,6 +63,41 @@ Runes :: [].{
 		Ok({ rune: rune.name, damage, age, is_surely_empty })
 	}
 
+	## A rune, the gear to put it in, what it adds there, and what picking it went by.
+	Use : { rune : Str, gear : Item, stat : Str, basis : Basis }
+
+	## Whether to take the rune that's pointed at from a reward. The others can't be read, so the
+	## better one may not be among them, and whether this one has a use too is worth knowing.
+	Choice : [TakeIt(Use), TakeAnother({ better : Use, has_use : Bool })]
+
+	## Whether to take a rune for one of these items, out of all the runes that are known.
+	choose :
+		Item,
+		{
+			gear : List(Item),
+			level : Level.Known,
+			resistances : Resistances.Current,
+			profile : Verdict.Profile,
+		} -> Try(Choice, [NotCompared])
+	choose = |rune, { gear, level, resistances, profile }| {
+		others = known_runes.drop_if(|other| other.name == rune.name)
+		if others.len() == known_runes.len() {
+			return Err(NotCompared)
+		}
+		best_of = |runes|
+			Verdict.best_rune(
+				Runes.lowest_first(runes, resistances),
+				{ worn: gear, level, profile },
+			)
+		{ rune: best, item, stat } = best_of([rune].concat(others)) ? |_| NotCompared
+		use = { rune: best.name, gear: item, stat, basis: Runes.basis(stat, resistances) }
+		if best.name == rune.name {
+			Ok(TakeIt(use))
+		} else {
+			Ok(TakeAnother({ better: use, has_use: best_of([rune]).is_ok() }))
+		}
+	}
+
 	## The same runes without what raises another resistance than the lowest, so that no socket goes
 	## to one that can wait.
 	lowest_first : List(Item), Resistances.Current -> List(Item)
@@ -100,7 +135,7 @@ Runes :: [].{
 
 ## The runes whose tooltips are known. The stash can't tell all of them by their pictures.
 known_runes : List(Item)
-known_runes = Stash.runes.concat([glacial_rune].keep_oks(Item.parse))
+known_runes = Stash.runes.concat([glacial_rune, iron_rune].keep_oks(Item.parse))
 
 glacial_rune : Str
 glacial_rune =
@@ -111,6 +146,16 @@ glacial_rune =
 	\\Martial Weapon: Adds 3 to 5 Cold Damage
 	\\Wand or Staff: Gain 12% of Damage as Extra Cold Damage
 	\\Armour: +10% to Cold Resistance
+
+iron_rune : Str
+iron_rune =
+	\\Item Class: Stackable Currency
+	\\Rarity: Currency
+	\\Lesser Iron Rune
+	\\--------
+	\\Martial Weapon: 14% increased Physical Damage
+	\\Wand or Staff: 25% increased Spell Damage
+	\\Armour: 14% increased Armour, Evasion and Energy Shield
 
 ## An item with two good stats, a socket, and whatever else is given.
 socketed : Str, Str -> Item
@@ -273,6 +318,7 @@ expect {
 		["All Equipment"],
 		["All Equipment"],
 		["Martial Weapon", "Wand or Staff", "Armour"],
+		["Martial Weapon", "Wand or Staff", "Armour"],
 	]
 	[[], resisting((75, 75, 75)), resisting((20, 6, 20))].map(effects) == [
 		everything,
@@ -283,6 +329,68 @@ expect {
 			["All Equipment"],
 			["All Equipment"],
 			["Martial Weapon", "Wand or Staff", "Armour"],
+			["Martial Weapon", "Wand or Staff", "Armour"],
 		],
+	]
+}
+
+## Whether to take a rune with this name, for a wand and boots with a socket.
+offered : Str, Resistances.Current -> Try(Runes.Choice, [NotCompared])
+offered = |name, resistances| {
+	rune = Fixture.item("Item Class: Stackable Currency\nRarity: Currency\n${name}")
+	known = known_runes.find_first(|other| other.name == name) ?? rune
+	weights = [
+		{ stat: "+# to maximum Life", weight: 1 },
+		{ stat: "#% increased Spell Damage", weight: 1 },
+		{ stat: "+#% to Fire Resistance", weight: 3 },
+		{ stat: "+#% to Cold Resistance", weight: 3 },
+	]
+	profile = { ..test_profile, weights }
+	gear = [socketed("Wands", ""), socketed("Boots", "")]
+	Runes.choose(known, { gear, level: Ok(8), resistances, profile })
+}
+
+## What it's best to take.
+best_offered : Try(Runes.Choice, [NotCompared]) -> Str
+best_offered = |choice|
+	match choice {
+		Ok(TakeIt({ rune, gear, stat, .. })) => "${rune}, ${gear.class.name()}: ${stat}"
+		Ok(TakeAnother({ better, has_use })) =>
+			"Not this, but ${better.rune}${if (has_use) ". This one would do" else ""}"
+		Err(NotCompared) => "Not compared"
+	}
+
+# The rune that does most for the gear is the one to take, where of the resistances only the lowest
+# counts. One that isn't known can't be ranked.
+expect {
+	low_in = |percents| Ok({ known: resisting(percents), age: Fresh })
+	names = ["Desert", "Glacial", "Iron", "Vision"].map(|kind| "Lesser ${kind} Rune")
+	choices = |percents| names.map(|name| best_offered(offered(name, low_in(percents))))
+	[choices((6, 20, 20)), choices((20, 6, 20))] == [
+		[
+			"Lesser Desert Rune, Boots: +10% to Fire Resistance",
+			"Not this, but Lesser Desert Rune",
+			"Not this, but Lesser Desert Rune. This one would do",
+			"Not compared",
+		],
+		[
+			"Not this, but Lesser Glacial Rune",
+			"Lesser Glacial Rune, Boots: +10% to Cold Resistance",
+			"Not this, but Lesser Glacial Rune. This one would do",
+			"Not compared",
+		],
+	]
+}
+
+# It's told what picking it went by, which can be missing.
+expect {
+	basis = |resistances|
+		match offered("Lesser Desert Rune", resistances) {
+			Ok(TakeIt(use)) => Ok(use.basis)
+			_ => Err(NotTaken)
+		}
+	[basis(Ok({ known: resisting((6, 20, 20)), age: Fresh })), basis(Err(NeverRead))] == [
+		Ok(Lowest(Fresh)),
+		Ok(LookFirst(NeverRead)),
 	]
 }

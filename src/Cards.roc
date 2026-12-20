@@ -693,6 +693,53 @@ Cards :: [].{
 			}
 		}
 
+	## Whether to take the rune that's pointed at from a reward, or which one to take instead.
+	rune_offer : Str, { choice : Runes.Choice, needs_socket : Bool } -> Draft
+	rune_offer = |name, { choice, needs_socket }| {
+		{ use, title, about, fallback } = match choice {
+			TakeIt(best) => {
+				use: best,
+				title: action_word(PickThis),
+				about: name,
+				fallback: "",
+			}
+			TakeAnother({ better, has_use }) => {
+				then = if (has_use) "this one will do" else "look at the others"
+				{
+					use: better,
+					title: "Pick the ${better.rune}",
+					about: "Not ${name}",
+					fallback: "If it isn't there, ${then}.",
+				}
+			}
+		}
+		for_gear = "${Worn.your(use.gear)}: ${use.stat}."
+		{ place, add_socket } = if needs_socket {
+			{
+				place: "For a socket in ${for_gear}",
+				add_socket: "An Artificer's Orb adds one. Keep the rune until then.",
+			}
+		} else {
+			{ place: "For ${for_gear}", add_socket: "" }
+		}
+		lowest = Runes.raised_by(use.stat).map_ok(|damage| lowest_words([damage])) ?? ""
+		said = |went_by|
+			draft(
+				[headline(title, other_action_color(PickThis)), body(about, muted)].concat(
+					[place, went_by, add_socket, fallback].map(|text| body(text, plain)),
+				),
+				[],
+			)
+		match use.basis {
+			NoResistance => said("")
+			Lowest(age) => said("${lowest}${read_resistances(age)}")
+			LookFirst(why) => {
+				reason = "${look_at_resistances(why)}, so I can say which rune to take."
+				advise(name, { action: LookAgain, reason })
+			}
+		}
+	}
+
 	## Whether to use the orb picked in the crafting menu on the item in it.
 	crafting : {
 		orb : Str,
@@ -2363,6 +2410,60 @@ expect {
 		],
 	]
 }
+
+# A rune's card says where it goes, what was read when, and what to do when the better one isn't
+# there.
+expect {
+	gear = Fixture.item("Item Class: Wands\nRarity: Magic\nThing\n--------\n+5 to maximum Life")
+	spell_damage = "25% increased Spell Damage"
+	iron = { rune: "Lesser Iron Rune", gear, stat: spell_damage, basis: NoResistance }
+	cold_stat = "+10% to Cold Resistance"
+	boots = { ..gear, class: Boots }
+	glacial = |basis| { rune: "Lesser Glacial Rune", gear: boots, stat: cold_stat, basis }
+	aged = Lowest(Aged(AtLevel(7)))
+	shown = |choice, needs_socket|
+		texts_of(Cards.rune_offer("Lesser Iron Rune", { choice, needs_socket }))
+	[
+		shown(TakeIt(iron), False),
+		shown(TakeIt(iron), True),
+		shown(TakeAnother({ better: glacial(aged), has_use: True }), False),
+		shown(TakeAnother({ better: glacial(Lowest(Fresh)), has_use: False }), True),
+		shown(TakeAnother({ better: glacial(LookFirst(NeverRead)), has_use: True }), False),
+		shown(TakeIt(glacial(LookFirst(NeverRead))), False),
+	] == [
+		["Pick this", "Lesser Iron Rune", "For your wand: 25% increased Spell Damage."],
+		[
+			"Pick this",
+			"Lesser Iron Rune",
+			"For a socket in your wand: 25% increased Spell Damage.",
+			"An Artificer's Orb adds one. Keep the rune until then.",
+		],
+		[
+			"Pick the Lesser Glacial Rune",
+			"Not Lesser Iron Rune",
+			"For your boots: +10% to Cold Resistance.",
+			"Cold is your lowest resistance. I read your resistances at level 7.",
+			"If it isn't there, this one will do.",
+		],
+		[
+			"Pick the Lesser Glacial Rune",
+			"Not Lesser Iron Rune",
+			"For a socket in your boots: +10% to Cold Resistance.",
+			"Cold is your lowest resistance.",
+			"An Artificer's Orb adds one. Keep the rune until then.",
+			"If it isn't there, look at the others.",
+		],
+		look_for_rune,
+		look_for_rune,
+	]
+}
+
+look_for_rune : List(Str)
+look_for_rune = [
+	"Look again",
+	"Lesser Iron Rune",
+	"Look once with the character screen open, so I can say which rune to take.",
+]
 
 # Where an uncut gem is spent, the card names the skill to pick when that's another one.
 expect {

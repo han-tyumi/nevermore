@@ -90,6 +90,31 @@ Advice :: [].{
 		Runes.tip_for(item, { worn, level, resistances, profile })
 	}
 
+	## Whether to take a rune from a reward. It's for a socket that can be open now, or else for the
+	## gear that the next Artificer's Orb goes on.
+	on_rune_offer :
+		Item,
+		Memory,
+		{ unsure_of : List(Kind.Slot), profile : Verdict.Profile } -> Try(
+			{ choice : Runes.Choice, needs_socket : Bool },
+			[NotCompared],
+		)
+	on_rune_offer = |rune, memory, { unsure_of, profile }| {
+		resistances = Resistances.current(memory.resistances, memory.now())
+		choose_for = |gear|
+			Runes.choose(rune, { gear, level: memory.level, resistances, profile })
+		match choose_for(staying_worn(memory, { unsure_of, profile })) {
+			Ok(choice) => Ok({ choice, needs_socket: False })
+			Err(NotCompared) => {
+				without_socket = Upgrade.without_socket(Advice.known_to(memory, profile))
+				next = without_socket.find_first(|gear| !Next.is_unsure(gear, unsure_of)) ? |_|
+					NotCompared
+				choice = choose_for([{ ..next, socket: Empty }])?
+				Ok({ choice, needs_socket: True })
+			}
+		}
+	}
+
 	## Whether to use an orb on an item in the crafting menu.
 	on_orb :
 		Item,
@@ -335,6 +360,37 @@ expect {
 		Item.parse(wand).map_ok(|gear| ArtificerFor({ count: 2, gear, is_worn: True })),
 		Ok(Stack({ name: "Artificer's Orb", count: 2 })),
 	]
+}
+
+# A rune from a reward is for an open socket first, and else for the next one to add. Gear that may
+# have changed doesn't count.
+expect {
+	weights = [
+		{ stat: "#% increased Mana Regeneration Rate", weight: 1 },
+		{ stat: "#% increased Mana Recovery from Flasks", weight: 1 },
+		{ stat: "#% increased Spell Damage", weight: 1 },
+	]
+	wand = |sockets| "${wand_with(20)}\n10% increased Mana Recovery from Flasks${sockets}"
+	offer = |worn, unsure_of| {
+		rune =
+			\\Item Class: Stackable Currency
+			\\Rarity: Currency
+			\\Lesser Iron Rune
+			\\--------
+			\\Wand or Staff: 25% increased Spell Damage
+		profile = { ..test_profile, weights }
+		memory = remember({ worn: [worn], in_bag: [] })
+		Advice.on_rune_offer(Fixture.item(rune), memory, { unsure_of, profile })
+			.map_ok(|{ needs_socket, .. }| needs_socket)
+	}
+	with_socket = wand("").replace_first("--------\n", "--------\nSockets: S\n")
+	[
+		offer(with_socket, []),
+		offer(wand(""), []),
+		offer(with_socket, [Weapon]),
+		offer(wand(""), [Weapon]),
+		offer(plain_belt, []),
+	] == [Ok(False), Ok(True), Err(NotCompared), Err(NotCompared), Err(NotCompared)]
 }
 
 blue_wand : Str

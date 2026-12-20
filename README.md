@@ -162,6 +162,10 @@ When a reward offers charms, point at one that raises fire, cold or lightning re
 to pick it if that's your lowest resistance, or else which one to pick. Other charms aren't compared, so
 their cards only say what a charm is for.
 
+When it offers runes, point at one, and the card says to pick it, or which other rune does more for what
+you're wearing, and what to put it in. If nothing you wear has a free socket, that's the gear to add one
+to with an Artificer's Orb. Only the lesser runes that Nevermore knows are compared.
+
 A card that goes by something read before says at which level that was, such as "You last had 7, at level
 11", unless it was at your level on the same day. From two levels later, for orbs, gear and skills, or
 five, for runes, it asks you to look again. It only says so when you press a shortcut.
