@@ -1,5 +1,6 @@
 import Item
 import Kind
+import Level
 import Skill
 
 ## How a build is played as it levels: the skills to use on a pack and on a boss, in order.
@@ -16,6 +17,18 @@ Play :: [].{
 
 	## Where each skill comes from, and the stages in order.
 	Plan : { sources : List({ skill : Str, from : Source }), stages : List(Stage) }
+
+	## The steps at the character's level, if that's known, as [Play.now] gives them.
+	at :
+		Plan,
+		{ level : Level.Known, worn : List(Item) } -> Try(
+			{ pack : List(Step), boss : List(Step) },
+			[NothingPlanned],
+		)
+	at = |plan, { level: known_level, worn }| {
+		level = known_level ? |_| NothingPlanned
+		Play.now(plan, { level, worn })
+	}
 
 	## The steps at a level, without the skills that come with a kind of gear when what's worn in
 	## its place is known and doesn't grant them.

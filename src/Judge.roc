@@ -607,10 +607,8 @@ frames_of = |item, { seen, .. }|
 		.map(|{ frame, .. }| frame)
 
 planned_now : Known -> Try({ pack : List(Play.Step), boss : List(Play.Step) }, [NothingPlanned])
-planned_now = |{ looked: { memory, .. }, profile, .. }| {
-	level = memory.level ? |_| NothingPlanned
-	Play.now(profile.play, { level, worn: memory.worn })
-}
+planned_now = |{ looked: { memory: { level, worn, .. }, .. }, profile, .. }|
+	Play.at(profile.play, { level, worn })
 
 with_news : Cards.Draft, Known -> Cards.Draft
 with_news = |card, { before, looked, .. }|
@@ -1135,7 +1133,7 @@ spending_lines = |{ name, levels }|
 	\\4017|1414|4120|1443|167|167|167|Level 4
 
 ## What's on the card for these lines, once the skills window was seen with two levels from the gear
-## in each skill's level. The build wants Bone Cage before Unearth.
+## in each skill's level. The build lists Unearth first, but uses Bone Cage.
 shown_while_spending : Str -> List(Str)
 shown_while_spending = |lines|
 	shown_after_skills(lines, { seen: ["UNEARTH", "BONE CAGE"], at_level: 12 })
@@ -1146,7 +1144,11 @@ shown_after_skills = |lines, { seen, at_level: seen_at_level }| {
 	skill = |(name, from_level)| { name, note: Err(NoNote), from_level, is_cut: True }
 	profile = {
 		..Fixture.wand_and_belt_profile,
-		skills: [("BoneCage", 6), ("Unearth", 1), ("RavenousSwarm", 1)].map(skill),
+		skills: [("Unearth", 1), ("BoneCage", 6), ("RavenousSwarm", 1)].map(skill),
+		play: {
+			sources: [],
+			stages: [{ from_level: 6, pack: [{ skill: "Bone Cage", how: Err(Unsaid) }], boss: [] }],
+		},
 	}
 	wand =
 		\\Item Class: Wands
@@ -1167,16 +1169,16 @@ shown_after_skills = |lines, { seen, at_level: seen_at_level }| {
 expect shown_while_spending(spending_lines({ name: "BON E CAGE", levels: "3>4" })) == [
 	"Pick this",
 	"Bone Cage",
-	"It's next in your build.",
+	"You use it most.",
 ]
 expect shown_while_spending(spending_lines({ name: "i UNEARTH", levels: "3>4" })) == [
 	"Pick Bone Cage",
 	"Not Unearth",
-	"It's next in your build.",
+	"You use it most.",
 ]
 expect shown_while_spending(
 	"2283|575|2463|608|230|224|159|UNCUT\n1306|798|2090|862|173|160|131|UNCUT SKILL GEM (LEVEL 4)",
-) == ["Use", "Uncut Skill Gem (level 4)", "Level Bone Cage to 4."]
+) == ["Use", "Uncut Skill Gem (level 4)", "Level Bone Cage to 4. You use it most."]
 
 # A skill the build needs by now comes first, with how old the look at the window is that it wasn't
 # in.
@@ -1278,7 +1280,7 @@ bone_cage_row = {
 expect texts(look_at_gem(gem_lines.concat([skills_window, bone_cage_row]))) == [
 	"Use",
 	"Uncut Skill Gem (level 2)",
-	"Level Bone Cage to 2.",
+	"Level Bone Cage to 2. It's next in your build.",
 ]
 expect texts(look_at_gem(gem_lines)) == [
 	"Use",
@@ -1322,6 +1324,9 @@ expect {
 	texts(judged) == ["Keep", "Lesser Jeweller's Orb", "You have 2."]
 }
 
+level_cage : Str
+level_cage = "Level Bone Cage to 2. It's next in your build."
+
 ## The card once an uncut gem with this name is in the bag, in sight, with the skills window open.
 card_with_gem : Str -> Cards.Draft
 card_with_gem = |name| card_with("Item Class: Uncut Gems\nRarity: Currency\n${name}")
@@ -1359,7 +1364,7 @@ gem_place = { column: 0, row: 0, columns: 1, rows: 1 }
 # with its row.
 expect {
 	last_line = card_with_gem("Uncut Skill Gem (level 2)").lines.last()
-	last_line.map_ok(|line| line.text) == Ok("Uncut Skill Gem (level 2): Level Bone Cage to 2.")
+	last_line.map_ok(|line| line.text) == Ok("Uncut Skill Gem (level 2): ${level_cage}")
 }
 expect {
 	panel_side = skills_in_sight.panel_side?
@@ -1568,7 +1573,7 @@ after_reading = |text| {
 
 # With the skills window open and nothing pointed at, the uncut gem in the bag and the row of the
 # skill it levels are outlined.
-expect texts(gem_beside_skills).contains("Uncut Skill Gem (level 2): Level Bone Cage to 2.")
+expect texts(gem_beside_skills).contains("Uncut Skill Gem (level 2): ${level_cage}")
 
 orb_area : Overlay.ScreenArea
 orb_area = { left: 3230, top: 1956, right: 3390, bottom: 2116 }
@@ -2465,16 +2470,16 @@ expect {
 		about_gem([row("UNEARTH", 5, at_level(10)), cage(5, 11)]),
 		about_gem([row("UNEARTH", 2, at_level(12)), cage(5, 12)]),
 	] == [
-		["Level Unearth to 3.", "I last saw your skills at level 11."],
+		["Level Unearth to 3. It's next in your build.", "I last saw your skills at level 11."],
 		[
-			"Cut Bone Cage from it.",
+			"Cut Bone Cage from it. You don't have it yet.",
 			"I last saw your skills at level 10. Look again with the skills window open.",
 		],
 		[
 			"None of your build's skills is below level 3. Save it for later.",
 			"I last saw your skills at level 11.",
 		],
-		["Level Unearth to 3."],
+		["Level Unearth to 3. It's next in your build."],
 	]
 }
 

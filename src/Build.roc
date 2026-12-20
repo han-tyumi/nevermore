@@ -215,7 +215,8 @@ profile_in = |text| {
 		pure_energy_shield_after_level,
 		weights,
 		search,
-		skills: in_level_order(skills, level_order),
+		skills,
+		level_order,
 		support_order,
 		plan: plan_in(text),
 		play,
@@ -422,14 +423,6 @@ is_from_passive = |name, { skills, play }| {
 	)
 }
 
-## The skills the section names come first, in its order.
-in_level_order : List({ name : Str, ..others }), List(Str) -> List({ name : Str, ..others })
-in_level_order = |skills, level_order| {
-	is_named = |skill, name| Skill.is_same(skill.name, name)
-	first = level_order.join_map(|name| skills.keep_if(|skill| is_named(skill, name)))
-	first.concat(skills.drop_if(|skill| level_order.any(|name| is_named(skill, name))))
-}
-
 ## What the rest of the file says about attributes. A passive can be an object or only an id too.
 plan_in : Str -> Reach.Plan
 plan_in = |text| {
@@ -510,6 +503,7 @@ expect profile_in(test_build) == Ok({
 		{ name: "Shockburst Shards", note: Err(NoNote), from_level: 1, is_cut: True },
 		{ name: "BoneCage", note: Ok("Hits around you."), from_level: 1, is_cut: True },
 	],
+	level_order: [],
 	support_order: [],
 	plan: {
 		ascendancy: Ok("Witch2"),
@@ -735,8 +729,7 @@ expect {
 		\\    "granted_skills": [{ "class": "Sceptres", "skill": "Skeletal Warrior", "bases": [] }],
 		\\    "energy_shield_weight": 0,
 		\\    "weights": [],
-		\\    "play": { "sources": [{ "skill": "Exsanguinate", "from": "passive" }], "stages": [] },
-		\\    "level_order": ["Contagion"]
+		\\    "play": { "sources": [{ "skill": "Exsanguinate", "from": "passive" }], "stages": [] }
 		\\  }
 		\\}
 	profile_in(build).map_ok(
@@ -744,13 +737,17 @@ expect {
 			|{ name, from_level, is_cut, .. }| { name, from_level, is_cut },
 		),
 	) == Ok([
-		{ name: "Contagion", from_level: 1, is_cut: True },
 		{ name: "BoneCage", from_level: 6, is_cut: True },
 		{ name: "Skeletal Warrior", from_level: 1, is_cut: False },
 		{ name: "Exsanguinate", from_level: 1, is_cut: False },
 		{ name: "LifeRemnants", from_level: 1, is_cut: False },
+		{ name: "Contagion", from_level: 1, is_cut: True },
 	])
 }
+
+# Which skills to level first is read when it's there.
+expect profile_in(with_optional("\"level_order\": [\"Contagion\"]"))
+	.map_ok(|profile| profile.level_order) == Ok(["Contagion"])
 
 expect profile_in(with_optional("\"level_order\": \"Contagion\"")) == Err(
 	WrongType({ place: "level_order", should_be: "a list" }),

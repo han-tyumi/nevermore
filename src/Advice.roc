@@ -5,6 +5,7 @@ import Item
 import Kind
 import Memory
 import Next
+import Play
 import Resistances
 import Runes
 import Squares
@@ -118,8 +119,13 @@ Advice :: [].{
 			[NotSeen, NoneBelow],
 		)
 	on_uncut = |uncut, { skill_levels: known, level, worn, .. }, { offers, profile }| {
+		{ skills, level_order, .. } = profile
 		from_gear = Gems.levels_from_gear(worn)
-		Gems.use_on(uncut, { known, offers, from_gear, level, skills: profile.skills })
+		play = Play.at(profile.play, { level, worn })
+		Gems.use_on(
+			uncut,
+			{ known, offers, from_gear, level, skills, level_order, play },
+		)
 	}
 
 	## Which worn item to use a forgemark material on.
@@ -165,7 +171,7 @@ with_place_for = |verdict, { item, memory, unsure_of, profile }| {
 		Ok(uncut) =>
 			match Advice.on_uncut(uncut, memory, { offers: [], profile }) {
 				Ok(Cut(skill)) => { ..verdict, reason: CutSkill(skill) }
-				Ok(Level({ skill, to })) => { ..verdict, reason: LevelSkill({ skill, to }) }
+				Ok(Level(levelled)) => { ..verdict, reason: LevelSkill(levelled) }
 				Err(NotSeen) => { ..verdict, reason: SeeSkills }
 				Err(NoneBelow) => { ..verdict, action: Keep, reason: NoneBelow(uncut.level) }
 			}
@@ -388,7 +394,7 @@ expect {
 	seen_at = |level| [{ name: "BONE CAGE", level, is_raised: False, seen_at: now }]
 	[[], seen_at(2), seen_at(3)].map(advice_with) == [
 		Ok((Use, SeeSkills)),
-		Ok((Use, LevelSkill({ skill: "BoneCage", to: 3 }))),
+		Ok((Use, LevelSkill({ skill: "BoneCage", to: 3, why: NextInBuild }))),
 		Ok((Keep, NoneBelow(3))),
 	]
 }

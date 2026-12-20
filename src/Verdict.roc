@@ -90,7 +90,7 @@ Verdict := {
 		BetterFrom(U64),
 		CantTellWorth,
 		CutSkill(Str),
-		LevelSkill({ skill : Str, to : U64 }),
+		LevelSkill({ skill : Str, to : U64, why : [UsedMost, UsedNow, NextInBuild] }),
 		SeeSkills,
 		NoneBelow(U64),
 		ArtificerFor({ count : U64, gear : Item, is_worn : Bool }),
@@ -137,9 +137,12 @@ Verdict := {
 		search : Try(List(Str), [NotSet]),
 
 		## By name, which can be without spaces and punctuation, such as "BoneCage", with the
-		## build's note on each, in the order to level them, and the character's level it's used
-		## from. A skill that comes from gear, a passive or an ascendancy isn't cut from a gem.
+		## build's note on each, in the build's order, and the character's level it's used from.
+		## A skill that comes from gear, a passive or an ascendancy isn't cut from a gem.
 		skills : List({ name : Str, note : Try(Str, [NoNote]), from_level : U64, is_cut : Bool }),
+
+		## The skills the build wants levelled first, by name, if it says.
+		level_order : List(Str),
 
 		## The skills to give more support sockets with orbs, by name, in the order they get them.
 		support_order : List(Str),
@@ -793,6 +796,7 @@ test_profile = {
 	skills: ["Contagion", "BoneCage", "AlchemistsBoon"].map(
 		|name| { name, note: Err(NoNote), from_level: 1, is_cut: True },
 	),
+	level_order: [],
 	support_order: [],
 	plan: Reach.no_plan,
 	play: { sources: [], stages: [] },

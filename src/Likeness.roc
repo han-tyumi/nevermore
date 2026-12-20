@@ -99,6 +99,7 @@ wands_and_boots = {
 	weights: [],
 	search: Err(NotSet),
 	skills: [],
+	level_order: [],
 	support_order: [],
 	plan: Reach.no_plan,
 	play: { sources: [], stages: [] },

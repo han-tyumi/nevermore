@@ -645,8 +645,8 @@ Cards :: [].{
 				)
 			}
 		match use {
-			Ok(Cut(skill)) => say(skill, "You don't have it yet.")
-			Ok(Level({ skill, .. })) => say(skill, "It's next in your build.")
+			Ok(Cut(skill)) => say(skill, not_had)
+			Ok(Level({ skill, why, .. })) => say(skill, why_level(why))
 			Err(NoneBelow) => advise(
 				name,
 				{ action: DontPickOne, reason: reason_words(NoneBelow(gem_level)) },
@@ -1271,8 +1271,9 @@ reason_words = |reason|
 		BetterAtLevel(level) =>
 			"It's better than what you're wearing if you're level ${level.to_str()}."
 		CantTellWorth => "I can't tell if it's worth the gold."
-		CutSkill(skill) => "Cut ${Skill.readable(skill)} from it."
-		LevelSkill({ skill, to }) => "Level ${Skill.readable(skill)} to ${to.to_str()}."
+		CutSkill(skill) => "Cut ${Skill.readable(skill)} from it. ${not_had}"
+		LevelSkill({ skill, to, why }) =>
+			"Level ${Skill.readable(skill)} to ${to.to_str()}. ${why_level(why)}"
 		SeeSkills => "Look once with the skills window open, so I can say which skill to level."
 		NoneBelow(level) =>
 			"None of your build's skills is below level ${level.to_str()}. Save it for later."
@@ -1289,6 +1290,18 @@ reason_words = |reason|
 			}
 			"You have ${count.to_str()}. Use one on ${target}"
 		}
+	}
+
+## Why to cut a new skill.
+not_had : Str
+not_had = "You don't have it yet."
+
+why_level : Gems.Why -> Str
+why_level = |why|
+	match why {
+		UsedMost => "You use it most."
+		UsedNow => "You use it now."
+		NextInBuild => "It's next in your build."
 	}
 
 waste_words : Verdict.Waste -> Str
@@ -1808,10 +1821,16 @@ expect {
 }
 
 # Where to use an uncut gem or an Artificer's Orb reads as its card says it.
-expect [CutSkill("BoneCage"), LevelSkill({ skill: "BoneCage", to: 3 }), SeeSkills, NoneBelow(3)]
-	.map(reason_words) == [
-	"Cut Bone Cage from it.",
-	"Level Bone Cage to 3.",
+expect [
+	CutSkill("BoneCage"),
+	LevelSkill({ skill: "BoneCage", to: 3, why: UsedMost }),
+	LevelSkill({ skill: "BoneCage", to: 3, why: NextInBuild }),
+	SeeSkills,
+	NoneBelow(3),
+].map(reason_words) == [
+	"Cut Bone Cage from it. You don't have it yet.",
+	"Level Bone Cage to 3. You use it most.",
+	"Level Bone Cage to 3. It's next in your build.",
 	"Look once with the skills window open, so I can say which skill to level.",
 	"None of your build's skills is below level 3. Save it for later.",
 ]
@@ -2204,13 +2223,13 @@ expect {
 expect {
 	shown = |use| texts_of(Cards.pick_skill("Bone Cage", { use, gem_level: 4 }))
 	[
-		shown(Ok(Level({ skill: "BoneCage", to: 4 }))),
-		shown(Ok(Level({ skill: "Unearth", to: 4 }))),
+		shown(Ok(Level({ skill: "BoneCage", to: 4, why: UsedMost }))),
+		shown(Ok(Level({ skill: "Unearth", to: 4, why: UsedNow }))),
 		shown(Ok(Cut("RavenousSwarm"))),
 		shown(Err(NoneBelow)),
 	] == [
-		["Pick this", "Bone Cage", "It's next in your build."],
-		["Pick Unearth", "Not Bone Cage", "It's next in your build."],
+		["Pick this", "Bone Cage", "You use it most."],
+		["Pick Unearth", "Not Bone Cage", "You use it now."],
 		["Pick Ravenous Swarm", "Not Bone Cage", "You don't have it yet."],
 		[
 			"Don't pick one",

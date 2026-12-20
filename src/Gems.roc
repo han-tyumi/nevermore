@@ -5,6 +5,7 @@ import Color
 import Fixture
 import Item
 import Level
+import Play
 import Skill
 import Tooltip
 
@@ -130,14 +131,20 @@ Gems :: [].{
 			.sum()
 	}
 
-	## What an uncut gem is for.
-	Use : [Cut(Str), Level({ skill : Str, to : U64 })]
+	## Why a skill is the one to level: it's the first to use on a pack, it's another to use at the
+	## character's level, or it's only the next in the build's order.
+	Why : [UsedMost, UsedNow, NextInBuild]
 
-	## Which of the build's skills an uncut gem goes to, in the build's order: a new one the gem can
-	## cut that the build uses by the character's level, or else one below the gem's level. A skill
-	## used from level 1 doesn't count as new, since it can come with the character. Where the gem
-	## is spent, what's offered there says which skills are below it. Anywhere else, a raised level
-	## is taken to have everything the gear adds in it, and at least one.
+	## What an uncut gem is for.
+	Use : [Cut(Str), Level({ skill : Str, to : U64, why : Why })]
+
+	## Which of the build's skills an uncut gem goes to: a new one the gem can cut that the build
+	## uses by the character's level, or else one below the gem's level. The ones in the build's own
+	## order to level come first, then the ones to use at the character's level, and then the rest.
+	##
+	## A skill used from level 1 doesn't count as new, since it can come with the character. Where
+	## the gem is spent, what's offered there says which skills are below it. Anywhere else, a
+	## raised level is taken to have everything the gear adds in it, and at least one.
 	use_on :
 		Uncut,
 		{
@@ -146,11 +153,14 @@ Gems :: [].{
 			from_gear : U64,
 			level : Level.Known,
 			skills : List({ name : Str, from_level : U64, is_cut : Bool, ..others }),
+			level_order : List(Str),
+			play : Try({ pack : List(Play.Step), boss : List(Play.Step) }, [NothingPlanned]),
 		} -> Try(
 			Use,
 			[NotSeen, NoneBelow],
 		)
-	use_on = |{ gem, level: gem_level }, { known, offers, from_gear, level, skills }| {
+	use_on = |{ gem, level: gem_level }, about| {
+		{ known, offers, from_gear, level, skills, level_order, play } = about
 		if known.is_empty() and offers.is_empty() {
 			return Err(NotSeen)
 		}
@@ -164,17 +174,26 @@ Gems :: [].{
 				is_offered(skill)
 			}
 		is_cut_from_gem = |skill| Skill.cut_from(skill.name).map_ok(|cut| cut.gem == gem) ?? False
-		fitting = skills.keep_if(|skill| skill.is_cut and is_cut_from_gem(skill))
+		fits = |skill| skill.is_cut and is_cut_from_gem(skill)
+		because = |why| |name| { name, why }
+		named = level_order.map(because(NextInBuild))
+			.concat(in_use(play))
+			.concat(skills.map(|skill| skill.name).map(because(NextInBuild)))
+		fitting = named.keep_oks(
+			|{ name, why }|
+				skills.find_first(|skill| Skill.is_same(skill.name, name) and fits(skill))
+					.map_ok(|skill| { skill, why }),
+		)
 		can_cut = |skill| Skill.cut_from(skill.name).map_ok(|cut| cut.level <= gem_level) ?? False
 		is_due = |skill| {
 			is_used_by_now = level.map_ok(|now| skill.from_level <= now) ?? False
 			is_used_by_now and skill.from_level > 1 and can_cut(skill)
 		}
-		match fitting.find_first(|skill| is_due(skill) and is_new(skill)) {
-			Ok(skill) => Ok(Cut(skill.name))
+		match fitting.find_first(|{ skill, .. }| is_due(skill) and is_new(skill)) {
+			Ok({ skill, .. }) => Ok(Cut(skill.name))
 			Err(NotFound) => {
-				below = fitting.find_first(is_below) ? |_| NoneBelow
-				Ok(Level({ skill: below.name, to: gem_level }))
+				below = fitting.find_first(|{ skill, .. }| is_below(skill)) ? |_| NoneBelow
+				Ok(Level({ skill: below.skill.name, to: gem_level, why: below.why }))
 			}
 		}
 	}
@@ -250,6 +269,20 @@ uncut_at = |gem, level_text| {
 	level = U64.from_str(level_text.drop_suffix(")").trim()) ? |_| NotUncut
 	Ok({ gem, level })
 }
+
+## The skills to use now, in order.
+in_use :
+	Try({ pack : List(Play.Step), boss : List(Play.Step) }, [NothingPlanned]) -> List(
+		{ name : Str, why : Gems.Why },
+	)
+in_use = |play|
+	match play {
+		Ok({ pack: [most, .. as others], boss }) =>
+			[{ name: most.skill, why: UsedMost }]
+				.concat(others.concat(boss).map(|{ skill, .. }| { name: skill, why: UsedNow }))
+		Ok({ pack: [], boss }) => boss.map(|{ skill, .. }| { name: skill, why: UsedNow })
+		Err(NothingPlanned) => []
+	}
 
 own_level : { level : U64, is_raised : Bool, ..others }, U64 -> U64
 own_level = |{ level, is_raised, .. }, from_gear|
@@ -457,7 +490,18 @@ use_with = |gem_name, { level, rows, offers, from_gear }| {
 	known = Gems.remember([], { rows: Gems.rows_in(lines), now: at_level(8) })
 	uncut = Gems.uncut_in(gem_name) ? |_| NotSeen
 	offered = offers.map(|name| { name, to: uncut.level })
-	Gems.use_on(uncut, { known, offers: offered, from_gear, level, skills: test_skills })
+	Gems.use_on(
+		uncut,
+		{
+			known,
+			offers: offered,
+			from_gear,
+			level,
+			skills: test_skills,
+			level_order: [],
+			play: Err(NothingPlanned),
+		},
+	)
 }
 
 test_skills : List({ name : Str, from_level : U64, is_cut : Bool })
@@ -482,17 +526,17 @@ expect use_at("Uncut Skill Gem (level 3)", { level: Ok(8), rows: [] }) == Err(No
 # a spirit one.
 expect [Ok(5), Ok(6), Ok(100)]
 	.map(|level| use_at("Uncut Skill Gem (level 3)", { level, rows: ["LVL:2 UNEARTH"] })) == [
-	Ok(Level({ skill: "Unearth", to: 3 })),
+	Ok(Level({ skill: "Unearth", to: 3, why: NextInBuild })),
 	Ok(Cut("BoneCage")),
 	Ok(Cut("BoneCage")),
 ]
 expect use_at("Uncut Skill Gem (level 2)", { level: Ok(6), rows: ["LVL:I UNEARTH"] }) == Ok(
-	Level({ skill: "Unearth", to: 2 }),
+	Level({ skill: "Unearth", to: 2, why: NextInBuild }),
 )
 
 # A skill used from the start isn't new, even when it isn't in the window.
 expect use_at("Uncut Skill Gem (level 2)", { level: Ok(3), rows: ["LVL:I BONE CAGE"] }) == Ok(
-	Level({ skill: "BoneCage", to: 2 }),
+	Level({ skill: "BoneCage", to: 2, why: NextInBuild }),
 )
 expect use_at(
 	"Uncut Spirit Gem (level 4)",
@@ -504,7 +548,7 @@ expect use_at(
 expect use_at(
 	"Uncut Skill Gem (level 5)",
 	{ level: Ok(8), rows: ["LVL:5 UNEARTH", "LVL:I SKELETAL WARRIOR MINION", "LVL:5 BONE CAGE"] },
-) == Ok(Level({ skill: "BoneCage", to: 5 }))
+) == Ok(Level({ skill: "BoneCage", to: 5, why: NextInBuild }))
 expect use_at(
 	"Uncut Skill Gem (level 4)",
 	{ level: Ok(8), rows: ["LVL:5 UNEARTH", "LVL:I SKELETAL WARRIOR MINION", "LVL:5 BONE CAGE"] },
@@ -518,8 +562,8 @@ expect [1, 2, 9].map(
 	),
 ) == [
 	Err(NoneBelow),
-	Ok(Level({ skill: "BoneCage", to: 4 })),
-	Ok(Level({ skill: "BoneCage", to: 4 })),
+	Ok(Level({ skill: "BoneCage", to: 4, why: NextInBuild })),
+	Ok(Level({ skill: "BoneCage", to: 4, why: NextInBuild })),
 ]
 
 # Where the gem is spent, only what's offered can be levelled, whatever the skills window showed.
@@ -534,11 +578,67 @@ expect {
 		spent(["LVL:2 UNEARTH"], ["BONE CAGE"]),
 		spent([], ["SPARK"]),
 	] == [
-		Ok(Level({ skill: "BoneCage", to: 4 })),
-		Ok(Level({ skill: "Unearth", to: 4 })),
+		Ok(Level({ skill: "BoneCage", to: 4, why: NextInBuild })),
+		Ok(Level({ skill: "Unearth", to: 4, why: NextInBuild })),
 		Ok(Cut("BoneCage")),
-		Ok(Level({ skill: "BoneCage", to: 4 })),
+		Ok(Level({ skill: "BoneCage", to: 4, why: NextInBuild })),
 		Err(NoneBelow),
+	]
+}
+
+## Which skill a gem of level 3 goes to, when the window shows these at level 2.
+levelled_first :
+	{
+		level_order : List(Str),
+		pack : List(Str),
+		boss : List(Str),
+		rows : List(Str),
+	} -> Try(Gems.Use, [NotSeen, NoneBelow])
+levelled_first = |{ level_order, pack, boss, rows }| {
+	steps = |names| names.map(|skill| { skill, how: Err(Unsaid) })
+	Gems.use_on(
+		{ gem: SkillGem, level: 3 },
+		{
+			known: rows.map(|name| { name, level: 2, is_raised: False, seen_at: at_level(8) }),
+			offers: [],
+			from_gear: 0,
+			level: Ok(8),
+			skills: ["Unearth", "Contagion", "BoneCage", "Spark"].map(
+				|name| { name, from_level: if (name == "Spark") 7 else 1, is_cut: True },
+			),
+			level_order,
+			play: Ok({ pack: steps(pack), boss: steps(boss) }),
+		},
+	)
+}
+
+# The skill to use most now comes first, then the others to use now, and then the build's order. One
+# that comes with gear is passed over.
+expect {
+	rows = ["UNEARTH", "CONTAGION", "BONE CAGE", "SPARK"]
+	first = |pack, boss| levelled_first({ level_order: [], pack, boss, rows })
+	[
+		first(["Bone Cage", "Contagion"], []),
+		first(["Bone Blast", "Contagion"], ["Bone Cage"]),
+		first(["Bone Blast"], ["Bone Cage"]),
+		first([], ["Bone Cage"]),
+		first(["Bone Blast"], []),
+	] == [
+		Ok(Level({ skill: "BoneCage", to: 3, why: UsedMost })),
+		Ok(Level({ skill: "Contagion", to: 3, why: UsedNow })),
+		Ok(Level({ skill: "BoneCage", to: 3, why: UsedNow })),
+		Ok(Level({ skill: "BoneCage", to: 3, why: UsedNow })),
+		Ok(Level({ skill: "Unearth", to: 3, why: NextInBuild })),
+	]
+}
+
+# The build's own order comes before what's used now, and a new skill before any to level.
+expect {
+	first = |rows|
+		levelled_first({ level_order: ["Contagion"], pack: ["Bone Cage"], boss: [], rows })
+	[first(["UNEARTH", "CONTAGION", "BONE CAGE", "SPARK"]), first(["CONTAGION", "BONE CAGE"])] == [
+		Ok(Level({ skill: "Contagion", to: 3, why: NextInBuild })),
+		Ok(Cut("Spark")),
 	]
 }
 
