@@ -341,9 +341,10 @@ gear_after :
 		unsure_of : List(Kind.Slot),
 	}
 gear_after = |{ worn, pictures, .. }, seen, { gone, profile }| {
+	{ gear: in_slots, near_tooltip, .. } = seen
 	looked = Gear.sync(
 		{ worn, pictures },
-		{ read: seen.worn.map_err(|_| NothingRead), seen: seen.gear, profile },
+		{ read: seen.worn.map_err(|_| NothingRead), seen: in_slots, near_tooltip, profile },
 	)
 	match swapped_in(
 		worn,
@@ -357,7 +358,7 @@ gear_after = |{ worn, pictures, .. }, seen, { gone, profile }| {
 	) {
 		Ok({ item, worn: others }) if seen.worn.is_err() => Gear.sync(
 			{ worn: others, pictures },
-			{ read: Ok(item), seen: seen.gear, profile },
+			{ read: Ok(item), seen: in_slots, near_tooltip, profile },
 		)
 		_ => looked
 	}
@@ -1379,4 +1380,14 @@ expect {
 	}
 	before = { ..new_memory, worn: [fire_ring, better_cold_ring] }
 	before.after_copy(cold_ring, { profile, puts_on: True }).worn == [fire_ring, cold_ring]
+}
+
+# A tooltip can darken the boots here, but not the helmet.
+expect {
+	screen = screen_from(Fixture.forgemark_material)
+	whitened = |entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }
+	before = { ..after_wand, pictures: screen.slots.map(whitened) }
+	profile = Fixture.wand_and_belt_profile
+	looked = before.after_look(Sight.of(screen), { profile, trip: Err(Untold) })
+	[Boots, Helmet].map(|slot| looked.unsure_of.contains(slot)) == [False, True]
 }

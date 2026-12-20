@@ -63,7 +63,7 @@ Next :: [].{
 	## Something to do next, for [Cards.status] to word. The orbs and runes come with how old what's
 	## known about them is, and the sellers with the level one was last seen at.
 	Step : [
-		PointAtGear,
+		PointAtGear(List(Kind.Slot)),
 		Wear(List({ name : Str, level_to_check : Try(U64, [LevelIsFine]) })),
 		CheckBag({ some_are_outlined : Bool }),
 		UseOrb(
@@ -120,7 +120,7 @@ Next :: [].{
 				Old(_) => best_rune.is_ok() and stashed_rune.is_err()
 				Fresh | Aged(_) => False
 			}
-		gear = if (known.unsure_of.is_empty()) [] else [PointAtGear]
+		gear = if (known.unsure_of.is_empty()) [] else [PointAtGear(known.unsure_of)]
 		level_to_check = |item|
 			if known.level.is_err() and item.level_needed > 0 {
 				Ok(item.level_needed)
@@ -328,7 +328,7 @@ names = |found|
 	found.map(
 		|step|
 			match step {
-				PointAtGear => "gear"
+				PointAtGear(_) => "gear"
 				Wear(items) => "wear ${items.map(|item| item.name) |> Str.join_with(", ")}"
 				CheckBag(_) => "bag"
 				UseOrb({ orb, item, .. }) => "${Verdict.orb_name(orb)} on ${item.name}"
@@ -859,7 +859,7 @@ says_the_same = |{ worn, found, orbs }| {
 		|step|
 			match step {
 				UseOrb({ orb, item, .. }) => Ok({ item, orb: Ok(orb), is_put_on_first: False })
-				PointAtGear
+				PointAtGear(_)
 				| Wear(_)
 				| CheckBag(_)
 				| UseRune(_)

@@ -139,13 +139,16 @@ picking_card = |memory, picking, { slots, gear_frames, profile }| {
 		Err(_) => Cards.unreadable_to_pick
 		Ok(item) => {
 			seen = Gear.without_empty(slots)
-			synced = Gear.sync({ worn, pictures }, { read: Err(NothingRead), seen, profile })
+			synced = Gear.sync(
+				{ worn, pictures },
+				{ read: Err(NothingRead), seen, near_tooltip: [], profile },
+			)
 			fitting = Kind.takes_up(item.class)
 			is_in_doubt = |{ slot, .. }| synced.unsure_of.contains(slot) and fitting.contains(slot)
-			frames = gear_frames.keep_if(is_in_doubt).map(|{ frame, .. }| frame)
+			unsure = gear_frames.keep_if(is_in_doubt)
 			worn_score = Worn.score_to_beat(worn, { item, profile })
 			picked = Forgemark.pick(item, { effect, choices, worn_score, profile })
-			Cards.pick(item.name, picked) |> Cards.point_out(frames)
+			Cards.pick(item.name, picked) |> Cards.point_out(unsure)
 		}
 	}
 }
@@ -194,7 +197,7 @@ Known : {
 ## else in the bag is outlined.
 item_card : Known -> Cards.Draft
 item_card = |known| {
-	card = about_item(known) |> with_news(known) |> Cards.point_out(unsure_frames(known))
+	card = about_item(known) |> with_news(known) |> Cards.point_out(unsure_beside(known))
 	used = to_use_with_item(known)
 	if !used.is_empty() {
 		Cards.mark_use(card, used)
@@ -300,6 +303,7 @@ window_action : Window.Purpose -> Verdict.Action
 window_action = |purpose|
 	match purpose {
 		Disenchant => Disenchant
+		Salvage => Salvage
 		Sell => Sell
 	}
 
@@ -387,9 +391,10 @@ random_item_card = |{ name, class, defences }, known| {
 	}
 	advise = |kind| Gamble.advise(kind, { defences, price, known: known_for_gamble(known) })
 	{ action, reason } = class.map_ok(advise) ?? { action: YourCall, reason: UnknownKind }
+	unsure = class.map_ok(|kind| unsure_for(kind, known)) ?? []
 	Cards.random_item(name, { action, reason, look: known.look })
 		|> with_news(known)
-		|> Cards.point_out(unsure_frames(known))
+		|> Cards.point_out(unsure)
 }
 
 ## The card for a seller's random items, when none is pointed at.
@@ -401,7 +406,7 @@ random_items_card = |known| {
 	found = Gamble.best(about).map_ok(|weak| { weak, most_gold })
 	Cards.random_items(found, { is_sure: unsure_of.is_empty(), has_unchecked })
 		|> with_news(known)
-		|> Cards.point_out(unsure_frames(known))
+		|> Cards.point_out(unsure_gear(known))
 }
 
 known_for_gamble : Known -> Gamble.Known
@@ -417,6 +422,7 @@ window_card : Verdict.Action, Known -> Cards.Draft
 window_card = |action, known| {
 	{ looked: { has_unchecked, not_for_build, .. }, bag, look, .. } = known
 	with_socket = unchecked_with_socket(known)
+	unchecked_for_window = with_socket.keep_if(|marked| marked.action == action)
 	for_window = checked_in_sight(known).keep_if(|{ verdict, .. }| verdict.action == action)
 	settled = for_window.keep_if(|{ is_settled, .. }| is_settled)
 	is_waiting = settled.len() < for_window.len()
@@ -431,7 +437,7 @@ window_card = |action, known| {
 		.map(|other| { action: other, count: count_for(other) })
 	Cards.for_window({
 		action,
-		count: settled.len(),
+		count: settled.len() + unchecked_for_window.len(),
 		for_others,
 		has_more_to_check: is_waiting or has_unchecked or !not_for_build.is_empty(),
 		has_unchecked,
@@ -439,8 +445,9 @@ window_card = |action, known| {
 		look,
 	})
 		|> with_news(known)
-		|> Cards.point_out(if (is_waiting) unsure_frames(known) else [])
+		|> Cards.point_out(if (is_waiting) unsure_gear(known) else [])
 		|> mark_bag(settled, { look: known.look })
+		|> Cards.mark_checked(unchecked_for_window, { look: known.look })
 }
 
 ## The card for the stash tab that's open.
@@ -593,7 +600,7 @@ to_use_in_steps = |steps, known, { needs_both }| {
 				with_target(Verdict.orb_name(orb), target)
 			}
 			UseRune({ rune, item, .. }) => with_target(rune.name, frames_of(item, known))
-			PointAtGear
+			PointAtGear(_)
 			| Wear(_)
 			| CheckBag(_)
 			| LevelUp(_)
@@ -634,7 +641,7 @@ suggest_sockets = |card, { steps, memory: { options, suggested, .. } }| {
 	is_left_to_you = |step|
 		match step {
 			UseRune({ item, .. }) => item.socket != Empty
-			PointAtGear
+			PointAtGear(_)
 			| Wear(_)
 			| CheckBag(_)
 			| UseOrb(_)
@@ -653,17 +660,37 @@ outline_steps : Cards.Draft, { used : List(Overlay.ScreenArea), known : Known } 
 outline_steps = |card, { used, known }| {
 	others = checked_in_sight(known).drop_if(|{ area, .. }| used.contains(area))
 	card
-		|> Cards.mark_gear(unsure_frames(known))
+		|> Cards.mark_gear(unsure_gear(known).map(|{ frame, .. }| frame))
 		|> mark_bag(others, { look: known.look })
 		|> mark_not_for_build(known)
 		|> Cards.mark_use(used)
 }
 
-unsure_frames : Known -> List(Overlay.ScreenArea)
-unsure_frames = |{ seen, looked, .. }|
-	seen.gear_frames
-		.keep_if(|{ slot, .. }| looked.unsure_of.contains(slot))
-		.map(|{ frame, .. }| frame)
+## The gear to ask for on the card of an item: what it's compared with or would be used on, or for
+## one that's worn, all of it.
+unsure_beside : Known -> List({ slot : Kind.Slot, frame : Overlay.ScreenArea })
+unsure_beside = |known| {
+	{ seen, looked: { memory, .. }, profile, .. } = known
+	match seen.pointed_at {
+		Ok(item) if Worn.holds(memory.worn, { item, profile }) => unsure_gear(known)
+		Ok(item) =>
+			match Advice.on_material(item, memory, { unsure_of: [], profile }) {
+				Ok({ target: Ok({ class, .. }), .. }) => unsure_for(class, known)
+				_ => unsure_for(item.class, known)
+			}
+		Err(_) => []
+	}
+}
+
+## The gear to ask for where something of this class would go.
+unsure_for : Kind.Class, Known -> List({ slot : Kind.Slot, frame : Overlay.ScreenArea })
+unsure_for = |class, known|
+	unsure_gear(known).keep_if(|{ slot, .. }| Kind.takes_up(class).contains(slot))
+
+## The gear in sight that looks different from what's remembered.
+unsure_gear : Known -> List({ slot : Kind.Slot, frame : Overlay.ScreenArea })
+unsure_gear = |{ seen, looked, .. }|
+	seen.gear_frames.keep_if(|{ slot, .. }| looked.unsure_of.contains(slot))
 
 InSight : { item : Item, area : Overlay.ScreenArea, verdict : Verdict, is_settled : Bool }
 
@@ -909,6 +936,12 @@ new_memory = Memory.fresh
 outline_reminder : Str
 outline_reminder = "Point at the outlined gear you're wearing so I can update it."
 
+belt_reminder : Str
+belt_reminder = "Point at your belt so I can update it."
+
+weapon_reminder : Str
+weapon_reminder = "Point at your weapon so I can update it."
+
 expect texts(look(new_memory, Fixture.worn_wand)) == [
 	"Remembered as worn",
 	"Apprentice's Bone Wand of Excitement",
@@ -972,7 +1005,7 @@ expect texts(look(after_wand, Fixture.linen_belt)) == [
 	"It's better than what you're wearing.",
 	"31% increased Mana Recovery from Flasks",
 	"Score 3.1, yours 0",
-	outline_reminder,
+	belt_reminder,
 ]
 
 wear : Memory, Str -> Judge.Judged
@@ -998,8 +1031,23 @@ expect texts(look(wear(after_wand, Fixture.copied_belt).memory, unidentified_bel
 	"Identify",
 	"Linen Belt",
 	"It could suit this build.",
-	outline_reminder,
 ]
+
+# A staff goes where both hands are.
+expect {
+	staff = Fixture.linen_belt.replace_first("\"BELT\"", "\"STAFF\"")
+	texts(look(after_wand, staff)).last() == Ok("Point at your off hand so I can update it.")
+}
+
+# A card that can't judge an item asks for nothing else.
+expect {
+	screen = screen_from(Fixture.full_bag)
+	lines = screen.lines.concat(Fixture.lines(Fixture.wand_with_ranges))
+	texts(judge_shown(after_wand, { ..screen, lines }, usual_press)) == [
+		"I can't read roll ranges",
+		"Hide those first.",
+	]
+}
 
 # An item that's worn, or to be worn, names the rune for its socket. One that's to be replaced,
 # isn't worth wearing, or is only just put on doesn't.
@@ -1947,7 +1995,7 @@ expect texts(needing_look) == [
 	needs_strength,
 	"31% increased Mana Recovery from Flasks",
 	"Score 3.1, yours 0",
-	outline_reminder,
+	belt_reminder,
 ]
 expect bag_outlines(needing_look) == [{ area: belt_area, color: 0xff3344 }]
 expect said(look_at_bag(needing_look.memory, { worn: [] })).contains("1 to stash")
@@ -2244,7 +2292,11 @@ whitened : Gear.SlotPicture -> Gear.SlotPicture
 whitened = |entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }
 
 # It could be better than what's worn by now, so that has to be pointed at first.
-expect texts(changed_belt) == ["Nothing to sell yet", unchecked_warning, outline_reminder]
+expect texts(changed_belt) == [
+	"Nothing to sell yet",
+	unchecked_warning,
+	belt_reminder,
+]
 expect bag_outlines(changed_belt) == []
 
 ## The full bag with this line on screen, once an orb was read and another belt is worn.
@@ -2758,7 +2810,7 @@ changed_wand = {
 
 # What's worn may have changed, so it isn't suggested.
 expect texts(changed_wand).first() == Ok("Stash")
-expect texts(changed_wand).last() == Ok(outline_reminder)
+expect texts(changed_wand).last() == Ok(weapon_reminder)
 
 # Picking a modifier changes nothing that's remembered. The item scores the same as in its ordinary
 # tooltip, where the two that regenerate mana are added up.
@@ -2783,7 +2835,7 @@ expect {
 	worse = with_yellow_wand("26% increased Mana Regeneration Rate")
 	look(worse, Fixture.picking_modifier).memory == worse
 }
-expect texts(look(new_memory, Fixture.picking_modifier)).last() == Ok(outline_reminder)
+expect texts(look(new_memory, Fixture.picking_modifier)).last() == Ok(weapon_reminder)
 
 ## A seller's window with random items, next to the full bag with more gold, and maybe one that's
 ## pointed at.
@@ -2847,6 +2899,14 @@ expect {
 	]
 }
 
+# Only what it would replace has to be known.
+expect {
+	screen = screen_from(Fixture.full_bag)
+	lines = screen.lines.concat(random_tooltip(["RANDOM BELT", "635", "Y Buy Item"]))
+	changed = { ..with_plain_belt, pictures: screen.slots.map(whitened) }
+	texts(judge_shown(changed, { ..screen, lines }, usual_press)).last() == Ok(belt_reminder)
+}
+
 # With nothing pointed at, it says what to look for. The window has a search box, but it isn't a
 # stash.
 expect texts(look_at_random(with_plain_belt, { pointed_at: [] })) == [
@@ -2884,7 +2944,7 @@ expect {
 	texts(judged) == [
 		"Nothing is worth a try yet",
 		"I have to know what you're wearing first.",
-		outline_reminder,
+		belt_reminder,
 	]
 }
 
@@ -2988,6 +3048,16 @@ expect {
 		"Nothing left to disenchant",
 		"You have 1 to salvage.",
 	]
+}
+
+# The bench has a window too.
+expect {
+	seen = { memory: after_bench, shown: "true", lines: ["Exit Salvage Bench"], unknown: [] }
+	judged = look_at_armour(Squares.empty_socket, seen)
+	(texts(judged).first(), bag_outlines(judged)) == (
+		Ok("Salvage the outlined item"),
+		[{ area: armour_area, color: 0x46dc5f }],
+	)
 }
 
 # Beside something unknown, it's the only outlined one, and the rest is to point at.
@@ -3189,8 +3259,6 @@ expect {
 		slots = [{ slot: OffHand, picture: List.repeat(0x606060, 36) }]
 		texts(judge_shown(new_memory, { ..screen, lines, slots }, usual_press)).last()
 	}
-	(picks_on("STAFF") == Ok(outline_reminder), picks_on("WAND") == Ok(outline_reminder)) == (
-		True,
-		False,
-	)
+	asks = "Point at your off hand so I can update it."
+	["STAFF", "WAND"].map(|kind| picks_on(kind) == Ok(asks)) == [True, False]
 }

@@ -777,14 +777,14 @@ Cards :: [].{
 	}
 
 	## Asks for gear to be pointed at too, on a card about something else.
-	point_out : Draft, List(Overlay.ScreenArea) -> Draft
-	point_out = |shown, frames| {
+	point_out : Draft, List({ slot : Kind.Slot, frame : Overlay.ScreenArea }) -> Draft
+	point_out = |shown, gear| {
 		pointed = {
 			..shown,
-			lines: shown.lines.append(point_at_gear),
+			lines: shown.lines.append(point_at_gear(gear.map(|{ slot, .. }| slot))),
 			explains: shown.explains.append(ToPointAt),
 		}
-		if (frames.is_empty()) shown else Cards.mark_gear(pointed, frames)
+		if (gear.is_empty()) shown else Cards.mark_gear(pointed, gear.map(|{ frame, .. }| frame))
 	}
 
 	## Outlines the gear that needs to be pointed at.
@@ -966,7 +966,7 @@ last_counted = |orbs| {
 step_line : Next.Step, Look.Choices -> Overlay.Line
 step_line = |step, look|
 	match step {
-		PointAtGear => point_at_gear
+		PointAtGear(slots) => point_at_gear(slots)
 		Wear(items) => {
 			they = if (items.len() == 1) "It's" else "They're"
 			wear = "Wear ${joined(items.map(name_to_wear))}. ${they} better than yours."
@@ -1143,7 +1143,7 @@ name_to_wear = |{ name, level_to_check }|
 explained_by_step : Next.Step -> List(Cards.Meaning)
 explained_by_step = |step|
 	match step {
-		PointAtGear => [ToPointAt]
+		PointAtGear(_) => [ToPointAt]
 		Wear(_) => [ToWear]
 		UseOrb(_) => [ToUse]
 		CheckBag(_)
@@ -1160,7 +1160,7 @@ is_about_gear : Next.Step -> Bool
 is_about_gear = |step|
 	match step {
 		Wear(_) | UseOrb(_) | UseRune(_) => True
-		PointAtGear
+		PointAtGear(_)
 		| CheckBag(_)
 		| LevelUp(_)
 		| Died(_)
@@ -1609,25 +1609,6 @@ gamble_words = |reason|
 		UnknownKind => "I don't know this kind of item yet."
 	}
 
-## Names in a list, such as "level 8, 9 Strength and 12 Dexterity".
-joined : List(Str) -> Str
-joined = |names|
-	match names {
-		[.. as others, last] if !others.is_empty() => "${others |> Str.join_with(", ")} and ${last}"
-		_ => names |> Str.join_with(", ")
-	}
-
-## What a headline that says what to do explains.
-explained_by : Verdict.Action -> List(Cards.Meaning)
-explained_by = |action| meaning_of(action).map_ok(|meaning| [meaning]) ?? []
-
-## Such as "a random belt" or "random boots".
-a_random : Kind.Class -> Str
-a_random = |class| {
-	called = Kind.called(class)
-	"${if (class.name().caseless_ascii_equals(called)) "" else "a "}random ${called}"
-}
-
 ## Why a kind of random item is worth a try, and which one to get when there are several.
 worth_a_try : Gamble.Weak -> Str
 worth_a_try = |weak| if weak.needs_only_energy_shield {
@@ -1678,12 +1659,38 @@ show_sockets = tip(
 tip : Str -> Overlay.Line
 tip = |text| { text, color: tip_color, size: 14, bold: True }
 
-point_at_gear : Overlay.Line
-point_at_gear = {
-	text: "Point at the outlined gear you're wearing so I can update it.",
-	color: point_at_color,
-	size: 14,
-	bold: True,
+## Names a few slots. A longer list is harder to read than the outlines are to find.
+point_at_gear : List(Kind.Slot) -> Overlay.Line
+point_at_gear = |slots| {
+	has_both_rings = [LeftRing, RightRing].all(|ring| slots.contains(ring))
+	others = slots.drop_if(|slot| has_both_rings and [LeftRing, RightRing].contains(slot))
+	names = others.map(|slot| "your ${slot.name()}")
+		.concat(if (has_both_rings) ["both rings"] else [])
+	asks = match slots {
+		_ if names.len() > 3 => "the outlined gear you're wearing so I can update it"
+		[_] if slots != [Gloves] and slots != [Boots] => "${joined(names)} so I can update it"
+		_ => "${joined(names)} so I can update them"
+	}
+	{ text: "Point at ${asks}.", color: point_at_color, size: 14, bold: True }
+}
+
+## Names in a list, such as "level 8, 9 Strength and 12 Dexterity".
+joined : List(Str) -> Str
+joined = |names|
+	match names {
+		[.. as others, last] if !others.is_empty() => "${others |> Str.join_with(", ")} and ${last}"
+		_ => names |> Str.join_with(", ")
+	}
+
+## What a headline that says what to do explains.
+explained_by : Verdict.Action -> List(Cards.Meaning)
+explained_by = |action| meaning_of(action).map_ok(|meaning| [meaning]) ?? []
+
+## Such as "a random belt" or "random boots".
+a_random : Kind.Class -> Str
+a_random = |class| {
+	called = Kind.called(class)
+	"${if (class.name().caseless_ascii_equals(called)) "" else "a "}random ${called}"
 }
 
 point_at_color : U32
@@ -2523,7 +2530,7 @@ expect {
 		is_in_sight: True,
 	})
 	wear_belt = Wear([{ name: belt.name, level_to_check: Err(LevelIsFine) }])
-	[CountOrbs(NeverRead), PointAtGear, wear_belt, use_orb_on_belt].map(after_step) == [
+	[CountOrbs(NeverRead), PointAtGear([Belt]), wear_belt, use_orb_on_belt].map(after_step) == [
 		["1 to wear", "1 to use", "1 to point at"],
 		["1 to wear", "1 to use"],
 		["1 to use", "1 to point at"],
@@ -2589,13 +2596,28 @@ expect {
 # The gear to point at is in words on a card that asks for it, and only asked for when there's any.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	[[], [area]].map(
-		|frames| {
-			shown = Cards.finished(Cards.point_out(Cards.nothing, frames), Look.defaults)
+	[[], [{ slot: Belt, frame: area }]].map(
+		|gear| {
+			shown = Cards.finished(Cards.point_out(Cards.nothing, gear), Look.defaults)
 			(shown.lines.len(), shown.row.len(), shown.outlines.len())
 		},
 	) == [(2, 0, 0), (3, 0, 1)]
 }
+expect [
+	[Belt],
+	[Boots],
+	[LeftRing],
+	[LeftRing, Amulet, RightRing],
+	[Weapon, Amulet, LeftRing, RightRing],
+	[Weapon, OffHand, Gloves, Boots],
+].map(|slots| point_at_gear(slots).text) == [
+	"Point at your belt so I can update it.",
+	"Point at your boots so I can update them.",
+	"Point at your left ring so I can update it.",
+	"Point at your amulet and both rings so I can update them.",
+	"Point at your weapon, your amulet and both rings so I can update them.",
+	"Point at the outlined gear you're wearing so I can update it.",
+]
 
 # A material to use or to decide on is outlined too, so the key says so.
 expect {

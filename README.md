@@ -37,7 +37,8 @@ There are commands for a terminal opened in Nevermore's folder too, such as `.\n
 | `nevermore keys F13` | Print when a key goes down and up       |
 
 Open your inventory, point at something you're wearing, and look at it to have it remembered. When
-your gear looks different from last time, the slots to point at are outlined.
+your gear looks different from last time, the slots to point at are outlined, and a card where that
+matters names them.
 
 Look with nothing pointed at and no window open, and it says what to do next, with the most useful
 first: gear to point at, checked items that are better than yours, bag items to check, and an orb or
@@ -87,9 +88,9 @@ Check an item again yourself after changing it, or when something that looks the
 since the last press. That can happen when you drop, use or sell one, or buy something with gold you
 only just got.
 
-While you're buying, selling or disenchanting, the cards are about that. Point at an item for sale to
-see whether to buy it. With nothing pointed at, only the checked items to sell or disenchant there are
-outlined.
+While you're buying, selling, disenchanting or salvaging, the cards are about that. Point at an item
+for sale to see whether to buy it. With nothing pointed at, only the checked items to sell, disenchant
+or salvage there are outlined.
 
 "Upgrade" means an item is no better than yours, but an orb you own could change that. Which stat an orb
 adds is up to chance, so look at the item again afterwards, in the crafting menu or out of it. In the

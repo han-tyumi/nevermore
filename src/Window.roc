@@ -19,22 +19,26 @@ Window :: [].{
 			_ if Panel.shape(screen_width) != SixteenByTen or Window.sells_random(lines) =>
 				Err(NoGrid)
 			Ok(Sell) => Ok({ left: 130, top: 770, rows: 11 })
-			Ok(Disenchant) => Err(NoGrid)
+			Ok(Disenchant) | Ok(Salvage) => Err(NoGrid)
 			Err(NoWindow) =>
 				if (Window.is_stash(lines)) Ok({ left: 700, top: 498, rows: 12 }) else Err(NoGrid)
 		}
 
 	## What a window can be for, as the verdict on an item that belongs there.
-	Purpose : [Disenchant, Sell]
+	Purpose : [Disenchant, Salvage, Sell]
 
 	## What the open window is for, if that can be told. A tooltip can cover a window's title, so
-	## the tooltip's own text counts too. The salvage bench's window isn't known, because no
-	## screenshot has shown it.
+	## the tooltip's own text counts too. The salvage bench's name is also over it in the world, so
+	## its window is told by the rest of its text.
 	purpose : List({ text : Str, .. }) -> Try(Purpose, [NoWindow])
 	purpose = |lines| {
 		shows = |known| lines.any(|line| known.any(|text| line.text.caseless_ascii_equals(text)))
 		if shows(["Your Offer", "Disenchants for:"]) {
 			Ok(Disenchant)
+		} else if shows(["Salvage equipment items with quality or sockets"]) or lines.any(
+			|line| Window.is_button(line.text, "Exit Salvage Bench"),
+		) {
+			Ok(Salvage)
 		} else if shows(["Buy or Sell", "Buyback"]) or lines.any(
 			|line| Window.is_button(
 				line.text,
@@ -141,6 +145,11 @@ expect ["YOUR OFFER", "DISENCHANTS FOR:"].map(|text| purpose_of([text, "ACCEPT"]
 	Ok(Disenchant),
 	Ok(Disenchant),
 ]
+
+expect ["Salvage equipment items with quality or sockets", "B Exit Salvage Bench"].map(
+	|text| purpose_of(["SALVAGE BENCH", text]),
+) == [Ok(Salvage), Ok(Salvage)]
+expect purpose_of(["Salvage Bench"]) == Err(NoWindow)
 
 # The way there has the name in it too.
 expect ["OBSCURITIES", "Buy Obscurities"].map(|text| Window.sells_random([{ text, left: 0 }])) == [

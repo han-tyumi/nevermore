@@ -97,6 +97,9 @@ Sight :: [].{
 		## The gear, without what something on screen makes look different.
 		gear : List(Gear.SlotPicture),
 
+		## The gear slots that a tooltip could reach.
+		near_tooltip : List(Kind.Slot),
+
 		## The bag, without what's under text.
 		bag : Squares.Seen,
 		free_squares : U64,
@@ -138,10 +141,13 @@ Sight :: [].{
 
 		is_holding_item = lines.any(|line| line.text.ends_with("Return Item"))
 
-		# Disenchanting greys the gear out, which hides what's worn. The slots an item fits in are
-		# lit up while it's held.
-		is_gear_recoloured =
-			purpose == Ok(Disenchant) or crafting_on.is_ok() or is_holding_item
+		# Disenchanting and salvaging grey the gear out, which hides what's worn. The slots an item
+		# fits in are lit up while it's held.
+		is_greyed_out = match purpose {
+			Ok(Disenchant) | Ok(Salvage) => True
+			Ok(Sell) | Err(NoWindow) => False
+		}
+		is_gear_recoloured = is_greyed_out or crafting_on.is_ok() or is_holding_item
 		gear =
 			if is_gear_recoloured {
 				[]
@@ -150,6 +156,7 @@ Sight :: [].{
 			} else {
 				Gear.without_empty(slots)
 			}
+		near_tooltips = |side| Gear.slots_near(Tooltip.boxes(lines), side)
 		without_text = |side| Squares.without_text(bag, { lines, panel_side: side })
 
 		# Comparing an item for sale can leave just the worn one to read.
@@ -194,6 +201,7 @@ Sight :: [].{
 			is_panel_covered: panel_side.map_ok(|side| covers_panel(Tooltip.boxes(lines), side))
 				?? False,
 			gear,
+			near_tooltip: panel_side.map_ok(near_tooltips) ?? [],
 			bag: panel_side.map_ok(without_text) ?? bag,
 			free_squares: Squares.count_free(bag),
 			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Squares.pointed_at(bag),
@@ -276,3 +284,12 @@ expect {
 
 # The gear's slots are only framed while the gear can be seen.
 expect Sight.of({ ..Sight.unreadable, width: Ok(5120) }).gear_frames == []
+
+# Windows that grey the gear out hide whether it has changed. A seller's doesn't.
+expect ["Disenchants for:", "Exit Salvage Bench", "Buyback"].map(
+	|text| {
+		line = { text, left: 0, top: 0, right: 500, bottom: 48, color: 0xc9c9c9 }
+		belt = { slot: Belt, picture: List.repeat(0x606060, 36) }
+		Sight.of({ ..Sight.unreadable, lines: [line], slots: [belt] }).gear.len()
+	},
+) == [0, 0, 1]

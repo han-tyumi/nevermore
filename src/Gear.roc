@@ -23,18 +23,20 @@ Gear :: [].{
 	Remembered : { worn : List(Item), pictures : List(SlotPicture) }
 
 	## Brings the remembered gear up to date with the worn item that was just read, if any, and
-	## the slots that can be seen. Returns the slots that need to be pointed at.
+	## the slots that can be seen. A tooltip may be darkening part of the ones near it. Returns the
+	## slots that need to be pointed at.
 	sync :
 		Remembered,
 		{
 			read : Try(Item, [NothingRead]),
 			seen : List(SlotPicture),
+			near_tooltip : List(Kind.Slot),
 			profile : Verdict.Profile,
 		} -> {
 			remembered : Remembered,
 			unsure_of : List(Kind.Slot),
 		}
-	sync = |before, { read, seen, profile }| {
+	sync = |before, { read, seen, near_tooltip, profile }| {
 		after_reading = match read {
 			Err(NothingRead) => before
 			Ok(item) => remember(before, { item, seen, profile })
@@ -75,10 +77,10 @@ Gear :: [].{
 			}
 		}
 		pictures = filled.fold(kept, add_first_seen)
-		is_settled = |entry|
-			pictures.any(
-				|known| known.slot == entry.slot and looks_same(known.picture, entry.picture),
-			)
+		is_settled = |entry| {
+			may_be_darkened = near_tooltip.contains(entry.slot)
+			pictures.any(|known| could_be_same(known, entry, { may_be_darkened: may_be_darkened }))
+		}
 		{
 			remembered: { worn, pictures },
 			unsure_of: filled.drop_if(is_settled).map(|entry| entry.slot),
@@ -92,6 +94,18 @@ Gear :: [].{
 	## Leaves out the slots that look empty, for when a tooltip might be darkening them.
 	without_empty : List(SlotPicture) -> List(SlotPicture)
 	without_empty = |seen| seen.drop_if(|entry| is_empty(entry.picture))
+
+	## The slots these tooltips could reach. How far one goes past its text can't be told, but it's
+	## never more than this from where it seems to end.
+	slots_near : List(Overlay.ScreenArea), U32 -> List(Kind.Slot)
+	slots_near = |tooltips, panel_side| {
+		reached = tooltips.map(|area| widen(area, { across: 220, down: 0 }))
+		is_reached = |slot| {
+			area = from_side(slot.area, panel_side)
+			reached.any(|tooltip| overlaps(area, tooltip))
+		}
+		slots.keep_if(is_reached).map(|slot| slot.name)
+	}
 
 	## How many cells of colour are read from a slot, across and down.
 	grid : { columns : U32, rows : U32 }
@@ -211,14 +225,28 @@ remember = |before, { item, seen, profile }| {
 	{ worn, pictures }
 }
 
+## Whether a slot can still hold what it held. A flask looks different with every drink. A tooltip
+## over part of a slot makes it darker, and never brighter.
+could_be_same : Gear.SlotPicture, Gear.SlotPicture, { may_be_darkened : Bool } -> Bool
+could_be_same = |known, entry, { may_be_darkened }| {
+	is_flask = [LifeFlask, ManaFlask].contains(entry.slot)
+	shades_before = shades(known.picture)
+	darkened = shades(entry.picture).map_with_index(
+		|shade, index| shade.min(shades_before.get(index) ?? 0),
+	)
+	is_darkened = may_be_darkened and is_close(darkened, shades(entry.picture))
+	known.slot == entry.slot
+		and (is_flask or is_darkened or looks_same(known.picture, entry.picture))
+}
+
 ## The same item is at most a few shades off, which adds up to far less than another item.
 looks_same : Gear.Picture, Gear.Picture -> Bool
-looks_same = |one, other| {
-	other_shades = shades(other)
-	differences = shades(one).map_with_index(
-		|shade, index| shade.abs_diff(other_shades.get(index) ?? 0),
-	)
-	one.len() == other.len() and differences.sum() < 72
+looks_same = |one, other| one.len() == other.len() and is_close(shades(one), shades(other))
+
+is_close : List(U32), List(U32) -> Bool
+is_close = |one, other| {
+	differences = one.map_with_index(|shade, index| shade.abs_diff(other.get(index) ?? 0))
+	differences.sum() < 72
 }
 
 has_spare_item : Kind.Slot, { worn : List(Item), pictures : List(Gear.SlotPicture) } -> Bool
@@ -350,7 +378,11 @@ look :
 		remembered : Gear.Remembered,
 		unsure_of : List(Kind.Slot),
 	}
-look = |before, seen| Gear.sync(before, { read: Err(NothingRead), seen, profile: test_profile })
+look = |before, seen|
+	Gear.sync(
+		before,
+		{ read: Err(NothingRead), seen, near_tooltip: [], profile: test_profile },
+	)
 
 test_profile : Verdict.Profile
 test_profile = { ..Fixture.profile, weights: [{ stat: "+# to maximum Life", weight: 1 }] }
@@ -397,6 +429,7 @@ expect {
 		{
 			read: Ok(test_item("Amulets", "5")),
 			seen: [glowing(shown(Amulet, 90))],
+			near_tooltip: [],
 			profile: test_profile,
 		},
 	)
@@ -417,20 +450,46 @@ expect look({ worn: [boots], pictures: [] }, [shown(Boots, 90)]) == {
 }
 expect look({ worn: [], pictures: [] }, [shown(Boots, 90)]).unsure_of == [Boots]
 
+# A tooltip can darken a slot near it, but a brighter one holds something else.
+expect [(50, [Boots]), (50, [Belt]), (120, [Boots])].map(
+	|(shade, near_tooltip)| {
+		seen = [shown(Boots, shade)]
+		options = { read: Err(NothingRead), seen, near_tooltip, profile: test_profile }
+		Gear.sync(in_boots, options).unsure_of
+	},
+) == [[], [Boots], [Boots]]
+
+# This is where a flask's tooltip seems to end, short of the off hand that it darkens.
+expect {
+	tooltip = { left: 2710, top: 476, right: 4458, bottom: 1656 }
+	is_clear = Gear.visible_slots(5120, [tooltip]).any(|{ slot, .. }| slot == OffHand)
+	is_clear and Gear.slots_near([tooltip], 5120).contains(OffHand)
+}
+expect Gear.slots_near([{ left: 0, top: 476, right: 2900, bottom: 1656 }], 5120) == []
+
+# A flask empties and fills up again. With none remembered, it still has to be pointed at.
+expect [("Life Flasks", LifeFlask), ("Mana Flasks", ManaFlask)].map(
+	|(class, slot)| {
+		with_flask = { worn: [test_item(class, "5")], pictures: [shown(slot, 90)] }
+		look(with_flask, [shown(slot, 200)]).unsure_of
+	},
+) == [[], []]
+expect look({ worn: [], pictures: [] }, [shown(LifeFlask, 90)]).unsure_of == [LifeFlask]
+
 new_boots : Item
 new_boots = test_item("Boots", "9")
 
 expect Gear.sync(
 	in_boots,
-	{ read: Ok(new_boots), seen: [shown(Boots, 120)], profile: test_profile },
+	{ read: Ok(new_boots), seen: [shown(Boots, 120)], near_tooltip: [], profile: test_profile },
 ) == {
 	remembered: { worn: [new_boots], pictures: [shown(Boots, 120)] },
 	unsure_of: [],
 }
-expect Gear.sync(in_boots, { read: Ok(new_boots), seen: [], profile: test_profile }).remembered == {
-	worn: [new_boots],
-	pictures: [],
-}
+expect Gear.sync(
+	in_boots,
+	{ read: Ok(new_boots), seen: [], near_tooltip: [], profile: test_profile },
+).remembered == { worn: [new_boots], pictures: [] }
 
 one_ring : Gear.Remembered
 one_ring = { worn: [test_item("Rings", "5")], pictures: [] }
@@ -465,7 +524,10 @@ point_at_ring :
 		unsure_of : List(Kind.Slot),
 	}
 point_at_ring = |before, { life, seen }|
-	Gear.sync(before, { read: Ok(test_item("Rings", life)), seen, profile: test_profile })
+	Gear.sync(
+		before,
+		{ read: Ok(test_item("Rings", life)), seen, near_tooltip: [], profile: test_profile },
+	)
 
 # Another ring could have taken the place of either, so the other slot has to be pointed at, whether
 # the slots have changed or not.
@@ -582,7 +644,10 @@ expect {
 	holding = |class| {
 		before = { worn: [test_item("Sceptres", "5")], pictures: [shown(OffHand, 90)] }
 		seen = [shown(Weapon, 120), shown(OffHand, 70)]
-		Gear.sync(before, { read: Ok(test_item(class, "9")), seen, profile: test_profile })
+		Gear.sync(
+			before,
+			{ read: Ok(test_item(class, "9")), seen, near_tooltip: [], profile: test_profile },
+		)
 	}
 	staff = holding("Staves")
 	(staff.remembered.pictures, staff.unsure_of, holding("Bows").unsure_of) == (
