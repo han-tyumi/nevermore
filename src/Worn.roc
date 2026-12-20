@@ -99,13 +99,15 @@ before_orbs = |items, now|
 		_ => Err(Unsure)
 	}
 
-## Copied text has more detail than the screen, so this compares what both have.
+## Copied text has more detail than the screen, so this compares what both have. A yellow item keeps
+## its name when it gains a stat, which can be one that adds nothing to its score.
 is_same_item : Item, { item : Item, profile : Verdict.Profile } -> Bool
-is_same_item = |one, { item: other, profile }|
-	one.class == other.class and one.name.caseless_ascii_equals(other.name) and Verdict.score(
-		one,
-		profile,
-	) == Verdict.score(other, profile) and shared_stats_match(one, other)
+is_same_item = |one, { item: other, profile }| {
+	has_same_name = one.class == other.class and one.name.caseless_ascii_equals(other.name)
+	has_same_score = Verdict.score(one, profile) == Verdict.score(other, profile)
+	has_changed = one.rarity == Rare and one.gained_stat(other)
+	has_same_name and has_same_score and !has_changed and shared_stats_match(one, other)
+}
 
 ## A stat that only one of them has can be one that was misread.
 shared_stats_match : Item, Item -> Bool
@@ -230,6 +232,34 @@ expect Worn.holds(
 		profile: test_profile,
 	},
 )
+
+yellow_ring : Str -> Item
+yellow_ring = |stats|
+	Fixture.item(
+		\\Item Class: Rings
+		\\Rarity: Rare
+		\\Doom Loop
+		\\Iron Ring
+		\\--------
+		\\${stats}
+	)
+
+# A yellow item that gained a stat has changed, even if the build has no use for that stat. One that
+# seems to have lost a stat was misread.
+expect {
+	before = yellow_ring("+5 to maximum Life")
+	now = yellow_ring("13% increased Evasion Rating\n+5 to maximum Life")
+	wear = |worn, item| Worn.wear([worn], { item, profile: test_profile })
+	[Worn.holds([before], { item: now, profile: test_profile }), wear(before, now) == [now]] == [
+		False,
+		True,
+	]
+}
+expect {
+	known = yellow_ring("13% increased Evasion Rating\n+5 to maximum Life")
+	misread = yellow_ring("+5 to maximum Life")
+	Worn.holds([known], { item: misread, profile: test_profile })
+}
 
 # Each stat of the worn item has to be among the new reading's, not the other way round.
 expect {

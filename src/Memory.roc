@@ -18,21 +18,23 @@ import Squares
 import Stash
 import Tooltip
 import Trip
+import Upgrade
 import Verdict
 import Worn
 
 ## Everything that's remembered from one press to the next, and how it's saved. The level and areas
 ## come from the game's log, the options from its settings file, and today from the clock. Only the
 ## level is saved of these, because each press reads them again. The options that a card has
-## suggested are saved too, so that's only once. What can be out of date comes with when it was
-## read. The level at the last look at a seller's gear tells whether a seller may have new things
-## since.
+## suggested are saved too, so that's only once. The orbs that the game refuses are only known for
+## one press. What can be out of date comes with when it was read. The level at the last look at a
+## seller's gear tells whether a seller may have new things since.
 Memory := {
 	level : Level.Known,
 	area : Try(Ready.Area, [Unsure]),
 	area_level : Try(U64, [Unsure]),
 	today : Try(Str, [Untold]),
 	orbs : Verdict.Orbs,
+	refused : Upgrade.Refused,
 	in_stash : Owned.InStash,
 	worn : List(Item),
 	gear_seen_at : Try(Age.Moment, [NeverRead]),
@@ -122,6 +124,10 @@ Memory := {
 			memory: {
 				..before,
 				orbs,
+				refused: match (seen.owned, seen.refused_orbs) {
+					(Ok(item), [_, ..]) => Ok({ item, orbs: seen.refused_orbs })
+					_ => Err(NoneRefused)
+				},
 				in_stash,
 				worn: gear.remembered.worn,
 				gear_seen_at: if (sees_all_gear) Ok(this_press) else before.gear_seen_at,
@@ -171,7 +177,14 @@ Memory := {
 			},
 		)
 		worn = if (wears) Worn.wear(before.worn, { item, profile }) else before.worn
-		{ ..before, worn, orbs, in_stash, resistances: resistances_with(before, worn) }
+		{
+			..before,
+			worn,
+			orbs,
+			refused: Err(NoneRefused),
+			in_stash,
+			resistances: resistances_with(before, worn),
+		}
 	}
 
 	## When this press is, to tell how old what's remembered is.
@@ -244,6 +257,7 @@ Memory := {
 		area_level: Err(Unsure),
 		today: Err(Untold),
 		orbs: Owned.nothing.orbs,
+		refused: Err(NoneRefused),
 		in_stash: Owned.nothing.in_stash,
 		worn: [],
 		gear_seen_at: Err(NeverRead),
@@ -357,7 +371,7 @@ swapped_in = |worn, { gone, pointed_at, place, unsure_of, profile }| {
 	match (swapped, taken_off) {
 		(Ok({ item, .. }), Ok(old)) => Ok({
 			item,
-			worn: worn.drop_if(|other| Worn.holds([old], { item: other, profile })),
+			worn: worn.drop_if(|other| Worn.holds([other], { item: old, profile })),
 		})
 		_ => {
 			# Reading an item again can give different text.
@@ -463,6 +477,7 @@ remembered = |saved| {
 		area_level: Err(Unsure),
 		today: Err(Untold),
 		orbs,
+		refused: Err(NoneRefused),
 		in_stash,
 		worn: worn.keep_oks(Item.parse),
 		gear_seen_at,

@@ -6,6 +6,7 @@ import Forgemark
 import Gear
 import Squares
 import Tooltip
+import Verdict
 
 ## Reads the crafting menu: the item it's working on, the orb that's picked, and the screen for
 ## picking one of the item's modifiers.
@@ -67,26 +68,24 @@ Crafting :: [].{
 		}
 	}
 
-	## The orb picked in the crafting menu, if it can be used on the item. Often it can't be used
-	## twice, and the game says so in red. Its tooltip is under the item's, or to the left of it
-	## when another window is open.
+	## The orb picked in the crafting menu, if it can be used on the item.
 	usable_orb : List(Tooltip.Line) -> Try(Str, [NoOrb])
-	usable_orb = |lines| {
-		rows = Tooltip.join_rows(lines)
-		target_row =
-			rows.find_first(|row| row.text.starts_with("CRAFTING TARGET")) ? |_| NoOrb
-		is_name_row = |row| {
-			is_just_below = row.top > target_row.bottom and row.top < target_row.bottom + 150
-			is_just_below and is_currency_name(row.color)
+	usable_orb = |lines|
+		match picked_orb(lines) {
+			Ok({ name, is_refused: False }) => Ok(name)
+			_ => Err(NoOrb)
 		}
-		name_row = rows.find_first(is_name_row) ? |_| NoOrb
-		is_below = |row| {
-			is_close_below = row.top > name_row.bottom and row.top < name_row.bottom + 350
-			is_close_below and row.left < name_row.right and row.right > name_row.left
+
+	## The orbs that the game says can't be used on the item in the crafting menu: the picked one,
+	## or all of them when there's nothing to pick.
+	refused_orbs : List(Tooltip.Line) -> List(Verdict.Orb)
+	refused_orbs = |lines| {
+		has_none_usable = lines.any(|line| line.text.caseless_ascii_equals("No Usable Items"))
+		match picked_orb(lines) {
+			_ if has_none_usable => Verdict.every_orb
+			Ok({ name, is_refused: True }) => [name].keep_oks(Verdict.orb_named)
+			_ => []
 		}
-		below = rows.keep_if(is_below)
-		is_refused = below.any(|row| Tooltip.rarity_of(row.color) == Unique)
-		if (is_refused) Err(NoOrb) else Ok(Tooltip.tidy(name_row.text))
 	}
 
 	## The item on the screen for picking one of its modifiers, what happens to the one that's
@@ -114,6 +113,29 @@ Crafting :: [].{
 				.map(|row| Tooltip.tidy(row.text)),
 		})
 	}
+}
+
+## The orb picked in the crafting menu, and whether the game says in red that it can't be used.
+## Often it can't be used twice. Its tooltip is under the item's, or to the left of it when another
+## window is open.
+picked_orb : List(Tooltip.Line) -> Try({ name : Str, is_refused : Bool }, [NoOrb])
+picked_orb = |lines| {
+	rows = Tooltip.join_rows(lines)
+	target_row = rows.find_first(|row| row.text.starts_with("CRAFTING TARGET")) ? |_| NoOrb
+	is_name_row = |row| {
+		is_just_below = row.top > target_row.bottom and row.top < target_row.bottom + 150
+		is_just_below and is_currency_name(row.color)
+	}
+	name_row = rows.find_first(is_name_row) ? |_| NoOrb
+	is_below = |row| {
+		is_close_below = row.top > name_row.bottom and row.top < name_row.bottom + 350
+		is_close_below and row.left < name_row.right and row.right > name_row.left
+	}
+	below = rows.keep_if(is_below)
+	Ok({
+		name: Tooltip.tidy(name_row.text),
+		is_refused: below.any(|row| Tooltip.rarity_of(row.color) == Unique),
+	})
 }
 
 ## The squares between the only two framed lines, if they're framed along the same rows.
@@ -287,6 +309,19 @@ expect {
 		Ok("Orb of Transmutation"),
 		Err(NoOrb),
 	]
+}
+
+# The orb that's refused in red is the picked one. With nothing to pick, all of them are.
+expect {
+	none_usable =
+		\\2868|932|3063|973|163|163|163|AMULET
+		\\2776|1538|3156|1573|222|197|128|CRAFTING TARGET
+		\\4292|978|4550|1020|242|231|174|USABLE ON
+		\\4262|1104|4730|1158|221|218|208|No Usable Items
+	usable = Fixture.augmenting_lines.split_on("\n").drop_last(1)
+	[Fixture.augmenting_lines, Str.join_with(usable, "\n"), none_usable].map(
+		|lines| Crafting.refused_orbs(Fixture.lines(lines)),
+	) == [[Augmentation], [], Verdict.every_orb]
 }
 
 # What's missing is the number before a row, and the skill that's dimmed because it can't be picked.

@@ -551,6 +551,7 @@ known_for_steps = |known| {
 		resistances: Resistances.current(memory.resistances, memory.now()),
 		level: memory.level,
 		orbs: memory.orbs,
+		refused: memory.refused,
 		orbs_in_sight: Verdict.every_orb.keep_if(|orb| find(Verdict.orb_name(orb), known).is_ok()),
 		stashed_runes: Stash.runes.keep_if(is_stashed).map(stashed_rune),
 	}
@@ -2941,19 +2942,20 @@ expect {
 }
 
 # The orb that was just used is still the picked one, so the card is about what it made, and the
-# orb to use on that.
+# orb to use on that. It's never the one that's refused.
 expect {
-	refuse = |line| if (line.text == "MODIFIER") {
-		..line,
-		text: "No Items found to use.",
-		color: 0xd15b5b,
-	} else line
-	just_used = { ..framed_menu, lines: framed_menu.lines.map(refuse) }
-	with_regals = |regal| {
-		before = { ..with_blue_wand, orbs: { ..with_blue_wand.orbs, regal } }
+	after_using = |name| {
+		used = |line|
+			match line.text {
+				"MODIFIER" => { ..line, text: "No Items found to use.", color: 0xd15b5b }
+				"REGAL ORB" => { ..line, text: name }
+				_ => line
+			}
+		before = { ..with_blue_wand, orbs: { ..with_blue_wand.orbs, regal: 3 } }
+		just_used = { ..framed_menu, lines: framed_menu.lines.map(used) }
 		texts(judge_shown(before, just_used, usual_press))
 	}
-	[with_regals(0), with_regals(3)] == [
+	[after_using("REGAL ORB"), after_using("ORB OF AUGMENTATION")] == [
 		[
 			"Remembered as worn",
 			"Apprentice's Bone Wand of Excitement",
@@ -2964,6 +2966,90 @@ expect {
 			"Apprentice's Bone Wand of Excitement",
 			"Use a Regal. You last had 3.",
 		],
+	]
+}
+
+## A yellow amulet with these stats in the crafting menu, with an Exalted Orb that can't be used.
+refused_on_amulet : List(Str) -> Sight.Screen
+refused_on_amulet = |stats| {
+	at = |text, (left, right), { top, color }| { text, left, top, right, bottom: top + 42, color }
+	rows = stats.map_with_index(
+		|stat, index|
+			at(stat, (2634, 3298), { top: 1024 + index.to_u32_wrap() * 66, color: 0xa2a2f1 }),
+	)
+	{
+		..Sight.unreadable,
+		width: Ok(5120),
+		lines: [
+			at("DOOM LOCKET", (2774, 3160), { top: 754, color: 0xf2dc53 }),
+			at("AZURE AMULET", (2750, 3180), { top: 822, color: 0xf3de53 }),
+			at("AMULET", (2868, 3063), { top: 932, color: 0xa3a3a3 }),
+			at("CRAFTING TARGET", (2776, 3156), { top: 1538, color: 0xdec580 }),
+			at("EXALTED ORB", (2955, 3320), { top: 1636, color: 0xaca082 }),
+			at("Item has no space for more Mods.", (2703, 3580), { top: 1832, color: 0xd55d5d }),
+		].concat(rows),
+	}
+}
+
+## Remembered with that amulet worn, having three stats, and some Exalted Orbs.
+with_amulet : Memory
+with_amulet = {
+	amulet =
+		\\Item Class: Amulets
+		\\Rarity: Rare
+		\\Doom Locket
+		\\Azure Amulet
+		\\--------
+		\\+12 to maximum Life
+		\\12% increased Cast Speed
+		\\+9% to Fire Resistance
+	{ ..new_memory, worn: [Fixture.item(amulet)], orbs: { ..Verdict.no_orbs, exalted: 4 } }
+}
+
+amulet_press : {
+	subject : Judge.Subject,
+	profile : Verdict.Profile,
+	trip : Trip.Known,
+	look : Look.Choices,
+}
+amulet_press = {
+	..usual_press,
+	profile: {
+		..Fixture.profile,
+		slots: [{ class: Amulets, needs_energy_shield: False }],
+		weights: [
+			{ stat: "+# to maximum Life", weight: 1 },
+			{ stat: "#% increased Cast Speed", weight: 1 },
+			{ stat: "+#% to Fire Resistance", weight: 1 },
+		],
+	},
+}
+
+# An orb that added a stat the build has no use for was spent, and the item has that stat now.
+expect {
+	stats = [
+		"13% INCREASED EVASION RATING",
+		"+12 TO MAXIMUM LIFE",
+		"12% INCREASED CAST SPEED",
+		"+9% TO FIRE RESISTANCE",
+	]
+	{ memory, .. } = judge_shown(with_amulet, refused_on_amulet(stats), amulet_press)
+	(memory.orbs.exalted, memory.worn.map(|item| item.modifier_lines)) == (3, [4])
+}
+
+# While the game refuses an orb on an item, no card says to use it, whatever room the item seems to
+# have.
+expect {
+	screen = refused_on_amulet(
+		["+12 TO MAXIMUM LIFE", "12% INCREASED CAST SPEED", "+9% TO FIRE RESISTANCE"],
+	)
+	not_refused = { ..screen, lines: screen.lines.drop_if(|line| line.text.starts_with("Item")) }
+	says_exalted = |shown, press|
+		texts(judge_shown(with_amulet, shown, press)).any(|text| text.contains("Exalted"))
+	presses = [amulet_press, { ..amulet_press, subject: Status }]
+	[not_refused, screen].map(|shown| presses.map(|press| says_exalted(shown, press))) == [
+		[True, True],
+		[False, False],
 	]
 }
 

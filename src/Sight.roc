@@ -10,6 +10,7 @@ import Panel
 import Resistances
 import Squares
 import Tooltip
+import Verdict
 import Window
 
 ## Makes sense of what was read from the screen, without knowing anything from before.
@@ -55,6 +56,9 @@ Sight :: [].{
 		## The random item that's pointed at, which is for sale without showing its stats.
 		random_item : Try(Tooltip.Random, [NotRandom]),
 		usable_orb : Try(Str, [NoOrb]),
+
+		## The orbs that the game says can't be used on the item in the crafting menu.
+		refused_orbs : List(Verdict.Orb),
 
 		## The skill gem pointed at in the build plan, or where an uncut gem is spent.
 		planned_gem : Try(Tooltip.SkillGem, [NoGem]),
@@ -152,6 +156,7 @@ Sight :: [].{
 			gold: panel_side.map_ok(|side| Gear.gold(lines, side)) ?? Err(Unclear),
 			random_item: Tooltip.random_item(lines),
 			usable_orb: Crafting.usable_orb(lines),
+			refused_orbs: Crafting.refused_orbs(lines),
 			crafting_on,
 			planned_gem,
 			gem_offers: match planned_gem {

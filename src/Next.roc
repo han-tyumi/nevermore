@@ -29,6 +29,7 @@ Next :: [].{
 		area : Try(Ready.Area, [Unsure]),
 		resistances : Resistances.Current,
 		orbs : Verdict.Orbs,
+		refused : Upgrade.Refused,
 		in_stash : Owned.InStash,
 		orbs_in_sight : List(Verdict.Orb),
 		stashed_runes : List({ rune : Item, is_in_sight : Bool }),
@@ -273,8 +274,15 @@ orb_uses = |known, profile| {
 
 ## What `Upgrade` has to know.
 for_orbs : Next.Known, Verdict.Profile -> Upgrade.Known
-for_orbs = |{ worn, checked, level, orbs, .. }, profile|
-	{ worn, found: checked.map(|{ item, .. }| item), level, can_salvage: False, orbs, profile }
+for_orbs = |{ worn, checked, level, orbs, refused, .. }, profile| {
+	worn,
+	found: checked.map(|{ item, .. }| item),
+	level,
+	can_salvage: False,
+	orbs,
+	refused,
+	profile,
+}
 
 ## Going back for a few levels, when the last area is too far above the character.
 levelling : Next.Known -> List(Next.Step)
@@ -358,6 +366,7 @@ all_done = {
 	area: Err(Unsure),
 	resistances: Err(NeverRead),
 	orbs: Verdict.no_orbs,
+	refused: Err(NoneRefused),
 	in_stash: { ..Owned.nothing.in_stash, runes_seen_at: Ok(at_level(8)) },
 	orbs_in_sight: [],
 	stashed_runes: [],
@@ -757,6 +766,7 @@ expect {
 		level: Ok(8),
 		can_salvage: False,
 		orbs: a_few,
+		refused: Err(NoneRefused),
 		profile: test_profile,
 	})
 	with_mitts = {
@@ -803,7 +813,15 @@ full_item = |class, { life }| test_item(
 ## Whether every item's card, the crafting menu and the next step say the same about each orb.
 says_the_same : { worn : List(Item), found : List(Item), orbs : Verdict.Orbs } -> Bool
 says_the_same = |{ worn, found, orbs }| {
-	about = { worn, found, level: Ok(8), can_salvage: False, orbs, profile: test_profile }
+	about = {
+		worn,
+		found,
+		level: Ok(8),
+		can_salvage: False,
+		orbs,
+		refused: Err(NoneRefused),
+		profile: test_profile,
+	}
 	verdicts = Upgrade.judge(about)
 	worn_cards = worn.map(
 		|item| {

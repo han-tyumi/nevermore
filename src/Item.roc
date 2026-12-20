@@ -199,6 +199,11 @@ Item := {
 		)
 	}
 
+	## Whether an item has every stat it had before, and another one.
+	gained_stat : Item, Item -> Bool
+	gained_stat = |before, now|
+		now.stats.len() > before.stats.len() and before.keeps_stats(now)
+
 	## Text read off the screen has different capitals, and can lose a plus sign or have a letter or
 	## two misread, such as "{ysical" under the cursor.
 	is_same_stat : Str, Str -> Bool

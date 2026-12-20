@@ -211,6 +211,7 @@ known_with = |others, { instead_of, gold }| {
 			level: Ok(10),
 			can_salvage: False,
 			orbs: Verdict.no_orbs,
+			refused: Err(NoneRefused),
 			profile: test_profile,
 		},
 		gold: Ok(gold),

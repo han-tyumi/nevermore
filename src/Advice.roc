@@ -103,11 +103,11 @@ Advice :: [].{
 	## What `Upgrade` has to know about what's remembered. When a checked item is put on, the old
 	## one takes its place in the bag and can look the same, so the ones that are worn are left out.
 	known_to : Memory, Verdict.Profile -> Upgrade.Known
-	known_to = |{ level, orbs, worn, bag, can_salvage, .. }, profile| {
+	known_to = |{ level, orbs, refused, worn, bag, can_salvage, .. }, profile| {
 		found = bag.checked
 			.map(|entry| entry.item)
 			.drop_if(|item| Worn.holds(worn, { item, profile }))
-		{ worn, found, level, can_salvage, orbs, profile }
+		{ worn, found, level, can_salvage, orbs, refused, profile }
 	}
 
 	## Which skill to spend an uncut gem on. There are only offers where it's spent.

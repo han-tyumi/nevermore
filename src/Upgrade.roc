@@ -17,8 +17,12 @@ Upgrade :: [].{
 		level : Level.Known,
 		can_salvage : Bool,
 		orbs : Verdict.Orbs,
+		refused : Refused,
 		profile : Verdict.Profile,
 	}
+
+	## The orbs that the game says can't be used on an item as it is.
+	Refused : Try({ item : Item, orbs : List(Verdict.Orb) }, [NoneRefused])
 
 	## What to do with one more item, next to the others that were found.
 	decide : Item, Known -> Verdict
@@ -66,7 +70,7 @@ Upgrade :: [].{
 	## so one more good stat has to be enough, for a quarter of the gold at most.
 	buy : Item, Known, { price : Try(U64, [Unclear]), gold : Try(U64, [Unclear]) } -> Verdict
 	buy = |item, known, { price, gold }| {
-		{ worn, found, level, can_salvage, orbs, profile } = known
+		{ worn, found, level, can_salvage, orbs, profile, .. } = known
 		{ missing_gold, is_cheap } = match (price, gold) {
 			(Ok(cost), Ok(owned)) => {
 				missing_gold: cost.minus_saturated(owned),
@@ -166,7 +170,7 @@ Upgrade :: [].{
 				} else {
 					{ ..known, orbs, found: known.found.append(target) }
 				}
-				fitting_orb = next_orb(target, { profile, orbs })
+				fitting_orb = next_orb(target, { ..known, orbs })
 				good_stats = Verdict.count_good_stats(item, profile)
 				is_last_exalted = orb == Exalted and count == 1 and good_stats >= 3
 				all_uses = Upgrade.uses(about)
@@ -310,7 +314,7 @@ share_out = |known, judged| {
 	on_gear = gear_to_keep(known, replacements).fold(
 		{ chosen: [], spare: known.orbs },
 		|before, { item, place }| {
-			match next_orb(item, { profile: known.profile, orbs: before.spare }) {
+			match next_orb(item, { ..known, orbs: before.spare }) {
 				Ok(orb) => {
 					chosen: before.chosen.append({ orb, item, place, missing_stats: 0 }),
 					spare: Verdict.use_one(before.spare, orb),
@@ -358,7 +362,7 @@ use_on_find :
 	)
 use_on_find = |item, { gap, known }| {
 	{ worn, level, orbs, profile, .. } = known
-	orb = next_orb(item, { profile, orbs }) ? |_| NotWorthIt
+	orb = next_orb(item, known) ? |_| NotWorthIt
 	{ worth, is_common } = usual_stat_on(worn, profile)
 	has_good_stat = [item]
 		.concat(Worn.replaced_by(worn, { item, profile }))
@@ -382,8 +386,10 @@ use_on_find = |item, { gap, known }| {
 
 ## The orb that can make the most of an item, if any. The more there are, the fewer good stats it
 ## takes. The last Exalted Orb is kept, and a flask can't be yellow.
-next_orb : Item, { profile : Verdict.Profile, orbs : Verdict.Orbs } -> Try(Verdict.Orb, [NoOrb])
-next_orb = |item, { profile, orbs }| {
+next_orb : Item, Upgrade.Known -> Try(Verdict.Orb, [NoOrb])
+next_orb = |item, known| {
+	{ profile, .. } = known
+	orbs = orbs_for(item, known)
 	good_stats = Verdict.count_good_stats(item, profile)
 	if item.is_corrupted or !item.is_identified or !Verdict.suits(item, profile) {
 		return Err(NoOrb)
@@ -402,6 +408,17 @@ next_orb = |item, { profile, orbs }| {
 		Normal | Magic | Rare | Unique | Currency | Gem | Other(_) => Err(NoOrb)
 	}
 }
+
+## The orbs that are left for an item, without any that the game refuses to use on it.
+orbs_for : Item, Upgrade.Known -> Verdict.Orbs
+orbs_for = |item, { orbs, refused, profile, .. }|
+	match refused {
+		Ok(refusal) if Worn.holds([refusal.item], { item, profile }) => refusal.orbs.fold(
+			orbs,
+			|left, orb| Verdict.with_count(left, { orb, count: 0 }),
+		)
+		_ => orbs
+	}
 
 ## What a good stat is worth by now, going by the one in the middle of those on the worn gear, and
 ## whether at least a third of the stats there are good.
@@ -547,6 +564,7 @@ known = {
 		level: Ok(8),
 		can_salvage: False,
 		orbs: one_each,
+		refused: Err(NoneRefused),
 		profile: test_profile,
 	}
 }
@@ -674,6 +692,26 @@ expect [
 		advice(item, { ..worn, orbs: { ..one_each, regal: 0 } }).0
 	},
 ) == [Disenchant, Disenchant, Disenchant, Disenchant, Disenchant, Disenchant]
+
+# An orb that the game refuses to use on an item is left for another one.
+expect {
+	gloves = blue("Gloves", life(9))
+	belt = blue("Belts", life(5))
+	about = { ..known, worn: [gloves, belt], orbs: { ..Verdict.no_orbs, augmentation: 1 } }
+	improved_by = |refused|
+		[gloves, belt].map(
+			|item| Upgrade.improve(item, { ..about, refused }).map_ok(|{ orb, .. }| orb),
+		)
+	[
+		improved_by(Err(NoneRefused)),
+		improved_by(Ok({ item: gloves, orbs: [Augmentation] })),
+		improved_by(Ok({ item: gloves, orbs: [Exalted] })),
+	] == [
+		[Ok(Augmentation), Err(NoOrb)],
+		[Err(NoOrb), Ok(Augmentation)],
+		[Ok(Augmentation), Err(NoOrb)],
+	]
+}
 
 # Nothing is known to be good about either of these.
 expect advice(
