@@ -22,6 +22,7 @@ import Options
 import Owned
 import Play
 import Resistances
+import Resisted
 import Runes
 import Sight
 import Skill
@@ -751,7 +752,7 @@ with_resistances = |card, { seen, looked: { memory, .. }, .. }|
 		Err(NotShown) => card
 		Ok(read) => {
 			is_read = |damage| read.any(|entry| entry.damage == damage)
-			unread = Resistances.damage_types.drop_if(is_read)
+			unread = Resisted.every_damage.drop_if(is_read)
 			target = memory.area.map_ok(|area| Resistances.target(area.level))
 			{ known: remembered, age } = match memory.resistances {
 				Read({ known, at }) => {

@@ -2,6 +2,7 @@ import Fixture
 import Item
 import Kind
 import Level
+import Resisted
 import Verdict
 
 ## Advice on forgemarks, which change a modifier when the item is reforged. That can be done once
@@ -284,6 +285,7 @@ test_profile = {
 	..Fixture.profile,
 	slots: [Wands, Belts, Gloves].map(|class| { class, needs_energy_shield: False }),
 	energy_shield_weight: 0.5,
+	resisted: Resisted.unknown,
 	weights: [
 		{ stat: "#% increased Spell Damage", weight: 1 },
 		{ stat: "#% increased Cast Speed", weight: 5 },

@@ -3,6 +3,7 @@ import Kind
 import Level
 import Play
 import Reach
+import Resisted
 import Skill
 
 ## What to do with an item, given a build profile and what's worn in that slot.
@@ -13,6 +14,12 @@ Verdict := {
 	worn_score : Dec,
 	good_stats : List(Str),
 	takes_off : TakesOff,
+
+	## What it would do to the resistances, if that decides it.
+	resistance : Try(Resisted.Change, [NothingToSay]),
+
+	## Another item that was found for the same place, if that's better still.
+	better_find : Try(Str, [NoneBetter]),
 	orb_tip : OrbTip,
 }.{
 
@@ -135,6 +142,10 @@ Verdict := {
 		pure_energy_shield_after_level : Try(U64, [NotSet]),
 		weights : List(Verdict.Weight),
 
+		## What the character resists, which says how much of a resistance's weight counts. A build
+		## file has no such thing, so it's unknown until `Advice` fills it in.
+		resisted : Resisted.Now,
+
 		## The stats a search for gear looks for, named as in the weights, in the order they matter.
 		search : Try(List(Str), [NotSet]),
 
@@ -222,7 +233,8 @@ Verdict := {
 	## What to do with an item as it is. `Upgrade` knows whether an orb could change that.
 	decide : Item, { worn_score : Dec, profile : Profile, player : Player } -> Verdict
 	decide = |item, { worn_score, profile, player }| {
-		item_score = score(item, profile)
+		replaced = player.gear.replaced
+		item_score = Verdict.score_beside([item], { replaced, profile })
 		good_stats = item.stats.keep_if(|stat| worth_to(stat, { item, profile }) > 0)
 		{ action, reason } = choose({ item, item_score, worn_score, profile, player })
 
@@ -233,10 +245,18 @@ Verdict := {
 			worn_score,
 			good_stats: good_stats.map(|stat| shown_stat(stat, profile)),
 			takes_off: if action == Wear {
-				Verdict.takes_off(item.class, { replaced: player.gear.replaced, profile })
+				Verdict.takes_off(item.class, { replaced, profile })
 			} else {
 				{ gear: [], skills: [], one_of_two: [] }
 			},
+			resistance: if action == Wear {
+				Resisted.why_better(profile.resisted, { item, replaced })
+			} else if is_no_better(reason) and scores_more(item, { replaced, profile }) {
+				Resisted.why_worse(profile.resisted, { item, replaced })
+			} else {
+				Err(NothingToSay)
+			},
+			better_find: Err(NoneBetter),
 			orb_tip: no_orb_tip,
 		}
 	}
@@ -251,6 +271,16 @@ Verdict := {
 			skills: others.keep_oks(|other| wanted_skill(other, profile)),
 			one_of_two: if (is_one_of_two) replaced.map(|ring| ring.name) else [],
 		}
+	}
+
+	## How much the build wants some items in place of others, by what a resistance is worth then.
+	score_beside : List(Item), { replaced : List(Item), profile : Profile } -> Dec
+	score_beside = |items, { replaced, profile }| {
+		now = profile.resisted
+		left_out = |{ pattern, value }|
+			value * weight_of(pattern, profile)
+				* (1 - Resisted.share(pattern, { now, items, replaced }))
+		items.map(|item| Verdict.score(item, profile) - item.stats.map(left_out).sum()).sum()
 	}
 
 	## How much the build wants an item, from its stats and their weights.
@@ -625,6 +655,18 @@ better_reason = |item, { kept, replaced }| {
 	}
 }
 
+is_no_better : Verdict.Reason -> Bool
+is_no_better = |reason|
+	match reason {
+		Recycle(NoBetter) | SalvageLater(NoBetter) | TooPlainToDisenchant(NoBetter) => True
+		_ => False
+	}
+
+## Whether an item would be better if every point of resistance counted.
+scores_more : Item, { replaced : List(Item), profile : Verdict.Profile } -> Bool
+scores_more = |item, { replaced, profile }|
+	Verdict.score(item, profile) > replaced.map(|other| Verdict.score(other, profile)).sum()
+
 ## Each support gem takes this much of its colour's attribute, and stops working without it.
 needed_by_support_gem : U64
 needed_by_support_gem = 5
@@ -743,21 +785,8 @@ weight_of = |pattern, profile| {
 	own_weight = |stat|
 		profile.weights.find_first(|entry| Item.is_same_stat(entry.stat, stat))
 			.map_ok(|entry| entry.weight)
-	own_weight(pattern) ?? halves_of(pattern).map(|half| own_weight(half) ?? 0).sum()
+	own_weight(pattern) ?? Item.halves_of(pattern).map(|half| own_weight(half) ?? 0).sum()
 }
-
-## Splits "#% increased Attack and Cast Speed" into "#% increased Attack Speed" and "#% increased
-## Cast Speed". Resistances keep their "s", which [Item.is_same_stat] allows for.
-halves_of : Str -> List(Str)
-halves_of = |pattern|
-	match pattern.split_first(" and ") {
-		Ok({ before, after }) => {
-			start = before.split_last(" ").map_ok(|parts| parts.before) ?? ""
-			end = after.split_first(" ").map_ok(|parts| parts.after) ?? ""
-			["${before} ${end}".trim(), "${start} ${after}".trim()]
-		}
-		Err(_) => []
-	}
 
 fits : Item, Verdict.Slot -> Bool
 fits = |item, { class, needs_energy_shield }|
@@ -796,6 +825,7 @@ test_profile = {
 	granted_skills: [{ class: Sceptres, skill: "Skeletal Warrior", bases: ["Rattling Sceptre"] }],
 	energy_shield_weight: 0.5,
 	pure_energy_shield_after_level: Ok(16),
+	resisted: Resisted.unknown,
 	weights: [
 		{ stat: "#% increased Spell Damage", weight: 1 },
 		{ stat: "+#% to Fire Resistance", weight: 1 },
@@ -845,12 +875,6 @@ expect {
 }
 expect verdict_for("Item Class: Wands\nRarity: Rare\nBone Wand\n--------\nUnidentified")
 	.action == Identify
-
-expect halves_of("#% increased Life and Mana Recovery from Flasks") == [
-	"#% increased Life Recovery from Flasks",
-	"#% increased Mana Recovery from Flasks",
-]
-expect halves_of("+# to Strength and Dexterity") == ["+# to Strength", "+# to Dexterity"]
 
 # A ring can have two resistances in one stat. A weight for the whole stat comes before those for
 # its halves.
@@ -1749,4 +1773,57 @@ expect {
 		{ gear: [Wands, Sceptres], skills: [], one_of_two: [] },
 		{ gear: [], skills: [], one_of_two: [] },
 	]
+}
+
+## What's said about a ring in the place of another, with this much fire and cold resistance.
+ring_verdict : (I64, I64), { stats : Str, replaced : Str } -> Verdict
+ring_verdict = |(fire, cold), { stats, replaced }| {
+	ring = |text| test_item("Item Class: Rings\nRarity: Magic\nThing\n--------\n${text}")
+	profile = {
+		..test_profile,
+		slots: [{ class: Rings, needs_energy_shield: False }],
+		weights: [
+			{ stat: "+#% to Fire Resistance", weight: 1 },
+			{ stat: "+#% to Cold Resistance", weight: 1 },
+			{ stat: "+# to maximum Life", weight: 1 },
+		],
+		resisted: {
+			known: [
+				{ damage: Fire, percent: fire },
+				{ damage: Cold, percent: cold },
+				{ damage: Lightning, percent: 41 },
+			],
+			enough: 30,
+			source: Gear,
+		},
+	}
+	gear = { kept: [], replaced: [ring(replaced)] }
+	worn_score = Verdict.score_beside(gear.replaced, { replaced: gear.replaced, profile })
+	Verdict.decide(
+		ring(stats),
+		{ worn_score, profile, player: { level: Ok(15), can_salvage: True, gear } },
+	)
+}
+
+# Fire that's low is worth a ring, and cold that there's enough of isn't. What the item would
+# replace gives its own share first.
+expect {
+	replaced = "+9% to Fire Resistance\n+6 to maximum Life"
+	fire = ring_verdict((26, 30), { stats: "+25% to Fire Resistance", replaced })
+	cold = ring_verdict((26, 30), { stats: "+27% to Cold Resistance", replaced })
+	[fire, cold].map(
+		|{ action, score, worn_score, resistance, .. }| (action, score, worn_score, resistance),
+	) == [
+		(Wear, 19, 15, Ok(Raises({ lowest: [Fire], source: Gear }))),
+		(Disenchant, 13.5, 15, Ok(Drops({ damage: Fire, to: 17, source: Gear }))),
+	]
+}
+
+# The resistances are only the reason when the item would be better with every point counted.
+expect {
+	resistance = |stats, replaced| ring_verdict((42, 40), { stats, replaced }).resistance
+	[
+		resistance("+27% to Cold Resistance", "+25% to Fire Resistance"),
+		resistance("+24% to Cold Resistance", "+25% to Fire Resistance"),
+	] == [Ok(Drops({ damage: Fire, to: 17, source: Gear })), Err(NothingToSay)]
 }

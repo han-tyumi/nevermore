@@ -102,8 +102,11 @@ Advice :: [].{
 
 	## What `Upgrade` has to know about what's remembered. When a checked item is put on, the old
 	## one takes its place in the bag and can look the same, so the ones that are worn are left out.
+	## What resistances are worth goes by what the character resists now.
 	known_to : Memory, Verdict.Profile -> Upgrade.Known
-	known_to = |{ level, orbs, refused, worn, bag, can_salvage, .. }, profile| {
+	known_to = |memory, wanted| {
+		{ level, orbs, refused, worn, bag, can_salvage, .. } = memory
+		profile = { ..wanted, resisted: memory.resisted() }
 		found = bag.checked
 			.map(|entry| entry.item)
 			.drop_if(|item| Worn.holds(worn, { item, profile }))
@@ -397,4 +400,28 @@ expect {
 		Ok((Use, LevelSkill({ skill: "BoneCage", to: 3, why: NextInBuild }))),
 		Ok((Keep, NoneBelow(3))),
 	]
+}
+
+# What a resistance is worth goes by how much there is, both for an item that's pointed at and for
+# one in the bag.
+expect {
+	ring = |name, stats| "Item Class: Rings\nRarity: Magic\n${name}\n--------\n${stats}"
+	cold_ring = ring("Cold Ring", "+27% to Cold Resistance")
+	profile = {
+		..Fixture.profile,
+		slots: [{ class: Rings, needs_energy_shield: False }],
+		weights: ["Fire", "Cold"].map(
+			|damage| { stat: "+#% to ${damage} Resistance", weight: 1 },
+		),
+	}
+	memory = remember({
+		worn: [
+			ring("Fire Ring", "+25% to Fire Resistance"),
+			ring("Better Cold Ring", "+40% to Cold Resistance"),
+		],
+		in_bag: [cold_ring],
+	})
+	on_item = Advice.on_item(Fixture.item(cold_ring), memory, { unsure_of: [], profile })
+	in_bag = Advice.on_bag(memory, { unsure_of: [], profile }).map(|{ verdict, .. }| verdict)
+	[on_item].concat(in_bag).map(|{ action, .. }| action) == [Disenchant, Disenchant]
 }

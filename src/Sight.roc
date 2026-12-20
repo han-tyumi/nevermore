@@ -8,6 +8,7 @@ import Item
 import Kind
 import Panel
 import Resistances
+import Resisted
 import Squares
 import Tooltip
 import Verdict
@@ -111,7 +112,7 @@ Sight :: [].{
 			),
 
 		## The resistances, if the character screen is open.
-		resistances : Try(Resistances.Known, [NotShown]),
+		resistances : Try(Resisted.Known, [NotShown]),
 	}
 
 	## Makes sense of one look at the screen.

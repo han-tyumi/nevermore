@@ -141,6 +141,14 @@ open. If one of those could help and you've only had the currency tab open so fa
 rune tab. The screen doesn't say whether a socket is empty, so the card leaves that to you, unless you
 copied the item. If the game's options hide sockets, the card says once how to show them.
 
+Fire, cold and lightning resistance count for more the less you have. A point counts in full up to 30%
+in the campaign, half from there to 75%, and not at all past that. In maps, it counts in full up to 75%.
+What you'd take off is left out first. So an item that raises your lowest resistance is likely to be one
+to wear, and one that only adds to a high one isn't. The card says so when that decides it, such as "Your
+fire resistance would drop to 17%." It goes by your character screen if that's up to date, and otherwise
+by what your gear adds up to. When something else in your bag for the same slot is better still, the
+card names it.
+
 Once your resistances have been read on the character screen, the card for a helmet, body armour,
 gloves or boots that you're wearing or should wear names the rune for its socket: Desert for fire,
 Glacial for cold or Storm for lightning, whichever is lowest with that item on. It says so whether or

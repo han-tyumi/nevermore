@@ -3,6 +3,7 @@ import Fixture
 import Item
 import Kind
 import Reach
+import Resisted
 import Squares
 import Verdict
 
@@ -97,6 +98,7 @@ wands_and_boots = {
 	energy_shield_weight: 0,
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [],
+	resisted: Resisted.unknown,
 	search: Err(NotSet),
 	skills: [],
 	level_order: [],

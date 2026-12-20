@@ -3,6 +3,7 @@ import Kind
 import Lenient
 import Play
 import Reach
+import Resisted
 import Skill
 import Verdict
 
@@ -214,6 +215,7 @@ profile_in = |text| {
 		energy_shield_weight,
 		pure_energy_shield_after_level,
 		weights,
+		resisted: Resisted.unknown,
 		search,
 		skills,
 		level_order,
@@ -497,6 +499,7 @@ expect profile_in(test_build) == Ok({
 	energy_shield_weight: 0.3,
 	pure_energy_shield_after_level: Err(NotSet),
 	weights: [{ stat: "+# to maximum Life", weight: 0.3 }],
+	resisted: Resisted.unknown,
 	search: Err(NotSet),
 	skills: [
 		{ name: "Contagion", note: Err(NoNote), from_level: 1, is_cut: True },

@@ -7,6 +7,7 @@ import Owned
 import Reach
 import Ready
 import Resistances
+import Resisted
 import Runes
 import Stash
 import Upgrade
@@ -49,7 +50,7 @@ Next :: [].{
 		ReachLevel(U64),
 		RaiseResistance(
 			{
-				damages : List(Resistances.Damage),
+				damages : List(Resisted.Damage),
 				percent : I64,
 				target : I64,
 				age : Age.Known,
@@ -172,7 +173,7 @@ after_deaths = |{ level, area, resistances, .. }|
 				_ if Level.is_below(level, level_for_area) => ReachLevel(level_for_area)
 				Err(why) => SeeResistances(why)
 				Ok({ known, age }) =>
-					match Resistances.lowest(known) {
+					match Resisted.lowest(known) {
 						Ok({ damages, percent }) if percent < target => RaiseResistance({
 							damages,
 							percent,
@@ -386,7 +387,7 @@ counted_stash = |runes_seen_at| {
 at_level : U64 -> Age.Moment
 at_level = |level| { level: Ok(level), area_level: Err(Unsure), day: Err(Untold) }
 
-read : Resistances.Known -> Resistances.Current
+read : Resisted.Known -> Resistances.Current
 read = |known| Ok({ known, age: Fresh })
 
 belt : Item

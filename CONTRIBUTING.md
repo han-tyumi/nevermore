@@ -57,6 +57,7 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   - `Stash` finds orbs and runes in the stash, and `Digits` reads how many there are.
   - `Resistances` reads the resistances on the character screen, and `Percent` the numbers under their
     icons.
+  - `Resisted` says how much more of a resistance is worth, by how much of it there is.
   - `Color` splits a colour on screen into red, green and blue, and tells how bright it is.
   - `Runes` picks the rune for a socket by the lowest resistance.
   - `Owned` adds up the orbs in the stash and bag, and remembers the runes.

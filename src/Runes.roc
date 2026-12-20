@@ -3,6 +3,7 @@ import Fixture
 import Item
 import Level
 import Resistances
+import Resisted
 import Stash
 import Verdict
 import Worn
@@ -14,7 +15,7 @@ Runes :: [].{
 	## whether the socket is empty.
 	Tip : {
 		rune : Str,
-		damage : Resistances.Damage,
+		damage : Resisted.Damage,
 		age : Age.Known,
 		is_surely_empty : Bool,
 	}
@@ -53,7 +54,8 @@ Runes :: [].{
 		with_item_on = known.map(
 			|{ damage, percent }| {
 				damage,
-				percent: percent + given_by([item], damage) - given_by(replaced, damage),
+				percent: percent + Resisted.given_by([item], damage)
+					- Resisted.given_by(replaced, damage),
 			},
 		)
 		{ rune, stat, .. } = best_to_raise(Resistances.to_raise(with_item_on))?
@@ -87,26 +89,14 @@ Runes :: [].{
 			(Ok(_), Err(why)) => LookFirst(why)
 		}
 
-	## The resistance that a stat raises.
-	raised_by : Str -> Try(Resistances.Damage, [NoResistance])
+	## The only resistance that a stat raises.
+	raised_by : Str -> Try(Resisted.Damage, [NoResistance])
 	raised_by = |stat|
-		Resistances.damage_types
-			.find_first(|damage| Item.is_same_stat(Item.stat_of(stat).pattern, pattern_of(damage)))
-			.map_err(|_| NoResistance)
+		match Resisted.raised_by(Item.stat_of(stat).pattern) {
+			[only] => Ok(only)
+			_ => Err(NoResistance)
+		}
 }
-
-## How much of one resistance some items give together. What they give to all of them is left out,
-## because it doesn't change which is lowest.
-given_by : List(Item), Resistances.Damage -> I64
-given_by = |items, damage|
-	items.join_map(|item| item.stats)
-		.keep_if(|{ pattern, .. }| Item.is_same_stat(pattern, pattern_of(damage)))
-		.map(|{ value, .. }| value)
-		.sum()
-		.to_i64_wrap()
-
-pattern_of : Resistances.Damage -> Str
-pattern_of = |damage| "+#% to ${Resistances.damage_name(damage)} Resistance"
 
 ## The runes whose tooltips are known. The stash can't tell all of them by their pictures.
 known_runes : List(Item)
@@ -136,7 +126,7 @@ socketed = |class, others| Fixture.item(
 )
 
 ## Fire, cold and lightning resistance.
-resisting : (I64, I64, I64) -> Resistances.Known
+resisting : (I64, I64, I64) -> Resisted.Known
 resisting = |(fire, cold, lightning)| [
 	{ damage: Fire, percent: fire },
 	{ damage: Cold, percent: cold },
@@ -144,7 +134,7 @@ resisting = |(fire, cold, lightning)| [
 ]
 
 tip_with :
-	Item, { worn : List(Item), resistances : Resistances.Known } -> Try(Runes.Tip, Runes.NoTip)
+	Item, { worn : List(Item), resistances : Resisted.Known } -> Try(Runes.Tip, Runes.NoTip)
 tip_with = |item, { worn, resistances }|
 	Runes.tip_for(
 		item,

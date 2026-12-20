@@ -13,6 +13,7 @@ import Options
 import Owned
 import Ready
 import Resistances
+import Resisted
 import Sight
 import Squares
 import Stash
@@ -184,7 +185,10 @@ Memory := {
 				now: before.now(),
 			},
 		)
-		worn = if (wears) Worn.wear(before.worn, { item, profile }) else before.worn
+		worn = if (wears) Worn.wear(
+			before.worn,
+			{ item, profile: { ..profile, resisted: before.resisted() } },
+		) else before.worn
 		{
 			..before,
 			worn,
@@ -198,6 +202,16 @@ Memory := {
 	## When this press is, to tell how old what's remembered is.
 	now : Memory -> Age.Moment
 	now = |{ level, area_level, today, .. }| { level, area_level, day: today }
+
+	## What the character resists, as far as that's known.
+	resisted : Memory -> Resisted.Now
+	resisted = |memory| {
+		area_level = memory.area.map_ok(|area| area.level)
+		Resistances.resisted(
+			memory.resistances,
+			{ worn: memory.worn, now: memory.now(), area_level },
+		)
+	}
 
 	## Where the bag had stacks of orbs, which count along with the ones in the currency tab.
 	orb_places : Memory -> List(Squares.Place)
@@ -1332,4 +1346,37 @@ expect {
 		},
 	)
 	swapped == Ok({ item: put_on, worn: [] })
+}
+
+# What the character resists goes by the last area they fought in, and by the worn gear until it's
+# been read.
+expect {
+	ring = Fixture.item(
+		\\Item Class: Rings
+		\\Rarity: Normal
+		\\Ring
+		\\--------
+		\\+25% to Fire Resistance
+	)
+	in_maps = Ok({ level: 65, is_there: True, deaths: 0 })
+	resisted = { ..new_memory, worn: [ring], area: in_maps }.resisted()
+	fire = resisted.known.find_first(|{ damage, .. }| damage == Fire)
+	(fire.map_ok(|{ percent, .. }| percent), resisted.enough) == (Ok(25), 75)
+}
+
+# A ring that's put on takes the place of the one that a card would name.
+expect {
+	ring = |stats| Fixture.item("Item Class: Rings\nRarity: Magic\nThing\n--------\n${stats}")
+	fire_ring = ring("+25% to Fire Resistance")
+	better_cold_ring = ring("+40% to Cold Resistance")
+	cold_ring = ring("+30% to Cold Resistance")
+	profile = {
+		..Fixture.profile,
+		slots: [{ class: Rings, needs_energy_shield: False }],
+		weights: ["Fire", "Cold"].map(
+			|damage| { stat: "+#% to ${damage} Resistance", weight: 1 },
+		),
+	}
+	before = { ..new_memory, worn: [fire_ring, better_cold_ring] }
+	before.after_copy(cold_ring, { profile, puts_on: True }).worn == [fire_ring, cold_ring]
 }

@@ -38,7 +38,8 @@ Upgrade :: [].{
 		judged = judge_each(known)
 		chosen = share_out(known, judged)
 		judged.map_with_index(
-			|{ verdict, .. }, place|
+			|{ item, verdict: on_its_own }, place| {
+				verdict = { ..on_its_own, better_find: best_rival(item, { on_its_own, judged }) }
 				match chosen.find_first(|use| use.place == Found(place)) {
 					Ok({ orb, missing_stats: 0, .. }) => {
 						..verdict,
@@ -51,7 +52,8 @@ Upgrade :: [].{
 						orb_tip: Ok(tip_for(orb, known.orbs)),
 					}
 					Err(_) => verdict
-				},
+				}
+			},
 		)
 	}
 
@@ -235,6 +237,29 @@ Upgrade :: [].{
 			Err(NotAnOrb) if name == "Artificer's Orb" => Artificers
 			Err(NotAnOrb) => Unknown
 		}
+}
+
+## The best of the other items to wear in the place of one that's worth wearing too.
+best_rival :
+	Item,
+	{ on_its_own : Verdict, judged : List({ item : Item, verdict : Verdict }) } -> Try(
+		Str,
+		[NoneBetter],
+	)
+best_rival = |item, { on_its_own, judged }| {
+	gain = |verdict| verdict.score - verdict.worn_score
+	if on_its_own.action != Wear {
+		return Err(NoneBetter)
+	}
+	judged
+		.keep_if(
+			|other| other.verdict.action == Wear and Kind.compete(other.item.class, item.class)
+				and gain(other.verdict) > gain(on_its_own),
+		)
+		.sort_by_reversed(|other| gain(other.verdict))
+		.first()
+		.map_ok(|best| best.item.name)
+		.map_err(|_| NoneBetter)
 }
 
 tip_for : Verdict.Orb, Verdict.Orbs -> { orb : Verdict.Orb, last_count : U64 }
@@ -1237,4 +1262,31 @@ expect {
 		Upgrade.staying({ ..known, worn: held, found, level: Ok(level), profile: staves_later })
 	}
 	[28, 29].map(staying) == [held, []]
+}
+
+# Of two finds to wear in the same place, the one that isn't the best says which one is. One that
+# can't be worn yet, or goes somewhere else, isn't better still.
+expect {
+	better_finds = |found|
+		Upgrade.judge({ ..wearing("Gloves", life(5)), found, orbs: Verdict.no_orbs })
+			.map(|{ better_find, .. }| better_find)
+	named = |name, { class, stats }|
+		test_item("${class}\nRarity: Magic\n${name}\n--------\n${stats}")
+	good = named("Good Gloves", { class: "Gloves", stats: life(9) })
+	best = named("Best Gloves", { class: "Gloves", stats: life(12) })
+	later = named("Later Gloves", { class: "Gloves", stats: "Requires: Level 90\n${life(40)}" })
+	belt = named("Belt", { class: "Belts", stats: life(40) })
+	useless = named("Useless Gloves", { class: "Gloves", stats: life(1) })
+	better = named("Better Gloves", { class: "Gloves", stats: life(11) })
+	[
+		better_finds([good, better, best]),
+		better_finds([good, later, belt, useless]),
+		better_finds([good, good]),
+		better_finds([useless, best]),
+	] == [
+		[Ok("Best Gloves"), Ok("Best Gloves"), Err(NoneBetter)],
+		List.repeat(Err(NoneBetter), 4),
+		List.repeat(Err(NoneBetter), 2),
+		List.repeat(Err(NoneBetter), 2),
+	]
 }

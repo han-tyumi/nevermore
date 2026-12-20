@@ -213,6 +213,19 @@ Item := {
 		first == second or is_misread(first, second)
 	}
 
+	## Splits "#% increased Attack and Cast Speed" into "#% increased Attack Speed" and "#%
+	## increased Cast Speed". Resistances keep their "s", which [Item.is_same_stat] allows for.
+	halves_of : Str -> List(Str)
+	halves_of = |pattern|
+		match pattern.split_first(" and ") {
+			Ok({ before, after }) => {
+				start = before.split_last(" ").map_ok(|parts| parts.before) ?? ""
+				end = after.split_first(" ").map_ok(|parts| parts.after) ?? ""
+				["${before} ${end}".trim(), "${start} ${after}".trim()]
+			}
+			Err(_) => []
+		}
+
 	## Whether using orbs on one item can have made it the other, going by their names. A stat adds
 	## to a blue item's name, and taking it away does the opposite. A yellow one gets its own name,
 	## and keeps it.
@@ -582,6 +595,11 @@ expect Item.is_same_stat(
 	"#% increased Mana Regeneration Rate",
 	"#% Increased Manqregeneration Rate",
 )
+expect Item.halves_of("#% increased Life and Mana Recovery from Flasks") == [
+	"#% increased Life Recovery from Flasks",
+	"#% increased Mana Recovery from Flasks",
+]
+expect Item.halves_of("+# to Strength and Dexterity") == ["+# to Strength", "+# to Dexterity"]
 expect !Item.is_same_stat("+# to maximum Life", "+#% to maximum Life")
 expect !Item.is_same_stat("+#% to Fire Resistance", "+#% to Cold Resistance")
 expect !Item.is_same_stat("# to maximum Life", "# to maximum Mana")

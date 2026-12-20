@@ -2,6 +2,7 @@ import Age
 import Fixture
 import Item
 import Resistances
+import Resisted
 import Runes
 
 ## Picks one of the charms that a reward offers. As their text has it, each of them raises one
@@ -10,8 +11,8 @@ Charms :: [].{
 
 	## Whether to take the charm that's pointed at, by the resistances that are lowest.
 	Choice : [
-		TakeIt({ lowest : List(Resistances.Damage), age : Age.Known }),
-		TakeAnother({ lowest : List(Resistances.Damage), age : Age.Known }),
+		TakeIt({ lowest : List(Resisted.Damage), age : Age.Known }),
+		TakeAnother({ lowest : List(Resisted.Damage), age : Age.Known }),
 		LookFirst(Resistances.WhyLook),
 	]
 
@@ -29,7 +30,7 @@ Charms :: [].{
 			Err(why) => Ok(LookFirst(why))
 			Ok({ known, .. }) if !has_all(known) => Ok(LookFirst(NeverRead))
 			Ok({ known, age }) => {
-				lowest = Resistances.lowest(known).map_ok(|{ damages, .. }| damages) ?? []
+				lowest = Resisted.lowest(known).map_ok(|{ damages, .. }| damages) ?? []
 				if lowest.contains(raised) {
 					Ok(TakeIt({ lowest, age }))
 				} else {
@@ -40,7 +41,7 @@ Charms :: [].{
 	}
 }
 
-has_all : Resistances.Known -> Bool
+has_all : Resisted.Known -> Bool
 has_all = |known|
 	[Fire, Cold, Lightning].all(|needed| known.any(|{ damage, .. }| damage == needed))
 

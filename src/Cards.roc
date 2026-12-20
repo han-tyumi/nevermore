@@ -16,6 +16,7 @@ import Next
 import Options
 import Play
 import Resistances
+import Resisted
 import Runes
 import Settings
 import Skill
@@ -313,14 +314,14 @@ Cards :: [].{
 	with_resistances :
 		Draft,
 		{
-			known : Resistances.Known,
-			unread : List(Resistances.Damage),
+			known : Resisted.Known,
+			unread : List(Resisted.Damage),
 			age : Age.Known,
 			target : Try({ percent : I64, place : Str }, [Unsure]),
 		} -> Draft
 	with_resistances = |shown, { known, unread, age, target }| {
 		last_seen = passed(age).map_ok(|when| " last seen ${when_words(when)}") ?? " last seen"
-		percents = Resistances.damage_types.map(
+		percents = Resisted.every_damage.map(
 			|damage| {
 				name = damage_word(damage)
 				match known.find_first(|entry| entry.damage == damage) {
@@ -331,7 +332,7 @@ Cards :: [].{
 				}
 			},
 		)
-		lowest = match Resistances.lowest(known) {
+		lowest = match Resisted.lowest(known) {
 			Err(NoneKnown) => ""
 			Ok({ damages, percent }) => {
 				aim = match target {
@@ -342,7 +343,7 @@ Cards :: [].{
 				" Lowest: ${joined(damages.map(damage_word))}.${aim}"
 			}
 		}
-		missing = if known.len() == Resistances.damage_types.len() {
+		missing = if known.len() == Resisted.every_damage.len() {
 			""
 		} else {
 			" For each ?, scroll the stats down to Resistances and look again."
@@ -585,10 +586,14 @@ Cards :: [].{
 		is_scored = is_compared and (score > 0 or worn_score > 0)
 		from = if (can_see_worn) "" else " from memory"
 		scores = if (is_scored) "Score ${short(score)}, yours ${short(worn_score)}${from}" else ""
+		better_find =
+			verdict_on_it.better_find.map_ok(|name| "${name} in your bag is better still.") ?? ""
 		said = [
 			headline(title, action_color(action, look)),
 			body(item.name, muted),
 			body(reason_words(verdict_on_it.reason), plain),
+			body(verdict_on_it.resistance.map_ok(change_words) ?? "", plain),
+			body(better_find, plain),
 			body(taking_off(verdict_on_it.takes_off), plain),
 		]
 		stats = verdict_on_it.good_stats.map(|stat| body(stat, stat_color))
@@ -1079,20 +1084,49 @@ look_at_resistances = |why| {
 	}
 }
 
+## What an item would do to the resistances. What the gear adds up to leaves out passives and
+## rewards, so it's only about right.
+change_words : Resisted.Change -> Str
+change_words = |change| {
+	percent = |to, source|
+		match source {
+			Screen(_) => "${to.to_str()}%"
+			Gear => "about ${to.to_str()}%"
+		}
+	when_read = |source|
+		match source {
+			Screen(age) => read_resistances(age)
+			Gear => ""
+		}
+	match change {
+		Raises({ lowest, source: Screen(age) }) => "${lowest_words(lowest)}${read_resistances(age)}"
+		Raises({ lowest, source: Gear }) =>
+			"${lowest_words(lowest).drop_suffix(".")}, going by your gear."
+		Drops({ damage, to, source }) => {
+			dropped = "Your ${damage_word(damage)} resistance would drop to ${percent(to, source)}."
+			"${dropped}${when_read(source)}"
+		}
+		Overshoots({ damage, to, enough, source }) => {
+			raised = "It takes your ${damage_word(damage)} resistance to ${percent(to, source)}"
+			"${raised}, but ${enough.to_str()}% is enough for now.${when_read(source)}"
+		}
+	}
+}
+
 ## Such as "Fire and cold are your lowest resistances."
-lowest_words : List(Resistances.Damage) -> Str
+lowest_words : List(Resisted.Damage) -> Str
 lowest_words = |lowest|
 	match lowest {
-		[only] => "${Resistances.damage_name(only)} is your lowest resistance."
+		[only] => "${Resisted.damage_name(only)} is your lowest resistance."
 		[first, .. as rest] => {
-			names = [Resistances.damage_name(first)].concat(rest.map(damage_word))
+			names = [Resisted.damage_name(first)].concat(rest.map(damage_word))
 			"${joined(names)} are your lowest resistances."
 		}
 		[] => ""
 	}
 
-damage_word : Resistances.Damage -> Str
-damage_word = |damage| Resistances.damage_name(damage).with_ascii_lowercased()
+damage_word : Resisted.Damage -> Str
+damage_word = |damage| Resisted.damage_name(damage).with_ascii_lowercased()
 
 ## Follows what goes by the resistances, unless they were read just now.
 read_resistances : Age.Known -> Str
@@ -3127,7 +3161,7 @@ expect {
 	]
 }
 
-resistance_line : Resistances.Known -> Str
+resistance_line : Resisted.Known -> Str
 resistance_line = |known| {
 	target = Ok({ percent: 30, place: "in the campaign" })
 	shown = Cards.with_resistances(draft([], []), { known, unread: [], age: Fresh, target })
@@ -3379,4 +3413,44 @@ expect {
 		"Orbs last counted: 18 Transmutation, 6 Augmentation (at level 11)",
 		"Orbs last counted: 18 Transmutation (at level 9), 6 Augmentation (before today)",
 	]
+}
+
+# What an item does to the resistances says what that goes by, unless they were read just now.
+expect {
+	aged = Screen(Aged(AtLevel(7)))
+	[
+		Raises({ lowest: [Fire], source: Screen(Fresh) }),
+		Raises({ lowest: [Fire, Cold], source: aged }),
+		Raises({ lowest: [Fire], source: Gear }),
+		Drops({ damage: Fire, to: 17, source: Screen(Fresh) }),
+		Drops({ damage: Fire, to: -3, source: aged }),
+		Drops({ damage: Fire, to: 17, source: Gear }),
+		Overshoots({ damage: Cold, to: 67, enough: 30, source: Screen(Fresh) }),
+		Overshoots({ damage: Cold, to: 67, enough: 30, source: aged }),
+		Overshoots({ damage: Cold, to: 67, enough: 30, source: Gear }),
+	].map(change_words) == [
+		"Fire is your lowest resistance.",
+		"Fire and cold are your lowest resistances. I read your resistances at level 7.",
+		"Fire is your lowest resistance, going by your gear.",
+		"Your fire resistance would drop to 17%.",
+		"Your fire resistance would drop to -3%. I read your resistances at level 7.",
+		"Your fire resistance would drop to about 17%.",
+		"It takes your cold resistance to 67%, but 30% is enough for now.",
+		"It takes your cold resistance to 67%, but 30% is enough for now."
+			.concat(" I read your resistances at level 7."),
+		"It takes your cold resistance to about 67%, but 30% is enough for now.",
+	]
+}
+
+# A card says both, right after whether to wear the item.
+expect {
+	ring = Fixture.item("Item Class: Rings\nRarity: Normal\nRuby Ring")
+	player = { level: Ok(15), can_salvage: True, gear: { kept: [], replaced: [] } }
+	as_it_is = Verdict.decide(ring, { worn_score: 0, profile: Fixture.profile, player })
+	about = { look: Look.defaults, is_for_window: False, can_see_worn: True, count_age: Fresh }
+	said = |verdict| texts_of(Cards.verdict(ring, verdict, about))
+	raises = Ok(Raises({ lowest: [Fire], source: Screen(Fresh) }))
+	added = said({ ..as_it_is, resistance: raises, better_find: Ok("Doom Loop") })
+		.drop_if(|text| said(as_it_is).contains(text))
+	added == ["Fire is your lowest resistance.", "Doom Loop in your bag is better still."]
 }

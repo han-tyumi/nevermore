@@ -2,6 +2,7 @@ import Fixture
 import Item
 import Kind
 import Next
+import Resisted
 import Upgrade
 import Verdict
 import Worn
@@ -247,6 +248,7 @@ test_profile = {
 		.append({ class: Gloves, needs_energy_shield: True }),
 	granted_skills: [{ class: Sceptres, skill: "Skeletal Warrior", bases: [] }],
 	energy_shield_weight: 0.3,
+	resisted: Resisted.unknown,
 	weights: [
 		{ stat: "+# to maximum Life", weight: 1 },
 		{ stat: "+# to maximum Mana", weight: 1 },

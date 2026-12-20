@@ -1,38 +1,63 @@
 import pf.Overlay
 
 import Age
+import Fixture
+import Item
 import Kind
 import Percent
+import Resisted
 import Tooltip
 
 ## Reads the resistances on the character screen, and says what to aim for.
 Resistances :: [].{
 
-	## A kind of damage that can be resisted.
-	Damage : [Fire, Cold, Lightning, Chaos]
-
-	## The resistances that could be read, as percentages that can be below 0.
-	Known : List({ damage : Damage, percent : I64 })
-
 	## What's remembered of them, unless gear that can change them has changed since.
 	Remembered : [
 		NeverRead,
 		GearChanged(Kind.Class),
-		Read({ known : Known, at : Age.Moment }),
+		Read({ known : Resisted.Known, at : Age.Moment }),
 	]
 
 	## Why they have to be read before going by them.
 	WhyLook : [NeverRead, GearChanged(Kind.Class), GameLowered, LongAgo(Age.When)]
 
 	## The resistances to go by.
-	Current : Try({ known : Known, age : Age.Known }, WhyLook)
+	Current : Try({ known : Resisted.Known, age : Age.Known }, WhyLook)
+
+	## What the character resists, and how much is enough where they are. Without numbers to go by
+	## from the character screen, it's what the worn gear adds up to, less what the game has taken
+	## off so far. That can be off by what passives and rewards give.
+	resisted :
+		Remembered,
+		{
+			worn : List(Item),
+			now : Age.Moment,
+			area_level : Try(U64, [Unsure]),
+		} -> Resisted.Now
+	resisted = |remembered, { worn, now, area_level }| {
+		enough = Resistances.target(area_level ?? 0).percent
+		match Resistances.current(remembered, now) {
+			Ok(read_before) => {
+				known: read_before.known.drop_if(|{ damage, .. }| damage == Chaos),
+				enough,
+				source: Screen(read_before.age),
+			}
+			Err(_) => {
+				lowered = times_lowered(now).to_i64_wrap() * 10
+				known = [Fire, Cold, Lightning].map(
+					|damage| { damage, percent: Resisted.given_by(worn, damage) - lowered },
+				)
+				{ known, enough, source: Gear }
+			}
+		}
+	}
 
 	## The resistances to go by, or why to read them first. Without fire, cold or lightning, there's
 	## nothing to go by.
 	current : Remembered, Age.Moment -> Current
 	current = |remembered, now| {
 		{ known, at } = still_true(remembered, now)?
-		if Resistances.lowest(known).is_err() {
+		if Resisted.lowest(known).is_err() {
 			return Err(NeverRead)
 		}
 		Ok({ known, age: Resistances.age(at, now) })
@@ -44,7 +69,7 @@ Resistances :: [].{
 
 	## What's remembered after a look that read some of them. One that couldn't be read stays as it
 	## was, if that's still true, and then they're all as old as that one.
-	after_look : Remembered, { just_read : Known, now : Age.Moment } -> Remembered
+	after_look : Remembered, { just_read : Resisted.Known, now : Age.Moment } -> Remembered
 	after_look = |before, { just_read, now }| {
 		if just_read.is_empty() {
 			return before
@@ -74,7 +99,7 @@ Resistances :: [].{
 	## resistance and has three numbers, so it comes first if they agree. If they don't all show,
 	## the number under the icon does. The list can be scrolled away, and the numbers under the
 	## icons can be missed, so either one fills in for the other.
-	read : List(Tooltip.Line) -> Try(Known, [NotShown])
+	read : List(Tooltip.Line) -> Try(Resisted.Known, [NotShown])
 	read = |lines| {
 		label = lines.find_first(is_label) ? |_| NotShown
 		under_icons = lines.keep_if(|line| is_under(line, label))
@@ -87,24 +112,14 @@ Resistances :: [].{
 			}
 			percent.map_ok(|known| { damage, percent: known })
 		}
-		Ok(damage_types.map_with_index(resistance_of).keep_oks(|known| known))
+		Ok(Resisted.every_damage.map_with_index(resistance_of).keep_oks(|known| known))
 	}
 
 	## The kind of damage the game names so.
-	damage_named : Str -> Try(Damage, [UnknownDamage])
+	damage_named : Str -> Try(Resisted.Damage, [UnknownDamage])
 	damage_named = |name|
-		Resistances.damage_types.find_first(|damage| Resistances.damage_name(damage) == name)
+		Resisted.every_damage.find_first(|damage| Resisted.damage_name(damage) == name)
 			.map_err(|_| UnknownDamage)
-
-	## A kind of damage as the game names it.
-	damage_name : Damage -> Str
-	damage_name = |damage|
-		match damage {
-			Fire => "Fire"
-			Cold => "Cold"
-			Lightning => "Lightning"
-			Chaos => "Chaos"
-		}
 
 	## Where the number under each icon is, for [Percent.read]. The word over them says where that
 	## is, so there are none without it.
@@ -112,7 +127,7 @@ Resistances :: [].{
 	number_areas = |lines|
 		match lines.find_first(is_label) {
 			Err(_) => []
-			Ok(label) => damage_types.map_with_index(
+			Ok(label) => Resisted.every_damage.map_with_index(
 				|_, column| Percent.area({
 					middle: icon_middle(label, column).max(0).to_u32_wrap(),
 					top: label.bottom + 15,
@@ -138,7 +153,7 @@ Resistances :: [].{
 		match lines.find_first(is_label) {
 			Err(_) => []
 			Ok(label) =>
-				damage_types
+				Resisted.every_damage
 					.keep_oks(|damage| list_row(lines, { damage, label }))
 					.keep_if(|row| percent_in_row(row.value).is_err())
 					.map(
@@ -152,38 +167,21 @@ Resistances :: [].{
 		}
 
 	## What was just read, with what was known before for the ones that couldn't be.
-	update : Known, Known -> Known
+	update : Resisted.Known, Resisted.Known -> Resisted.Known
 	update = |before, just_read|
-		damage_types.keep_oks(
+		Resisted.every_damage.keep_oks(
 			|damage| just_read.find_first(|known| known.damage == damage).on_err(
 				|_| before.find_first(|known| known.damage == damage),
 			),
 		)
 
-	## In the order the character screen shows them.
-	damage_types : List(Damage)
-	damage_types = [Fire, Cold, Lightning, Chaos]
-
 	## The lowest of fire, cold and lightning resistance, as long as they're under the cap.
-	to_raise : Known -> List(Damage)
+	to_raise : Resisted.Known -> List(Resisted.Damage)
 	to_raise = |known|
-		match Resistances.lowest(known) {
-			Ok({ damages, percent }) if percent < cap => damages
+		match Resisted.lowest(known) {
+			Ok({ damages, percent }) if percent < Resisted.cap => damages
 			_ => []
 		}
-
-	## The fire, cold or lightning resistances that are lowest. Chaos resistance is left out,
-	## because guides call it nice to have, but not expected.
-	lowest : Known -> Try({ damages : List(Damage), percent : I64 }, [NoneKnown])
-	lowest = |known| {
-		elemental = known.drop_if(|{ damage, .. }| damage == Chaos)
-		least = elemental.map(|{ percent, .. }| percent).min() ? |_| NoneKnown
-		Ok({
-			damages: elemental.keep_if(|{ percent, .. }| percent == least)
-				.map(|{ damage, .. }| damage),
-			percent: least,
-		})
-	}
 
 	## The least fire, cold and lightning resistance to have in an area of this level, and where
 	## that is. Maxroll's defence guide for 1.0 says to stay above 30% in the campaign, and that
@@ -191,14 +189,14 @@ Resistances :: [].{
 	## Maps start at area level 65, with the first tier of waystones.
 	target : U64 -> { percent : I64, place : Str }
 	target = |area_level|
-		if (area_level >= 65) { percent: cap, place: "in maps" } else {
+		if (area_level >= 65) { percent: Resisted.cap, place: "in maps" } else {
 			percent: 30,
 			place: "in the campaign",
 		}
 }
 
 still_true :
-	Resistances.Remembered, Age.Moment -> Try({ known : Resistances.Known, at : Age.Moment }, _)
+	Resistances.Remembered, Age.Moment -> Try({ known : Resisted.Known, at : Age.Moment }, _)
 still_true = |remembered, now|
 	match remembered {
 		NeverRead => Err(NeverRead)
@@ -222,10 +220,6 @@ times_lowered = |{ area_level, .. }|
 ## many levels.
 levels_they_last : U64
 levels_they_last = 5
-
-## The most that fire, cold or lightning resistance can be, unless something raises it.
-cap : I64
-cap = 75
 
 is_under : Tooltip.Line, Tooltip.Line -> Bool
 is_under = |line, label| line.top >= label.bottom and line.top < label.bottom + 120
@@ -259,12 +253,12 @@ is_label = |line| line.text == "RESISTANCES"
 ## below the icons, and its name can be over the screen in an explanation too.
 list_row :
 	List(Tooltip.Line),
-	{ damage : Resistances.Damage, label : Tooltip.Line } -> Try(
+	{ damage : Resisted.Damage, label : Tooltip.Line } -> Try(
 		{ name : Tooltip.Line, value : Str },
 		[NotFound],
 	)
 list_row = |lines, { damage, label }| {
-	named = "${Resistances.damage_name(damage)} Resistance"
+	named = "${Resisted.damage_name(damage)} Resistance"
 	is_name = |line| line.top > label.bottom + 150 and line.text.caseless_ascii_equals(named)
 	name = lines.find_first(is_name) ? |_| NotFound
 	middle = (name.top + name.bottom) // 2
@@ -363,7 +357,7 @@ line = |text, (left, top, right, bottom)| { text, left, top, right, bottom, colo
 
 expect Resistances.read(icons.concat(stats_list)) == Err(NotShown)
 
-percents : Try(Known, [NotShown]) -> List(I64)
+percents : Try(Resisted.Known, [NotShown]) -> List(I64)
 percents = |read| (read ?? []).map(|{ percent, .. }| percent)
 
 label_line : Tooltip.Line
@@ -523,7 +517,7 @@ expect Resistances.update(
 at : { level : U64, area_level : U64 } -> Age.Moment
 at = |{ level, area_level }| { level: Ok(level), area_level: Ok(area_level), day: Err(Untold) }
 
-fire_and_cold : Resistances.Known
+fire_and_cold : Resisted.Known
 fire_and_cold = [{ damage: Fire, percent: 6 }, { damage: Cold, percent: 18 }]
 
 # They can be gone by for a few levels, and until the game lowers them. Going back to where it
@@ -617,29 +611,8 @@ expect {
 	]
 }
 
-# Chaos is never named as lowest, even when it's below the rest or the only one known.
-expect Resistances.lowest([
-	{ damage: Fire, percent: 6 },
-	{ damage: Cold, percent: 18 },
-	{ damage: Lightning, percent: 0 },
-	{ damage: Chaos, percent: -20 },
-]) == Ok({
-	damages: [Lightning],
-	percent: 0,
-})
-expect Resistances.lowest([{ damage: Chaos, percent: 0 }]) == Err(NoneKnown)
-
 # At the cap, more does nothing.
 expect [74, 75].map(|percent| Resistances.to_raise([{ damage: Fire, percent }])) == [[Fire], []]
-expect Resistances.lowest([
-	{ damage: Fire, percent: 0 },
-	{ damage: Lightning, percent: 0 },
-	{ damage: Chaos, percent: 0 },
-]) == Ok({
-	damages: [Fire, Lightning],
-	percent: 0,
-})
-
 expect [64, 65].map(|level| Resistances.target(level).percent) == [30, 75]
 
 expect ["Fire", "Cold", "Lightning", "Chaos", "Physical"].map(Resistances.damage_named) == [
@@ -649,3 +622,38 @@ expect ["Fire", "Cold", "Lightning", "Chaos", "Physical"].map(Resistances.damage
 	Ok(Chaos),
 	Err(UnknownDamage),
 ]
+
+# The numbers from the character screen come first. Once those are out of date, it's what the worn
+# gear gives, less 10% for each time the game has lowered them.
+expect {
+	ring = Fixture.item(
+		\\Item Class: Rings
+		\\Rarity: Normal
+		\\Ring
+		\\--------
+		\\+25% to Fire Resistance
+	)
+	resisted = |remembered, area_level|
+		Resistances.resisted(
+			remembered,
+			{ worn: [ring], now: at({ level: 12, area_level }), area_level: Ok(area_level) },
+		)
+	with_chaos = fire_and_cold.append({ damage: Chaos, percent: 0 })
+	read = Read({ known: with_chaos, at: at({ level: 10, area_level: 12 }) })
+	from_gear = |(fire, others)| [
+		{ damage: Fire, percent: fire },
+		{ damage: Cold, percent: others },
+		{ damage: Lightning, percent: others },
+	]
+	[
+		resisted(read, 12),
+		resisted(GearChanged(Rings), 12),
+		resisted(read, 35),
+		resisted(NeverRead, 65),
+	] == [
+		{ known: fire_and_cold, enough: 30, source: Screen(Aged(AtLevel(10))) },
+		{ known: from_gear((25, 0)), enough: 30, source: Gear },
+		{ known: from_gear((5, -20)), enough: 30, source: Gear },
+		{ known: from_gear((-35, -60)), enough: 75, source: Gear },
+	]
+}

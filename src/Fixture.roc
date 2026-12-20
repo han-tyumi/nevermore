@@ -1,5 +1,6 @@
 import Item
 import Reach
+import Resisted
 import Verdict
 import "screens/boots_in_bag.json" as boots_in_bag_text : Str
 import "screens/character.json" as character_text : Str
@@ -199,6 +200,7 @@ Fixture :: [].{
 		energy_shield_weight: 0,
 		pure_energy_shield_after_level: Err(NotSet),
 		weights: [],
+		resisted: Resisted.unknown,
 		search: Err(NotSet),
 		skills: [],
 		level_order: [],

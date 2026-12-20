@@ -70,10 +70,12 @@ Worn :: [].{
 
 	## The score of everything an item would replace, or 0 for an empty slot.
 	score_to_beat : List(Item), { item : Item, profile : Verdict.Profile } -> Dec
-	score_to_beat = |worn, { item, profile }|
-		Worn.replaced_by(worn, { item, profile }).map(|other| Verdict.score(other, profile)).sum()
+	score_to_beat = |worn, { item, profile }| {
+		replaced = Worn.replaced_by(worn, { item, profile })
+		Verdict.score_beside(replaced, { replaced, profile })
+	}
 
-	## Rings have two slots, so a new one replaces the weaker.
+	## Rings have two slots, so a new one replaces the one it beats by more.
 	replaced_by : List(Item), { item : Item, profile : Verdict.Profile } -> List(Item)
 	replaced_by = |worn, { item, profile }| {
 		rivals = worn.keep_if(|other| Kind.compete(item.class, other.class))
@@ -81,7 +83,7 @@ Worn :: [].{
 		match rivals {
 			[_] if has_two_slots => []
 			[first, second, ..] if has_two_slots =>
-				if Verdict.score(second, profile) < Verdict.score(first, profile) {
+				if gain_over(second, { item, profile }) > gain_over(first, { item, profile }) {
 					[second]
 				} else {
 					[first]
@@ -89,6 +91,13 @@ Worn :: [].{
 			_ => rivals
 		}
 	}
+}
+
+## How much better than a worn item another one would be in its place.
+gain_over : Item, { item : Item, profile : Verdict.Profile } -> Dec
+gain_over = |other, { item, profile }| {
+	score_there = |items| Verdict.score_beside(items, { replaced: [other], profile })
+	score_there([item]) - score_there([other])
 }
 
 ## The one of some items that surely became another one by using orbs on it.
@@ -354,3 +363,30 @@ expect Worn.score_to_beat(
 expect Worn.score_to_beat([ring("9"), wand], { item: ring("50"), profile: test_profile }) == 0
 expect Worn.score_to_beat([wand, focus, ring("5")], { item: staff, profile: test_profile }) == 7
 expect Worn.score_to_beat([staff], { item: wand, profile: test_profile }) == 6
+
+# A ring goes in the place where it adds more. Here, that's where no fire resistance is lost for
+# cold that there's enough of, though the ring there has the higher score.
+expect {
+	magic_ring = |stats| Fixture.item("Item Class: Rings\nRarity: Magic\nThing\n--------\n${stats}")
+	fire_ring = magic_ring("+25% to Fire Resistance")
+	better_cold_ring = magic_ring("+30% to Cold Resistance")
+	cold_ring = magic_ring("+27% to Cold Resistance")
+	worn = [fire_ring, better_cold_ring]
+	flat = {
+		..test_profile,
+		weights: ["Fire", "Cold"].map(
+			|damage| { stat: "+#% to ${damage} Resistance", weight: 1 },
+		),
+	}
+	resisting = |fire, cold| {
+		known: [{ damage: Fire, percent: fire }, { damage: Cold, percent: cold }],
+		enough: 30,
+		source: Gear,
+	}
+	low_in_fire = { ..flat, resisted: resisting(25, 60) }
+	beaten = |profile| (
+		Worn.replaced_by(worn, { item: cold_ring, profile }),
+		Worn.score_to_beat(worn, { item: cold_ring, profile }),
+	)
+	[beaten(flat), beaten(low_in_fire)] == [([fire_ring], 25), ([better_cold_ring], 15)]
+}
