@@ -56,7 +56,7 @@ closed, as on a map, the card goes by what's remembered from this trip, and says
 Items you've checked in your bag are outlined in the colour of what to do with them, and the bottom of
 the card counts them, such as "2 to sell" in grey:
 
-- purple: wear, keep or identify it
+- purple: wear, equip, keep or identify it
 - blue: use it, or use an orb on it
 - red: stash it
 - green: salvage it
@@ -157,6 +157,10 @@ to wear, and one that only adds to a high one isn't. The card says so when that 
 fire resistance would drop to 17%." It goes by your character screen if that's up to date, and otherwise
 by what your gear adds up to. When something else in your bag for the same slot is better still, the
 card names it.
+
+A flask is scored by how much it gives back and how fast, by how many drinks it holds, and by how fast it
+fills up again. The card says it like that: "90 mana in 2.5 s, yours 70 in 3 s. 7 drinks, yours 6." That's
+the same for every build, so `weights` doesn't need a flask's stats.
 
 Once your resistances have been read on the character screen, the card for a helmet, body armour,
 gloves or boots that you're wearing or should wear names the rune for its socket: Desert for fire,

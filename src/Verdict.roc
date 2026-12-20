@@ -1,3 +1,4 @@
+import Flask
 import Item
 import Kind
 import Level
@@ -14,6 +15,9 @@ Verdict := {
 	worn_score : Dec,
 	good_stats : List(Str),
 	takes_off : TakesOff,
+
+	## What the flask it would take the place of does.
+	worn_flask : Try(Flask.Facts, [NotAFlask]),
 
 	## What it would do to the resistances, if that decides it.
 	resistance : Try(Resisted.Change, [NothingToSay]),
@@ -263,6 +267,7 @@ Verdict := {
 			} else {
 				{ gear: [], skills: [], one_of_two: [] }
 			},
+			worn_flask: replaced.keep_oks(|worn| worn.flask).first().map_err(|_| NotAFlask),
 			resistance: if action == Wear {
 				Resisted.why_better(profile.resisted, { item, replaced })
 			} else if is_no_better(reason) and scores_more(item, { replaced, profile }) {
@@ -302,10 +307,15 @@ Verdict := {
 	score = |item, profile| {
 		# An armour piece's own energy shield already includes this modifier.
 		is_shield = |stat| Item.is_same_stat(stat.pattern, "+# to maximum Energy Shield")
-		counted = item.stats.drop_if(|stat| item.energy_shield > 0 and is_shield(stat))
+		is_flask = Kind.is_flask(item.class)
+		counted = item.stats.drop_if(
+			|stat| (item.energy_shield > 0 and is_shield(stat))
+				or (is_flask and Flask.is_counted(stat.pattern)),
+		)
 		from_stats = counted.map(|stat| stat.value * weight_of(stat.pattern, profile)).sum()
 		from_shield = item.energy_shield * profile.energy_shield_weight
-		from_stats + from_shield + item.flask_strength + skill_score(item, profile)
+		from_flask = item.flask.map_ok(Flask.score) ?? 0
+		from_stats + from_shield + from_flask + skill_score(item, profile)
 	}
 
 	## How many there are of each orb.
@@ -808,12 +818,14 @@ increases_energy_shield = |pattern| {
 }
 
 ## What a stat adds to the item's score. One about the item's own energy shield is already in that
-## number.
+## number, and one about what a flask does is worth the same to any build.
 worth_to : Item.Stat, { item : Item, profile : Verdict.Profile } -> Dec
 worth_to = |{ pattern, value }, { item, profile }|
 	if item.energy_shield > 0 and pattern.with_ascii_lowercased().ends_with("energy shield") {
 		added = if (pattern.contains("%")) item.energy_shield * value / (100 + value) else value
 		added * profile.energy_shield_weight
+	} else if Kind.is_flask(item.class) and Flask.is_counted(pattern) {
+		Flask.worth({ pattern, value })
 	} else {
 		value * weight_of(pattern, profile)
 	}
@@ -1578,6 +1590,100 @@ expect {
 		Ok("Lesser Iron Rune in Plain"),
 		Ok("Storm Rune in Increased"),
 	]
+}
+
+## A mana flask as the game makes it, by what its base does and one modifier.
+mana_flask_score : { recovers : Str, most : Str, modifier : Str } -> Dec
+mana_flask_score = |{ recovers, most, modifier }|
+	Verdict.score(
+		test_item(
+			\\Item Class: Mana Flasks
+			\\Rarity: Magic
+			\\Mana Flask
+			\\--------
+			\\Recovers ${recovers} Seconds
+			\\Consumes 10 of ${most} Charges on Use
+			\\${modifier}
+		),
+		{
+			..test_profile,
+			weights: [
+				{ stat: "#% increased Charges gained", weight: 9 },
+				{ stat: "#% increased Duration", weight: 9 },
+			],
+		},
+	)
+
+# A better base beats the one before it with more charges gained, and charges a second beat any
+# other modifier.
+expect {
+	medium = |modifier| { recovers: "70 Mana over 3", most: "65", modifier }
+	greater = |modifier| { recovers: "90 Mana over 2.50", most: "70", modifier }
+	worst_to_best = [
+		medium("Refill at Wells"),
+		medium("30% increased Charges gained"),
+		greater("Refill at Wells"),
+		greater("22% Chance to gain a Charge when you kill an enemy"),
+		greater("70% increased Charges gained"),
+		greater("Gains 0.15 Charges per Second"),
+	].map(mana_flask_score)
+	worst_to_best == worst_to_best.sort_by(|score| score)
+		and worst_to_best.first() != worst_to_best.last()
+}
+
+# The build has no say in what a flask's own text covers, only in the rest.
+expect {
+	flask = |modifier|
+		mana_flask_score({ recovers: "100 Mana over 1", most: "75", modifier })
+	[
+		flask("Refill at Wells"),
+		flask("50% increased Charges gained"),
+		flask("5% increased Duration"),
+	] == [200, 250, 245]
+}
+
+# The same stat on a charm has the weight that the build gives it.
+expect {
+	charm = test_item(
+		\\Item Class: Charms
+		\\Rarity: Magic
+		\\Charm
+		\\--------
+		\\20% increased Charges gained
+	)
+	weights = |weight| [{ stat: "#% increased Charges gained", weight }]
+	valued = |weight| {
+		profile = { ..test_profile, weights: weights(weight) }
+		(
+			Verdict.score(charm, profile),
+			worth_to(
+				{
+					pattern: "#% increased Charges gained",
+					value: 20,
+				},
+				{ item: charm, profile },
+			),
+		)
+	}
+	[valued(2), valued(0)] == [(40, 40), (0, 0)]
+}
+
+# What helps a flask is a good stat on any build.
+expect {
+	modifiers = ["22% increased Charges gained", "22% reduced Amount Recovered"]
+	flask = test_item(
+		\\Item Class: Mana Flasks
+		\\Rarity: Magic
+		\\Mana Flask
+		\\--------
+		\\Recovers 70 Mana over 3 Seconds
+		\\Consumes 10 of 65 Charges on Use
+		\\${Str.join_with(modifiers, "\n")}
+	)
+	Verdict.decide(
+		flask,
+		{ worn_score: 0, profile: test_profile, player: test_player },
+	).good_stats == modifiers.take_first(1)
 }
 
 spent_between : Str, Str -> Try(Verdict.Orb, [NoOrb])

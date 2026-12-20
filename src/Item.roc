@@ -1,4 +1,5 @@
 import Digits
+import Flask
 import Kind
 
 ## An item, read from the text the game puts on the clipboard.
@@ -20,7 +21,7 @@ Item := {
 	stack_size : U64,
 	energy_shield : Dec,
 	has_armour_or_evasion : Bool,
-	flask_strength : Dec,
+	flask : Try(Flask.Facts, [NotAFlask]),
 	quality : Dec,
 	socket : [NoSocket, Empty, Filled, Unsure],
 	is_corrupted : Bool,
@@ -74,9 +75,11 @@ Item := {
 
 		# A white item has nothing else than what comes from its base, which the screen doesn't
 		# mark.
-		own_modifiers = if (rarity == Normal) [] else effects.drop_if(
-			|line| [" (implicit)", " (rune)", " (enchant)"].any(|tag| line.ends_with(tag)),
-		)
+		from_base = |line|
+			[" (implicit)", " (rune)", " (enchant)"].any(|tag| line.ends_with(tag))
+				or (Kind.is_flask(class) and Flask.is_base_text(to_stat(line).pattern))
+		own_modifiers = if (rarity == Normal) [] else effects.drop_if(from_base)
+		own_stats = own_modifiers.map(to_stat)
 		is_rune = rarity == Currency and name.contains("Rune")
 
 		Ok({
@@ -95,8 +98,7 @@ Item := {
 			has_armour_or_evasion: ["Armour", "Evasion Rating"].any(
 				|defence| property(lines, defence).is_ok(),
 			),
-			flask_strength: lines.find_first(|line| line.starts_with("Recovers "))
-				.map_ok(recovery_strength) ?? 0,
+			flask: flask_in(lines, own_stats),
 			quality: property(lines, "Quality").map_ok(
 				|shown| first_number(shown.replace_each(misread_percent, "%")),
 			) ?? 0,
@@ -105,7 +107,7 @@ Item := {
 			is_identified: !lines.contains("Unidentified"),
 			granted_skill: lines.keep_oks(granted_skill).first().map_err(|_| NoSkill),
 			stats: effects.map(to_stat),
-			own_stats: own_modifiers.map(to_stat),
+			own_stats,
 			modifiers: own_modifiers.drop_if(is_locked).map(Item.without_ranges),
 			modifier_lines: own_modifiers.len(),
 			is_fractured: own_modifiers.any(is_locked),
@@ -181,16 +183,11 @@ Item := {
 		before.can_become(now) and (before.rarity == Rare or is_kept)
 	}
 
-	## Whether every stat of one item is on the other too. A stat can change how much a flask
-	## recovers and uses, and the rest of a flask's text without a number is how to use it.
+	## Whether every stat of one item is on the other too. A stat can change what the rest of a
+	## flask's text says.
 	keeps_stats : Item, Item -> Bool
 	keeps_stats = |before, now| {
-		is_compared = |stat| !Kind.is_flask(before.class) or (
-			stat.pattern.contains("#") and ![
-				"Recovers ",
-				"Consumes ",
-			].any(|start| stat.pattern.starts_with(start))
-		)
+		is_compared = |stat| !Kind.is_flask(before.class) or !Flask.is_base_text(stat.pattern)
 		before.stats.keep_if(is_compared).all(
 			|stat| now.stats.any(
 				|other| Item.is_same_stat(
@@ -370,17 +367,30 @@ stack_count = |stack|
 		_ => 1
 	}
 
-## Scores "Recovers 90 Life over 5 Seconds" as the amount plus the amount per second, so a
-## faster flask beats a slower one of the same size.
-recovery_strength : Str -> Dec
-recovery_strength = |line|
-	match line {
+## Reads lines such as "Recovers 90 Life over 5 Seconds" and "Consumes 10 of 65 Charges on use".
+flask_in : List(Str), List(Item.Stat) -> Try(Flask.Facts, [NotAFlask])
+flask_in = |lines, own_stats| {
+	recovers = lines.find_first(|line| line.starts_with("Recovers ")) ? |_| NotAFlask
+	{ amount, seconds } = match recovers {
 		"${recovered} over ${duration}" => {
-			amount = first_number(recovered)
-			seconds = first_number(duration)
-			if (seconds > 0) amount + amount / seconds else amount
+			amount: first_number(recovered),
+			seconds: first_number(duration),
 		}
-		_ => first_number(line)
+		_ => { amount: first_number(recovers), seconds: 0 }
+	}
+	charges = lines.keep_oks(charges_in).first().map_err(|_| Unread)
+	Ok({ amount, seconds, charges, refill: Flask.refill_from(own_stats) })
+}
+
+charges_in : Str -> Try({ per_drink : Dec, most : Dec }, [NotCharges])
+charges_in = |line|
+	match line {
+		"Consumes ${used} of ${held}" => {
+			per_drink = first_number(used)
+			most = first_number(held)
+			if (per_drink > 0 and most >= per_drink) Ok({ per_drink, most }) else Err(NotCharges)
+		}
+		_ => Err(NotCharges)
 	}
 
 ## What a percent sign can be read as.
@@ -701,8 +711,63 @@ expect {
 	)
 	stack("3").map_ok(|item| item.with_stack_size(12)) == stack("12")
 }
-expect recovery_strength("Recovers 90 Life over 5 Seconds") == 108
-expect recovery_strength("Recovers 70 Mana over 2.50 (augmented) Seconds") == 98
+
+# A white flask says what it does, and a blue one's stats are in that already.
+expect {
+	constant =
+		\\Item Class: Mana Flasks
+		\\Rarity: Magic
+		\\Medium Mana Flask of the Constant
+		\\--------
+		\\Recovers 70 Mana over 2.50 (augmented) Seconds
+		\\Consumes 10 of 65 Charges on Use
+		\\Currently Has 65 Charges
+		\\30% increased Charges gained
+		\\Refill at Wells
+	flask = |text| Item.parse(text).map_ok(|item| item.flask)
+	facts = {
+		amount: 70,
+		seconds: 2.5,
+		charges: Ok({ per_drink: 10, most: 65 }),
+		refill: 30,
+	}
+	[
+		flask(constant),
+		flask(constant.replace_first("Magic", "Normal")),
+		flask(constant.replace_first("10 of 65", "O of 65")),
+		flask(constant.replace_first("10 of 65", "10 of 6")),
+		flask(constant.replace_first("Recovers 70 Mana over 2.50 (augmented) Seconds\n", "")),
+	] == [
+		Ok(Ok(facts)),
+		Ok(Ok({ ..facts, refill: 0 })),
+		Ok(Ok({ ..facts, charges: Err(Unread) })),
+		Ok(Ok({ ..facts, charges: Err(Unread) })),
+		Ok(Err(NotAFlask)),
+	]
+}
+
+# On other gear, a line without a number is a modifier too.
+expect {
+	belt = "Item Class: Belts\nRarity: Magic\nBelt\n--------\nCannot be Frozen"
+	Item.parse(belt).map_ok(|item| item.modifiers) == Ok(["Cannot be Frozen"])
+}
+
+# Only the last of its lines is a modifier, so there's room for another.
+expect {
+	medic =
+		\\Item Class: Life Flasks
+		\\Rarity: Magic
+		\\Greater Life Flask of the Medic
+		\\--------
+		\\Recovers 150 Life over 4 Seconds
+		\\Consumes 10 of 70 Charges on Use
+		\\Refill at Wells
+		\\22% Chance to gain a Charge when you kill an enemy
+	Item.parse(medic).map_ok(|item| (item.modifiers, item.has_room())) == Ok((
+		["22% Chance to gain a Charge when you kill an enemy"],
+		True,
+	))
+}
 expect {
 	thorns = "1(1-2) to 3(3-4) Physical Thorns damage"
 	Item.without_ranges(thorns) == "1 to 3 Physical Thorns damage"

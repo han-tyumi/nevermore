@@ -5,6 +5,7 @@ import Build
 import Charms
 import Color
 import Fixture
+import Flask
 import Forgemark
 import Gamble
 import Gems
@@ -173,6 +174,7 @@ Cards :: [].{
 	## What the colour of an outline stands for.
 	Meaning : [
 		ToWear,
+		ToEquip,
 		ToKeep,
 		ToIdentify,
 		ToUse,
@@ -285,16 +287,23 @@ Cards :: [].{
 	## comes with how old its count is. The crafting menu is where to say that there's none.
 	worn : {
 		name : Str,
+		class : Kind.Class,
 		is_new : Bool,
 		is_crafting : Bool,
 		orb_tip : Verdict.OrbTip,
 		count_age : Age.Known,
 	} -> Draft
-	worn = |{ name, is_new, is_crafting, orb_tip, count_age }| {
+	worn = |{ name, class, is_new, is_crafting, orb_tip, count_age }| {
 		is_done = is_crafting and orb_tip.is_err()
+		title = match (is_new, Kind.is_flask(class)) {
+			(True, False) => "Remembered as worn"
+			(True, True) => "Remembered as equipped"
+			(False, False) => "You're wearing this"
+			(False, True) => "You have this equipped"
+		}
 		draft(
 			[
-				heading(if (is_new) "Remembered as worn" else "You're wearing this"),
+				heading(title),
 				body(name, muted),
 				tip(
 					if is_done {
@@ -588,17 +597,25 @@ Cards :: [].{
 		} -> Draft
 	verdict = |item, verdict_on_it, { look, is_for_window, can_see_worn, count_age }| {
 		{ action, score, worn_score, .. } = verdict_on_it
-		title = if (is_for_window) "${action_word(action)} here" else action_word(action)
+		meaning = meaning_for(action, item.class)
+		word = if (meaning == Ok(ToEquip)) "Equip" else action_word(action)
+		title = if (is_for_window) "${word} here" else word
+		yours = if (Kind.is_flask(item.class)) "yours" else "what you're wearing"
 		is_compared = item.is_identified and Kind.is_gear(item.class)
 		is_scored = is_compared and (score > 0 or worn_score > 0)
 		from = if (can_see_worn) "" else " from memory"
-		scores = if (is_scored) "Score ${short(score)}, yours ${short(worn_score)}${from}" else ""
+		scores = match item.flask {
+			Ok(flask) if is_scored =>
+				flask_words(flask, { worn: verdict_on_it.worn_flask, class: item.class, from })
+			_ if is_scored => "Score ${short(score)}, yours ${short(worn_score)}${from}"
+			_ => ""
+		}
 		better_find =
 			verdict_on_it.better_find.map_ok(|name| "${name} in your bag is better still.") ?? ""
 		said = [
 			headline(title, action_color(action, look)),
 			body(item.name, muted),
-			body(reason_words(verdict_on_it.reason), plain),
+			body(reason_beside(verdict_on_it.reason, { yours: yours }), plain),
 			body(verdict_on_it.resistance.map_ok(change_words) ?? "", plain),
 			body(better_find, plain),
 			body(taking_off(verdict_on_it.takes_off), plain),
@@ -607,7 +624,8 @@ Cards :: [].{
 		orb_tip = tip(use_orb(verdict_on_it.orb_tip, count_age))
 		draft(
 			said.concat(stats).append(body(scores, muted)).append(orb_tip),
-			explained_by(action).concat(explained_by_tip(verdict_on_it.orb_tip)),
+			(meaning.map_ok(|shown| [shown]) ?? [])
+				.concat(explained_by_tip(verdict_on_it.orb_tip)),
 		)
 	}
 
@@ -876,6 +894,11 @@ Cards :: [].{
 		{ ..shown, outlines: shown.outlines.concat(marks.keep_oks(outline)) }
 	}
 
+	## Outlines the flasks in the bag that are better than what's equipped.
+	mark_to_equip : Draft, List(Overlay.ScreenArea), { look : Look.Choices } -> Draft
+	mark_to_equip = |shown, areas, { look }|
+		with_outlines(shown, areas, { meaning: ToEquip, color: action_color(Wear, look) })
+
 	## The card to show. Its row says how many outlines of each colour there are and what to do with
 	## them, such as "2 to sell" in grey, in the same order every time. What the card already
 	## explains isn't said again.
@@ -1023,8 +1046,16 @@ step_line = |step, look|
 		PointAtGear(slots) => point_at_gear(slots)
 		Wear(items) => {
 			they = if (items.len() == 1) "It's" else "They're"
-			wear = "Wear ${joined(items.map(name_to_wear))}. ${they} better than yours."
-			body(wear, action_color(Wear, look))
+			gear = joined(items.drop_if(|{ is_flask, .. }| is_flask).map(name_to_wear))
+			flasks = joined(items.keep_if(|{ is_flask, .. }| is_flask).map(name_to_wear))
+			to_do = if flasks.is_empty() {
+				"Wear ${gear}"
+			} else if gear.is_empty() {
+				"Equip ${flasks}"
+			} else {
+				"Wear ${gear} and equip ${flasks}"
+			}
+			body("${to_do}. ${they} better than yours.", action_color(Wear, look))
 		}
 		CheckBag({ some_are_outlined }) => {
 			check = if some_are_outlined {
@@ -1192,8 +1223,8 @@ read_resistances : Age.Known -> Str
 read_resistances = |age|
 	passed(age).map_ok(|when| " I read your resistances ${when_words(when)}.") ?? ""
 
-name_to_wear : { name : Str, level_to_check : Try(U64, [LevelIsFine]) } -> Str
-name_to_wear = |{ name, level_to_check }|
+name_to_wear : { name : Str, level_to_check : Try(U64, [LevelIsFine]), .. } -> Str
+name_to_wear = |{ name, level_to_check, .. }|
 	match level_to_check {
 		Ok(level) => "${name} if you're level ${level.to_str()}"
 		Err(LevelIsFine) => name
@@ -1203,7 +1234,8 @@ explained_by_step : Next.Step -> List(Cards.Meaning)
 explained_by_step = |step|
 	match step {
 		PointAtGear(_) => [ToPointAt]
-		Wear(_) => [ToWear]
+		Wear(items) =>
+			items.map(|{ is_flask, .. }| if (is_flask) ToEquip else ToWear)
 		UseOrb(_) | UseMaterial(_) => [ToUse]
 		CheckBag(_)
 		| UseRune(_)
@@ -1291,10 +1323,6 @@ taking_off = |{ gear, skills, one_of_two }| {
 		"${replaced}, so you'd lose ${joined(skills)}."
 	}
 }
-
-## A number with at most one decimal.
-short : Dec -> Str
-short = |number| ((number * 10).round() / 10).to_str().drop_suffix(".0")
 
 stat_color : U32
 stat_color = 0xe39a63
@@ -1389,7 +1417,11 @@ needs = |{ name, class, is_worn }| {
 
 ## Why to do what a verdict says.
 reason_words : Verdict.Reason -> Str
-reason_words = |reason|
+reason_words = |reason| reason_beside(reason, { yours: "what you're wearing" })
+
+## Why to do what a verdict says, with what to call the gear that it's compared with.
+reason_beside : Verdict.Reason, { yours : Str } -> Str
+reason_beside = |reason, { yours }|
 	match reason {
 		UsesSkill => "This build uses it."
 		NotForBuild => "This build doesn't use it."
@@ -1397,12 +1429,14 @@ reason_words = |reason|
 		UnknownKind => "I can't judge this kind of item yet."
 		CharmForBelt => charm_use
 		CouldSuit => "It could suit this build."
-		Recycle(waste) => waste_words(waste)
-		SalvageLater(waste) => "${waste_words(waste)} Salvage it once that's unlocked."
-		TooPlainToDisenchant(waste) => "${waste_words(waste)} White items can't be disenchanted."
+		Recycle(waste) => waste_words(waste, { yours: yours })
+		SalvageLater(waste) =>
+			"${waste_words(waste, { yours: yours })} Salvage it once that's unlocked."
+		TooPlainToDisenchant(waste) =>
+			"${waste_words(waste, { yours: yours })} White items can't be disenchanted."
 		Needs({ missing, near }) =>
 			"It's better, but needs ${joined(missing.map(missing_words))}.${passive_words(near)}"
-		Better => "It's better than what you're wearing."
+		Better => "It's better than ${yours}."
 		BetterFrom(level) =>
 			"It's better, but this build only uses it from level ${level.to_str()}."
 		WouldBeat(beaten) => would_beat_words(beaten)
@@ -1431,7 +1465,7 @@ reason_words = |reason|
 		}
 		NeedsGold(gold) => "It's better, but you need ${gold.to_str()} more gold."
 		BetterAtLevel(level) =>
-			"It's better than what you're wearing if you're level ${level.to_str()}."
+			"It's better than ${yours} if you're level ${level.to_str()}."
 		CantTellWorth => "I can't tell if it's worth the gold."
 		CutSkill(skill) => "Cut ${Skill.readable(skill)} from it. ${not_had}"
 		LevelSkill({ skill, to, why }) =>
@@ -1472,8 +1506,8 @@ why_level = |why|
 charm_use : Str
 charm_use = "It goes in a charm slot on your belt, and is used by itself."
 
-waste_words : Verdict.Waste -> Str
-waste_words = |waste|
+waste_words : Verdict.Waste, { yours : Str } -> Str
+waste_words = |waste, { yours }|
 	match waste {
 		NotForBuild => "This build doesn't use it."
 		WantsSkill(skill) => "This build wants one with ${skill}."
@@ -1481,8 +1515,51 @@ waste_words = |waste|
 			"This build won't reach ${joined(attributes.map(attribute_words))}."
 		Outgrown => "This build only wants pure energy shield armour by now."
 		SkillBeaten => "This build doesn't use its skill, and its stats are unlikely to beat yours."
-		NoBetter => "It's no better than what you're wearing."
+		NoBetter => "It's no better than ${yours}."
 	}
+
+## What a flask does next to the one that's equipped, such as "90 mana in 2.5 s, yours 70 in 3 s. 7
+## drinks, yours 6. It refills faster."
+flask_words :
+	Flask.Facts, { worn : Try(Flask.Facts, [NotAFlask]), class : Kind.Class, from : Str } -> Str
+flask_words = |flask, { worn, class, from }| {
+	what = if (class == LifeFlasks) "life" else "mana"
+	in_time = |{ seconds, .. }| if (seconds > 0) " in ${short(seconds)} s" else " at once"
+	recovers = |{ amount, .. }| "${short(amount)} ${what}"
+	drinks = |count| if (count == 1) "1 drink" else "${count.to_str()} drinks"
+	match worn {
+		Ok(yours) => {
+			gives = "${recovers(flask)}${in_time(flask)}"
+			is_alike = flask.amount == yours.amount and flask.seconds == yours.seconds
+			given = if is_alike {
+				"Both ${gives}${from}."
+			} else {
+				"${gives}, yours ${short(yours.amount)}${in_time(yours)}${from}."
+			}
+			held = match (Flask.drinks(flask), Flask.drinks(yours)) {
+				(Ok(count), Ok(other)) if count == other => " ${drinks(count)} each."
+				(Ok(count), Ok(other)) => " ${drinks(count)}, yours ${other.to_str()}."
+				_ => ""
+			}
+			refills = if flask.refill > yours.refill {
+				" It refills faster."
+			} else if flask.refill < yours.refill {
+				" Yours refills faster."
+			} else {
+				""
+			}
+			"${given}${held}${refills}"
+		}
+		Err(NotAFlask) => {
+			held = Flask.drinks(flask).map_ok(|count| " ${drinks(count)}.") ?? ""
+			"${recovers(flask)}${in_time(flask)}.${held}"
+		}
+	}
+}
+
+## A number with at most one decimal.
+short : Dec -> Str
+short = |number| ((number * 10).round() / 10).to_str().drop_suffix(".0")
 
 missing_words : Verdict.Missing -> Str
 missing_words = |missing|
@@ -1813,6 +1890,11 @@ with_outlines = |shown, areas, { meaning, color }| {
 	outlines: shown.outlines.concat(areas.map(|area| { area, meaning, color })),
 }
 
+## What an item is outlined for. The game has another word than "wear" for a flask.
+meaning_for : Verdict.Action, Kind.Class -> Try(Cards.Meaning, [NotOutlined])
+meaning_for = |action, class|
+	if (action == Wear and Kind.is_flask(class)) Ok(ToEquip) else meaning_of(action)
+
 ## What an item is outlined for, going by what to do with it. Advice on what's for sale or in the
 ## crafting menu isn't about an item in the bag.
 meaning_of : Verdict.Action -> Try(Cards.Meaning, [NotOutlined])
@@ -1925,6 +2007,7 @@ card = |lines| {
 meanings : List(Cards.Meaning)
 meanings = [
 	ToWear,
+	ToEquip,
 	ToKeep,
 	ToIdentify,
 	ToUse,
@@ -1943,6 +2026,7 @@ key_line : Cards.Count -> Overlay.Line
 key_line = |{ meaning, count, color }| {
 	what_for = match meaning {
 		ToWear => "to wear"
+		ToEquip => "to equip"
 		ToKeep => "to keep"
 		ToIdentify => "to identify"
 		ToUse => "to use"
@@ -2750,7 +2834,7 @@ expect {
 		count_age: Fresh,
 		is_in_sight: True,
 	})
-	wear_belt = Wear([{ name: belt.name, level_to_check: Err(LevelIsFine) }])
+	wear_belt = Wear([{ name: belt.name, is_flask: False, level_to_check: Err(LevelIsFine) }])
 	[CountOrbs(NeverRead), PointAtGear([Belt]), wear_belt, use_orb_on_belt].map(after_step) == [
 		["1 to wear", "1 to use", "1 to point at"],
 		["1 to wear", "1 to use"],
@@ -2792,6 +2876,7 @@ expect {
 	worn = |orb_tip|
 		Cards.worn({
 			name: "Linen Belt",
+			class: Belts,
 			is_new: False,
 			is_crafting: False,
 			orb_tip,
@@ -3615,7 +3700,7 @@ shown_with_age = |{ steps, seen_now, age }|
 
 # The age of the gear is only said from memory, and only for a step that depends on it.
 expect {
-	wear_belt = Wear([{ name: "Belt", level_to_check: Err(LevelIsFine) }])
+	wear_belt = Wear([{ name: "Belt", is_flask: False, level_to_check: Err(LevelIsFine) }])
 	says_age = |step, seen_now| {
 		shown = shown_with_age({ steps: [step], seen_now, age: Aged(AtLevel(11)) })
 		shown.contains("I last saw your gear at level 11.")
@@ -3682,6 +3767,133 @@ expect {
 		"It takes your cold resistance to 67%, but 30% is enough for now."
 			.concat(" I read your resistances at level 7."),
 		"It takes your cold resistance to about 67%, but 30% is enough for now.",
+	]
+}
+
+medium_flask : Item
+medium_flask = mana_flask({
+	amount: 70,
+	seconds: "2.10",
+	most: 65,
+	modifier: "30% increased Charges Gained",
+})
+
+mana_flask : { amount : U64, seconds : Str, most : U64, modifier : Str } -> Item
+mana_flask = |{ amount, seconds, most, modifier }|
+	Fixture.item(
+		\\Item Class: Mana Flasks
+		\\Rarity: Magic
+		\\Mana Flask of ${amount.to_str()}
+		\\--------
+		\\Recovers ${amount.to_str()} Mana over ${seconds} Seconds
+		\\Consumes 10 of ${most.to_str()} Charges on Use
+		\\${modifier}
+	)
+
+## The card of a flask next to one that's equipped, or to none.
+flask_card : Item, List(Item) -> Cards.Draft
+flask_card = |flask, worn| {
+	profile = Fixture.profile
+	worn_score = Verdict.score_beside(worn, { replaced: [], profile })
+	player = { level: Ok(15), can_salvage: True, gear: { kept: [], replaced: worn } }
+	with_slot = { ..profile, slots: [{ class: ManaFlasks, needs_energy_shield: False }] }
+	Cards.verdict(
+		flask,
+		Verdict.decide(flask, { worn_score, profile: with_slot, player }),
+		{ look: Look.defaults, is_for_window: False, can_see_worn: True, count_age: Fresh },
+	)
+}
+
+# A flask has its own word for wearing it, and is compared by what it does.
+expect {
+	greater = mana_flask({ amount: 90, seconds: "2.50", most: 70, modifier: "Refill at Wells" })
+	texts_of(flask_card(greater, [medium_flask])) == [
+		"Equip",
+		"Mana Flask of 90",
+		"It's better than yours.",
+		"90 mana in 2.5 s, yours 70 in 2.1 s. 7 drinks, yours 6. Yours refills faster.",
+	]
+}
+expect {
+	lesser = mana_flask({ amount: 50, seconds: "2", most: 60, modifier: "Refill at Wells" })
+	texts_of(flask_card(lesser, [medium_flask])).get(2) == Ok("It's no better than yours.")
+}
+expect {
+	actions : List(Verdict.Action)
+	actions = [Wear, Keep]
+	actions.map(|action| meaning_for(action, ManaFlasks)) == [Ok(ToEquip), Ok(ToKeep)]
+}
+expect {
+	greater = mana_flask({ amount: 90, seconds: "2.50", most: 70, modifier: "Refill at Wells" })
+	flask_card(greater, [medium_flask]).explains == [ToEquip]
+}
+
+# What's the same is only said once, and a flask that can't be read or isn't there is left out.
+expect {
+	facts = { amount: 90, seconds: 2.5, charges: Ok({ per_drink: 10, most: 70 }), refill: 0 }
+	one_drink = Ok({ per_drink: 10, most: 10 })
+	words = |flask, worn| flask_words(flask, { worn, class: LifeFlasks, from: " from memory" })
+	[
+		words(facts, Ok(facts)),
+		words(facts, Ok({ ..facts, amount: 70 })),
+		words({ ..facts, refill: 9 }, Ok({ ..facts, seconds: 3, charges: Err(Unread) })),
+		words({ ..facts, seconds: 0 }, Ok({ ..facts, charges: one_drink })),
+		words(facts, Err(NotAFlask)),
+		words({ ..facts, charges: one_drink }, Err(NotAFlask)),
+		words({ ..facts, charges: Err(Unread) }, Err(NotAFlask)),
+	] == [
+		"Both 90 life in 2.5 s from memory. 7 drinks each.",
+		"90 life in 2.5 s, yours 70 in 2.5 s from memory. 7 drinks each.",
+		"90 life in 2.5 s, yours 90 in 3 s from memory. It refills faster.",
+		"90 life at once, yours 90 in 2.5 s from memory. 7 drinks, yours 1.",
+		"90 life in 2.5 s. 7 drinks.",
+		"90 life in 2.5 s. 1 drink.",
+		"90 life in 2.5 s.",
+	]
+}
+
+# One that's on is equipped, and so is one to put on next.
+expect {
+	title = |class, is_new|
+		texts_of(
+			Cards.worn({
+				name: "This",
+				class,
+				is_new,
+				is_crafting: False,
+				orb_tip: Err(NoOrb),
+				count_age: Fresh,
+			}),
+		).first()
+	[title(Belts, True), title(ManaFlasks, True), title(Belts, False), title(ManaFlasks, False)]
+		== [
+			Ok("Remembered as worn"),
+			Ok("Remembered as equipped"),
+			Ok("You're wearing this"),
+			Ok("You have this equipped"),
+		]
+}
+expect {
+	ring = { name: "Ring", is_flask: False, level_to_check: Err(LevelIsFine) }
+	flask = { name: "Flask", is_flask: True, level_to_check: Err(LevelIsFine) }
+	steps = [[flask], [flask, ring], [ring]].map(|items| Wear(items))
+	steps.map(
+		|step| (step_line(step, Look.defaults).text, explained_by_step(step)),
+	) == [
+		("Equip Flask. It's better than yours.", [ToEquip]),
+		("Wear Ring and equip Flask. They're better than yours.", [ToEquip, ToWear]),
+		("Wear Ring. It's better than yours.", [ToWear]),
+	]
+}
+
+# In the bag, it's counted apart from gear to wear, in the same colour.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	marked = Cards.mark_checked(Cards.nothing, [{ area, action: Wear }], { look: Look.defaults })
+		|> Cards.mark_to_equip([area, area], { look: Look.defaults })
+	Cards.finished(marked, Look.defaults).row.map(|{ text, color, .. }| (text, color)) == [
+		("1 to wear", 0xcd5aff),
+		("2 to equip", 0xcd5aff),
 	]
 }
 

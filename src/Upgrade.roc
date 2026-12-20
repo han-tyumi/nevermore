@@ -1144,6 +1144,19 @@ expect served([blue("Life Flasks", life(30)), blue("Gloves", life(5))], known) =
 	"Orb of Augmentation on Gloves",
 ]
 
+# A white flask gets an Orb of Transmutation like gear does, but only when there's one left for it.
+expect {
+	flask = test_item("Life Flasks\nRarity: Normal\nFlask\n---\nRecovers 90 Life over 5 Seconds")
+	gloves = test_item("Gloves\nRarity: Normal\nMitts")
+	[1, 2].map(
+		|transmutation|
+			served([flask, gloves], { ..known, orbs: { ..Verdict.no_orbs, transmutation } }),
+	) == [
+		["Orb of Transmutation on Gloves"],
+		["Orb of Transmutation on Gloves", "Orb of Transmutation on Life Flasks"],
+	]
+}
+
 # What a belt comes with is there on any other like it, so it doesn't count.
 expect served(
 	[

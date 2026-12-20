@@ -720,8 +720,12 @@ InSight : { item : Item, area : Overlay.ScreenArea, verdict : Verdict, is_settle
 
 mark_bag : Cards.Draft, List(InSight), { look : Look.Choices } -> Cards.Draft
 mark_bag = |card, items, { look }| {
-	marks = items.map(|{ area, verdict, .. }| { area, action: verdict.action })
-	Cards.mark_checked(card, marks, { look: look })
+	is_to_equip = |{ item, verdict, .. }| verdict.action == Wear and Kind.is_flask(item.class)
+	marks = items.drop_if(is_to_equip).map(
+		|{ area, verdict, .. }| { area, action: verdict.action },
+	)
+	to_equip = items.keep_if(is_to_equip).map(|{ area, .. }| area)
+	Cards.mark_checked(card, marks, { look: look }) |> Cards.mark_to_equip(to_equip, { look: look })
 }
 
 mark_not_for_build : Cards.Draft, Known -> Cards.Draft
@@ -873,6 +877,7 @@ worn_card = |memory, item, { profile, is_newly_worn, is_crafting }| {
 	orb_tip = Advice.on_worn(item, { memory, profile })
 	card = Cards.worn({
 		name: item.name,
+		class: item.class,
 		is_new: is_newly_worn,
 		is_crafting,
 		orb_tip,
@@ -1056,6 +1061,40 @@ expect texts(look(wear(after_wand, Fixture.copied_belt).memory, unidentified_bel
 	"Linen Belt",
 	"It could suit this build.",
 ]
+
+# A flask has its own word for what's worn, and for what's to be worn in the bag.
+expect {
+	flask =
+		\\Item Class: Mana Flasks
+		\\Rarity: Normal
+		\\Mana Flask
+		\\--------
+		\\Recovers 70 Mana over 3 Seconds
+		\\Consumes 10 of 65 Charges on Use
+	texts(wear(after_wand, flask)).first() == Ok("Remembered as equipped")
+}
+expect {
+	marked = |class, action| {
+		item = Fixture.item("Item Class: ${class}\nRarity: Normal\nThis")
+		decided = Verdict.decide(
+			item,
+			{
+				worn_score: 0,
+				profile: Fixture.profile,
+				player: { level: Ok(8), can_salvage: False, gear: { kept: [], replaced: [] } },
+			},
+		)
+		area = { left: 0, top: 0, right: 9, bottom: 9 }
+		in_sight = { item, area, verdict: { ..decided, action }, is_settled: True }
+		mark_bag(Cards.nothing, [in_sight], { look: Look.defaults })
+			.outlines.map(|{ meaning, .. }| meaning)
+	}
+	[marked("Mana Flasks", Wear), marked("Mana Flasks", Keep), marked("Belts", Wear)] == [
+		[ToEquip],
+		[ToKeep],
+		[ToWear],
+	]
+}
 
 # A staff goes where both hands are.
 expect {
