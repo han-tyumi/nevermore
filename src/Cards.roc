@@ -48,7 +48,8 @@ Cards :: [].{
 					| WrongType(_)
 					| UnknownClass(_)
 					| UnknownField(_)
-					| UnweightedStat(_) =>
+					| UnweightedStat(_)
+					| OldPlay(_) =>
 						message("Fix the nevermore section of ${file}", describe(problem))
 				}
 		}
@@ -411,9 +412,6 @@ Cards :: [].{
 	## How much of the gear and bag is on screen. A tooltip can hide part of it.
 	SeenNow : [Everything({ free_squares : U64 }), Part, Nothing]
 
-	## The skills to use at a level, in order, on a pack and on a boss.
-	Planned : { pack : List(Play.Step), boss : List(Play.Step) }
-
 	## How many of an orb there are, and how old that count is.
 	CountedOrb : { orb : Verdict.Orb, count : U64, age : Age.Known }
 
@@ -429,7 +427,7 @@ Cards :: [].{
 		gear_age : Age.Known,
 		level : Level.Known,
 		orbs : List(CountedOrb),
-		play : Try(Planned, [NothingPlanned]),
+		play : Try(Play.Rotation, [NothingPlanned]),
 		look : Look.Choices,
 	} -> Draft
 	status = |about| {
@@ -488,21 +486,26 @@ Cards :: [].{
 		}
 	}
 
-	## Says which skills to use, in order, and how.
-	skills_to_use : Planned, U64 -> Draft
-	skills_to_use = |{ pack, boss }, level| {
-		numbered_step = |{ skill, how }, index| {
-			said = how.map_ok(|words| ": ${words}") ?? ""
-			body("${(index + 1).to_str()}. ${skill}${said}", plain)
+	## Says how to play: the rule first, if the build has one, then what each case is and how to
+	## tell it, with its skills in order and how to use them, and then what the others are for.
+	skills_to_use : Play.Rotation, U64 -> Draft
+	skills_to_use = |{ rule, against, others }, level| {
+		said = |{ skill, how }| how.map_ok(|words| "${skill}: ${words}") ?? skill
+		numbered_step = |step, index| body("${(index + 1).to_str()}. ${said(step)}", plain)
+		case_lines = |{ what, seen_as, use }| {
+			told_by = seen_as.map_ok(|words| ": ${words}") ?? ""
+			[subheading("${what}${told_by}")].concat(use.map_with_index(numbered_step))
 		}
-		numbered = |title, steps| {
-			shown = steps.map_with_index(numbered_step)
-			if (shown.is_empty()) [] else [body(title, muted)].concat(shown)
-		}
+		other_lines =
+			if others.is_empty() {
+				[]
+			} else {
+				[subheading("Other skills")].concat(others.map(|step| body(said(step), plain)))
+			}
 		draft(
-			[heading("Skills to use at level ${level.to_str()}")]
-				.concat(numbered("On a pack", pack))
-				.concat(numbered("On a boss", boss)),
+			[heading("Skills to use at level ${level.to_str()}"), body(rule ?? "", plain)]
+				.concat(against.join_map(case_lines))
+				.concat(other_lines),
 			[],
 		)
 	}
@@ -963,6 +966,10 @@ describe = |problem|
 		UnknownField(field) => "I don't know the field \"${field}\". The README lists them."
 		UnweightedStat({ place, stat }) =>
 			"${place}: \"${stat}\" isn't a stat in weights. Copy it from there."
+		OldPlay(place) =>
+			"${place}: \"pack\" and \"boss\" are gone. Write each as a case in \"against\","
+				.concat(" with \"what\" it is and the skills to \"use\".")
+				.concat(" The README has an example.")
 		NoFile | NotJson | NoSection => ""
 	}
 
@@ -996,15 +1003,15 @@ outlined_to_point_at = |count|
 				.concat(" Point at each before you sell it.")
 	}
 
-## The skills to use, by name only.
-skills_in_short : Cards.Planned -> List(Overlay.Line)
-skills_in_short = |{ pack, boss }| {
-	in_order = |title, steps| {
-		skills = steps.map(|step| step.skill) |> Str.join_with(", then ")
-		body(if (steps.is_empty()) "" else "${title}: ${skills}", muted)
-	}
-	[in_order("On a pack", pack), in_order("On a boss", boss)]
-}
+## The skills to use against each case, by name only.
+skills_in_short : Play.Rotation -> List(Overlay.Line)
+skills_in_short = |{ against, .. }|
+	against.map(
+		|{ what, use, .. }| {
+			skills = use.map(|step| step.skill) |> Str.join_with(", then ")
+			body("${what}: ${skills}", muted)
+		},
+	)
 
 ## Every orb there's at least one of, such as "16 Transmutation, 13 Augmentation".
 counted : Verdict.Orbs -> Str
@@ -1832,6 +1839,10 @@ draft = |lines, explains| {
 
 heading : Str -> Overlay.Line
 heading = |text| { text, color: plain, size: 18, bold: True }
+
+## Starts a short block of lines under a heading.
+subheading : Str -> Overlay.Line
+subheading = |text| { text, color: plain, size: 14, bold: True }
 
 plain : U32
 plain = 0xf6e9df
@@ -3303,12 +3314,10 @@ expect shown_with_age({ steps: [], seen_now: Part, age: Fresh }) == [
 	"Orbs last counted: 11 Transmutation",
 ]
 
-# With nothing to do, it says which skills to use, but not when something else comes first.
+# With nothing to do, it says which skills to use against each case, but not when something else
+# comes first.
 expect {
-	play = Ok({
-		pack: [{ skill: "Contagion", how: Ok("First") }, { skill: "Unearth", how: Err(Unsaid) }],
-		boss: [],
-	})
+	play = Ok({ ..test_rotation, rule: Ok("Use the first one until it stops working") })
 	shown = |steps|
 		texts_of(
 			Cards.status({
@@ -3327,27 +3336,86 @@ expect {
 		[
 			"Nothing to do right now",
 			"Level 8, 27 of 60 bag squares free",
-			"On a pack: Contagion, then Unearth",
+			"Packs: Contagion, then Unearth",
+			"One tough enemy: Bone Cage, then Bonestorm",
+			"Bosses: Bonestorm",
 		],
 		["What to do next", "Point at your orbs once, so I can say where to use them."],
 	]
 }
 
+test_rotation : Play.Rotation
+test_rotation = {
+	rule: Err(Unsaid),
+	against: [
+		{
+			what: "Packs",
+			seen_as: Ok("white and blue names"),
+			use: [
+				{ skill: "Contagion", how: Ok("First, on the pack") },
+				{ skill: "Unearth", how: Err(Unsaid) },
+			],
+		},
+		{
+			what: "One tough enemy",
+			seen_as: Err(Unsaid),
+			use: [
+				{ skill: "Bone Cage", how: Ok("To pin it") },
+				{ skill: "Bonestorm", how: Ok("Hold it until it's full") },
+			],
+		},
+		{
+			what: "Bosses",
+			seen_as: Ok("a health bar across the top"),
+			use: [{ skill: "Bonestorm", how: Ok("Keep casting it") }],
+		},
+	],
+	others: [],
+}
+
+# Each case is a block: what it is and how to tell it, then its skills in order.
+expect texts_of(Cards.skills_to_use(test_rotation, 12)) == [
+	"Skills to use at level 12",
+	"Packs: white and blue names",
+	"1. Contagion: First, on the pack",
+	"2. Unearth",
+	"One tough enemy",
+	"1. Bone Cage: To pin it",
+	"2. Bonestorm: Hold it until it's full",
+	"Bosses: a health bar across the top",
+	"1. Bonestorm: Keep casting it",
+]
+
+# The rule comes first, and the skills that aren't for any one case last, with what they're for.
 expect {
-	skills = {
-		pack: [
-			{ skill: "Contagion", how: Ok("First, on the pack") },
-			{ skill: "Unearth", how: Err(Unsaid) },
+	rotation = {
+		rule: Ok("Cage them, and storm whatever survives"),
+		against: test_rotation.against.take_first(1),
+		others: [
+			{ skill: "Ravenous Swarm", how: Ok("Always on") },
+			{ skill: "Skeletal Warrior", how: Err(Unsaid) },
 		],
-		boss: [{ skill: "Bonestorm", how: Ok("Keep casting it") }],
 	}
-	texts_of(Cards.skills_to_use(skills, 12)) == [
-		"Skills to use at level 12",
-		"On a pack",
+	texts_of(Cards.skills_to_use(rotation, 14)) == [
+		"Skills to use at level 14",
+		"Cage them, and storm whatever survives",
+		"Packs: white and blue names",
 		"1. Contagion: First, on the pack",
 		"2. Unearth",
-		"On a boss",
-		"1. Bonestorm: Keep casting it",
+		"Other skills",
+		"Ravenous Swarm: Always on",
+		"Skeletal Warrior",
+	]
+}
+
+# The name of each case stands out from the skills under it.
+expect {
+	shown = Cards.skills_to_use(test_rotation, 12)
+	shown.lines.keep_if(|line| line.bold).map(|line| line.text) == [
+		"Skills to use at level 12",
+		"Packs: white and blue names",
+		"One tough enemy",
+		"Bosses: a health bar across the top",
 	]
 }
 

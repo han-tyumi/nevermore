@@ -414,27 +414,48 @@ or evasion, whatever their slot says. The filter goes by the area's level. The c
 still judge mixed armour you've identified by its stats. Leave it out if mixed armour is always worth
 a look.
 
-`play` says which skills to use, and is optional too. Each stage lasts from its level until the next
-stage's, and lists the skills to use on a pack and on a boss, in order, with a few words on how. Look
-with the game's skills window open to see them for your level. When there's nothing else to do, the
-card names them too. `sources` says where the skills that aren't cut from gems come from: `passive`, or
-the class of the item that grants it. A skill from an item is left out while you wear another one in
-its place.
+`play` says how to play the build, and is optional too. Each stage lasts from its level until the
+next stage's. Its `against` lists the cases the build plays differently, in its own words and order:
+`what` each one is, `seen_as` for how to tell it on screen, and the skills to `use` on it, in order,
+each with a few words on `how`. `rule` can say what decides between the cases, and `others` what the
+rest of the skills are for. `rule`, `seen_as`, `how` and `others` can be left out. Look with the
+game's skills window open to see them for your level. When there's nothing else to do, the card names
+each case and its skills too. `sources` says where the skills that aren't cut from gems come from:
+`passive`, or the class of the item that grants it. A skill from an item is left out while you wear
+another one in its place, and so is a case that has no skill left.
 
 ```json
 "play": {
-  "sources": [{ "skill": "Bone Blast", "from": "Wands" }, { "skill": "Exsanguinate", "from": "passive" }],
+  "sources": [{ "skill": "Bone Blast", "from": "Wands" }],
   "stages": [
-    { "from_level": 1, "pack": [{ "skill": "Contagion", "how": "Cast it first" }], "boss": [] },
-    { "from_level": 14, "pack": [], "boss": [{ "skill": "Bonestorm", "how": "Keep casting it" }] }
+    {
+      "from_level": 14,
+      "rule": "Cast Bone Cage, and switch to Bonestorm for whatever survives a couple of cages.",
+      "against": [
+        {
+          "what": "Packs",
+          "seen_as": "white and blue names",
+          "use": [{ "skill": "Bone Cage", "how": "Cast it again and again as they reach you" }]
+        },
+        {
+          "what": "One tough enemy",
+          "seen_as": "a yellow name",
+          "use": [
+            { "skill": "Bone Cage", "how": "To pin it when it closes in" },
+            { "skill": "Bonestorm", "how": "Hold until it's full, then let go" }
+          ]
+        }
+      ],
+      "others": [{ "skill": "Unearth", "how": "Only helps once something has died" }]
+    }
   ]
 }
 ```
 
-The skills that `play` uses at your level are levelled first, in its order, and then the rest, in the
-order the build file lists them. `level_order` can name some to come before all of those, such as
-`"level_order": ["Bone Cage", "Unearth"]`. A skill the build uses from a level on, as the build planner
-can say, is cut once you reach it.
+The skills that `play` uses against its cases at your level are levelled first, in the order they first
+come there, and then the rest, in the order the build file lists them. `level_order` can name some to
+come before all of those, such as `"level_order": ["Bone Cage", "Unearth"]`. A skill the build uses
+from a level on, as the build planner can say, is cut once you reach it.
 
 `support_order` names the skills to give more support sockets, the first one first, such as
 `"support_order": ["Bonestorm", "Bone Cage"]`. A skill you don't have yet is skipped. So is one from a

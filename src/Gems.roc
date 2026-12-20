@@ -131,8 +131,9 @@ Gems :: [].{
 			.sum()
 	}
 
-	## Why a skill is the one to level: it's the first to use on a pack, it's another to use at the
-	## character's level, or it's only the next in the build's order.
+	## Why a skill is the one to level: it's the first to use against the build's first case, it's
+	## another to use against a case at the character's level, or it's only the next in the build's
+	## order.
 	Why : [UsedMost, UsedNow, NextInBuild]
 
 	## What an uncut gem is for.
@@ -154,7 +155,7 @@ Gems :: [].{
 			level : Level.Known,
 			skills : List({ name : Str, from_level : U64, is_cut : Bool, ..others }),
 			level_order : List(Str),
-			play : Try({ pack : List(Play.Step), boss : List(Play.Step) }, [NothingPlanned]),
+			play : Try(Play.Rotation, [NothingPlanned]),
 		} -> Try(
 			Use,
 			[NotSeen, NoneBelow],
@@ -270,18 +271,13 @@ uncut_at = |gem, level_text| {
 	Ok({ gem, level })
 }
 
-## The skills to use now, in order.
-in_use :
-	Try({ pack : List(Play.Step), boss : List(Play.Step) }, [NothingPlanned]) -> List(
-		{ name : Str, why : Gems.Why },
-	)
+## The skills to use against the cases now, in order.
+in_use : Try(Play.Rotation, [NothingPlanned]) -> List({ name : Str, why : Gems.Why })
 in_use = |play|
-	match play {
-		Ok({ pack: [most, .. as others], boss }) =>
-			[{ name: most.skill, why: UsedMost }]
-				.concat(others.concat(boss).map(|{ skill, .. }| { name: skill, why: UsedNow }))
-		Ok({ pack: [], boss }) => boss.map(|{ skill, .. }| { name: skill, why: UsedNow })
-		Err(NothingPlanned) => []
+	match play.map_ok(Play.used_against) {
+		Ok([most, .. as others]) =>
+			[{ name: most, why: UsedMost }].concat(others.map(|name| { name, why: UsedNow }))
+		Ok([]) | Err(NothingPlanned) => []
 	}
 
 own_level : { level : U64, is_raised : Bool, ..others }, U64 -> U64
@@ -596,12 +592,16 @@ expect {
 levelled_first :
 	{
 		level_order : List(Str),
-		pack : List(Str),
-		boss : List(Str),
+		against : List(List(Str)),
 		rows : List(Str),
 	} -> Try(Gems.Use, [NotSeen, NoneBelow])
-levelled_first = |{ level_order, pack, boss, rows }| {
-	steps = |names| names.map(|skill| { skill, how: Err(Unsaid) })
+levelled_first = |{ level_order, against, rows }| {
+	planned_case = |skills|
+		{
+			what: "Packs",
+			seen_as: Err(Unsaid),
+			use: skills.map(|skill| { skill, how: Err(Unsaid) }),
+		}
 	Gems.use_on(
 		{ gem: SkillGem, level: 3 },
 		{
@@ -613,27 +613,27 @@ levelled_first = |{ level_order, pack, boss, rows }| {
 				|name| { name, from_level: if (name == "Spark") 7 else 1, is_cut: True },
 			),
 			level_order,
-			play: Ok({ pack: steps(pack), boss: steps(boss) }),
+			play: Ok({ rule: Err(Unsaid), against: against.map(planned_case), others: [] }),
 		},
 	)
 }
 
-# The skill to use most now comes first, then the others to use now, and then the build's order. One
-# that comes with gear is passed over.
+# The skill to use first against the first case comes first, then the others to use against any case
+# in the order they first come, and then the build's order. One that comes with gear is passed over.
 expect {
 	rows = ["UNEARTH", "CONTAGION", "BONE CAGE", "SPARK"]
-	first = |pack, boss| levelled_first({ level_order: [], pack, boss, rows })
+	first = |against| levelled_first({ level_order: [], against, rows })
 	[
-		first(["Bone Cage", "Contagion"], []),
-		first(["Bone Blast", "Contagion"], ["Bone Cage"]),
-		first(["Bone Blast"], ["Bone Cage"]),
-		first([], ["Bone Cage"]),
-		first(["Bone Blast"], []),
+		first([["Bone Cage", "Contagion"]]),
+		first([["Bone Blast", "Contagion"], ["Bone Cage"]]),
+		first([["Bone Blast"], ["Bone Cage"]]),
+		first([["Bone Blast"], ["Bone Blast", "Contagion"], ["Bone Cage"]]),
+		first([["Bone Blast"]]),
 	] == [
 		Ok(Level({ skill: "BoneCage", to: 3, why: UsedMost })),
 		Ok(Level({ skill: "Contagion", to: 3, why: UsedNow })),
 		Ok(Level({ skill: "BoneCage", to: 3, why: UsedNow })),
-		Ok(Level({ skill: "BoneCage", to: 3, why: UsedNow })),
+		Ok(Level({ skill: "Contagion", to: 3, why: UsedNow })),
 		Ok(Level({ skill: "Unearth", to: 3, why: NextInBuild })),
 	]
 }
@@ -641,7 +641,7 @@ expect {
 # The build's own order comes before what's used now, and a new skill before any to level.
 expect {
 	first = |rows|
-		levelled_first({ level_order: ["Contagion"], pack: ["Bone Cage"], boss: [], rows })
+		levelled_first({ level_order: ["Contagion"], against: [["Bone Cage"]], rows })
 	[first(["UNEARTH", "CONTAGION", "BONE CAGE", "SPARK"]), first(["CONTAGION", "BONE CAGE"])] == [
 		Ok(Level({ skill: "Contagion", to: 3, why: NextInBuild })),
 		Ok(Cut("Spark")),

@@ -69,7 +69,7 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
   - `Ready` tells whether your level is too low for the last area.
   - `Kind` lists every kind of item and where it goes.
   - `Skill` tells which skill an id in the build file is, and which uncut gem makes it.
-  - `Play` says which skills to use at a level, on a pack and on a boss.
+  - `Play` says how to play at a level: which skills to use against each case the build names.
   - `Build` reads the game's build file, and `Filter` writes item filter rules from it.
   - `Search` makes a search from the build, to paste where a seller or the stash can be searched.
   - `Recording` keeps what a press read, knew and showed, and judges it again.

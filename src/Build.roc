@@ -42,6 +42,7 @@ Build :: [].{
 		UnknownClass({ place : Str, class : Str, meant : Try(Kind.Class, [NoGuess]) }),
 		UnknownField(Str),
 		UnweightedStat({ place : Str, stat : Str }),
+		OldPlay(Str),
 	]
 
 	## Why no build could be used.
@@ -99,12 +100,19 @@ RawSection : {
 
 RawSource : { skill : Lenient(Str), from : Lenient(Str) }
 
-RawStep : { skill : Lenient(Str), how : Lenient(Str) }
+RawStep : { skill : Lenient(Str), how : Try(Lenient(Str), [Missing]) }
+
+RawCase : {
+	what : Lenient(Str),
+	seen_as : Try(Lenient(Str), [Missing]),
+	use : Lenient(List(Lenient(RawStep))),
+}
 
 RawStage : {
 	from_level : Lenient(U64),
-	pack : Lenient(List(Lenient(RawStep))),
-	boss : Lenient(List(Lenient(RawStep))),
+	rule : Try(Lenient(Str), [Missing]),
+	against : Lenient(List(Lenient(RawCase))),
+	others : Try(Lenient(List(Lenient(RawStep))), [Missing]),
 }
 
 ## How the build is played, which only builds that say so have.
@@ -179,7 +187,10 @@ profile_in = |text| {
 	plays = Json.parse(text)
 	{ nevermore: as_plays } = plays ? |_| not_an_object
 	play = match as_plays.get("play") {
-		Ok(raw) => read_play(Lenient.usable(raw, { place: "play", should_be: "an object" })?)?
+		Ok(raw) => {
+			check_play_names(text)?
+			read_play(Lenient.usable(raw, { place: "play", should_be: "an object" })?)?
+		}
 		Err(_) => { sources: [], stages: [] }
 	}
 	text_lists : Try({ nevermore : Dict(Str, Lenient(List(Lenient(Str)))) }, [InvalidJson(Str)])
@@ -292,6 +303,85 @@ read_weight = |weighted, place|
 		)?,
 	})
 
+## The fields of an object, by name.
+Names : Dict(Str, Anything)
+
+## The stages of play, read as one shape, when the file has them in that shape.
+PlayAs(stage) : Try({ nevermore : { play : { stages : List(stage) } } }, [InvalidJson(Str)])
+
+## Finds a field of a stage, case or skill in play that's misspelled, missing, or from before stages
+## had cases, which the parser would pass over. Where play isn't the shape to look in, the read that
+## follows says what's wrong.
+check_play_names : Str -> Try({}, Build.Problem)
+check_play_names = |text| {
+	staged : PlayAs(Names)
+	staged = Json.parse(text)
+	var $number = 1.U64
+	for fields in staged.map_ok(|build| build.nevermore.play.stages) ?? [] {
+		place = "play: stages entry ${$number.to_str()}"
+		if fields.contains("pack") or fields.contains("boss") {
+			return Err(OldPlay(place))
+		}
+		check_names(fields, { place, known: stage_fields })?
+		$number = $number + 1
+	}
+
+	cased : PlayAs({ against : List(Names), others : Try(List(Names), [Missing]) })
+	cased = Json.parse(text)
+	$number = 1
+	for { against, others } in cased.map_ok(|build| build.nevermore.play.stages) ?? [] {
+		place = "play: stages entry ${$number.to_str()}"
+		check_each(against, { list: "${place}: against", known: case_fields })?
+		check_each(others ?? [], { list: "${place}: others", known: step_fields })?
+		$number = $number + 1
+	}
+
+	used : PlayAs({ against : List({ use : List(Names) }) })
+	used = Json.parse(text)
+	$number = 1
+	for { against } in used.map_ok(|build| build.nevermore.play.stages) ?? [] {
+		var $case_number = 1.U64
+		for { use } in against {
+			stage = "play: stages entry ${$number.to_str()}"
+			list = "${stage}: against entry ${$case_number.to_str()}: use"
+			check_each(use, { list, known: step_fields })?
+			$case_number = $case_number + 1
+		}
+		$number = $number + 1
+	}
+	Ok({})
+}
+
+## The fields an object needs, and those it can leave out.
+Known : { needed : List(Str), optional : List(Str) }
+
+stage_fields : Known
+stage_fields = { needed: ["from_level", "against"], optional: ["rule", "others"] }
+
+case_fields : Known
+case_fields = { needed: ["what", "use"], optional: ["seen_as"] }
+
+step_fields : Known
+step_fields = { needed: ["skill"], optional: ["how"] }
+
+check_each : List(Names), { list : Str, known : Known } -> Try({}, Build.Problem)
+check_each = |objects, { list, known }| {
+	var $number = 1.U64
+	for fields in objects {
+		check_names(fields, { place: "${list} entry ${$number.to_str()}", known })?
+		$number = $number + 1
+	}
+	Ok({})
+}
+
+check_names : Names, { place : Str, known : Known } -> Try({}, Build.Problem)
+check_names = |fields, { place, known }|
+	match Lenient.check_field_names(fields.keys(), known) {
+		Ok({}) => Ok({})
+		Err(Missing(gap)) => Err(Missing({ ..gap, place: "${place}: ${gap.place}" }))
+		Err(UnknownField(name)) => Err(UnknownField("${place}: ${name}"))
+	}
+
 read_play : RawPlay -> Try(Play.Plan, Build.Problem)
 read_play = |raw|
 	Ok({
@@ -332,22 +422,49 @@ read_stage = |stage, place|
 			stage.from_level,
 			{ place: "${place}: from_level", should_be: "a whole number" },
 		)?,
-		pack: Lenient.read_list(
-			stage.pack,
-			{ list: "${place}: pack", each_is: "an object", read_entry: read_step },
+		rule: said_in(stage.rule, "${place}: rule")?,
+		against: Lenient.read_list(
+			stage.against,
+			{ list: "${place}: against", each_is: "an object", read_entry: read_case },
 		)?,
-		boss: Lenient.read_list(
-			stage.boss,
-			{ list: "${place}: boss", each_is: "an object", read_entry: read_step },
+		others: match stage.others {
+			Ok(raw_others) =>
+				Lenient.read_list(
+					raw_others,
+					{ list: "${place}: others", each_is: "an object", read_entry: read_step },
+				)?
+			Err(Missing) => []
+		},
+	})
+
+read_case : RawCase, Str -> Try(Play.Case, Build.Problem)
+read_case = |planned, place|
+	Ok({
+		what: Lenient.usable(planned.what, { place: "${place}: what", should_be: "text" })?,
+		seen_as: said_in(planned.seen_as, "${place}: seen_as")?,
+		use: Lenient.read_list(
+			planned.use,
+			{ list: "${place}: use", each_is: "an object", read_entry: read_step },
 		)?,
 	})
 
 read_step : RawStep, Str -> Try(Play.Step, Build.Problem)
-read_step = |step, place| {
-	skill = Lenient.usable(step.skill, { place: "${place}: skill", should_be: "text" })?
-	how = Lenient.usable(step.how, { place: "${place}: how", should_be: "text" })?
-	Ok({ skill, how: if (how.is_empty()) Err(Unsaid) else Ok(how) })
-}
+read_step = |step, place|
+	Ok({
+		skill: Lenient.usable(step.skill, { place: "${place}: skill", should_be: "text" })?,
+		how: said_in(step.how, "${place}: how")?,
+	})
+
+## Text that can be left out, or left empty, to say nothing.
+said_in : Try(Lenient(Str), [Missing]), Str -> Try(Try(Str, [Unsaid]), Build.Problem)
+said_in = |raw, place|
+	match raw {
+		Ok(lenient) => {
+			text = Lenient.usable(lenient, { place, should_be: "text" })?
+			Ok(if (text.is_empty()) Err(Unsaid) else Ok(text))
+		}
+		Err(Missing) => Ok(Err(Unsaid))
+	}
 
 ## A stat to search for has to be one the weights name, so a typo in it isn't searched for unseen.
 weighted_stat : Str, { place : Str, weights : List(Verdict.Weight) } -> Try(Str, Build.Problem)
@@ -453,7 +570,12 @@ how_far = |problem|
 		NoFile => 1
 		NoSection => 2
 		NotJson => 3
-		Missing(_) | WrongType(_) | UnknownClass(_) | UnknownField(_) | UnweightedStat(_) => 4
+		Missing(_)
+		| WrongType(_)
+		| UnknownClass(_)
+		| UnknownField(_)
+		| UnweightedStat(_)
+		| OldPlay(_) => 4
 	}
 
 file_name : Str -> Str
@@ -571,7 +693,19 @@ play_section =
 	\\    { "skill": "Bone Cage", "from": "cut" }
 	\\  ],
 	\\  "stages": [
-	\\    { "from_level": 1, "pack": [{ "skill": "Contagion", "how": "First" }], "boss": [] }
+	\\    {
+	\\      "from_level": 1,
+	\\      "rule": "Spread it, then wait",
+	\\      "against": [
+	\\        {
+	\\          "what": "Packs",
+	\\          "seen_as": "white and blue names",
+	\\          "use": [{ "skill": "Contagion", "how": "First" }, { "skill": "Unearth" }]
+	\\        },
+	\\        { "what": "Bosses", "use": [] }
+	\\      ],
+	\\      "others": [{ "skill": "Bone Cage", "how": "To pin one" }]
+	\\    }
 	\\  ]
 	\\}
 
@@ -581,7 +715,24 @@ expect profile_in(with_optional(play_section)).map_ok(|profile| profile.play) ==
 		{ skill: "Exsanguinate", from: Passive },
 		{ skill: "Bone Cage", from: Cut },
 	],
-	stages: [{ from_level: 1, pack: [{ skill: "Contagion", how: Ok("First") }], boss: [] }],
+	stages: [
+		{
+			from_level: 1,
+			rule: Ok("Spread it, then wait"),
+			against: [
+				{
+					what: "Packs",
+					seen_as: Ok("white and blue names"),
+					use: [
+						{ skill: "Contagion", how: Ok("First") },
+						{ skill: "Unearth", how: Err(Unsaid) },
+					],
+				},
+				{ what: "Bosses", seen_as: Err(Unsaid), use: [] },
+			],
+			others: [{ skill: "Bone Cage", how: Ok("To pin one") }],
+		},
+	],
 })
 expect profile_in(test_build.replace_each("Hits around you.", ""))
 	.map_ok(|profile| profile.skills.map(|skill| skill.note)) == Ok([
@@ -589,25 +740,76 @@ expect profile_in(test_build.replace_each("Hits around you.", ""))
 	Err(NoNote),
 	Err(NoNote),
 ])
-expect profile_in(with_optional(play_section.replace_each("First", "")))
-	.map_ok(|profile| profile.play.stages.map(|stage| stage.pack)) == Ok([
-	[{ skill: "Contagion", how: Err(Unsaid) }],
-])
-expect profile_in(with_optional(play_section.replace_each("\"Wands\"", "\"wand\""))) == Err(
+
+# Empty text says nothing, as leaving it out does.
+play_changed : Str, Str -> Try(Verdict.Profile, Build.Problem)
+play_changed = |written, instead|
+	profile_in(with_optional(play_section.replace_each(written, instead)))
+
+expect {
+	used_in = |stage| stage.against.join_map(|planned| planned.use)
+	play_changed("First", "").map_ok(|profile| profile.play.stages.join_map(used_in)) == Ok([
+		{ skill: "Contagion", how: Err(Unsaid) },
+		{ skill: "Unearth", how: Err(Unsaid) },
+	])
+}
+expect {
+	others =
+		\\,
+		\\      "others": [{ "skill": "Bone Cage", "how": "To pin one" }]
+	without_optional = play_section
+		.replace_each("\"rule\": \"Spread it, then wait\",", "")
+		.replace_each("\"seen_as\": \"white and blue names\",", "")
+		.replace_each(others, "")
+	unsaid = |stage| (stage.rule, stage.others, stage.against.map(|planned| planned.seen_as))
+	profile_in(with_optional(without_optional)).map_ok(|profile| profile.play.stages.map(unsaid))
+		== Ok([(Err(Unsaid), [], [Err(Unsaid), Err(Unsaid)])])
+}
+
+# A build file from before cases says what to write now, instead of losing its play.
+expect {
+	old_stage =
+		\\{ "from_level": 1, "pack": [{ "skill": "Contagion", "how": "" }], "boss": [] }
+	profile_in(with_optional("\"play\": { \"sources\": [], \"stages\": [${old_stage}] }")) == Err(
+		OldPlay("play: stages entry 1"),
+	)
+}
+
+# A misspelled field is found, wherever in play it is, and isn't taken for one left out.
+expect play_changed("\"against\"", "\"enemies\"") == Err(
+	Missing({ place: "play: stages entry 1: against", found_instead: Ok("enemies") }),
+)
+expect play_changed("\"rule\"", "\"rules\"") == Err(UnknownField("play: stages entry 1: rules"))
+expect play_changed("\"seen_as\"", "\"seen as\"") == Err(
+	UnknownField("play: stages entry 1: against entry 1: seen as"),
+)
+expect play_changed("\"how\": \"First\"", "\"hwo\": \"First\"") == Err(
+	UnknownField("play: stages entry 1: against entry 1: use entry 1: hwo"),
+)
+expect play_changed("\"how\": \"To pin one\"", "\"for\": \"To pin one\"") == Err(
+	UnknownField("play: stages entry 1: others entry 1: for"),
+)
+expect play_changed("{ \"what\": \"Bosses\", ", "{ ") == Err(
+	Missing({
+		place: "play: stages entry 1: against entry 2: what",
+		found_instead: Err(NothingElse),
+	}),
+)
+
+expect play_changed("\"Wands\"", "\"wand\"") == Err(
 	UnknownClass({ place: "play: sources entry 1: from", class: "wand", meant: Ok(Wands) }),
 )
-expect profile_in(with_optional(play_section.replace_each(", \"boss\": []", ""))) == Err(
-	Missing({ place: "play: stages entry 1: boss", found_instead: Err(NothingElse) }),
-)
-expect profile_in(
-	with_optional(play_section.replace_each("\"from_level\": 1", "\"from_level\": \"1\"")),
-) == Err(
+expect play_changed("\"from_level\": 1", "\"from_level\": \"1\"") == Err(
 	WrongType({ place: "play: stages entry 1: from_level", should_be: "a whole number" }),
 )
-expect profile_in(
-	with_optional(play_section.replace_each("\"how\": \"First\"", "\"how\": 1")),
-) == Err(
-	WrongType({ place: "play: stages entry 1: pack entry 1: how", should_be: "text" }),
+expect play_changed("\"how\": \"First\"", "\"how\": 1") == Err(
+	WrongType({
+		place: "play: stages entry 1: against entry 1: use entry 1: how",
+		should_be: "text",
+	}),
+)
+expect play_changed("\"Spread it, then wait\"", "[]") == Err(
+	WrongType({ place: "play: stages entry 1: rule", should_be: "text" }),
 )
 expect profile_in(with_optional("\"play\": []")) == Err(
 	WrongType({ place: "play", should_be: "an object" }),

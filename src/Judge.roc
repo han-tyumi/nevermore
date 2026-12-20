@@ -650,7 +650,7 @@ frames_of = |item, { seen, .. }|
 		.keep_if(|{ slot, .. }| Kind.slots_for(item.class) == [slot])
 		.map(|{ frame, .. }| frame)
 
-planned_now : Known -> Try({ pack : List(Play.Step), boss : List(Play.Step) }, [NothingPlanned])
+planned_now : Known -> Try(Play.Rotation, [NothingPlanned])
 planned_now = |{ looked: { memory: { level, worn, .. }, .. }, profile, .. }|
 	Play.at(profile.play, { level, worn })
 
@@ -1194,7 +1194,20 @@ expect {
 test_play : Play.Plan
 test_play = {
 	sources: [],
-	stages: [{ from_level: 1, pack: [{ skill: "Contagion", how: Ok("First") }], boss: [] }],
+	stages: [
+		{
+			from_level: 1,
+			rule: Err(Unsaid),
+			against: [
+				{
+					what: "Packs",
+					seen_as: Ok("white and blue names"),
+					use: [{ skill: "Contagion", how: Ok("First") }],
+				},
+			],
+			others: [],
+		},
+	],
 }
 
 skills_window : Tooltip.Line
@@ -1280,7 +1293,20 @@ shown_after_skills = |lines, { seen, at_level: seen_at_level }| {
 		skills: [("Unearth", 1), ("BoneCage", 6), ("RavenousSwarm", 1)].map(skill),
 		play: {
 			sources: [],
-			stages: [{ from_level: 6, pack: [{ skill: "Bone Cage", how: Err(Unsaid) }], boss: [] }],
+			stages: [
+				{
+					from_level: 6,
+					rule: Err(Unsaid),
+					against: [
+						{
+							what: "Packs",
+							seen_as: Err(Unsaid),
+							use: [{ skill: "Bone Cage", how: Err(Unsaid) }],
+						},
+					],
+					others: [],
+				},
+			],
 		},
 	}
 	wand =
@@ -1366,7 +1392,7 @@ expect {
 		shown(at_twelve, { subject: InFocus, profile: Fixture.wand_and_belt_profile }),
 		shown(new_memory, { subject: InFocus, profile: with_play }),
 	] == [
-		["Skills to use at level 12", "On a pack", "1. Contagion: First"],
+		["Skills to use at level 12", "Packs: white and blue names", "1. Contagion: First"],
 		nothing_known,
 		nothing_known,
 		nothing_known,
@@ -1930,14 +1956,14 @@ expect {
 		[
 			"Nothing to do right now",
 			"Level 12, 60 of 60 bag squares free",
-			"On a pack: Contagion",
+			"Packs: Contagion",
 			"Resistances: fire 6%, cold ?, lightning 0%, chaos 0%. Lowest: lightning."
 				.concat(" For each ?, scroll the stats down to Resistances and look again."),
 		],
 		[
 			"Nothing to do right now",
 			"Level 100, 60 of 60 bag squares free",
-			"On a pack: Contagion",
+			"Packs: Contagion",
 		],
 	]
 }
