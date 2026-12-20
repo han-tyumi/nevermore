@@ -31,6 +31,19 @@ Skill :: [].{
 			.map_ok(|{ gem, level, .. }| { gem, level })
 			.map_err(|_| NotCut)
 
+	## The name of the skill in the title of a tooltip. The icon beside it can be read as one more
+	## letter, and the name with a space too many. A skill that isn't known keeps the name that was
+	## read.
+	titled : Str -> Str
+	titled = |title| {
+		name = match title {
+			"${icon} ${rest}" if icon.count_utf8_bytes() == 1 => rest
+			_ => title
+		}
+		least_levels.join_map(|group| group.skills)
+			.find_first(|skill| Skill.is_same(skill, name)) ?? name
+	}
+
 	## Whether two names are the same skill, however they're spaced or written.
 	is_same : Str, Str -> Bool
 	is_same = |one, other| only_letters(one) == only_letters(other)
@@ -497,6 +510,20 @@ expect ["RavenousSwarm", "BoneCage", "SKELETAL SNIPER", "Exsanguinate"].map(Skil
 	Ok({ gem: SkillGem, level: 1 }),
 	Err(NotCut),
 ]
+
+expect ["1 Contagion", "Bon E Cage", "Unearth", "I Shield W All", "X Life Remnants"]
+	.map(Skill.titled) == ["Contagion", "Bone Cage", "Unearth", "Shield Wall", "Life Remnants"]
+
+# A letter that's missing or different isn't put right, because it could be another skill's.
+expect ["Bone Cag", "Bone Cane", "Snapp"].map(Skill.titled) == ["Bone Cag", "Bone Cane", "Snapp"]
+
+# No two skills have the same letters, and none starts with a word of one letter, so a title can't
+# stand for another skill.
+expect {
+	skills = least_levels.join_map(|group| group.skills)
+	skills.all(|skill| skills.count_if(|other| Skill.is_same(skill, other)) == 1)
+}
+expect least_levels.join_map(|group| group.skills).all(|skill| Skill.titled(skill) == skill)
 
 expect ["BoneCage", "Unearth", "Siege Ballista"].map(Skill.readable) == [
 	"Bone Cage",

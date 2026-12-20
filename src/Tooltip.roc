@@ -5,6 +5,7 @@ import Digits
 import Fixture
 import Item
 import Kind
+import Skill
 import Window
 
 ## The item a tooltip on screen describes, written the way the game would copy it.
@@ -196,7 +197,7 @@ Tooltip :: [].{
 		level_row = below.find_first(|row| row.text.starts_with("LEVEL:")) ? |_| NoGem
 		level = U64.from_str(level_row.text.drop_prefix("LEVEL:").trim()) ? |_| NoGem
 		Ok({
-			name: tidy(name_row.text),
+			name: Skill.titled(tidy(name_row.text)),
 			level,
 			reserves_spirit: below.any(|row| row.text.starts_with("RESERVATION:")),
 		})
@@ -605,12 +606,16 @@ has_letters = |row| row.text.to_utf8().any(is_letter)
 first_item_text : List(Found), List(Str) -> Try(Str, Tooltip.Problem)
 first_item_text = |tooltips, sockets| {
 	tooltip = tooltips.first() ? |_| NoTooltip
+	named = |row| {
+		name = Tooltip.tidy(row.text)
+		if (tooltip.class == SkillGems) Skill.titled(name) else name
+	}
 	if !is_clear(tooltip) {
 		Err(if (tooltip.shows_ranges) ShowsRanges else Unclear)
 	} else {
 		Ok(
 			["Item Class: ${tooltip.class.name()}", "Rarity: ${Item.rarity_text(tooltip.rarity)}"]
-				.concat(tooltip.titles.map(|row| Tooltip.tidy(row.text)))
+				.concat(tooltip.titles.map(named))
 				.append("--------")
 				.concat(
 					tooltip.details.map(|row| "${Tooltip.tidy(row.text)}${tag_of(row, tooltip)}"),
@@ -1052,6 +1057,13 @@ skill_gem =
 
 expect read_test(skill_gem) == Ok("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper\n--------")
 
+# The icon beside a skill's name can be read as a letter, and the name in pieces.
+expect ["i CONTAGION", "BON E CAGE"]
+	.map(|title| read_test(skill_gem.replace_each("SKELETAL SNIPER", title))) == [
+	Ok("Item Class: Skill Gems\nRarity: Gem\nContagion\n--------"),
+	Ok("Item Class: Skill Gems\nRarity: Gem\nBone Cage\n--------"),
+]
+
 ## A skill in the build plan. Its level and what it reserves are each read in two parts.
 planned_gem : Str
 planned_gem =
@@ -1071,6 +1083,10 @@ expect Tooltip.gem(Fixture.lines(planned_gem)) == Ok({
 expect {
 	unreserved = planned_gem.replace_each("30 SPIRIT", "").replace_each("RESERVATION:", "")
 	Tooltip.gem(Fixture.lines(unreserved)).map_ok(|gem| gem.reserves_spirit) == Ok(False)
+}
+expect {
+	misread = planned_gem.replace_each("RAVENOUS SWARM", "i RAVE NOUS SWARM")
+	Tooltip.gem(Fixture.lines(misread)).map_ok(|gem| gem.name) == Ok("Ravenous Swarm")
 }
 expect Tooltip.gem(Fixture.lines(skill_gem)) == Err(NoGem)
 expect Tooltip.gem(Fixture.lines(Fixture.augmenting_lines)) == Err(NoGem)
