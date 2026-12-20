@@ -95,10 +95,18 @@ Memory := {
 			},
 		)
 		in_sight = checked.in_sight.map(|entry| entry.place)
-		bag = Bag.recount(
-			checked.remembered,
-			numbers_on_stacks(before, seen.stash).keep_if(|{ place, .. }| in_sight.contains(place)),
-		)
+		numbers = numbers_on_stacks(before, seen.stash)
+
+		# An item that was picked up has left its square, but it's as likely to be put back as on.
+		bag =
+			if seen.is_holding_item {
+				before.bag
+			} else {
+				Bag.recount(
+					checked.remembered,
+					numbers.keep_if(|{ place, .. }| in_sight.contains(place)),
+				)
+			}
 		gear = gear_after(before, seen, { gone: checked.gone, profile })
 		just_read = if (read.is_ok()) bag.checked.keep_if(
 			|entry| Ok(entry.place) == Squares.pointed_at(in_bag),
@@ -537,10 +545,9 @@ after_belt = look(after_wand, Fixture.linen_belt)
 # There was less gold here, and the belt is gone.
 expect look(after_belt, Fixture.character).bag.checked == []
 
-## The names of what's worn by someone wearing the linen belt, after a checked belt left the bag,
-## when the gear looks like this.
-worn_after_belt_left : List(Gear.SlotPicture) -> List(Str)
-worn_after_belt_left = |pictures| {
+## What someone wearing the linen belt remembers when a checked belt isn't in the bag any more.
+after_belt_left : Sight.Screen -> Memory
+after_belt_left = |screen| {
 	belt = Fixture.item(
 		\\Item Class: Belts
 		\\Rarity: Magic
@@ -563,21 +570,41 @@ worn_after_belt_left = |pictures| {
 	wearing = {
 		..after_wand,
 		worn: [Fixture.item(Fixture.worn_linen_belt)],
-		pictures,
+		pictures: screen_from(Fixture.full_bag).slots,
 		bag: left_the_bag,
 	}
-	look_at(wearing, screen_from(Fixture.full_bag)).worn.map(|item| item.name)
+	look_at(wearing, screen)
+}
+
+## The full bag, with a belt on that looks different.
+with_another_belt : Sight.Screen
+with_another_belt = {
+	screen = screen_from(Fixture.full_bag)
+	whitened = |entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }
+	slots = screen.slots.map(|entry| if (entry.slot == Belt) whitened(entry) else entry)
+	{ ..screen, slots }
 }
 
 # With nothing pointed at, a checked belt that left the bag is the one in the slot that changed.
+expect after_belt_left(with_another_belt).worn.map(|item| item.name) == ["Good Belt"]
+expect after_belt_left(screen_from(Fixture.full_bag)).worn.map(|item| item.name) == ["Linen Belt"]
+
+# A belt that was only picked up isn't put on, though the slot it fits in lights up, and it's still
+# remembered.
 expect {
-	whitened = |entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }
-	looked_different = screen_from(Fixture.full_bag).slots.map(
-		|entry| if (entry.slot == Belt) whitened(entry) else entry,
-	)
-	worn_after_belt_left(looked_different) == ["Good Belt"]
+	hint = {
+		text: "X Return Item",
+		left: 2450,
+		top: 3106,
+		right: 2782,
+		bottom: 3145,
+		color: 0xb5b593,
+	}
+	holding = { ..with_another_belt, lines: with_another_belt.lines.append(hint) }
+	{ worn, bag, .. } = after_belt_left(holding)
+	belts = worn.concat(bag.checked.map(|entry| entry.item))
+	belts.map(|item| item.name) == ["Linen Belt", "Good Belt"]
 }
-expect worn_after_belt_left(screen_from(Fixture.full_bag).slots) == ["Linen Belt"]
 
 # Disenchanting greys the gear out, which says nothing about what's worn.
 expect {

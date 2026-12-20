@@ -81,6 +81,9 @@ Sight :: [].{
 		is_salvage_bench_near : Bool,
 		is_gear_shown : Bool,
 
+		## Whether an item was picked up and isn't put down yet.
+		is_holding_item : Bool,
+
 		## Where tooltips could be over something.
 		covered : List(Overlay.ScreenArea),
 
@@ -132,10 +135,14 @@ Sight :: [].{
 				Err(NotCrafting)
 			}
 
-		# Disenchanting greys the gear out, which hides what's worn.
-		is_gear_greyed = purpose == Ok(Disenchant) or crafting_on.is_ok()
+		is_holding_item = lines.any(|line| line.text.ends_with("Return Item"))
+
+		# Disenchanting greys the gear out, which hides what's worn. The slots an item fits in are
+		# lit up while it's held.
+		is_gear_recoloured =
+			purpose == Ok(Disenchant) or crafting_on.is_ok() or is_holding_item
 		gear =
-			if is_gear_greyed {
+			if is_gear_recoloured {
 				[]
 			} else if pointed_at == Err(NoTooltip) {
 				slots
@@ -175,6 +182,7 @@ Sight :: [].{
 			skill_rows: if (Window.is_skills(lines)) Gems.rows_in(lines) else [],
 			is_salvage_bench_near: lines.any(is_salvage_bench),
 			is_gear_shown,
+			is_holding_item,
 			covered,
 			gear_frames: match panel_side {
 				Ok(side) if is_gear_shown => Gear.visible_slots(side, covered).map(
