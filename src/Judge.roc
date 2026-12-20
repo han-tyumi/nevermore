@@ -5,6 +5,7 @@ import Age
 import Bag
 import Build
 import Cards
+import Charms
 import Crafting
 import Fixture
 import Forgemark
@@ -213,6 +214,16 @@ about_item = |known| {
 	match seen.planned_gem {
 		Ok(gem) => return planned_gem_card(gem, known)
 		Err(NoGem) => {}
+	}
+	match seen.pointed_at {
+		Ok(item) if seen.is_reward => {
+			resistances = Resistances.current(memory.resistances, memory.now())
+			match Charms.choose(item, resistances) {
+				Ok(choice) => return Cards.charm_offer(item.name, choice)
+				Err(NotCompared) => {}
+			}
+		}
+		_ => {}
 	}
 	window = seen.purpose.map_ok(window_action)
 	about_verdict = { memory, profile, look, window, can_see_worn }
@@ -1939,6 +1950,53 @@ expect said(look_at_bag(needing_look.memory, { worn: [] })).contains("1 to stash
 expect {
 	in_bag = look_at_bag(needing_look.memory, { worn: [] })
 	!texts(in_bag).any(|text| text.starts_with("Wear"))
+}
+
+## A look at a charm with this button under it, with these resistances known.
+look_at_charm : Resistances.Remembered, { price : List(Str), button : Str } -> Judge.Judged
+look_at_charm = |resistances, { price, button }| {
+	texts_shown = ["SAPPHIRE CHARM", "CHARM", "LASTS 4 SECONDS", "+25% TO COLD RESISTANCE"]
+	charm_lines = texts_shown.concat(price).append(button).map_with_index(
+		|text, row| {
+			top = 686 + row.to_u32_wrap() * 66
+			{ text, left: 842, top, right: 1336, bottom: top + 40, color: 0xcbcbcb }
+		},
+	)
+	shown = { ..Sight.unreadable, lines: charm_lines }
+	wanting = { ..Fixture.profile, weights: [{ stat: "+#% to Cold Resistance", weight: 1 }] }
+	memory = { ..after_wand, resistances }
+	judge_shown(memory, shown, { ..usual_press, profile: wanting })
+}
+
+# A charm from a reward goes by the lowest resistance, and by none that can have changed. Any other
+# one isn't compared with anything, so it has no score.
+expect {
+	known = [
+		{ damage: Fire, percent: 18 },
+		{ damage: Cold, percent: 16 },
+		{ damage: Lightning, percent: 38 },
+	]
+	read = Read({ known, at: after_wand.now() })
+	reward = { price: [], button: "X Take Item" }
+	charm_use = "It goes in a charm slot on your belt, and is used by itself."
+	cold_stat = "+25% to Cold Resistance"
+	[
+		look_at_charm(read, reward),
+		look_at_charm(GearChanged(Belts), reward),
+		look_at_charm(read, { price: [], button: "X Equip" }),
+		look_at_charm(read, { price: ["66"], button: "Y Buy Item" }),
+	].map(texts) == [
+		["Pick this", "Sapphire Charm", "Cold is your lowest resistance.", charm_use],
+		[
+			"Look again",
+			"Sapphire Charm",
+			"Your belt may have changed since I read your resistances."
+				.concat(" Look again with the character screen open,")
+				.concat(" so I can say which charm to take."),
+		],
+		["Keep", "Sapphire Charm", charm_use, cold_stat],
+		["Your call", "Sapphire Charm", charm_use, cold_stat],
+	]
 }
 
 ## The button that buys something, with the price.

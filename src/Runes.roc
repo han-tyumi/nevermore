@@ -36,7 +36,7 @@ Runes :: [].{
 		is_surely_empty = item.socket == Empty
 		best_to_raise = |damages| {
 			is_raised = |{ stat, .. }|
-				raised_by(stat).map_ok(|damage| damages.contains(damage)) ?? False
+				Runes.raised_by(stat).map_ok(|damage| damages.contains(damage)) ?? False
 			runes = known_runes.map(
 				|rune| { ..rune, rune_effects: rune.rune_effects.keep_if(is_raised) },
 			)
@@ -57,7 +57,7 @@ Runes :: [].{
 			},
 		)
 		{ rune, stat, .. } = best_to_raise(Resistances.to_raise(with_item_on))?
-		damage = raised_by(stat) ? |_| NoneFits
+		damage = Runes.raised_by(stat) ? |_| NoneFits
 		Ok({ rune: rune.name, damage, age, is_surely_empty })
 	}
 
@@ -67,7 +67,7 @@ Runes :: [].{
 	lowest_first = |runes, resistances| {
 		to_raise = resistances.map_ok(|{ known, .. }| Resistances.to_raise(known)) ?? []
 		can_wait = |{ stat, .. }|
-			raised_by(stat).map_ok(|damage| !to_raise.contains(damage)) ?? False
+			Runes.raised_by(stat).map_ok(|damage| !to_raise.contains(damage)) ?? False
 		if to_raise.is_empty() {
 			runes
 		} else {
@@ -81,11 +81,18 @@ Runes :: [].{
 	## What picking a rune for this stat went by.
 	basis : Str, Resistances.Current -> Basis
 	basis = |stat, resistances|
-		match (raised_by(stat), resistances) {
+		match (Runes.raised_by(stat), resistances) {
 			(Err(NoResistance), _) => NoResistance
 			(Ok(_), Ok({ age, .. })) => Lowest(age)
 			(Ok(_), Err(why)) => LookFirst(why)
 		}
+
+	## The resistance that a stat raises.
+	raised_by : Str -> Try(Resistances.Damage, [NoResistance])
+	raised_by = |stat|
+		Resistances.damage_types
+			.find_first(|damage| Item.is_same_stat(Item.stat_of(stat).pattern, pattern_of(damage)))
+			.map_err(|_| NoResistance)
 }
 
 ## How much of one resistance some items give together. What they give to all of them is left out,
@@ -97,13 +104,6 @@ given_by = |items, damage|
 		.map(|{ value, .. }| value)
 		.sum()
 		.to_i64_wrap()
-
-## The resistance that a stat raises.
-raised_by : Str -> Try(Resistances.Damage, [NoResistance])
-raised_by = |stat|
-	Resistances.damage_types
-		.find_first(|damage| Item.is_same_stat(Item.stat_of(stat).pattern, pattern_of(damage)))
-		.map_err(|_| NoResistance)
 
 pattern_of : Resistances.Damage -> Str
 pattern_of = |damage| "+#% to ${Resistances.damage_name(damage)} Resistance"

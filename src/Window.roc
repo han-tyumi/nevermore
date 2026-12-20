@@ -47,6 +47,10 @@ Window :: [].{
 		}
 	}
 
+	## Whether the item that's pointed at is offered as a reward. Often it's one of a few.
+	is_reward : List({ text : Str, .. }) -> Bool
+	is_reward = |lines| lines.any(|line| Window.is_button(line.text, "Take Item"))
+
 	## Whether this is the button with that name. The one to press can be read along with it, as in
 	## "Y Buy Item".
 	is_button : Str, Str -> Bool
@@ -128,6 +132,10 @@ expect purpose_of(["BUY OR SELL", "LI", "Buyback", "Enter keywords here..."]) ==
 expect ["Y Buy Item", "Sell Item"].map(|button| purpose_of(["Enter keywords here...", button])) == [
 	Ok(Sell),
 	Ok(Sell),
+]
+expect ["X Take Item", "Y Sell Item"].map(|text| Window.is_reward([{ text, left: 0 }])) == [
+	True,
+	False,
 ]
 expect ["YOUR OFFER", "DISENCHANTS FOR:"].map(|text| purpose_of([text, "ACCEPT"])) == [
 	Ok(Disenchant),

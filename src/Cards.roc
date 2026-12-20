@@ -2,6 +2,7 @@ import pf.Overlay
 
 import Age
 import Build
+import Charms
 import Color
 import Fixture
 import Forgemark
@@ -321,7 +322,7 @@ Cards :: [].{
 		last_seen = passed(age).map_ok(|when| " last seen ${when_words(when)}") ?? " last seen"
 		percents = Resistances.damage_types.map(
 			|damage| {
-				name = Resistances.damage_name(damage).with_ascii_lowercased()
+				name = damage_word(damage)
 				match known.find_first(|entry| entry.damage == damage) {
 					Ok({ percent, .. }) if unread.contains(damage) =>
 						"${name} ${percent.to_str()}%${last_seen}"
@@ -338,8 +339,7 @@ Cards :: [].{
 						" Aim for ${least.percent.to_str()}% ${least.place}."
 					_ => ""
 				}
-				lowercase = |damage| Resistances.damage_name(damage).with_ascii_lowercased()
-				" Lowest: ${joined(damages.map(lowercase))}.${aim}"
+				" Lowest: ${joined(damages.map(damage_word))}.${aim}"
 			}
 		}
 		missing = if known.len() == Resistances.damage_types.len() {
@@ -363,7 +363,7 @@ Cards :: [].{
 		} else {
 			"If its socket is empty, put a ${rune} in it"
 		}
-		lowest = "${Resistances.damage_name(damage)} is your lowest resistance."
+		lowest = lowest_words([damage])
 		{ ..shown, lines: shown.lines.append(tip("${put_in}. ${lowest}${read_resistances(age)}")) }
 	}
 
@@ -566,8 +566,9 @@ Cards :: [].{
 	}
 
 	## An item that's for the window that's open has to read differently from one for another. An
-	## unidentified item has no score, because its stats aren't known yet. The score of what's worn
-	## can be out of date when it can't be seen, and so can the count of the orb to use.
+	## unidentified item has no score, because its stats aren't known yet. Neither has anything but
+	## gear, because it isn't compared. The score of what's worn can be out of date when it can't be
+	## seen, and so can the count of the orb to use.
 	verdict :
 		Item,
 		Verdict,
@@ -580,7 +581,8 @@ Cards :: [].{
 	verdict = |item, verdict_on_it, { look, is_for_window, can_see_worn, count_age }| {
 		{ action, score, worn_score, .. } = verdict_on_it
 		title = if (is_for_window) "${action_word(action)} here" else action_word(action)
-		is_scored = item.is_identified and (score > 0 or worn_score > 0)
+		is_compared = item.is_identified and Kind.is_gear(item.class)
+		is_scored = is_compared and (score > 0 or worn_score > 0)
 		from = if (can_see_worn) "" else " from memory"
 		scores = if (is_scored) "Score ${short(score)}, yours ${short(worn_score)}${from}" else ""
 		said = [
@@ -650,6 +652,34 @@ Cards :: [].{
 			Err(NotSeen) => advise(name, { action: LookAgain, reason: reason_words(SeeSkills) })
 		}
 	}
+
+	## Whether to take the charm that's pointed at from a reward, or which one to take instead. Only
+	## the one that's pointed at can be read.
+	charm_offer : Str, Charms.Choice -> Draft
+	charm_offer = |name, choice|
+		match choice {
+			TakeIt({ lowest, age }) => {
+				why = "${lowest_words(lowest)}${read_resistances(age)}"
+				shown = advise(name, { action: PickThis, reason: why })
+				{ ..shown, lines: shown.lines.append(body(charm_use, plain)) }
+			}
+			TakeAnother({ lowest, age }) => {
+				wanted = "${Str.join_with(lowest.map(damage_word), " or ")} resistance charm"
+				draft(
+					[
+						headline("Pick the ${wanted}", other_action_color(PickThis)),
+						body("Not ${name}", muted),
+						body("${lowest_words(lowest)}${read_resistances(age)}", plain),
+						body("If there's none for that, this one will do.", plain),
+					],
+					[],
+				)
+			}
+			LookFirst(why) => {
+				reason = "${look_at_resistances(why)}, so I can say which charm to take."
+				advise(name, { action: LookAgain, reason })
+			}
+		}
 
 	## Whether to use the orb picked in the crafting menu on the item in it.
 	crafting : {
@@ -1001,8 +1031,7 @@ step_line = |step, look|
 				ReachLevel(level) =>
 					" Reach level ${level.to_str()} in lower-level areas before ${then}."
 				RaiseResistance({ damages, percent, target, age }) => {
-					lowercase = |damage| Resistances.damage_name(damage).with_ascii_lowercased()
-					names = joined(damages.map(lowercase))
+					names = joined(damages.map(damage_word))
 					resistances = if (damages.len() > 1) "resistances" else "resistance"
 					" Raise your ${names} ${resistances} from ${percent.to_str()}%"
 						.concat(" to ${target.to_str()}% before ${then}.${read_resistances(age)}")
@@ -1049,6 +1078,21 @@ look_at_resistances = |why| {
 		LongAgo(when) => "I read your resistances ${when_words(when)}. ${again}"
 	}
 }
+
+## Such as "Fire and cold are your lowest resistances."
+lowest_words : List(Resistances.Damage) -> Str
+lowest_words = |lowest|
+	match lowest {
+		[only] => "${Resistances.damage_name(only)} is your lowest resistance."
+		[first, .. as rest] => {
+			names = [Resistances.damage_name(first)].concat(rest.map(damage_word))
+			"${joined(names)} are your lowest resistances."
+		}
+		[] => ""
+	}
+
+damage_word : Resistances.Damage -> Str
+damage_word = |damage| Resistances.damage_name(damage).with_ascii_lowercased()
 
 ## Follows what goes by the resistances, unless they were read just now.
 read_resistances : Age.Known -> Str
@@ -1255,6 +1299,7 @@ reason_words = |reason|
 		NotForBuild => "This build doesn't use it."
 		ForQuest => "Keep it until its quest is done."
 		UnknownKind => "I can't judge this kind of item yet."
+		CharmForBelt => charm_use
 		CouldSuit => "It could suit this build."
 		Recycle(waste) => waste_words(waste)
 		SalvageLater(waste) => "${waste_words(waste)} Salvage it once that's unlocked."
@@ -1324,6 +1369,10 @@ why_level = |why|
 		UsedNow => "You use it now."
 		NextInBuild => "It's next in your build."
 	}
+
+## What a charm is for, as its own text has it.
+charm_use : Str
+charm_use = "It goes in a charm slot on your belt, and is used by itself."
 
 waste_words : Verdict.Waste -> Str
 waste_words = |waste|
@@ -2231,6 +2280,37 @@ expect {
 			"Your first Spirit gem.",
 		],
 		["Uncut Skill Gem", "Ravenous Swarm", how],
+	]
+}
+
+# A reward's card names the charm to take when that's another one. Only one can be pointed at.
+expect {
+	shown = |choice| texts_of(Cards.charm_offer("Topaz Charm", choice))
+	aged = Aged(AtLevel(7))
+	[
+		shown(TakeIt({ lowest: [Lightning], age: Fresh })),
+		shown(TakeIt({ lowest: [Fire, Lightning], age: aged })),
+		shown(TakeAnother({ lowest: [Fire, Cold], age: aged })),
+		shown(LookFirst(NeverRead)),
+	] == [
+		["Pick this", "Topaz Charm", "Lightning is your lowest resistance.", charm_use],
+		[
+			"Pick this",
+			"Topaz Charm",
+			"Fire and lightning are your lowest resistances. I read your resistances at level 7.",
+			charm_use,
+		],
+		[
+			"Pick the fire or cold resistance charm",
+			"Not Topaz Charm",
+			"Fire and cold are your lowest resistances. I read your resistances at level 7.",
+			"If there's none for that, this one will do.",
+		],
+		[
+			"Look again",
+			"Topaz Charm",
+			"Look once with the character screen open, so I can say which charm to take.",
+		],
 	]
 }
 

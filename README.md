@@ -149,6 +149,10 @@ same resistance. Until they've been read, or once they're likely out of date, th
 at the character screen first. That's after gear other than a flask changed, after five levels, or once
 you're in an area where the game lowers them.
 
+When a reward offers charms, point at one that raises fire, cold or lightning resistance. The card says
+to pick it if that's your lowest resistance, or else which one to pick. Other charms aren't compared, so
+their cards only say what a charm is for.
+
 A card that goes by something read before says at which level that was, such as "You last had 7, at level
 11", unless it was at your level on the same day. From two levels later, for orbs, gear and skills, or
 five, for runes, it asks you to look again. It only says so when you press a shortcut.

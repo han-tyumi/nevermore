@@ -72,6 +72,7 @@ Sight :: [].{
 		## What the open window is for, as `Window` says it.
 		purpose : Try(Window.Purpose, [NoWindow]),
 		sells_random : Bool,
+		is_reward : Bool,
 		is_stash_open : Bool,
 		is_skills_open : Bool,
 
@@ -168,6 +169,7 @@ Sight :: [].{
 			},
 			purpose,
 			sells_random: Window.sells_random(lines),
+			is_reward: Window.is_reward(lines),
 			is_stash_open: Window.is_stash(lines),
 			is_skills_open: Window.is_skills(lines),
 			skill_rows: if (Window.is_skills(lines)) Gems.rows_in(lines) else [],

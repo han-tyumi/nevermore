@@ -67,6 +67,7 @@ Verdict := {
 		NotForBuild,
 		ForQuest,
 		UnknownKind,
+		CharmForBelt,
 		CouldSuit,
 		Recycle(Waste),
 		SalvageLater(Waste),
@@ -191,6 +192,7 @@ Verdict := {
 				reason: owned.reason,
 			}
 			Stash if item.rarity != Unique => { action: DontBuy, reason: owned.reason }
+			Keep if item.class == Charms => { action: YourCall, reason: owned.reason }
 			Stash | Keep | Identify | Use => { action: YourCall, reason: CantTellWorth }
 			Upgrade
 			| Sell
@@ -434,6 +436,8 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 		}
 	} else if item.is_for_quest() {
 		{ action: QuestItem, reason: ForQuest }
+	} else if item.class == Charms {
+		{ action: Keep, reason: CharmForBelt }
 	} else if !Kind.is_gear(item.class) {
 		# Nothing else is ever recommended for recycling, so a jewel is safe.
 		{ action: Keep, reason: UnknownKind }
