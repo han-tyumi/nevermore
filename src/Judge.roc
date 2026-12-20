@@ -244,7 +244,10 @@ about_item = |known| {
 			fitting = Kind.slots_for(item.class)
 			is_fitting = |slot| fitting.contains(slot)
 			is_shown_worn = seen.gear.any(|entry| is_fitting(entry.slot))
-			is_still_worn = is_shown_worn and !unsure_of.any(is_fitting)
+
+			# Two items rarely have all the same stats, and what took its place can look the same.
+			is_still_worn =
+				is_shown_worn and !unsure_of.any(is_fitting) and !item.has_own_stats()
 			if is_still_worn {
 				verdict_card(item, verdict_on(item, known), about_verdict)
 			} else {
@@ -2032,6 +2035,21 @@ first_text_with = |slots| {
 # Without a sign of what replaced it, it can't be judged.
 expect first_text_with([]) == Ok("You last had this on")
 expect first_text_with(screen_from(Fixture.full_bag).slots) == Ok("Sell")
+
+# What took its place can look the same, so one in the bag with stats of its own isn't worn anymore.
+expect {
+	screen = screen_from(Fixture.linen_belt)
+	{ slots, .. } = screen_from(Fixture.full_bag)
+	lines = screen.lines.map(
+		|line| if line.text == "LINEN BELT" {
+			{ ..line, text: "HALE LINEN BELT", color: 0x7895f3 }
+		} else line,
+	)
+	belt = Fixture.worn_linen_belt.replace_first("Rarity: Normal\n", "Rarity: Magic\nHale ")
+	dressed = { ..after_wand, worn: [Fixture.item(belt)], pictures: slots }
+	texts(judge_shown(dressed, { ..screen, lines, slots }, usual_press)).first()
+		== Ok("You last had this on")
+}
 
 # The belt that was taken off can be in its place once it's worn.
 expect bag_outlines(look(wear(after_belt, Fixture.worn_linen_belt).memory, Fixture.full_bag)) == []
