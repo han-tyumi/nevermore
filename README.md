@@ -300,10 +300,10 @@ With a controller, set one of its buttons to act as a key. Holding the button wo
 key. F13 to F24 are good ones, because few keyboards have them. In the stash, copying doesn't work with
 a controller, and nor do some other keys, because they move you from the item to the search box.
 
-Some controllers send a held button as many presses with short gaps, and may stretch quick clicks the
-same way. Those count as holding it, so press a little slower if `twice` doesn't work. To see what yours
-sends, run `.\nevermore keys F13` with your key, press the button, and stop it with Ctrl+C. It works while
-Nevermore runs, and only looks at that key.
+Some controllers send a held button as many presses with short gaps, and a quick double tap may arrive as
+one such string. Five or more short presses that are let go within about half a second count as `twice`,
+and holding longer is still a hold. To see what yours sends, run `.\nevermore keys F13` with your key,
+press the button, and stop it with Ctrl+C. It works while Nevermore runs, and only looks at that key.
 
 `filter` is the look of the rules that `nevermore filter` writes, and of the cards that go with
 them. Colours are written like `#CD5AFF`.

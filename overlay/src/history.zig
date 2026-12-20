@@ -57,6 +57,10 @@ pub const History = struct {
                     .down => try writer.writeAll("seen down\n"),
                     .up => try writer.writeAll("seen up\n"),
                     .second => try writer.writeAll("seen pressed twice\n"),
+                    .double_string => |presses| try writer.print(
+                        "seen pressed twice, as one string of {d} short presses\n",
+                        .{presses},
+                    ),
                     .unwatched_since => |since| try writer.print("not seen since {d}\n", .{since}),
                 },
                 .handled => try writer.writeAll("handled\n"),
@@ -115,6 +119,25 @@ test "a second press that was seen is told" {
         \\1040 0x7D not seen since 1010
         \\1045 0x7D seen down
         \\1045 0x7D seen pressed twice
+        \\
+    );
+}
+
+test "a string that was taken as pressed twice is told" {
+    var double: holds.DoublePress = .of(.{ .modifiers = 0, .key = f14 }, 1000);
+    for (1000..1400) |now| {
+        const is_down = now < 1330 and (now - 1000) % 70 < 50;
+        double.check(is_down, .{ .asked_at = now, .answered_at = now });
+    }
+
+    var history: History = .{};
+    for (double.sightings()) |sighting| {
+        if (sighting.what != .double_string) continue;
+        history.add(.{ .at = sighting.at, .key = f14, .what = .{ .seen = sighting.what } });
+    }
+    try expectWritten(&history,
+        \\Written at 2000. Times are in milliseconds.
+        \\1357 0x7D seen pressed twice, as one string of 5 short presses
         \\
     );
 }

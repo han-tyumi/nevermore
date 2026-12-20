@@ -62,14 +62,14 @@ const Choice = union(enum) {
     shortcut: struct { keys: Shortcut, is_double: bool },
     menu_entry: u32,
     file_saved,
-    no_second_press,
+    watch_over,
 };
 
 /// A shortcut's id has its modifiers in the byte above its key.
 const key_bits = 8;
 
-/// Posted when it's too late for the second press of a double one.
-const double_press_over = win32.WM_APP + 2;
+/// Posted when the watch for a second press is over, because there was one or it's too late.
+const watch_ended = win32.WM_APP + 2;
 
 /// Posted by another program to take the card off the screen.
 const hide_asked = win32.WM_APP + 3;
@@ -311,7 +311,7 @@ pub fn nextChoice(can_double: []const Shortcut) ?Choice {
             watchKeys(can_double, .{ .taken = taken });
             return .{ .shortcut = .{ .keys = shortcut, .is_double = false } };
         }
-        if (message.message == double_press_over) return .no_second_press;
+        if (message.message == watch_ended) return .watch_over;
         if (message.message == menu.entry_picked) {
             last_shortcut = null;
             return .{ .menu_entry = @intCast(message.wParam) };
@@ -335,10 +335,10 @@ fn shortcutOf(id: usize) Shortcut {
     return .{ .modifiers = @intCast(id >> key_bits), .key = @intCast(id % (1 << key_bits)) };
 }
 
-/// Whether the last press is or can still become a double one.
+/// Whether the last press is or can still become a double one, which the watch goes on for.
 pub fn canBeDouble() bool {
-    const press = watch.taken() orelse return false;
-    return isPressedTwice() or !press.isTooLate(win32.GetTickCount64());
+    if (watch.taken() == null) return false;
+    return isPressedTwice() or !is_watch_over.load(.acquire);
 }
 
 /// Whether the last shortcut has been pressed again since, which makes it a double press.
@@ -363,7 +363,7 @@ const Taken = struct { shortcut: Shortcut, pressed_at: u64 };
 fn watchKeys(can_double: []const Shortcut, options: struct { taken: ?Taken }) void {
     const goes_on = watcher != null and !is_watch_over.load(.acquire);
     stopWatching();
-    if (options.taken == null) watch.drop();
+    if (options.taken == null) watch.drop(&holds);
     if (!goes_on or !watch.isOf(can_double)) {
         watch = .of(can_double);
         watch_clock = .start();
@@ -399,7 +399,7 @@ pub fn writeHistory(writer: *std.Io.Writer) !void {
 }
 
 fn checkKeys() void {
-    defer _ = win32.PostMessageW(handle, double_press_over, 0, 0);
+    defer _ = win32.PostMessageW(handle, watch_ended, 0, 0);
     defer is_watch_over.store(true, .release);
 
     // Reading keeps every core busy for a moment, and a hold mustn't look like two presses.
@@ -1299,7 +1299,7 @@ test "two presses of a key are noticed while the press of another is handled" {
     for ([_]bool{ false, true }) |is_double| {
         const choice = while (true) {
             const choice = nextChoice(&test_shortcuts) orelse return error.Closed;
-            if (choice != .no_second_press) break choice;
+            if (choice != .watch_over) break choice;
         };
         try std.testing.expectEqual(test_shortcuts[1], choice.shortcut.keys);
         try std.testing.expectEqual(is_double, choice.shortcut.is_double);
@@ -1310,6 +1310,38 @@ test "two presses of a key are noticed while the press of another is handled" {
     defer output.deinit();
     try writeHistory(&output.writer);
     try std.testing.expectEqual(1, std.mem.count(u8, output.written(), "0x86 seen up"));
+}
+
+test "a string that ends after its press was handled is a double press, with no other press" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    defer forgetPresses();
+    const shortcut = test_shortcuts[0];
+    postPress(shortcut);
+    _ = nextChoice(&.{shortcut}) orelse return error.Closed;
+
+    // As if the thread that watches had seen the first four. The key is up, so it sees the fifth
+    // end.
+    stopWatching();
+    const press = watch.taken() orelse return error.NotWatched;
+    press.* = .of(shortcut, watch_clock.now());
+    press.short_presses = 4;
+    startWatching();
+
+    const choice = while (true) {
+        const choice = nextChoice(&.{shortcut}) orelse return error.Closed;
+        if (choice != .watch_over) break choice;
+        try std.testing.expect(canBeDouble());
+    };
+    try std.testing.expectEqual(shortcut, choice.shortcut.keys);
+    try std.testing.expect(choice.shortcut.is_double);
+    try std.testing.expect(!canBeDouble());
+
+    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output.deinit();
+    try writeHistory(&output.writer);
+    const told = "seen pressed twice, as one string of 5 short presses";
+    try std.testing.expectEqual(1, std.mem.count(u8, output.written(), told));
 }
 
 test "keys are watched until a press has been handled, and no press is waiting" {
@@ -1330,7 +1362,7 @@ test "keys are watched until a press has been handled, and no press is waiting" 
     try std.testing.expect(!is_watch_over.load(.acquire));
 
     const last = nextChoice(can_double) orelse return error.Closed;
-    try std.testing.expectEqual(.no_second_press, std.meta.activeTag(last));
+    try std.testing.expectEqual(.watch_over, std.meta.activeTag(last));
     try std.testing.expect(is_watch_over.load(.acquire));
 
     // What it saw is of no use any more.

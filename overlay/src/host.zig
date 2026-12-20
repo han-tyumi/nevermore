@@ -432,7 +432,7 @@ fn nextChoice(shortcuts: abi.HostNext_choiceArgs) callconv(.c) abi.HostNext_choi
         if (!window.canBeDouble()) forgetPicture();
         const choice = window.nextChoice(can_double.items) orelse return result;
         result.payload = .{ .ok = switch (choice) {
-            .no_second_press => continue,
+            .watch_over => continue,
             .shortcut => |pressed| .{
                 .payload = .{ .shortcut = .{
                     .modifiers = pressed.keys.modifiers,
