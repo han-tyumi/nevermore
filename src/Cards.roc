@@ -387,6 +387,13 @@ Cards :: [].{
 		{ ..shown, lines: shown.lines.concat(card([body(said, plain)]).lines) }
 	}
 
+	## Says that an item goes by the name of its base.
+	with_unread_name : Draft -> Draft
+	with_unread_name = |shown| {
+		said = "I couldn't read its own name, so I went by the rest of it."
+		{ ..shown, lines: shown.lines.append(tip(said)) }
+	}
+
 	## Adds a line on why to use another item on screen.
 	with_reason : Draft, { item : Str, reason : Verdict.Reason } -> Draft
 	with_reason = |shown, { item, reason }|

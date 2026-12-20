@@ -399,7 +399,7 @@ swapped_in = |worn, { gone, pointed_at, place, unsure_of, profile }| {
 		_ => {
 			# Reading an item again can give different text.
 			is_read_again = |entry|
-				pointed_at.map_ok(|item| item.name.caseless_ascii_equals(entry.item.name)) ?? False
+				pointed_at.map_ok(|item| item.shares_name(entry.item)) ?? False
 			fits = |entry| Kind.slots_for(entry.item.class).any(|slot| unsure_of.contains(slot))
 			match gone.keep_if(|entry| fits(entry) and !is_read_again(entry)) {
 				[{ item, .. }] => Ok({ item, worn })

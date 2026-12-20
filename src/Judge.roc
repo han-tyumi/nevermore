@@ -197,7 +197,10 @@ Known : {
 ## else in the bag is outlined.
 item_card : Known -> Cards.Draft
 item_card = |known| {
-	card = about_item(known) |> with_news(known) |> Cards.point_out(unsure_beside(known))
+	about = about_item(known)
+	is_unnamed = known.seen.pointed_at.map_ok(Item.is_unnamed) ?? False
+	named = if (is_unnamed) Cards.with_unread_name(about) else about
+	card = with_news(named, known) |> Cards.point_out(unsure_beside(known))
 	used = to_use_with_item(known)
 	if !used.is_empty() {
 		Cards.mark_use(card, used)
@@ -1998,6 +2001,32 @@ expect texts(needing_look) == [
 	belt_reminder,
 ]
 expect bag_outlines(needing_look) == [{ area: belt_area, color: 0xff3344 }]
+
+# One that's read without its own name this time hasn't been put on either. The card says that the
+# name is missing.
+expect {
+	screen = screen_from(needing_belt)
+	lines = screen.lines.map(
+		|line| if (line.text == "LINEN BELT") { ..line, color: 0xf3de53 } else line,
+	)
+	named = Fixture.worn_linen_belt.replace_first("Normal\nLinen", "Rare\nGood Belt\nLinen")
+	checked = after_orb.bag.checked.map(
+		|entry|
+			if entry.item.name == "Linen Belt" {
+				{ ..entry, item: Fixture.item(named) }
+			} else {
+				entry
+			},
+	)
+	after_yellow = { ..after_orb, bag: { ..after_orb.bag, checked } }
+	shown = texts(judge_shown(after_yellow, { ..screen, lines }, usual_press))
+	(shown.first(), shown.contains(unread_name)) == (Ok("Stash"), True)
+}
+expect !texts(needing_look).contains(unread_name)
+
+unread_name : Str
+unread_name = "I couldn't read its own name, so I went by the rest of it."
+
 expect said(look_at_bag(needing_look.memory, { worn: [] })).contains("1 to stash")
 expect {
 	in_bag = look_at_bag(needing_look.memory, { worn: [] })

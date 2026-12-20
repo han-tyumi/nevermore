@@ -228,7 +228,7 @@ Item := {
 
 	## Whether using orbs on one item can have made it the other, going by their names. A stat adds
 	## to a blue item's name, and taking it away does the opposite. A yellow one gets its own name,
-	## and keeps it.
+	## and keeps it, so nothing is known without that.
 	can_become : Item, Item -> Bool
 	can_become = |before, now| {
 		contains = |longer, shorter|
@@ -238,6 +238,7 @@ Item := {
 			(Normal, _) => contains(now.base, before.name.drop_prefix("Superior "))
 			(Magic, Magic) => contains(now.name, before.name) or contains(before.name, now.name)
 			(Magic, Rare) => contains(before.name, now.base)
+			(Rare, Rare) if before.is_unnamed() or now.is_unnamed() => False
 			_ => before.rarity == now.rarity and is_same(before.name, now.name) and is_same(
 				before.base,
 				now.base,
@@ -245,6 +246,19 @@ Item := {
 		}
 		before.class == now.class and fits
 	}
+
+	## Whether it's a yellow item whose own name couldn't be read, so it goes by that of its base.
+	is_unnamed : Item -> Bool
+	is_unnamed = |item| item.rarity == Rare and item.is_identified and item.name == item.base
+
+	## Whether two items have the same name, as far as their names could be read.
+	shares_name : Item, Item -> Bool
+	shares_name = |one, other|
+		if one.is_unnamed() or other.is_unnamed() {
+			one.rarity == other.rarity and one.base.caseless_ascii_equals(other.base)
+		} else {
+			one.name.caseless_ascii_equals(other.name)
+		}
 
 	## Whether an item has anything that tells it from others of its base.
 	has_own_stats : Item -> Bool
@@ -911,3 +925,30 @@ expect [Normal, Magic, Rare, Unique, Currency, Gem, Other("Relic")].map(
 	Gem,
 	Other("Relic"),
 ]
+
+# A yellow item without its own name can be any of its base, but says nothing of what it was before.
+expect {
+	ring = |text|
+		match Item.parse("Item Class: Rings\nRarity: ${text}\n--------\n+5 to Strength") {
+			Ok(item) => item
+			Err(NotAnItem) => crash "This should be an item"
+		}
+	named = ring("Rare\nDoom Loop\nIron Ring")
+	unnamed = ring("Rare\nIRON RING")
+	others = [
+		named,
+		unnamed,
+		ring("Rare\nFoe Loop\nIron Ring"),
+		ring("Rare\nDoom Loop\nRuby Ring"),
+		ring("Magic\nIron Ring"),
+	]
+	[named, unnamed].map(|item| others.map(|other| item.shares_name(other))) == [
+		[True, True, False, True, False],
+		[True, True, True, False, False],
+	] and !unnamed.can_become(named) and !unnamed.can_become(unnamed)
+}
+
+expect {
+	unidentified = "Item Class: Rings\nRarity: Rare\nIron Ring\n--------\nUnidentified"
+	Item.parse(unidentified).map_ok(Item.is_unnamed) == Ok(False)
+}

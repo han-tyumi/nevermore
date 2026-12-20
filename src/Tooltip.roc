@@ -142,6 +142,7 @@ Tooltip :: [].{
 								bottom: row.bottom + 16,
 							},
 						)
+						.concat(missing_name(tooltip))
 						.concat(missing_rows(tooltip))
 				}
 			},
@@ -227,7 +228,8 @@ Tooltip :: [].{
 	join_rows = |lines| {
 		var $rows = []
 		for line in lines.sort_by(|unsorted| unsorted.left) {
-			continues_row = |row| apart(row.top, line.top) < 16 and line.left < row.right + 60
+			continues_row = |row|
+				apart(row.top, line.top) < 16 and line.left < row.right + widest_gap(row)
 			match $rows.find_first(continues_row) {
 				Ok(row) => {
 					joined = {
@@ -297,6 +299,11 @@ Tooltip :: [].{
 		}
 	}
 }
+
+## The widest gap there can be before the next word of a row. The end of a property's name can be
+## missed, as in "ENERGY SHIEL", which leaves its value further off.
+widest_gap : Tooltip.Line -> U32
+widest_gap = |row| if (property_in(row).is_ok()) 100 else 60
 
 ## Whether a word is surely in the red of a requirement that isn't met. Anything dimmed, or with
 ## something else showing through, isn't.
@@ -656,14 +663,13 @@ first_item_text = |tooltips, sockets| {
 }
 
 ## Whether everything the advice goes by was read. A lost line or name would make it a different
-## item.
+## item, but a yellow one can be told from others by its stats.
 is_clear : Found -> Bool
 is_clear = |tooltip| {
 	{ class, rarity, titles, details, .. } = tooltip
-	is_unidentified = details.any(|row| row.text == "UNIDENTIFIED")
-	has_own_name = titles.len() > 1 or ![Rare, Unique].contains(rarity) or is_unidentified
+	can_be_named = rarity == Rare or has_own_name(tooltip)
 	is_named = titles.all(|row| is_name(row.text))
-	is_complete = !is_gear(class) or (has_own_name and !details.is_empty() and is_named)
+	is_complete = !is_gear(class) or (can_be_named and !details.is_empty() and is_named)
 	is_complete and details.all(|row| is_whole(row, tooltip)) and missing_rows(tooltip).is_empty()
 }
 
@@ -820,6 +826,33 @@ reach_of = |rows, center|
 
 apart : U32, U32 -> U32
 apart = |one, other| one.abs_diff(other)
+
+## Where a yellow or unique item's own name is, when only the name of its base was found. It's as
+## tall as that, and right above it.
+missing_name : Found -> List(Overlay.ScreenArea)
+missing_name = |{ center, titles, .. } as tooltip|
+	match titles {
+		[base] if !has_own_name(tooltip) => [
+			{
+				left: center.minus_saturated(widest_name),
+				top: base.top.minus_saturated(84),
+				right: center + widest_name,
+				bottom: base.top.minus_saturated(4),
+			},
+		]
+		_ => []
+	}
+
+## How far an item's own name reaches from the middle at most.
+widest_name : U32
+widest_name = 500
+
+## Whether an item that has a name of its own shows it. One that isn't identified doesn't.
+has_own_name : Found -> Bool
+has_own_name = |{ rarity, titles, details, .. }| {
+	is_unidentified = details.any(|row| row.text == "UNIDENTIFIED")
+	titles.len() > 1 or ![Rare, Unique].contains(rarity) or is_unidentified
+}
 
 ## Gems, currency and quest items say what they are by their name alone.
 is_gear : Kind.Class -> Bool
@@ -1308,11 +1341,11 @@ expect [
 	("BODY ARMOUR\n960|1231|1399|1270|165|165|165|ENERGY SHIELD: 35", "BODY ARMOUR"),
 ].all(|(read_right, misread)| read_test(robe.replace_first(read_right, misread)) == Err(Unclear))
 
-# The same goes for a last line that's too far down for nothing to be missing, a yellow item without
-# its own name, and gear with nothing about it.
+# The same goes for a last line that's too far down for nothing to be missing, a unique without its
+# own name, and gear with nothing about it.
 expect [
 	robe.replace_first("1414|1499|1456", "1520|1499|1562"),
-	robe.replace_first("120|149|243", "255|255|119"),
+	robe.replace_first("120|149|243", "237|104|21"),
 	robe.split_on("\n").take_first(2) |> Str.join_with("\n"),
 ].map(read_test) == List.repeat(Err(Unclear), 3)
 
@@ -1536,3 +1569,54 @@ expect picked_rows("1.5(1-2)") == [
 	picking_title_row,
 	{ text: "INCREASED SPELL DAMAGE", left: 2720 },
 ]
+
+yellow_boots : Str
+yellow_boots =
+	\\4018|216|4530|264|243|222|83|PADDED LEGGINGS
+	\\4199|327|4348|367|161|161|161|BOOTS
+	\\4048|393|4378|436|164|164|164|ENERGY SHIEL
+	\\4445|399|4491|435|164|164|249|11
+	\\4057|486|4491|535|223|220|210|REQUIRES: LEVEL 8
+	\\4000|578|4541|620|162|162|242|+22 TO MAXIMUM LIFE
+
+# A yellow item's own name is looked for again above its base's. A unique has one too, and one
+# that's blue or not identified hasn't.
+expect {
+	name_area = { left: 3773, top: 132, right: 4773, bottom: 212 }
+	[
+		yellow_boots,
+		yellow_boots.replace_first("243|222|83", "237|104|21"),
+		yellow_boots.replace_first("243|222|83", "120|149|243"),
+		yellow_boots.replace_first("+22 TO MAXIMUM LIFE", "UNIDENTIFIED"),
+		"4062|148|4484|196|243|221|83|DRAGON HOOF\n${yellow_boots}",
+	].map(|text| Tooltip.unclear_areas(Fixture.lines(text))) == [
+		[name_area],
+		[name_area],
+		[],
+		[],
+		[],
+	]
+}
+
+# Without that name, it goes by its base's. The end of a property's name can be missed too, so its
+# number is further off.
+expect read_test(yellow_boots) == Ok(
+	\\Item Class: Boots
+	\\Rarity: Rare
+	\\Padded Leggings
+	\\--------
+	\\Energy Shield: 11
+	\\Requires: Level 8
+	\\+22 to Maximum Life
+)
+
+# A number even further off belongs to something else, and so does one that's this far from a line
+# that isn't a property.
+expect {
+	row = { text: "+22 TO MAXIMUM", left: 0, top: 0, right: 400, bottom: 42, color: 0xa2a2f2 }
+	property = { ..row, text: "ENERGY SHIEL", color: 0xa4a4a4 }
+	beside = { ..row, text: "11", left: 480, right: 520 }
+	further = { ..beside, left: 510, right: 550 }
+	pairs = [[row, beside], [property, beside], [property, further]]
+	pairs.map(|pair| Tooltip.join_rows(pair).len()) == [2, 1, 2]
+}

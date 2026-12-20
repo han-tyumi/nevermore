@@ -29,12 +29,17 @@ Worn :: [].{
 	holds : List(Item), { item : Item, profile : Verdict.Profile } -> Bool
 	holds = |worn, { item, profile }| worn.any(|other| is_same_item(other, { item, profile }))
 
-	## Puts the latest reading of a worn item in place of one that didn't tell which of its stats
-	## can't be changed.
+	## Puts the latest reading of a worn item in place of one without its own name, or one that
+	## didn't tell which of its stats can't be changed.
 	read_again : List(Item), { item : Item, profile : Verdict.Profile } -> List(Item)
 	read_again = |worn, { item, profile }| {
 		tells_more = |other|
-			item.modifiers.len() < other.modifiers.len() and item.stats.len() == other.stats.len()
+			if other.is_unnamed() {
+				True
+			} else {
+				item.modifiers.len() < other.modifiers.len()
+					and item.stats.len() == other.stats.len()
+			}
 		worn.map(
 			|other| if is_same_item(other, { item, profile }) and tells_more(other) {
 				item
@@ -112,7 +117,7 @@ before_orbs = |items, now|
 ## its name when it gains a stat, which can be one that adds nothing to its score.
 is_same_item : Item, { item : Item, profile : Verdict.Profile } -> Bool
 is_same_item = |one, { item: other, profile }| {
-	has_same_name = one.class == other.class and one.name.caseless_ascii_equals(other.name)
+	has_same_name = one.class == other.class and one.shares_name(other)
 	has_same_score = Verdict.score(one, profile) == Verdict.score(other, profile)
 	has_changed = one.rarity == Rare and one.gained_stat(other)
 	has_same_name and has_same_score and !has_changed and shared_stats_match(one, other)
@@ -389,4 +394,19 @@ expect {
 		Worn.score_to_beat(worn, { item: cold_ring, profile }),
 	)
 	[beaten(flat), beaten(low_in_fire)] == [([fire_ring], 25), ([better_cold_ring], 15)]
+}
+
+# A yellow ring that's read without its own name is the one with its stats, and takes the name once
+# that's read.
+expect {
+	unnamed = |stats| Fixture.item("Item Class: Rings\nRarity: Rare\nIron Ring\n--------\n${stats}")
+	named = yellow_ring("+5 to maximum Life")
+	about = |item| { item, profile: test_profile }
+	same = unnamed("+5 to maximum Life")
+	[
+		Worn.holds([named], about(same)),
+		Worn.holds([named], about(unnamed("+6 to maximum Life"))),
+		Worn.read_again([same], about(named)) == [named],
+		Worn.read_again([named], about(same)) == [named],
+	] == [True, False, True, True]
 }
