@@ -205,3 +205,18 @@ expect Play.now(test_plan, { level: 6, worn: [bone_wand] }).map_ok(Play.used_aga
 expect Play.now(test_plan, { level: 1, worn: [] }).map_ok(Play.used_against) == Ok(
 	["Contagion", "Unearth", "Bone Blast"],
 )
+
+# A stage whose cases are all gone still says what its other skills are for.
+expect {
+	stages = [
+		{
+			from_level: 1,
+			rule: Err(Unsaid),
+			against: [test_case("Bosses", ["Bone Blast"])],
+			others: [{ skill: "Unearth", how: Err(Unsaid) }],
+		},
+	]
+	Play.now({ ..test_plan, stages }, { level: 1, worn: [staff] }) == Ok(
+		{ rule: Err(Unsaid), against: [], others: [{ skill: "Unearth", how: Err(Unsaid) }] },
+	)
+}
