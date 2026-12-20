@@ -6,7 +6,7 @@ import Trip
 Ready :: [].{
 
 	## The area last entered to fight in, whether the character is still there, and how many times
-	## they died there since they last reached a level.
+	## they died there.
 	Area : { level : U64, is_there : Bool, deaths : U64 }
 
 	## The area this character last entered to fight in since logging in, from the log lines in
@@ -14,9 +14,8 @@ Ready :: [].{
 	## have levelled up since then. One that never has in these lines has no level to compare
 	## either.
 	##
-	## Being in an area lasts through dying, going to town and logging out, until another area to
-	## fight in is entered. A level reached after dying makes the character stronger than they were,
-	## so the deaths before it don't count.
+	## Being in an area lasts through dying, going to town, logging out and reaching a level, until
+	## another area to fight in is entered.
 	last_area : List(Str), Str -> Try(Area, [Unsure])
 	last_area = |lines, character| {
 		start : {
@@ -60,7 +59,6 @@ Ready :: [].{
 						..known,
 						player: Named,
 						has_level: True,
-						visit: { ..known.visit, deaths: 0 },
 					}
 					(_, Ok(_)) if known.player == Unnamed => { ..known, player: SomeoneElse }
 					_ if died_in(line) == Ok(character) => {
@@ -217,7 +215,7 @@ expect areas_after([entering(14, "G9_4"), slain("Ann"), entering(13, "G9_3"), en
 	Ok({ level: 14, is_there: True, deaths: 0 }),
 )
 
-# Reaching a level after dying makes the deaths before it not count.
+# The deaths before reaching a level still count.
 expect {
 	areas = areas_after([
 		entering(14, "G9_4"),
@@ -230,8 +228,8 @@ expect {
 		Ok(0),
 		Ok(1),
 		Ok(2),
-		Ok(0),
-		Ok(1),
+		Ok(2),
+		Ok(3),
 	]
 }
 
