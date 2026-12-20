@@ -67,30 +67,26 @@ Crafting :: [].{
 		}
 	}
 
-	## An orb picked in the crafting menu, and the game's reason if it can't be used.
-	PickedOrb : { name : Str, refusal : Try(Str, [NotRefused]) }
-
-	## The orb picked in the crafting menu, and the game's reason if it can't be used. Its tooltip
-	## is under the item's, or to the left of it when another window is open.
-	picked_orb : List(Tooltip.Line) -> Try(PickedOrb, [NotCrafting])
-	picked_orb = |lines| {
+	## The orb picked in the crafting menu, if it can be used on the item. Often it can't be used
+	## twice, and the game says so in red. Its tooltip is under the item's, or to the left of it
+	## when another window is open.
+	usable_orb : List(Tooltip.Line) -> Try(Str, [NoOrb])
+	usable_orb = |lines| {
 		rows = Tooltip.join_rows(lines)
 		target_row =
-			rows.find_first(|row| row.text.starts_with("CRAFTING TARGET")) ? |_| NotCrafting
+			rows.find_first(|row| row.text.starts_with("CRAFTING TARGET")) ? |_| NoOrb
 		is_name_row = |row| {
 			is_just_below = row.top > target_row.bottom and row.top < target_row.bottom + 150
 			is_just_below and is_currency_name(row.color)
 		}
-		name_row = rows.find_first(is_name_row) ? |_| NotCrafting
+		name_row = rows.find_first(is_name_row) ? |_| NoOrb
 		is_below = |row| {
 			is_close_below = row.top > name_row.bottom and row.top < name_row.bottom + 350
 			is_close_below and row.left < name_row.right and row.right > name_row.left
 		}
 		below = rows.keep_if(is_below)
-		refusal = below.find_first(|row| Tooltip.rarity_of(row.color) == Unique)
-			.map_ok(|row| row.text)
-			.map_err(|_| NotRefused)
-		Ok({ name: Tooltip.tidy(name_row.text), refusal })
+		is_refused = below.any(|row| Tooltip.rarity_of(row.color) == Unique)
+		if (is_refused) Err(NoOrb) else Ok(Tooltip.tidy(name_row.text))
 	}
 
 	## The item on the screen for picking one of its modifiers, what happens to the one that's
@@ -269,15 +265,12 @@ expect Crafting.target({ sides: [], lines_in_bag: [] }) == Unseen
 
 expect Crafting.lines_in_bag(5120).len() * 5 == plain_lines.len()
 
-expect Crafting.picked_orb(Fixture.lines(Fixture.augmenting_lines)) == Ok({
-	name: "Orb of Augmentation",
-	refusal: Ok("Item has no space for more Mods."),
-})
-expect Crafting.picked_orb(Fixture.lines(Fixture.regal_lines)) == Err(NotCrafting)
+expect Crafting.usable_orb(Fixture.lines(Fixture.augmenting_lines)) == Err(NoOrb)
+expect Crafting.usable_orb(Fixture.lines(Fixture.regal_lines)) == Err(NoOrb)
 
 # With the stash open, only the menu's buttons are right under the item. One of them is red too.
 expect {
-	beside_stash =
+	usable =
 		\\4109|1965|4213|2004|164|164|164|BELT
 		\\3970|2306|4350|2341|223|198|129|CRAFTING TARGET
 		\\1575|2354|1709|2400|228|206|151|5 / 500
@@ -287,11 +280,13 @@ expect {
 		\\1784|2514|3062|2556|162|162|242|UPGRADES A NORMAL ITEM TO A MAGIC ITEM WITH 1
 		\\2313|2588|2542|2622|163|163|243|MODIFIER
 		\\4062|2640|4262|2681|231|80|30|B Cancel
+	refused =
+		\\${usable}
 		\\2064|2666|2786|2726|212|92|92|Target is not Normal Rarity.
-	Crafting.picked_orb(Fixture.lines(beside_stash)) == Ok({
-		name: "Orb of Transmutation",
-		refusal: Ok("Target is not Normal Rarity."),
-	})
+	[usable, refused].map(|lines| Crafting.usable_orb(Fixture.lines(lines))) == [
+		Ok("Orb of Transmutation"),
+		Err(NoOrb),
+	]
 }
 
 # What's missing is the number before a row, and the skill that's dimmed because it can't be picked.

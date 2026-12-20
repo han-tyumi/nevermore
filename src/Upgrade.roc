@@ -116,7 +116,7 @@ Upgrade :: [].{
 	MenuOrb : [Counted(Verdict.Orb), Artificers, Unknown]
 
 	## Why to use an orb in the crafting menu or not, for `Cards` to word. What to do with the item
-	## as it is can be the reason. The game says why it refuses an orb.
+	## as it is can be the reason.
 	Reason : [
 		NotForBuild,
 		UsedFrom(U64),
@@ -131,7 +131,6 @@ Upgrade :: [].{
 		NeedsTwoGoodStats,
 		AddsSocket,
 		AsItIs(Verdict.Reason),
-		Refused(Str),
 	]
 
 	## Whether to use an orb on an item in the crafting menu.

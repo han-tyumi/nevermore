@@ -280,22 +280,31 @@ Cards :: [].{
 		}
 
 	## For an item that's worn. A new one is remembered as worn from now on. The orb to use on it
-	## comes with how old its count is.
+	## comes with how old its count is. The crafting menu is where to say that there's none.
 	worn : {
 		name : Str,
 		is_new : Bool,
+		is_crafting : Bool,
 		orb_tip : Verdict.OrbTip,
 		count_age : Age.Known,
 	} -> Draft
-	worn = |{ name, is_new, orb_tip, count_age }|
+	worn = |{ name, is_new, is_crafting, orb_tip, count_age }| {
+		is_done = is_crafting and orb_tip.is_err()
 		draft(
 			[
 				heading(if (is_new) "Remembered as worn" else "You're wearing this"),
 				body(name, muted),
-				tip(use_orb(orb_tip, count_age)),
+				tip(
+					if is_done {
+						"Nothing more to use on its stats for now."
+					} else {
+						use_orb(orb_tip, count_age)
+					},
+				),
 			],
 			explained_by_tip(orb_tip),
 		)
+	}
 
 	## Adds the resistances to a card, and which of fire, cold and lightning is lowest. One that
 	## couldn't be read now is the one last seen, with the same gear, and how long ago that was. For
@@ -1213,7 +1222,6 @@ craft_words = |reason|
 		NeedsTwoGoodStats => "Use it on an item with two good stats."
 		AddsSocket => "It adds a socket for a rune."
 		AsItIs(as_it_is) => reason_words(as_it_is)
-		Refused(refusal) => refusal
 	}
 
 adds_words : Verdict.Orb, U64 -> Str
@@ -1478,7 +1486,6 @@ action_word = |action|
 		YourCall => "Your call"
 		UseIt => "Use it"
 		SaveIt => "Save it"
-		CantUseIt => "Can't use it"
 		PickThis => "Pick this"
 		DontPickOne => "Don't pick one"
 		NotForThisBuild => "This build doesn't use it"
@@ -1623,7 +1630,6 @@ meaning_of = |action|
 		| DontBuy
 		| DontBuyYet
 		| SaveIt
-		| CantUseIt
 		| PickThis
 		| DontPickOne
 		| NotForThisBuild
@@ -1651,7 +1657,6 @@ action_color = |action, look|
 		| YourCall
 		| UseIt
 		| SaveIt
-		| CantUseIt
 		| PickThis
 		| DontPickOne
 		| NotForThisBuild
@@ -1678,7 +1683,6 @@ other_action_color = |action|
 		| DontBuy
 		| DontBuyYet
 		| YourCall
-		| CantUseIt
 		| DontPickOne
 		| WorthATry
 		| TryAnotherFirst
@@ -1807,7 +1811,6 @@ expect {
 	actions = [
 		UseIt,
 		SaveIt,
-		CantUseIt,
 		PickThis,
 		DontPickOne,
 		NotForThisBuild,
@@ -1820,7 +1823,6 @@ expect {
 	actions.map(action_word) == [
 		"Use it",
 		"Save it",
-		"Can't use it",
 		"Pick this",
 		"Don't pick one",
 		"This build doesn't use it",
@@ -1988,7 +1990,6 @@ expect {
 				near: [{ name: Strength, passives: 1 }],
 			}),
 		),
-		Refused("Item is full"),
 	].map(craft_words) == [
 		"One more good stat would beat yours.",
 		"Two more good stats would beat yours.",
@@ -2012,7 +2013,6 @@ expect {
 		"I don't know this one yet.",
 		"It's better, but needs 9 Strength."
 			.concat(" Picking Strength on one more Attribute passive is enough."),
-		"Item is full",
 	]
 }
 
@@ -2443,7 +2443,13 @@ expect {
 		look: Look.defaults,
 	})
 	worn = |orb_tip|
-		Cards.worn({ name: "Linen Belt", is_new: False, orb_tip, count_age: Fresh })
+		Cards.worn({
+			name: "Linen Belt",
+			is_new: False,
+			is_crafting: False,
+			orb_tip,
+			count_age: Fresh,
+		})
 	[
 		key(worn(Err(NoOrb))),
 		key(worn(Ok({ orb: Augmentation, last_count: 1 }))),

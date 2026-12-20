@@ -218,17 +218,17 @@ about_item = |known| {
 	about_verdict = { memory, profile, look, window, can_see_worn }
 	is_worn_from_bag = |item|
 		seen.place_in_bag.is_ok() and Worn.holds(memory.worn, { item, profile })
-	match (seen.pointed_at, seen.orb_in_use) {
+	match (seen.pointed_at, seen.usable_orb) {
 		(Err(NoTooltip), _) => Cards.nothing
 		(Err(ShowsRanges), _) => Cards.unreadable(ShowsRanges)
 		(Err(Unclear), _) => Cards.unreadable(Unclear)
 		(Ok(item), Ok(orb)) => crafting_card(memory, item, { orb, profile })
-		(Ok(item), Err(NotCrafting)) if seen.price != NotForSale => sale_card(
+		(Ok(item), Err(NoOrb)) if seen.price != NotForSale => sale_card(
 			memory,
 			item,
 			{ price: seen.price, gold: seen.gold, profile, look, can_see_worn },
 		)
-		(Ok(item), Err(NotCrafting)) if is_worn_from_bag(item) => {
+		(Ok(item), Err(NoOrb)) if is_worn_from_bag(item) => {
 			fitting = Kind.slots_for(item.class)
 			is_fitting = |slot| fitting.contains(slot)
 			is_shown_worn = seen.gear.any(|entry| is_fitting(entry.slot))
@@ -239,13 +239,14 @@ about_item = |known| {
 				Cards.last_worn
 			}
 		}
-		(Ok(item), Err(NotCrafting)) =>
+		(Ok(item), Err(NoOrb)) =>
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
 				Ok(advice) => forgemark_card(item, advice)
 				Err(NotAMaterial) if Worn.holds(memory.worn, { item, profile }) => {
-					is_just_seen = seen.worn == seen.pointed_at or seen.crafting_on.is_ok()
+					is_crafting = seen.crafting_on.is_ok()
+					is_just_seen = seen.worn == seen.pointed_at or is_crafting
 					is_newly_worn = memory.worn != before.worn and is_just_seen
-					worn_card(memory, item, { profile, is_newly_worn })
+					worn_card(memory, item, { profile, is_newly_worn, is_crafting })
 				}
 				Err(NotAMaterial) =>
 					verdict_card(item, verdict_on(item, known), about_verdict)
@@ -287,16 +288,13 @@ window_action = |purpose|
 		Sell => Sell
 	}
 
-## The game already says when an orb can't be used at all.
-crafting_card :
-	Memory, Item, { orb : Crafting.PickedOrb, profile : Verdict.Profile } -> Cards.Draft
-crafting_card = |memory, item, { orb, profile }| {
-	advice = match orb.refusal {
-		Ok(refusal) => { action: CantUseIt, reason: Refused(refusal) }
-		Err(NotRefused) => Advice.on_orb(item, { orb: Upgrade.menu_orb(orb.name), memory, profile })
-	}
-	Cards.crafting({ orb: orb.name, item: item.name, advice })
-}
+crafting_card : Memory, Item, { orb : Str, profile : Verdict.Profile } -> Cards.Draft
+crafting_card = |memory, item, { orb, profile }|
+	Cards.crafting({
+		orb,
+		item: item.name,
+		advice: Advice.on_orb(item, { orb: Upgrade.menu_orb(orb), memory, profile }),
+	})
 
 sale_card :
 	Memory,
@@ -323,8 +321,8 @@ sale_card = |memory, item, { price, gold, profile, look, can_see_worn }| {
 to_use_with_item : Known -> List(Overlay.ScreenArea)
 to_use_with_item = |known| {
 	{ seen, looked: { memory, unsure_of, .. }, profile, .. } = known
-	match (seen.owned, seen.orb_in_use) {
-		(Ok(item), Err(NotCrafting)) =>
+	match (seen.owned, seen.usable_orb) {
+		(Ok(item), Err(NoOrb)) =>
 			match Advice.on_material(item, memory, { unsure_of, profile }) {
 				Ok({ target: Ok(target), .. }) => frames_of(target, known)
 				_ => {
@@ -766,7 +764,7 @@ judge_copied = |before, text, { profile, puts_on, look }|
 				Ok(advice) => forgemark_card(item, advice)
 				Err(NotAMaterial) if Worn.holds(memory.worn, { item, profile }) => {
 					is_newly_worn = puts_on and Kind.is_gear(item.class)
-					worn_card(memory, item, { profile, is_newly_worn })
+					worn_card(memory, item, { profile, is_newly_worn, is_crafting: False })
 				}
 				Err(NotAMaterial) => {
 					verdict = Advice.on_item(item, memory, { unsure_of: [], profile })
@@ -796,12 +794,20 @@ forgemark_card = |material, { target, action, reason }|
 		reason,
 	})
 
-worn_card : Memory, Item, { profile : Verdict.Profile, is_newly_worn : Bool } -> Cards.Draft
-worn_card = |memory, item, { profile, is_newly_worn }| {
+worn_card :
+	Memory,
+	Item,
+	{
+		profile : Verdict.Profile,
+		is_newly_worn : Bool,
+		is_crafting : Bool,
+	} -> Cards.Draft
+worn_card = |memory, item, { profile, is_newly_worn, is_crafting }| {
 	orb_tip = Advice.on_worn(item, { memory, profile })
 	card = Cards.worn({
 		name: item.name,
 		is_new: is_newly_worn,
+		is_crafting,
 		orb_tip,
 		count_age: tip_age(orb_tip, memory),
 	})
@@ -2934,13 +2940,30 @@ expect {
 	pressed == { memory: worn, card: Cards.finished(Cards.nothing, Look.defaults) }
 }
 
-# The game's own reason an orb can't be used is the card's.
+# The orb that was just used is still the picked one, so the card is about what it made, and the
+# orb to use on that.
 expect {
-	screen = { ..Sight.unreadable, width: Ok(5120), lines: Fixture.lines(Fixture.augmenting_lines) }
-	texts(judge_shown(after_wand, screen, usual_press)) == [
-		"Can't use it",
-		"Orb of Augmentation on Apprentice's Bone Wand of Excitement",
-		"Item has no space for more Mods.",
+	refuse = |line| if (line.text == "MODIFIER") {
+		..line,
+		text: "No Items found to use.",
+		color: 0xd15b5b,
+	} else line
+	just_used = { ..framed_menu, lines: framed_menu.lines.map(refuse) }
+	with_regals = |regal| {
+		before = { ..with_blue_wand, orbs: { ..with_blue_wand.orbs, regal } }
+		texts(judge_shown(before, just_used, usual_press))
+	}
+	[with_regals(0), with_regals(3)] == [
+		[
+			"Remembered as worn",
+			"Apprentice's Bone Wand of Excitement",
+			"Nothing more to use on its stats for now.",
+		],
+		[
+			"Remembered as worn",
+			"Apprentice's Bone Wand of Excitement",
+			"Use a Regal. You last had 3.",
+		],
 	]
 }
 

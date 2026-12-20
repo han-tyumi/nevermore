@@ -36,7 +36,6 @@ Verdict := {
 		YourCall,
 		UseIt,
 		SaveIt,
-		CantUseIt,
 		PickThis,
 		DontPickOne,
 		NotForThisBuild,
@@ -204,7 +203,6 @@ Verdict := {
 			| YourCall
 			| UseIt
 			| SaveIt
-			| CantUseIt
 			| PickThis
 			| DontPickOne
 			| NotForThisBuild

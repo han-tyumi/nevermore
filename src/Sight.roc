@@ -54,7 +54,7 @@ Sight :: [].{
 
 		## The random item that's pointed at, which is for sale without showing its stats.
 		random_item : Try(Tooltip.Random, [NotRandom]),
-		orb_in_use : Try(Crafting.PickedOrb, [NotCrafting]),
+		usable_orb : Try(Str, [NoOrb]),
 
 		## The skill gem pointed at in the build plan, or where an uncut gem is spent.
 		planned_gem : Try(Tooltip.SkillGem, [NoGem]),
@@ -151,7 +151,7 @@ Sight :: [].{
 			price,
 			gold: panel_side.map_ok(|side| Gear.gold(lines, side)) ?? Err(Unclear),
 			random_item: Tooltip.random_item(lines),
-			orb_in_use: Crafting.picked_orb(lines),
+			usable_orb: Crafting.usable_orb(lines),
 			crafting_on,
 			planned_gem,
 			gem_offers: match planned_gem {
