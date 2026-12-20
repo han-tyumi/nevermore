@@ -1411,6 +1411,9 @@ expect bag_outlines(look(after_wand, Fixture.linen_belt)) == [{ area: belt_area,
 after_belt : Memory
 after_belt = look(after_wand, Fixture.linen_belt).memory
 
+# The card is about the tooltip that's shown, not about what was last read at that square.
+expect texts(look(after_belt, unidentified_belt_text)).take_first(2) == ["Identify", "Linen Belt"]
+
 expect bag_outlines(look(after_belt, Fixture.full_bag)) == [{ area: belt_area, color: 0xcd5aff }]
 expect bag_outlines(look(after_wand, Fixture.full_bag)) == []
 
