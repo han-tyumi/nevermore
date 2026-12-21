@@ -51,7 +51,13 @@ Bag :: [].{
 			# The bag is emptied between trips.
 			kept = before.checked.keep_if(|entry| is_sure(before.checked, entry))
 			still_there = if (before.trip == moment.trip) kept else []
-			return { remembered: before, still_there, in_sight: [], gone: [], unchecked: [] }
+			return {
+				remembered: before,
+				still_there,
+				in_sight: [],
+				gone: [],
+				unchecked: [],
+			}
 		}
 
 		# New items go in the squares that old ones left, and can look the same. Nothing looks like
@@ -78,11 +84,24 @@ Bag :: [].{
 		has_left = |{ place, picture, .. }| Squares.has_left(place, { picture, squares, uncovered })
 		gone = known.keep_if(|old| is_replaced(old) or (!old.item.is_for_quest() and has_left(old)))
 
-		# When one of two items that look the same is gone, there's no telling which is left.
-		is_like_gone = |old| gone.any(|other| Squares.is_alike(other.picture, old.picture))
+		# Once a new item that looks the same is where a checked one was, any that look like it
+		# could have changed places. One that's only gone leaves the others where they are.
+		is_alike = |one, other| Squares.is_alike(one.picture, other.picture)
+		is_new_in_place = |new, other|
+			Squares.overlap(other.place, new.place) and is_alike(new, other)
+		has_new_look_alike = |old|
+			now_read.any(
+				|new| is_alike(new, old) and gone.any(|other| is_new_in_place(new, other)),
+			)
+		is_gone = |old| gone.any(|other| other.place == old.place)
 		is_read_again = |old| now_read.any(|new| new.place == old.place)
+		without_gone = |old| {
+			gone_alike = gone.count_if(|other| is_alike(other, old))
+			{ ..old, lookalikes: old.lookalikes.minus_saturated(gone_alike) }
+		}
 		checked = known
-			.drop_if(|old| is_like_gone(old) or is_read_again(old))
+			.drop_if(|old| is_gone(old) or is_read_again(old) or has_new_look_alike(old))
+			.map(without_gone)
 			.concat(now_read)
 			.map(|entry| { ..entry, lookalikes: entry.lookalikes.max(count_alike(squares, entry)) })
 
@@ -94,12 +113,13 @@ Bag :: [].{
 		is_taken = |place| still_there.any(|entry| Squares.overlap(entry.place, place))
 		is_unchecked = |place|
 			Squares.is_filled(squares, place) and !stacks.contains(place) and !is_taken(place)
+		unchecked = Squares.all_squares.keep_if(is_unchecked)
 		{
 			remembered: { gold: moment.gold, trip: moment.trip, checked },
 			still_there,
 			in_sight: still_there.keep_if(is_in_sight),
 			gone,
-			unchecked: Squares.all_squares.keep_if(is_unchecked),
+			unchecked,
 		}
 	}
 
@@ -196,28 +216,27 @@ after_first_gem = read_each(after_belt.remembered, [{ name: "first gem", place: 
 ## Reads items one after another, with the cursor drawn around each.
 read_each : Bag.Remembered, List({ name : Str, place : Squares.Place }) -> Bag.Remembered
 read_each = |before, reads|
-	reads.fold(
-		before,
-		|remembered, { name, place }| {
-			is_edge = |edge|
-				edge == place.column * 2 or edge == (place.column + place.columns) * 2 - 1
-			is_in_rows = |row| row >= place.row and row < place.row + place.rows
-			is_beside = |index| is_edge(index // 20) and is_in_rows(index % 20 // 4)
-			edges = full_bag.edges.map_with_index(
-				|color, index| if (is_beside(index)) 0xebd37f else color,
-			)
-			synced = Bag.sync(
-				remembered,
-				{
-					seen: { ..full_bag, edges },
-					covered: no_tooltips,
-					moment: in_field,
-					read: Ok(test_item(name)),
-				},
-			)
-			synced.remembered
+	reads.fold(before, |remembered, read| read_on(remembered, full_bag, read))
+
+## Reads an item in the bag as it's seen, with the cursor drawn around it.
+read_on :
+	Bag.Remembered, Squares.Seen, { name : Str, place : Squares.Place } -> Bag.Remembered
+read_on = |remembered, seen, { name, place }| {
+	is_edge = |edge| edge == place.column * 2 or edge == (place.column + place.columns) * 2 - 1
+	is_in_rows = |row| row >= place.row and row < place.row + place.rows
+	is_beside = |index| is_edge(index // 20) and is_in_rows(index % 20 // 4)
+	edges = seen.edges.map_with_index(|color, index| if (is_beside(index)) 0xebd37f else color)
+	synced = Bag.sync(
+		remembered,
+		{
+			seen: { ..seen, edges },
+			covered: no_tooltips,
+			moment: in_field,
+			read: Ok(test_item(name)),
 		},
 	)
+	synced.remembered
+}
 
 ## These two squares of the full bag have the same picture.
 first_gem : Squares.Place
@@ -248,13 +267,13 @@ expect {
 }
 expect marked(after_gems, full_bag) == ["belt", "first gem", "second gem"]
 
-# One of them left, then one that looks the same is back in its square.
+# One of them left, which leaves the other where it is.
 one_gem_left : Bag.Synced
-one_gem_left = look_at(after_gems, copied({ from: empty_square, to: first_gem }))
+one_gem_left = look_at(after_gems, copied(full_bag, { from: empty_square, to: first_gem }))
 
-## The full bag with one square drawn over another.
-copied : { from : Squares.Place, to : Squares.Place } -> Squares.Seen
-copied = |{ from, to }| {
+## The bag with one square drawn over another.
+copied : Squares.Seen, { from : Squares.Place, to : Squares.Place } -> Squares.Seen
+copied = |seen, { from, to }| {
 	cell_of = |place, index|
 		index + (place.row * Squares.cells * Squares.bag_columns + place.column) * Squares.cells
 	source = |index| {
@@ -265,9 +284,9 @@ copied = |{ from, to }| {
 		if (is_inside) cell_of(from, offset) else index
 	}
 	{
-		..full_bag,
-		squares: full_bag.squares.map_with_index(
-			|color, index| full_bag.squares.get(source(index)) ?? color,
+		..seen,
+		squares: seen.squares.map_with_index(
+			|color, index| seen.squares.get(source(index)) ?? color,
 		),
 	}
 }
@@ -275,20 +294,55 @@ copied = |{ from, to }| {
 empty_square : Squares.Place
 empty_square = { column: 8, row: 4, columns: 1, rows: 1 }
 
-expect one_gem_left.in_sight.map(|entry| entry.item.name) == ["belt"]
+expect one_gem_left.in_sight.map(|entry| entry.item.name) == ["belt", "second gem"]
+
+# Then one that looks the same is back in its square, and there's no telling which is which.
 expect marked(one_gem_left.remembered, full_bag) == ["belt"]
+
+## The full bag with a third gem that looks the same.
+three_gems : Squares.Seen
+three_gems = copied(full_bag, { from: first_gem, to: empty_square })
+
+# The first gem and the new one are gone at once, so the new one could be in the second's square.
+expect {
+	{ remembered, .. } = look_at(after_gems, three_gems)
+	marked(remembered, copied(full_bag, { from: empty_square, to: first_gem })) == ["belt"]
+}
+
+# The first gem left, and one that looks the same was read in a square that nothing had been in.
+# That leaves the second where it is.
+expect {
+	third_only = copied(three_gems, { from: { ..empty_square, column: 9 }, to: first_gem })
+	remembered = read_on(after_gems, third_only, { name: "third gem", place: empty_square })
+	marked(remembered, third_only) == ["belt", "second gem", "third gem"]
+}
+
+# So does one that was read where the belt was.
+expect {
+	gem_in_belt = copied(full_bag, { from: first_gem, to: { ..belt_place, columns: 1 } })
+	seen = copied(gem_in_belt, { from: empty_square, to: { ..belt_place, column: 1, columns: 1 } })
+	place = { ..belt_place, columns: 1 }
+	marked(read_on(after_gems, seen, { name: "third gem", place }), seen) == [
+		"first gem",
+		"second gem",
+		"third gem",
+	]
+}
 
 # An unchecked one that looks the same takes the place of the checked one.
 expect {
 	{ remembered, .. } = look_at(after_first_gem, full_bag)
-	marked(remembered, copied({ from: empty_square, to: second_gem })) == ["belt"]
+	marked(remembered, copied(full_bag, { from: empty_square, to: second_gem })) == ["belt"]
 }
 
 # Another item that looks the same is in a checked one's square, so the other could have moved too.
 expect marked(read_each(after_gems, [{ name: "new gem", place: first_gem }]), full_bag) == ["belt"]
 
-# A different item is in a checked one's square.
-expect marked(after_gems, copied({ from: { ..first_gem, column: 1 }, to: first_gem })) == ["belt"]
+# A different item is in a checked one's square, which leaves the other where it is too.
+expect {
+	other_in_first = copied(full_bag, { from: { ..first_gem, column: 1 }, to: first_gem })
+	marked(after_gems, other_in_first) == ["belt", "second gem"]
+}
 
 # The tooltip over the gems doesn't mean they've left.
 expect {
