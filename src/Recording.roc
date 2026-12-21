@@ -23,10 +23,7 @@ Recording :: [].{
 	## settings, builds and the game's options are as they were in their files. Anything that
 	## follows from all this is left out: the item, its score and verdict, the build's profile, and
 	## what's remembered next. The picture is in a file beside this one.
-	Press : PressWith(Overlay.Card)
-
-	## A press with some shape of card.
-	PressWith(shown_card) : {
+	Press : {
 		subject : Judge.Subject,
 		reading : Judge.Reading,
 		state : Str,
@@ -38,7 +35,7 @@ Recording :: [].{
 		options : List(Str),
 		builds : List(Build.File),
 		settings : Str,
-		card : shown_card,
+		card : Overlay.Card,
 		milliseconds : { reading : U64, judging : U64 },
 	}
 
@@ -50,27 +47,11 @@ Recording :: [].{
 	## goes for all of it, so one of another version isn't judged by an empty memory.
 	from_text : Str -> Try(Press, [NotARecording])
 	from_text = |text| {
-		parsed : Try(PressWith(SavedCard), [InvalidJson(Str)])
+		parsed : Try(Press, [InvalidJson(Str)])
 		parsed = Json.parse(text)
 		press = parsed ? |_| NotARecording
 		_ = Memory.read_saved(press.state) ? |_| NotARecording
-		{ subject, reading, state, level, area, area_level, today, .. } = press
-		{ trip, options, builds, settings, card, milliseconds, .. } = press
-		Ok({
-			subject,
-			reading,
-			state,
-			level,
-			area,
-			area_level,
-			today,
-			trip,
-			options,
-			builds,
-			settings,
-			card: with_styles(card),
-			milliseconds,
-		})
+		Ok(press)
 	}
 
 	## The card the press gives now, going by what was known then. What it read can be read again
@@ -148,38 +129,6 @@ Recording :: [].{
 		}
 		$deleted
 	}
-}
-
-## A card as it's saved. A recording can be without the styles, and then every outline was plain.
-SavedCard : {
-	lines : List(Overlay.Line),
-	row : List(
-		{
-			text : Str,
-			color : U32,
-			size : U32,
-			bold : Bool,
-			style : Try(Overlay.Style, [Missing]),
-		},
-	),
-	outlines : List(
-		{ area : Overlay.ScreenArea, color : U32, style : Try(Overlay.Style, [Missing]) },
-	),
-	background : U32,
-	border : U32,
-	seconds : U32,
-}
-
-with_styles : SavedCard -> Overlay.Card
-with_styles = |{ lines, row, outlines, background, border, seconds }| {
-	lines,
-	row: row.map(
-		|{ text, color, size, bold, style }| { text, color, size, bold, style: style ?? Plain },
-	),
-	outlines: outlines.map(|{ area, color, style }| { area, color, style: style ?? Plain }),
-	background,
-	border,
-	seconds,
 }
 
 ## Reads the name of a recording's file, with its time as one number to sort by.
@@ -597,22 +546,7 @@ expect {
 	)
 }
 
-# One from before outlines had styles can still be judged, and all of its outlines were plain.
-expect {
-	with_mark = |style| {
-		..recorded.card,
-		row: [{ text: "1 to point at", color: 0xffffff, size: 14, bold: True, style }],
-		outlines: [
-			{ area: { left: 1, top: 2, right: 3, bottom: 4 }, color: 0xffffff, style },
-		],
-	}
-	text = Recording.to_text({ ..recorded, card: with_mark(Dashed) })
-	without_styles = text.replace_each(",\"style\":\"Dashed\"", "")
-	!without_styles.contains("style\":") and Recording.from_text(without_styles) == Ok({
-		..recorded,
-		card: with_mark(Plain),
-	})
-}
+# An outline is read with its style, and one without isn't a recording.
 expect {
 	dashed = {
 		..recorded.card,
@@ -621,7 +555,12 @@ expect {
 			{ area: { left: 1, top: 2, right: 3, bottom: 4 }, color: 0xffffff, style: Dashed },
 		],
 	}
-	read_back({ ..recorded, card: dashed }).map_ok(|press| press.card) == Ok(dashed)
+	text = Recording.to_text({ ..recorded, card: dashed })
+	without_style = text.replace_first(",\"style\":\"Dashed\"", "")
+	[text, without_style].map(Recording.from_text) == [
+		Ok({ ..recorded, card: dashed }),
+		Err(NotARecording),
+	]
 }
 
 # The file ends early, or is another one.
