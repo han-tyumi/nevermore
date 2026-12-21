@@ -841,11 +841,12 @@ to_wear_in = |step|
 		| LookAtSellers(_) => []
 	}
 
-## An item the card says to put on, unless that may change or the card names a better one.
+## An item the card says to put on, unless something else has to be looked at first or the card
+## names a better one. One that's carried over counts too, because the card says so all the same.
 to_wear_now : InSight -> InSight
 to_wear_now = |entry| {
-	{ verdict: { action, better_find, .. }, standing, .. } = entry
-	if action == Wear and standing == Settled and better_find.is_err() {
+	{ verdict: { action, better_find, .. }, is_waiting, .. } = entry
+	if action == Wear and !is_waiting and better_find.is_err() {
 		{ ..entry, standing: DoNow }
 	} else {
 		entry
@@ -1998,6 +1999,33 @@ expect {
 		[outlined_now(belt_area, 0xcd5aff)],
 		[outlined(belt_area, 0xcd5aff)],
 		[outlined(belt_area, 0xcd5aff), outlined_now(orb_area, 0xcd5aff)],
+	]
+}
+
+# The one to wear stands out even if it was checked on an earlier trip, but not while the belt
+# that's worn has to be looked at first.
+expect {
+	styles = |memory, text| bag_outlines(look(memory, text)).map(
+		|{ area, style, .. }| (area == orb_area, style),
+	)
+	carried_over = two_belts.bag.checked.map(|entry| { ..entry, is_carried_over: True })
+	from_earlier = { ..two_belts, bag: { ..two_belts.bag, checked: carried_over } }
+	unlike = two_belts.pictures.map(
+		|entry| if (entry.slot == Belt) {
+			..entry,
+			picture: entry.picture.map(|_| 0xffffff),
+		} else {
+			entry
+		},
+	)
+	[
+		styles(from_earlier, Fixture.full_bag),
+		styles({ ..from_earlier, pictures: unlike }, Fixture.full_bag),
+		styles({ ..two_belts, pictures: unlike }, Fixture.linen_belt),
+	] == [
+		[(False, Dashed), (True, FilledCorner)],
+		[(False, Dashed), (True, Dashed)],
+		[(False, Dashed)],
 	]
 }
 

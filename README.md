@@ -67,7 +67,8 @@ colour says what an item is for:
 How the outline is drawn says where the item stands:
 
 - plain: you've checked it, and that's what to do with it
-- a filled corner at the top right: the card says to do it now, such as the belt to wear, or an orb and what to use it on
+- a filled corner at the top right: the card says to do it now, such as the belt to wear, or an orb and
+  what to use it on, even if you checked it on an earlier trip
 - dashes: you've checked it, but that may change, because it goes by gear, skills or orbs that you have to
   look at again, or because you checked it on an earlier trip or before you bought something
 - only the corners: you haven't checked it, so it only goes by the item's picture
