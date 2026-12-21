@@ -1979,7 +1979,7 @@ expect {
 		card.outlines.keep_if(|outline| outline.color == 0x808080).map(|outline| outline.area)
 	cards_with_unused_gear.map(grey) == [[in_seller], [in_stash], [in_seller]]
 }
-expect cards_with_unused_gear.take_first(2).map(|card| card.row.map(|line| line.text)) == [
+expect cards_with_unused_gear.take_first(2).map(|card| card.rows.join().map(|line| line.text)) == [
 	["1 not for your build, not checked"],
 	["1 not for your build, not checked"],
 ]
@@ -2003,7 +2003,7 @@ expect {
 # Its headline and the step say so already. What else is purple is still counted.
 expect {
 	only_linen = { ..after_belt, worn: [], pictures: two_belts.pictures }
-	row = |judged| judged.card.row.map(|line| line.text)
+	row = |judged| judged.card.rows.join().map(|line| line.text)
 	[row(look(only_linen, Fixture.linen_belt)), row(look(two_belts, Fixture.full_bag))] == [
 		[],
 		["1 to wear"],
@@ -2156,7 +2156,7 @@ high_belt = {
 
 ## Everything the card says, with its row last.
 said : Judge.Judged -> List(Str)
-said = |judged| texts(judged).concat(judged.card.row.map(|line| line.text))
+said = |judged| texts(judged).concat(judged.card.rows.join().map(|line| line.text))
 
 unchecked_reminder : Str
 unchecked_reminder = "Point at the bag items without an outline to check them."
@@ -2211,7 +2211,7 @@ expect {
 		skill_levels = [{ name: "BONE CAGE", level: 1, is_raised: False, seen_at }]
 		memory = at_twelve({ ..after_reading(gem), skill_levels })
 		press = { ..usual_press, profile: bone_cage_profile }
-		judge_shown(memory, Sight.unreadable, press).card.row.map(|line| line.text)
+		judge_shown(memory, Sight.unreadable, press).card.rows.join().map(|line| line.text)
 	}
 	[at_level(12), at_level(10)].map(row_after).map(|row| row.take_first(1)) == [
 		["1 to use"],
@@ -2220,7 +2220,7 @@ expect {
 }
 
 # The step says what to do with the gem, so it isn't counted too.
-expect gem_beside_skills.card.row == []
+expect gem_beside_skills.card.rows == []
 
 # With the skills window open and nothing pointed at, the uncut gem in the bag and the row of the
 # skill it levels are outlined.
@@ -2874,7 +2874,7 @@ expect {
 			"What to do next",
 			"The one with grey corners isn't for this build. Point at it before you sell it.",
 		]
-		is_said and judged.card.row == []
+		is_said and judged.card.rows == []
 			and bag_outlines(judged) == [outlined_unchecked(belt_area, 0x808080)]
 	}
 	[InFocus, Status].all(is_outlined_grey)
@@ -3929,7 +3929,7 @@ expect {
 	with_socket = |memory| {
 		seen = { memory, shown: "true", lines: [], unknown: [] }
 		judged = look_at_armour(Squares.empty_socket, seen)
-		(bag_outlines(judged), judged.card.row.map(|line| line.text))
+		(bag_outlines(judged), judged.card.rows.join().map(|line| line.text))
 	}
 	[after_belt, after_bench].map(with_socket) == [
 		([outlined_unchecked(armour_area, 0xff3344)], ["1 to stash, not checked"]),

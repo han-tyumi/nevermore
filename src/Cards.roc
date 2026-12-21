@@ -963,9 +963,9 @@ Cards :: [].{
 		with_outlines(shown, [area], { mark, color: action_color(Wear, look) })
 	}
 
-	## The card to show. Its row says how many outlines there are of each colour and style and what
-	## they stand for, such as "2 to sell" in grey, in the same order every time, with a mark that's
-	## drawn like the outlines. What the card already explains isn't said again.
+	## The card to show. Its key says how many outlines there are of each colour and what they stand
+	## for, such as "2 to sell" in grey, in the same order every time, and what their styles stand
+	## for. What the card already explains isn't said again.
 	finished : Draft, Look.Choices -> Overlay.Card
 	finished = |{ lines, explains, counts, outlines, .. }, look| {
 		to_count = |mark| {
@@ -984,7 +984,7 @@ Cards :: [].{
 		}
 		{
 			..card(lines),
-			row: if (look.shows_color_key) key_to(every_mark.keep_oks(to_count)) else [],
+			rows: if (look.shows_color_key) key_to(every_mark.keep_oks(to_count)) else [],
 			outlines: outlines.map(
 				|{ area, mark, color }| { area, color, style: style_of(mark.standing) },
 			),
@@ -2242,13 +2242,10 @@ save_color = 0xff3344
 sell_color : U32
 sell_color = 0x808080
 
-muted : U32
-muted = 0xdcbfb3
-
 card : List(Overlay.Line) -> Overlay.Card
 card = |lines| {
 	lines: lines.drop_if(|line| line.text.is_empty()),
-	row: [],
+	rows: [],
 	outlines: [],
 	background: 0x17060a,
 	border: 0x6b2a38,
@@ -2279,36 +2276,67 @@ meanings = [
 	NotForBuild,
 ]
 
-## The entries of the key. Outlines that look the same share one, whatever they're for.
-key_to : List(Cards.Count) -> List(Overlay.KeyLine)
+## The rows of the key: the colours, then the styles that no colour's entry says. The entry of a
+## colour says the style of its outlines if they all have that one, and no other colour does. White
+## says it in any case, because "to point at" is enough for that.
+key_to : List(Cards.Count) -> List(List(Overlay.KeyLine))
 key_to = |counts| {
-	add = |entries, { meaning, standing, count, color }| {
-		looks_same = |entry| entry.color == color and style_of(entry.standing) == style_of(standing)
-		if entries.any(looks_same) {
-			entries.map(
-				|entry| if looks_same(entry) {
-					stands_for = entry.stands_for.append(meaning)
-					{ ..entry, stands_for, count: entry.count + count }
-				} else {
-					entry
-				},
-			)
-		} else {
-			entries.append({ stands_for: [meaning], standing, count, color })
+	entries = counts.fold([], add_to_key)
+	is_white = |{ stands_for, .. }| stands_for == [ToPointAt]
+	said_for = |entry|
+		match entry.standings {
+			_ if is_white(entry) => NotChecked
+			[only] => {
+				has_it = |other| !is_white(other) and other.standings.contains(only)
+				if (entries.count_if(has_it) == 1) only else Settled
+			}
+			_ => Settled
 		}
-	}
-	counts.fold([], add).map(key_line)
+	is_left_out = |{ standing, .. }|
+		entries.any(|entry| entry.standings.contains(standing) and said_for(entry) != standing)
+	[
+		entries.map(|entry| color_line(entry, said_for(entry))),
+		standings_in_words.keep_if(is_left_out).map(
+			|{ standing, words }| key_line(words, { color: muted, standing }),
+		),
+	].drop_if(|row| row.is_empty())
 }
 
-## An entry of the key, such as "2 to sell" or "3 to wear or keep".
-key_line :
-	{
-		stands_for : List(Cards.Meaning),
-		standing : Cards.Standing,
-		count : U64,
-		color : U32,
-	} -> Overlay.KeyLine
-key_line = |{ stands_for, standing, count, color }| {
+muted : U32
+muted = 0xdcbfb3
+
+## What the outlines of one colour stand for.
+InColor : {
+	color : U32,
+	stands_for : List(Cards.Meaning),
+	standings : List(Cards.Standing),
+	count : U64,
+}
+
+add_to_key : List(InColor), Cards.Count -> List(InColor)
+add_to_key = |entries, { meaning, standing, count, color }| {
+	add_new = |known, one| if (known.contains(one)) known else known.append(one)
+	if entries.any(|entry| entry.color == color) {
+		entries.map(
+			|entry| if entry.color == color {
+				{
+					..entry,
+					stands_for: add_new(entry.stands_for, meaning),
+					standings: add_new(entry.standings, standing),
+					count: entry.count + count,
+				}
+			} else {
+				entry
+			},
+		)
+	} else {
+		entries.append({ color, stands_for: [meaning], standings: [standing], count })
+	}
+}
+
+## An entry for a colour, such as "2 to sell", "3 to wear or keep" or "1 to use now".
+color_line : InColor, Cards.Standing -> Overlay.KeyLine
+color_line = |{ stands_for, count, color, .. }, standing| {
 	verbs = stands_for.keep_oks(verb_for)
 
 	# This is true of everything that's outlined like it.
@@ -2323,13 +2351,25 @@ key_line = |{ stands_for, standing, count, color }| {
 		MayChange => ", may change"
 		NotChecked => if (stands_for == [ToPointAt]) "" else ", not checked"
 	}
-	{
-		text: "${count.to_str()} ${what_for}${how_sure}",
-		color,
-		size: 14,
-		bold: True,
-		style: style_of(standing),
-	}
+	key_line("${count.to_str()} ${what_for}${how_sure}", { color, standing })
+}
+
+## What the styles stand for that a colour's entry may leave out. Plain isn't one of them, because
+## that's how an entry is drawn then.
+standings_in_words : List({ standing : Cards.Standing, words : Str })
+standings_in_words = [
+	{ standing: DoNow, words: "do now" },
+	{ standing: MayChange, words: "may change" },
+	{ standing: NotChecked, words: "not checked" },
+]
+
+key_line : Str, { color : U32, standing : Cards.Standing } -> Overlay.KeyLine
+key_line = |text, { color, standing }| {
+	text,
+	color,
+	size: 14,
+	bold: True,
+	style: style_of(standing),
 }
 
 ## What to do with what's outlined for this, as far as that's known.
@@ -3163,13 +3203,13 @@ expect {
 }
 
 # The key counts the outlines of each colour on screen, in the same order every time, but leaves out
-# what the card already says in that colour.
+# the ones that the card already explains.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
 	marks = [Sell, Stash, Sell, QuestItem, Wear].map(|action| { area, action, standing: Settled })
 	key = |shown, look| {
 		checked = Cards.mark_in_bag(shown, marks, { look: look })
-		row = Cards.finished(Cards.mark_not_for_build(checked, [area]), look).row
+		row = Cards.finished(Cards.mark_not_for_build(checked, [area]), look).rows.join()
 		row.map(|line| (line.text, line.color))
 	}
 	sell = advise(
@@ -3183,9 +3223,9 @@ expect {
 	] == [
 		[
 			("2 to wear or keep", 0xcd5aff),
-			("2 to sell", 0x808080),
-			("1 to sell, not checked", 0x808080),
+			("3 to sell", 0x808080),
 			("1 to stash", 0xff3344),
+			("not checked", muted),
 		],
 		[
 			("2 to wear or keep", 0xcd5aff),
@@ -3214,7 +3254,8 @@ expect {
 		})
 		marks = [Wear, Use].map(|action| { area, action, standing: Settled })
 		checked = Cards.mark_in_bag(status, marks, { look: Look.defaults })
-		Cards.finished(Cards.mark_gear(checked, [area]), Look.defaults).row.map(|line| line.text)
+		Cards.finished(Cards.mark_gear(checked, [area]), Look.defaults)
+			.rows.join().map(|line| line.text)
 	}
 	use_orb_on_belt = UseOrb({
 		orb: Augmentation,
@@ -3241,7 +3282,7 @@ expect {
 			[Use, Sell].map(|action| { area, action, standing: Settled }),
 			{ look: Look.defaults },
 		)
-		Cards.finished(checked, Look.defaults).row.map(|line| line.text)
+		Cards.finished(checked, Look.defaults).rows.join().map(|line| line.text)
 	}
 	for_window = |count| Cards.for_window({
 		action: Sell,
@@ -3295,7 +3336,7 @@ expect {
 	[[], [{ slot: Belt, frame: area }]].map(
 		|gear| {
 			shown = Cards.finished(Cards.point_out(Cards.nothing, gear), Look.defaults)
-			(shown.lines.len(), shown.row.len(), shown.outlines.len())
+			(shown.lines.len(), shown.rows.len(), shown.outlines.len())
 		},
 	) == [(2, 0, 0), (3, 0, 1)]
 }
@@ -3320,7 +3361,7 @@ expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
 	marks = [UseIt, YourCall].map(|action| { area, action, standing: Settled })
 	checked = Cards.mark_in_bag(Cards.nothing, marks, { look: Look.defaults })
-	Cards.finished(checked, Look.defaults).row.map(|line| (line.text, line.color)) == [
+	Cards.finished(checked, Look.defaults).rows.join().map(|line| (line.text, line.color)) == [
 		("2 to use or decide on", tip_color),
 	]
 }
@@ -3330,7 +3371,7 @@ expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
 	marks = [Identify, Upgrade].map(|action| { area, action, standing: Settled })
 	checked = Cards.mark_in_bag(Cards.nothing, marks, { look: Look.defaults })
-	Cards.finished(checked, Look.defaults).row.map(|line| line.text) == [
+	Cards.finished(checked, Look.defaults).rows.join().map(|line| line.text) == [
 		"1 to identify",
 		"1 to upgrade",
 	]
@@ -3339,7 +3380,8 @@ expect {
 # What's outlined without advice of its own says in the key what its outline is for.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	key = |shown| Cards.finished(shown, Look.defaults).row.map(|line| (line.text, line.color))
+	key = |shown|
+		Cards.finished(shown, Look.defaults).rows.join().map(|line| (line.text, line.color))
 	[
 		key(Cards.mark_gear(Cards.nothing, [area])),
 		key(Cards.mark_use(Cards.nothing, [area, area])),
@@ -3369,7 +3411,7 @@ expect {
 	})
 	quest_item = { area, action: QuestItem, standing: Settled }
 	checked = Cards.mark_in_bag(status, [quest_item], { look: Look.defaults })
-	Cards.finished(checked, Look.defaults).row.map(|line| line.text) == [
+	Cards.finished(checked, Look.defaults).rows.join().map(|line| line.text) == [
 		"1 to keep",
 		"2 to sell",
 		"1 to stash",
@@ -3562,8 +3604,8 @@ expect {
 			[{ area, action: Stash, standing }],
 			{ look: Look.defaults },
 		)
-		{ row, outlines, .. } = Cards.finished(marked, Look.defaults)
-		(row.map(|line| (line.text, line.style)), outlines.map(|outline| outline.style))
+		{ rows, outlines, .. } = Cards.finished(marked, Look.defaults)
+		(rows.join().map(|line| (line.text, line.style)), outlines.map(|outline| outline.style))
 	}
 	[DoNow, Settled, MayChange, NotChecked].map(drawn) == [
 		([("1 to stash now", FilledCorner)], [FilledCorner]),
@@ -3573,8 +3615,77 @@ expect {
 	]
 }
 
-# Outlines that look the same share an entry that's true of all of them, and no two entries have
-# the same mark. What to do now comes before the rest of its colour.
+## The key of a card with these outlines in the bag, as the text, colour and style of each entry.
+key_for : List((Verdict.Action, Cards.Standing)) -> List(List((Str, U32, Overlay.Style)))
+key_for = |outlined| {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	marks = outlined.map(|(action, standing)| { area, action, standing })
+	entries_of(Cards.mark_in_bag(Cards.nothing, marks, { look: Look.defaults }))
+}
+
+entries_of : Cards.Draft -> List(List((Str, U32, Overlay.Style)))
+entries_of = |shown|
+	Cards.finished(shown, Look.defaults).rows.map(
+		|row| row.map(|line| (line.text, line.color, line.style)),
+	)
+
+# Every colour has one entry, however its outlines are drawn. A style that only one colour has is
+# said there, if all of that colour has it.
+expect key_for([(Sell, MayChange), (Stash, NotChecked), (Sell, MayChange), (Disenchant, Settled)])
+	== [
+		[
+			("2 to sell, may change", 0x808080, Dashed),
+			("1 to disenchant", 0xffb400, Plain),
+			("1 to stash, not checked", 0xff3344, CornerMarks),
+		],
+	]
+
+# One that several colours have is said below them, once.
+expect key_for([(Sell, NotChecked), (Salvage, NotChecked), (Wear, DoNow)]) == [
+	[
+		("1 to wear now", 0xcd5aff, FilledCorner),
+		("1 to sell", 0x808080, Plain),
+		("1 to salvage", 0x46dc5f, Plain),
+	],
+	[("not checked", muted, CornerMarks)],
+]
+
+# So is one that not all of its colour has, in the same order every time.
+expect key_for([(Sell, NotChecked), (Sell, Settled), (Use, MayChange), (Use, DoNow)]) == [
+	[("2 to use", 0x78b4ff, Plain), ("2 to sell", 0x808080, Plain)],
+	[
+		("do now", muted, FilledCorner),
+		("may change", muted, Dashed),
+		("not checked", muted, CornerMarks),
+	],
+]
+
+# White is always corner marks, and pointing at something is enough to say that it isn't checked, so
+# it leaves the words to another colour that has them.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	with_white = |outlined| entries_of(
+		Cards.mark_gear(
+			Cards.mark_in_bag(
+				Cards.nothing,
+				outlined.map(|action| { area, action, standing: NotChecked }),
+				{ look: Look.defaults },
+			),
+			[area],
+		),
+	)
+	white = ("1 to point at", 0xffffff, CornerMarks)
+	[with_white([]), with_white([Sell]), with_white([Sell, Salvage])] == [
+		[[white]],
+		[[("1 to sell, not checked", 0x808080, CornerMarks), white]],
+		[
+			[("1 to sell", 0x808080, Plain), ("1 to salvage", 0x46dc5f, Plain), white],
+			[("not checked", muted, CornerMarks)],
+		],
+	]
+}
+
+# An entry is true of all the outlines of its colour, whatever they're for.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
 	settled = [Upgrade, Identify, Sell, Use, Keep, Wear].map(
@@ -3583,17 +3694,14 @@ expect {
 	marked = Cards.mark_in_bag(Cards.nothing, settled, { look: Look.defaults })
 		|> Cards.mark_not_for_build([area, area])
 		|> Cards.mark_use([area])
-	row_of = |shown|
-		Cards.finished(shown, Look.defaults).row.map(|line| (line.text, line.color, line.style))
-	[row_of(marked), row_of(Cards.mark_unused(marked, [area])).take_last(1)] == [
+	colors_of = |shown| entries_of(shown).take_first(1).join()
+	[colors_of(marked), colors_of(Cards.mark_unused(marked, [area])).take_last(1)] == [
 		[
 			("3 to wear, keep or identify", 0xcd5aff, Plain),
-			("1 to use now", 0x78b4ff, FilledCorner),
-			("2 to use or upgrade", 0x78b4ff, Plain),
-			("1 to sell", 0x808080, Plain),
-			("2 to sell, not checked", 0x808080, CornerMarks),
+			("3 to use or upgrade", 0x78b4ff, Plain),
+			("3 to sell", 0x808080, Plain),
 		],
-		[("3 not for your build, not checked", 0x808080, CornerMarks)],
+		[("4 not for your build", 0x808080, Plain)],
 	]
 }
 
@@ -3601,16 +3709,14 @@ expect {
 # aren't checked.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	sell = |standing| { area, action: Sell, standing }
 	advice = advise("Belt", { action: Sell, reason: "It's no better than what you're wearing." })
-	marked = Cards.mark_in_bag(
-		advice,
-		[Settled, MayChange, NotChecked].map(sell),
-		{ look: Look.defaults },
-	)
-	Cards.finished(marked, Look.defaults).row.map(|line| line.text) == [
-		"1 to sell, may change",
-		"1 to sell, not checked",
+	key_beside = |standings| {
+		marks = standings.map(|standing| { area, action: Sell, standing })
+		entries_of(Cards.mark_in_bag(advice, marks, { look: Look.defaults }))
+	}
+	[key_beside([Settled]), key_beside([Settled, MayChange])] == [
+		[],
+		[[("1 to sell, may change", 0x808080, Dashed)]],
 	]
 }
 
@@ -3638,8 +3744,8 @@ shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
 		play: Err(NothingPlanned),
 		look: Look.defaults,
 	})
-	{ lines, row, .. } = Cards.finished(shown, Look.defaults)
-	lines.map(|line| line.text).concat(row.map(|line| line.text))
+	{ lines, rows, .. } = Cards.finished(shown, Look.defaults)
+	lines.map(|line| line.text).concat(rows.join().map(|line| line.text))
 }
 
 # The counts come last, and are enough by themselves. They're in the colours of their outlines.
@@ -3701,8 +3807,9 @@ expect {
 		})
 		Cards.finished(shown, look)
 	}
-	said = |{ lines, row, .. }|
-		lines.map(|line| (line.text, line.color)).concat(row.map(|line| (line.text, line.color)))
+	said = |{ lines, rows, .. }|
+		lines.map(|line| (line.text, line.color))
+			.concat(rows.join().map(|line| (line.text, line.color)))
 	said(status(Look.defaults)) == [
 		("What to do next", plain),
 		("2 to sell", sell_color),
@@ -3724,8 +3831,9 @@ expect {
 		})
 		Cards.finished(shown, look)
 	}
-	said = |{ lines, row, .. }|
-		lines.map(|line| (line.text, line.color)).concat(row.map(|line| (line.text, line.color)))
+	said = |{ lines, rows, .. }|
+		lines.map(|line| (line.text, line.color))
+			.concat(rows.join().map(|line| (line.text, line.color)))
 	said(status({ ..Look.defaults, shows_color_key: False })) == [
 		("What to do next", plain),
 		("You have 2 to sell and 1 to stash.", plain),
@@ -4553,7 +4661,7 @@ expect {
 	marked = Cards.mark_in_bag(Cards.nothing, [to_wear], { look: Look.defaults })
 		|> Cards.mark_to_equip(area, { standing: Settled, look: Look.defaults })
 		|> Cards.mark_to_equip(area, { standing: Settled, look: Look.defaults })
-	Cards.finished(marked, Look.defaults).row.map(|{ text, color, .. }| (text, color)) == [
+	Cards.finished(marked, Look.defaults).rows.join().map(|{ text, color, .. }| (text, color)) == [
 		("3 to wear or equip", 0xcd5aff),
 	]
 }

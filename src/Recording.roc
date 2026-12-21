@@ -550,7 +550,9 @@ expect {
 expect {
 	dashed = {
 		..recorded.card,
-		row: [{ text: "1 to point at", color: 0xffffff, size: 14, bold: True, style: Dashed }],
+		rows: [
+			[{ text: "1 to point at", color: 0xffffff, size: 14, bold: True, style: Dashed }],
+		],
 		outlines: [
 			{ area: { left: 1, top: 2, right: 3, bottom: 4 }, color: 0xffffff, style: Dashed },
 		],

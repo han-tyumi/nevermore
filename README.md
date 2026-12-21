@@ -53,8 +53,8 @@ presses of the one for `look`, such as `"F9 twice"`. The item under the cursor s
 checked. Nothing is said about what a tooltip hides, unless it was checked before. With the inventory
 closed, as on a map, the card goes by what's remembered from this trip, and says so.
 
-Items in your bag are outlined, and the bottom of the card counts them, such as "2 to sell" in grey. Each
-count has a small mark that's drawn like its outlines. The colour says what an item is for:
+Items in your bag are outlined, and the bottom of the card counts them, such as "2 to sell" in grey. The
+colour says what an item is for:
 
 - purple: wear, equip, keep or identify it
 - blue: use it, or use an orb on it
@@ -71,6 +71,9 @@ How the outline is drawn says where the item stands:
 - dashes: you've checked it, but that may change, because it goes by gear, skills or orbs that you have to
   look at again, or because you checked it on an earlier trip or before you bought something
 - only the corners: you haven't checked it, so it only goes by the item's picture
+
+The card says that too, with a small mark that's drawn the same way. If everything in one colour is
+drawn so, it's beside the count, such as "2 to sell, not checked". If not, it's on a line of its own.
 
 Purple and green are the colours that `nevermore filter` gives gear worth trying and gear to salvage.
 In the [settings](#settings), `try_color` and `salvage_color` change both, and `color_key` leaves out

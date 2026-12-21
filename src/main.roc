@@ -961,8 +961,8 @@ print_judged! = |card| {
 	for line in card.lines {
 		Overlay.log!("  ${line.text}")
 	}
-	if !card.row.is_empty() {
-		Overlay.log!("  ${card.row.map(|line| line.text) |> Str.join_with(" | ")}")
+	for row in card.rows {
+		Overlay.log!("  ${row.map(|line| line.text) |> Str.join_with(" | ")}")
 	}
 	if !card.outlines.is_empty() {
 		Overlay.log!("  outlines: ${card.outlines.len().to_str()}")

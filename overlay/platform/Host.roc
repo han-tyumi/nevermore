@@ -86,14 +86,16 @@ Host := [].{
 	set_card_opacity! : U8 => {}
 	show_card! : {
 		lines : List({ text : Str, color : U32, size : U32, bold : Bool }),
-		row : List(
-			{
-				text : Str,
-				color : U32,
-				size : U32,
-				bold : Bool,
-				style : [Plain, Dashed, CornerMarks, FilledCorner],
-			},
+		rows : List(
+			List(
+				{
+					text : Str,
+					color : U32,
+					size : U32,
+					bold : Bool,
+					style : [Plain, Dashed, CornerMarks, FilledCorner],
+				},
+			),
 		),
 		outlines : List(
 			{

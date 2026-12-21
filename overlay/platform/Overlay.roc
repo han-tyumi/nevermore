@@ -28,11 +28,11 @@ Overlay :: [].{
 	## A line with a small outline before it, drawn in its colour.
 	KeyLine : { text : Str, color : U32, size : U32, bold : Bool, style : Style }
 
-	## The card moves aside when it would cover an outline. Under its lines, the lines of the row go
-	## side by side, as many as fit across, as a key to the outlines.
+	## The card moves aside when it would cover an outline. The rows under its lines are a key to
+	## the outlines. The lines of a row go side by side, as many as fit across.
 	Card : {
 		lines : List(Line),
-		row : List(KeyLine),
+		rows : List(List(KeyLine)),
 		outlines : List(Outline),
 		background : U32,
 		border : U32,

@@ -57,7 +57,7 @@ const filled_corner_part = .{ .of = 20, .taken = 11 };
 const parts_to_an_edge = 7;
 const corner_edge_color = 0x000000;
 
-/// The small outline before a line of the row.
+/// The small outline before a line of a row.
 const mark_size = 14;
 const mark_thickness = 2;
 const mark_gap = 5;
@@ -83,8 +83,14 @@ const font_face = wide("Segoe UI");
 const clipboard_attempts = 10;
 const clipboard_retry_milliseconds = 10;
 
-/// Only the lines of the row have a mark, which is a small outline in this style before the text.
-const LineStyle = struct { color: u32, size: u32, is_bold: bool, mark: ?Style = null };
+/// Only the lines of a row have a mark, which is a small outline in this style before the text.
+const LineStyle = struct {
+    color: u32,
+    size: u32,
+    is_bold: bool,
+    mark: ?Style = null,
+    starts_row: bool = false,
+};
 
 /// The area is where the line was put the last time the card was laid out.
 const Line = struct { text: [:0]const u16, style: LineStyle, area: Rect = undefined };
@@ -1193,9 +1199,8 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
         _ = win32.DrawTextW(canvas, line.text.ptr, length, &area, measuring);
         const before_text = if (is_in_row) scaled(mark_size + mark_gap) else 0;
         area.right += before_text;
-        if (!is_in_row) {
-            row_so_far = null;
-        } else {
+        if (!is_in_row or line.style.starts_row) row_so_far = null;
+        if (is_in_row) {
             if (row_so_far) |so_far| {
                 const left = so_far.right + scaled(row_gap);
                 const line_width = area.right - area.left;
@@ -1609,6 +1614,24 @@ test "a line of a row that doesn't fit beside the others starts a new row at the
     try std.testing.expect(second.right <= scaled(width - padding));
     try std.testing.expectEqual(scaled(padding), second.left);
     try std.testing.expect(second.top >= first.bottom);
+}
+
+test "a line that starts a row is under the row before it, at the left" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    var starts_row = test_row_line;
+    starts_row.starts_row = true;
+    try addLine("2 to sell", starts_row);
+    try addLine("not checked", starts_row);
+    try addLine("do now", test_row_line);
+    _ = testLayOut(.measure);
+    const first = lines.items[0].area;
+    const second = lines.items[1].area;
+    const beside_second = lines.items[2].area;
+    try std.testing.expectEqual(scaled(padding), second.left);
+    try std.testing.expect(second.top >= first.bottom);
+    try std.testing.expectEqual(second.top, beside_second.top);
+    try std.testing.expect(beside_second.left > second.right);
 }
 
 test "a line that isn't in a row is never beside one, and ends the row before it" {

@@ -490,11 +490,16 @@ fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
             .{ .color = line.color, .size = line.size, .is_bold = line.bold },
         ) catch break;
     }
-    for (card.row.items()) |*line| {
-        window.addLine(
-            line.text.asSlice(),
-            .{ .color = line.color, .size = line.size, .is_bold = line.bold, .mark = line.style },
-        ) catch break;
+    rows: for (card.rows.items()) |*row| {
+        for (row.items(), 0..) |*line, index| {
+            window.addLine(line.text.asSlice(), .{
+                .color = line.color,
+                .size = line.size,
+                .is_bold = line.bold,
+                .mark = line.style,
+                .starts_row = index == 0,
+            }) catch break :rows;
+        }
     }
     if (last_picture) |picture| {
         for (card.outlines.items()) |outline| {
