@@ -3640,6 +3640,11 @@ expect key_for([(Sell, MayChange), (Stash, NotChecked), (Sell, MayChange), (Dise
 		],
 	]
 
+# Two things in one colour that stand the same share the entry and its style.
+expect key_for([(Wear, MayChange), (Keep, MayChange)]) == [
+	[("2 to wear or keep, may change", 0xcd5aff, Dashed)],
+]
+
 # One that several colours have is said below them, once.
 expect key_for([(Sell, NotChecked), (Salvage, NotChecked), (Wear, DoNow)]) == [
 	[
