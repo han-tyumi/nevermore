@@ -124,7 +124,7 @@ after_reading = |known, text|
 					bag_with(Fixture.boots.unusable, first_place),
 					first_place,
 				),
-				lookalikes: 1,
+				is_carried_over: False,
 			},
 		)
 		Err(NotAnItem) => known
@@ -232,7 +232,7 @@ expect [{ columns: 2, rows: 1 }, { columns: 1, rows: 1 }].all(
 					item: Fixture.item("Item Class: Belts\nRarity: Normal\nRawhide Belt"),
 					place: { column: 0, row: 0, columns, rows },
 					picture: List.repeat(0x101010, (columns * 8 - 4) * (rows * 8 - 3)),
-					lookalikes: 1,
+					is_carried_over: False,
 				},
 			)
 		read_again(read_again([])).len() == 1

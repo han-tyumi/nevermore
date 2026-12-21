@@ -69,19 +69,22 @@ How the outline is drawn says where the item stands:
 - plain: you've checked it, and that's what to do with it
 - a filled corner at the top right: the card says to do it now, such as the belt to wear, or an orb and what to use it on
 - dashes: you've checked it, but that may change, because it goes by gear, skills or orbs that you have to
-  look at again
+  look at again, or because you checked it on an earlier trip or before you bought something
 - only the corners: you haven't checked it, so it only goes by the item's picture
 
 Purple and green are the colours that `nevermore filter` gives gear worth trying and gear to salvage.
 In the [settings](#settings), `try_color` and `salvage_color` change both, and `color_key` leaves out
 the count of outlines.
 
-The outlines last for the whole trip, until you next leave a town or hideout, so finding gold and
-selling things is fine. An item has to be checked again when:
+An item stays checked for as long as it's in the same place and looks the same. After some things it
+could be another that looks the same, so its outline turns to dashes until you point at it again:
 
-- it moves, or might be another that looks the same, which the card says
+- you leave a town or hideout for your next trip
 - you buy something, or anything else leaves you with less gold
 - you log back in, or leave an area where Nevermore can't tell if there's a stash
+
+It has to be checked again when it moves, or when a tooltip is over it the first time that Nevermore
+sees your bag after one of those.
 
 Look at a quest item once, and it's known for as long as it stays in its place, on later trips too. A
 stack, such as orbs, has a number on it and never has to be checked, but Nevermore only knows what's in
@@ -92,9 +95,9 @@ has read one that looks the same, on any trip. It can't be an upgrade, so it doe
 that. Point at it before you sell it though, because only its text says whether it's unique, or better to
 disenchant or salvage. After you change the game's brightness or resolution, it has to be read once more.
 
-Check an item again yourself after changing it, or when something that looks the same took its place
-since the last press. That can happen when you drop, use or sell one, or buy something with gold you
-only just got.
+Check an item again yourself after changing it, or when another that looks the same took its place on
+the same trip. That can happen when you move, drop, use or sell one, or buy something with gold you only
+just got.
 
 While you're buying, selling, disenchanting or salvaging, the cards are about that. Point at an item
 for sale to see whether to buy it. With nothing pointed at, only the checked items to sell, disenchant

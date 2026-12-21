@@ -18,15 +18,21 @@ import Worn
 Advice :: [].{
 
 	## What to do with a checked item in the bag. It isn't settled if it can change once it's known
-	## what's worn in the item's place.
-	InBag : { item : Item, place : Squares.Place, verdict : Verdict, is_settled : Bool }
+	## what's worn in the item's place. An item that's carried over may be another by now.
+	InBag : {
+		item : Item,
+		place : Squares.Place,
+		verdict : Verdict,
+		is_settled : Bool,
+		is_carried_over : Bool,
+	}
 
 	## What to do with everything checked in the bag, apart from what's worn.
 	on_bag : Memory, { unsure_of : List(Kind.Slot), profile : Verdict.Profile } -> List(InBag)
 	on_bag = |memory, { unsure_of, profile }| {
 		worn = staying_worn(memory, { unsure_of, profile })
 		judge_bag(memory, profile).map(
-			|{ item, place, verdict: as_gear }| {
+			|{ item, place, is_carried_over, verdict: as_gear }| {
 				as_material = |material| {
 					advice = Forgemark.advise(material, { worn, level: memory.level, profile })
 					{ ..as_gear, action: advice.action }
@@ -46,7 +52,7 @@ Advice :: [].{
 				is_settled =
 					!Next.is_unsure(item, unsure_of)
 						or (stays_beside(0) and stays_beside(unbeatable_score))
-				{ item, place, verdict, is_settled }
+				{ item, place, verdict, is_settled, is_carried_over }
 			},
 		)
 	}
@@ -233,12 +239,16 @@ unbeatable_score : Dec
 unbeatable_score = 1000000
 
 judge_bag :
-	Memory, Verdict.Profile -> List({ item : Item, place : Squares.Place, verdict : Verdict })
+	Memory,
+	Verdict.Profile -> List(
+		{ item : Item, place : Squares.Place, verdict : Verdict, is_carried_over : Bool },
+	)
 judge_bag = |memory, profile| {
 	found = memory.bag.checked.drop_if(|{ item, .. }| Worn.holds(memory.worn, { item, profile }))
 	found.map2(
 		Upgrade.judge(Advice.known_to(memory, profile)),
-		|{ item, place, .. }, verdict| { item, place, verdict },
+		|{ item, place, is_carried_over, .. }, verdict|
+			{ item, place, verdict, is_carried_over },
 	)
 }
 
@@ -323,7 +333,7 @@ remember = |{ worn, in_bag }| {
 			item,
 			place: { column, row: 0, columns: 1, rows: 1 },
 			picture: [],
-			lookalikes: 1,
+			is_carried_over: False,
 		},
 	)
 	{

@@ -963,18 +963,6 @@ Cards :: [].{
 		with_outlines(shown, [area], { mark, color: action_color(Wear, look) })
 	}
 
-	## Says why some of the items that aren't checked were checked before, however many there are.
-	explain_asked_again : Draft, U64 -> Draft
-	explain_asked_again = |shown, count| {
-		reason = "but I can't tell them apart until you point at each."
-		line = match count {
-			0 => ""
-			1 => "One that isn't checked looks like one I've seen, ${reason}"
-			_ => "${count.to_str()} that aren't checked look like ones I've seen, ${reason}"
-		}
-		if (count == 0) shown else { ..shown, lines: shown.lines.append(body(line, muted)) }
-	}
-
 	## The card to show. Its row says how many outlines there are of each colour and style and what
 	## they stand for, such as "2 to sell" in grey, in the same order every time, with a mark that's
 	## drawn like the outlines. What the card already explains isn't said again.
@@ -3623,26 +3611,6 @@ expect {
 	Cards.finished(marked, Look.defaults).row.map(|line| line.text) == [
 		"1 to sell, may change",
 		"1 to sell, not checked",
-	]
-}
-
-# It says how many were checked before, if any were.
-expect {
-	before = Cards.nothing.lines.len()
-	said = |count| {
-		{ lines, .. } = Cards.explain_asked_again(Cards.nothing, count)
-		lines.drop_first(before).map(|line| line.text)
-	}
-	[0, 1, 2].map(said) == [
-		[],
-		[
-			"One that isn't checked looks like one I've seen, but I can't tell them apart until you"
-				.concat(" point at each."),
-		],
-		[
-			"2 that aren't checked look like ones I've seen, but I can't tell them apart until you"
-				.concat(" point at each."),
-		],
 	]
 }
 

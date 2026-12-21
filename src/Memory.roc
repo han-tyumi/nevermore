@@ -59,7 +59,7 @@ Memory := {
 	## have to be pointed at, and where the checked items are that should still be there and that
 	## can be seen. The unchecked ones that are known not to be for the build don't count as
 	## unchecked. Those that show an empty socket are apart from the rest, because they're for the
-	## salvage bench. The ones asked for again were checked before, but another item looks the same.
+	## salvage bench.
 	Looked : {
 		memory : Memory,
 		unsure_of : List(Kind.Slot),
@@ -68,7 +68,6 @@ Memory := {
 		not_for_build : List(Squares.Place),
 		with_empty_socket : List(Squares.Place),
 		has_unchecked : Bool,
-		asked_again : List(Squares.Place),
 	}
 
 	## Brings everything up to date with the screen.
@@ -80,7 +79,11 @@ Memory := {
 			(Ok(InBag(place)), Ok(item)) => {
 				..before.bag,
 				checked: before.bag.checked.map(
-					|entry| if (entry.place == place) { ..entry, item } else entry,
+					|entry| if entry.place == place {
+						{ ..entry, item, is_carried_over: False }
+					} else {
+						entry
+					},
 				),
 			}
 			_ => before.bag
@@ -175,7 +178,6 @@ Memory := {
 			has_unchecked: checked.unchecked.any(
 				|square| !not_for_build.any(|place| Squares.overlap(place, square)),
 			),
-			asked_again: checked.asked_again,
 		}
 	}
 
@@ -250,11 +252,11 @@ Memory := {
 				gold: bag.gold,
 				trip: bag.trip,
 				checked: bag.checked.map(
-					|{ item, place, picture, lookalikes }| {
+					|{ item, place, picture, is_carried_over }| {
 						text: item.text,
 						place,
 						picture,
-						lookalikes,
+						is_carried_over,
 					},
 				),
 			},
@@ -525,7 +527,7 @@ Saved : {
 					text : Str,
 					place : Squares.Place,
 					picture : Squares.Picture,
-					lookalikes : U64,
+					is_carried_over : Bool,
 				},
 			),
 
@@ -542,7 +544,7 @@ Saved : {
 ## The shape of what's saved, in state.json and in recordings. It goes up with every change to that
 ## shape, and a file of another version isn't read.
 saved_version : U64
-saved_version = 4
+saved_version = 5
 
 remembered : Saved -> Memory
 remembered = |saved| {
@@ -563,8 +565,8 @@ remembered = |saved| {
 			gold: bag.gold,
 			trip: bag.trip,
 			checked: bag.checked.keep_oks(
-				|{ text, place, picture, lookalikes }|
-					Item.parse(text).map_ok(|item| { item, place, picture, lookalikes }),
+				|{ text, place, picture, is_carried_over }|
+					Item.parse(text).map_ok(|item| { item, place, picture, is_carried_over }),
 			),
 		},
 		likenesses,
@@ -880,7 +882,9 @@ after_crafting : {
 }
 after_crafting = |{ worn, in_bag, framed }| {
 	wand = |text| Fixture.item("Item Class: Wands\nRarity: ${text}")
-	checked = in_bag.map(|{ text, place }| { item: wand(text), place, picture: [], lookalikes: 1 })
+	checked = in_bag.map(
+		|{ text, place }| { item: wand(text), place, picture: [], is_carried_over: False },
+	)
 	before = {
 		..new_memory,
 		orbs: { ..Verdict.no_orbs, transmutation: 3, augmentation: 3 },
@@ -947,6 +951,20 @@ expect [blue_wand, white_wand].map(
 	},
 	{ worn: ["Bone Wand"], in_bag: [improved, "Bone Wand"], orbs: (2, 3) },
 ]
+
+# It's read there, so it isn't carried over from before any more, unlike what's beside it.
+expect {
+	carried_over = |place| {
+		item: Fixture.item("Item Class: Wands\nRarity: ${blue_wand}"),
+		place,
+		picture: [],
+		is_carried_over: True,
+	}
+	checked = [framed_squares, { ..framed_squares, column: 5 }].map(carried_over)
+	before = { ..new_memory, bag: { ..Bag.nothing, checked } }
+	after = look_at(before, crafting_screen({ framed: SquaresInBag }))
+	after.bag.checked.map(|entry| entry.is_carried_over) == [False, True]
+}
 
 # Without a frame, it's the only one whose stats are still there.
 expect after_crafting({
@@ -1082,11 +1100,11 @@ expect Memory.from_saved(Memory.fresh.to_saved()) == Memory.fresh
 # A file says which version saved it, and one from any other isn't read.
 expect {
 	text = after_belt.to_saved()
-	of_version = |version| text.replace_first("\"version\":4", "\"version\":${version}")
-	["3", "4", "5"].map(|version| Memory.read_saved(of_version(version))) == [
-		Err(OtherVersion(3)),
+	of_version = |version| text.replace_first("\"version\":5", "\"version\":${version}")
+	["4", "5", "6"].map(|version| Memory.read_saved(of_version(version))) == [
+		Err(OtherVersion(4)),
 		Ok(after_belt),
-		Err(OtherVersion(5)),
+		Err(OtherVersion(6)),
 	]
 }
 
@@ -1104,7 +1122,7 @@ expect {
 		is_not_understood(text),
 		is_not_understood(text.drop_suffix("}")),
 		is_not_understood(text.replace_first("\"can_salvage\":false", "\"can_salvage\":0")),
-		is_not_understood(text.replace_first(",\"version\":4", "")),
+		is_not_understood(text.replace_first(",\"version\":5", "")),
 		is_not_understood(text.replace_first("\"can_salvage\":false,", "")),
 	] == [False, True, True, True, True]
 }
@@ -1120,7 +1138,7 @@ expect {
 	Memory.from_saved(suggested.to_saved()) == { ..suggested, options: Options.unknown }
 }
 
-# What the belt looks like outlasts the trip, unlike the belt.
+# What the belt looks like outlasts the trip, and so does the belt while it's in its place.
 expect after_belt.likenesses.map(|{ class, .. }| class) == [Belts]
 
 ## The belt's memory, after a look at the bag on the next trip.
@@ -1133,18 +1151,22 @@ next_trip = {
 	looked.memory
 }
 
-expect next_trip.bag.checked == []
+expect next_trip.bag.checked == after_belt.bag.checked.map(
+	|entry| { ..entry, is_carried_over: True },
+)
 expect next_trip.likenesses == after_belt.likenesses
+expect Memory.from_saved(next_trip.to_saved()) == next_trip
 
-# Something else in the bag still has to be checked, beside a belt that the build has no use for.
+# Something else in the bag still has to be checked, beside a belt that the build has no use for and
+# that looks like one that was read.
 expect {
 	profile = {
 		..Fixture.wand_and_belt_profile,
 		slots: [{ class: Wands, needs_energy_shield: False }],
 	}
-	{ not_for_build, .. } = after_belt.after_look(
+	{ not_for_build, .. } = { ..after_belt, bag: Bag.nothing }.after_look(
 		Sight.of(screen_from(Fixture.full_bag)),
-		{ profile, trip: Ok("next") },
+		{ profile, trip: Err(Untold) },
 	)
 	not_for_build == [{ column: 0, row: 3, columns: 2, rows: 1 }]
 }
@@ -1415,7 +1437,7 @@ expect {
 	swapped = swapped_in(
 		[known],
 		{
-			gone: [{ item: put_on, place, picture: [], lookalikes: 1 }],
+			gone: [{ item: put_on, place, picture: [], is_carried_over: False }],
 			pointed_at: Ok(misread),
 			place: Ok(place),
 			unsure_of: [],
