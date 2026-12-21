@@ -286,6 +286,16 @@ expect areas_after([entering(14, "G9_4"), slain("Ann"), login, entering(14, "G9_
 	Ok({ level: 14, is_there: True, deaths: 1, latest_death: NotRecent }),
 )
 
+# Reaching a level doesn't take the character off the death screen.
+expect areas_after([entering(14, "G9_4"), slain("Ann"), level_up("Ann")]).last() == Ok(
+	Ok({ level: 14, is_there: True, deaths: 1, latest_death: OnDeathScreen }),
+)
+
+# An unfamiliar place after a death is coming back too, so going out to fight from it is moving on.
+expect areas_after(
+	[entering(14, "G9_4"), slain("Ann"), entering(9, "SomeHub"), entering(14, "G9_4")],
+).last() == Ok(Ok({ level: 14, is_there: True, deaths: 1, latest_death: NotRecent }))
+
 # A death of this character says who's playing, after someone else has levelled up.
 expect areas_after(
 	[login, level_up("Bea"), entering(14, "G9_4"), slain("Ann")],
