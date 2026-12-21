@@ -16,7 +16,7 @@ const saves = @import("saves_windows.zig");
 pub const Rect = win32.RECT;
 
 /// How an outline is drawn, so that it's told from others by more than its colour.
-pub const Style = abi.DashedOrPlain;
+pub const Style = abi.CornerMarksOrDashedOrFilledCornerOrPlain;
 
 const class_name = wide("RocOverlay");
 const hide_timer = 1;
@@ -41,9 +41,18 @@ const dash_length = 8;
 /// Three dashes and the two gaps between them, however short a side is.
 const fewest_dashes_and_gaps = 5;
 
+/// How far corner marks go along each side. On a square of the bag, that leaves half of the side
+/// open, where a dashed one has a dash.
+const corner_mark_length = 10;
+
+/// How far a filled corner goes along both of its sides. It's at the bottom right, because the
+/// number on a stack is at the top left, and sockets are in the middle.
+const filled_corner_length = 16;
+
 /// The small outline before a line of the row.
 const mark_size = 14;
 const mark_thickness = 2;
+const mark_filled_length = 8;
 const mark_gap = 5;
 
 /// The card is drawn with corners and a border like the ones Windows gives small windows.
@@ -633,6 +642,8 @@ fn outlinesShape(bounds: Rect) ?win32.HRGN {
             .style = outline.style,
             .thickness = scaled(outline_thickness),
             .dash = scaled(dash_length),
+            .corner_mark = scaled(corner_mark_length),
+            .filled_corner = scaled(filled_corner_length),
         });
         defer _ = win32.DeleteObject(frame);
         _ = win32.CombineRgn(shape, shape, frame, win32.RGN_OR);
@@ -974,7 +985,13 @@ fn within(bounds: Rect, area: Rect) Rect {
     };
 }
 
-const Frame = struct { style: Style, thickness: i32, dash: i32 };
+const Frame = struct {
+    style: Style,
+    thickness: i32,
+    dash: i32,
+    corner_mark: i32,
+    filled_corner: i32,
+};
 
 /// The shape of a frame just inside an area, for the caller to delete.
 fn frameShape(area: Rect, frame: Frame) ?win32.HRGN {
@@ -988,8 +1005,40 @@ fn frameShape(area: Rect, frame: Frame) ?win32.HRGN {
     switch (frame.style) {
         .plain => {},
         .dashed => cutGaps(shape, area, .{ .dash = frame.dash }),
+        .corner_marks => cutBetweenCorners(shape, area, .{ .corner_mark = frame.corner_mark }),
+        .filled_corner => fillCorner(shape, area, .{ .length = frame.filled_corner }),
     }
     return shape;
+}
+
+/// Cuts out all of a frame but its corners. Short sides are left open for a third of their length.
+fn cutBetweenCorners(shape: ?win32.HRGN, area: Rect, options: struct { corner_mark: i32 }) void {
+    const across = @min(options.corner_mark, @divTrunc(area.right - area.left, 3));
+    const down = @min(options.corner_mark, @divTrunc(area.bottom - area.top, 3));
+    cutOut(shape, .{
+        .left = area.left + across,
+        .top = area.top,
+        .right = area.right - across,
+        .bottom = area.bottom,
+    });
+    cutOut(shape, .{
+        .left = area.left,
+        .top = area.top + down,
+        .right = area.right,
+        .bottom = area.bottom - down,
+    });
+}
+
+/// Adds a triangle to the bottom right corner of a frame.
+fn fillCorner(shape: ?win32.HRGN, area: Rect, options: struct { length: i32 }) void {
+    const points = [_]win32.POINT{
+        .{ .x = area.right, .y = area.bottom },
+        .{ .x = area.right - options.length, .y = area.bottom },
+        .{ .x = area.right, .y = area.bottom - options.length },
+    };
+    const corner = win32.CreatePolygonRgn(&points, points.len, .WINDING);
+    defer _ = win32.DeleteObject(corner);
+    _ = win32.CombineRgn(shape, shape, corner, win32.RGN_OR);
 }
 
 /// Cuts the gaps between the dashes out of a frame. Each cut goes from one side to the other.
@@ -1144,6 +1193,8 @@ fn drawMark(canvas: ?win32.HDC, area: Rect, options: struct { style: Style, colo
         .style = options.style,
         .thickness = scaled(mark_thickness),
         .dash = scaled(dash_length),
+        .corner_mark = scaled(corner_mark_length),
+        .filled_corner = scaled(mark_filled_length),
     });
     defer _ = win32.DeleteObject(shape);
     const brush = win32.CreateSolidBrush(windowsColor(options.color));
@@ -1637,10 +1688,122 @@ test "each outline is drawn in its own style" {
     try std.testing.expect(win32.PtInRegion(shape, dashed.left + middle, middle) == 0);
 }
 
+/// A square of the bag, and a long item, as they are at 100% scaling.
+const test_items = [_]struct { across: i32, down: i32 }{
+    .{ .across = 40, .down = 40 },
+    .{ .across = 40, .down = 160 },
+};
+
+const every_style = std.enums.values(Style);
+
+/// The outline of an item at the top left, for the caller to delete.
+fn testOutline(item: @TypeOf(test_items[0]), style: Style) !?win32.HRGN {
+    const area: Rect = .{
+        .left = 0,
+        .top = 0,
+        .right = scaled(item.across),
+        .bottom = scaled(item.down),
+    };
+    outlines = .empty;
+    try addOutline(.{ .area = area, .color = test_border, .style = style });
+    return outlinesShape(outlineBounds());
+}
+
+test "corner marks leave the middle of every side open, and a filled corner is at one corner" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    for (test_items) |item| for (every_style) |style| {
+        const shape = try testOutline(item, style);
+        defer _ = win32.DeleteObject(shape);
+        const right = item.across - 1;
+        const bottom = item.down - 1;
+        const across = @divTrunc(item.across, 2);
+        const down = @divTrunc(item.down, 2);
+        const Point = struct { x: i32, y: i32 };
+        if (style == .corner_marks) {
+            const past_mark = scaled(corner_mark_length) + 1;
+            try std.testing.expect(4 * past_mark <= scaled(item.across) + 4);
+            try std.testing.expect(win32.PtInRegion(shape, past_mark, scaled(1)) == 0);
+            try std.testing.expect(win32.PtInRegion(shape, scaled(1), past_mark) == 0);
+        }
+        for ([_]Point{
+            .{ .x = across, .y = 1 },
+            .{ .x = across, .y = bottom - 1 },
+            .{ .x = 1, .y = down },
+            .{ .x = right - 1, .y = down },
+        }) |middle| {
+            const is_drawn = win32.PtInRegion(shape, scaled(middle.x), scaled(middle.y)) != 0;
+
+            // Whether a dash or a gap is in the middle depends on how long the side is.
+            if (style != .dashed) try std.testing.expectEqual(style != .corner_marks, is_drawn);
+        }
+        for ([_]i32{ 1, 6 }) |along| for ([_]Point{
+            .{ .x = along, .y = 1 },
+            .{ .x = 1, .y = along },
+            .{ .x = right - along, .y = 1 },
+            .{ .x = right - 1, .y = along },
+            .{ .x = along, .y = bottom - 1 },
+            .{ .x = 1, .y = bottom - along },
+            .{ .x = right - along, .y = bottom - 1 },
+            .{ .x = right - 1, .y = bottom - along },
+        }) |point| {
+            try std.testing.expect(win32.PtInRegion(shape, scaled(point.x), scaled(point.y)) != 0);
+        };
+        for ([_]Point{
+            .{ .x = right - 4, .y = bottom - 4 },
+            .{ .x = 4, .y = bottom - 4 },
+            .{ .x = right - 4, .y = 4 },
+            .{ .x = 4, .y = 4 },
+        }, 0..) |inside, index| {
+            const is_drawn = win32.PtInRegion(shape, scaled(inside.x), scaled(inside.y)) != 0;
+            try std.testing.expectEqual(style == .filled_corner and index == 0, is_drawn);
+        }
+    };
+}
+
+test "no outline is over the number on a stack or a socket" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    for (test_items) |item| for (every_style) |style| {
+        const shape = try testOutline(item, style);
+        defer _ = win32.DeleteObject(shape);
+        const number: Rect = .{
+            .left = scaled(4),
+            .top = scaled(4),
+            .right = scaled(30),
+            .bottom = scaled(14),
+        };
+        const sockets: Rect = .{
+            .left = scaled(@divTrunc(item.across, 2) - 11),
+            .top = scaled(4),
+            .right = scaled(@divTrunc(item.across, 2) + 11),
+            .bottom = scaled(item.down - 9),
+        };
+        for ([_]Rect{ number, sockets }) |kept_clear| {
+            try std.testing.expect(win32.RectInRegion(shape, &kept_clear) == 0);
+        }
+    };
+}
+
+test "short sides keep a gap between their corner marks" {
+    const area: Rect = .{ .left = 0, .top = 0, .right = 20, .bottom = 20 };
+    const shape = frameShape(area, .{
+        .style = .corner_marks,
+        .thickness = 2,
+        .dash = 8,
+        .corner_mark = 10,
+        .filled_corner = 12,
+    });
+    defer _ = win32.DeleteObject(shape);
+    try std.testing.expect(win32.PtInRegion(shape, 1, 1) != 0);
+    try std.testing.expect(win32.PtInRegion(shape, 10, 1) == 0);
+    try std.testing.expect(win32.PtInRegion(shape, 1, 10) == 0);
+}
+
 test "a line of the row has a mark in its colour and style before its text" {
     try open(std.testing.allocator, "");
     defer closeAfterTest();
-    for ([_]Style{ .plain, .dashed }) |style| {
+    for (every_style) |style| {
         clear();
         try addLine("1", .{ .color = test_text, .size = 14, .is_bold = true, .mark = style });
         const canvas = win32.CreateCompatibleDC(null);
@@ -1652,22 +1815,33 @@ test "a line of the row has a mark in its colour and style before its text" {
         _ = win32.GdiFlush();
 
         const area = lines.items[0].area;
+        const side: usize = @intCast(scaled(mark_size));
         const mark_top = area.top + @divTrunc(area.bottom - area.top - scaled(mark_size), 2);
-        const row: usize = @intCast((mark_top + 1) * size.cx + area.left);
-        const mark = pixels.colors[row..][0..@intCast(scaled(mark_size))];
+        const first: usize = @intCast(mark_top * size.cx + area.left);
+        const across: usize = @intCast(size.cx);
+        const top_row = pixels.colors[first + across ..][0..side];
         const drawn = blueGreenRed(test_text);
-        const first_gap = mark[mark.len * 3 / 10][0..3];
-        try std.testing.expectEqualSlices(u8, &drawn, mark[0][0..3]);
-        try std.testing.expectEqualSlices(u8, &drawn, mark[mark.len - 1][0..3]);
-        try std.testing.expectEqual(style == .plain, std.mem.eql(u8, first_gap, &drawn));
+        const expectDrawn = struct {
+            fn call(expected: bool, color: [4]u8) !void {
+                const text_color = blueGreenRed(test_text);
+                const found = if (expected) text_color else [3]u8{ 0, 0, 0 };
+                try std.testing.expectEqualSlices(u8, &found, color[0..3]);
+            }
+        }.call;
+        try std.testing.expectEqualSlices(u8, &drawn, top_row[0][0..3]);
+        try std.testing.expectEqualSlices(u8, &drawn, top_row[side - 1][0..3]);
+        try expectDrawn(style == .plain or style == .filled_corner, top_row[side * 7 / 20]);
+        try expectDrawn(style != .corner_marks, top_row[side / 2]);
 
-        const after_mark = pixels.colors[row + mark.len ..][0..@intCast(scaled(mark_gap))];
-        for (after_mark) |color| try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0 }, color[0..3]);
+        const after_mark = pixels.colors[first + across + side ..][0..@intCast(scaled(mark_gap))];
+        for (after_mark) |color| try expectDrawn(false, color);
         try std.testing.expect(area.right > area.left + scaled(mark_size + mark_gap));
 
-        const middle: usize = @intCast(@divTrunc(area.top + area.bottom, 2) * size.cx + area.left);
-        const inside = pixels.colors[middle..][0..mark.len][mark.len / 4 .. mark.len * 3 / 4];
-        for (inside) |color| try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0 }, color[0..3]);
+        const middle = pixels.colors[first + side / 2 * across ..][side / 4 .. side / 2];
+        for (middle) |color| try expectDrawn(false, color);
+        const near_corner = pixels.colors[first + (side - side / 4) * across ..][0..side];
+        try expectDrawn(style == .filled_corner, near_corner[side - side / 4]);
+        try expectDrawn(false, near_corner[side / 4]);
     }
 }
 
@@ -1709,7 +1883,7 @@ test "showing the card, the sign and the outlines again and again holds no more 
     defer closeAfterTest();
     try addLine("Wear this", test_line);
     try addLine("2 to sell", test_row_line);
-    for ([_]Style{ .plain, .dashed }) |style| try addOutline(.{
+    for (every_style) |style| try addOutline(.{
         .area = .{ .left = -30000, .top = -30000, .right = -29900, .bottom = -29900 },
         .color = test_border,
         .style = style,

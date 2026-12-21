@@ -191,8 +191,22 @@ Cards :: [].{
 		NotForBuild,
 	]
 
-	## How many there are of what a colour stands for.
-	Count : { meaning : Meaning, count : U64, color : U32 }
+	## Where an outlined item stands, which is what the style of an outline stands for. What a card
+	## says to do now is said in its text too. A verdict may change when it goes by something that
+	## has to be looked at again. What isn't checked only goes by a picture, or by nothing at all.
+	Standing : [DoNow, Settled, MayChange, NotChecked]
+
+	## What an outline stands for.
+	Mark : { meaning : Meaning, standing : Standing }
+
+	## How many there are of what an outline stands for.
+	Count : { meaning : Meaning, standing : Standing, count : U64, color : U32 }
+
+	## How many checked items there are to do something with.
+	ToDo : { action : Verdict.Action, standing : Standing, count : U64 }
+
+	## An item in the bag to outline for what to do with it.
+	InBag : { area : Overlay.ScreenArea, action : Verdict.Action, standing : Standing }
 
 	## A card while it's made, for [Cards.finished] to turn into the one to show. It knows what its
 	## lines explain, what it outlines and which of the game's options it suggests, so nothing has
@@ -200,9 +214,9 @@ Cards :: [].{
 	## them.
 	Draft : {
 		lines : List(Overlay.Line),
-		explains : List(Meaning),
+		explains : List(Mark),
 		counts : List(Count),
-		outlines : List({ area : Overlay.ScreenArea, meaning : Meaning, color : U32 }),
+		outlines : List({ area : Overlay.ScreenArea, mark : Mark, color : U32 }),
 		suggests : List(Str),
 	}
 
@@ -438,7 +452,7 @@ Cards :: [].{
 	## says depends on that.
 	status : {
 		steps : List(Next.Step),
-		to_do : List({ action : Verdict.Action, count : U64 }),
+		to_do : List(ToDo),
 		not_for_build : U64,
 		seen_now : SeenNow,
 		gear_age : Age.Known,
@@ -450,7 +464,7 @@ Cards :: [].{
 	status = |about| {
 		{ steps, to_do, not_for_build, seen_now, gear_age, .. } = about
 		{ level, orbs, play, look, .. } = about
-		in_bag = you_have(to_do)
+		in_bag = said_to_do(to_do)
 		if !steps.is_empty() or !in_bag.is_empty() or not_for_build > 0 {
 			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
 			goes_by_gear = !in_bag.is_empty() or steps.any(is_about_gear)
@@ -459,18 +473,18 @@ Cards :: [].{
 			} else {
 				""
 			}
-			to_count = |{ action, count }|
+			to_count = |{ action, standing, count }|
 				meaning_of(action).map_ok(
-					|meaning| { meaning, count, color: action_color(action, look) },
+					|meaning| { meaning, standing, count, color: action_color(action, look) },
 				)
 			shown = draft(
 				[heading(title)]
 					.concat(steps.map(|step| step_line(step, look)))
 					.append(body(gear_seen, muted))
 					.append(body(if (look.shows_color_key) "" else in_bag, plain))
-					.append(body(outlined_to_point_at(not_for_build), point_at_color)),
+					.append(body(outlined_to_check(not_for_build), sell_color)),
 				steps.join_map(explained_by_step)
-					.concat(if (not_for_build > 0) [ToPointAt] else []),
+					.concat(if (not_for_build > 0) [likely_to_sell] else []),
 			)
 			{ ..shown, counts: to_do.drop_if(|{ count, .. }| count == 0).keep_oks(to_count) }
 		} else {
@@ -645,8 +659,7 @@ Cards :: [].{
 		orb_tip = tip(use_orb(verdict_on_it.orb_tip, count_age))
 		draft(
 			said.concat(stats).append(body(scores, muted)).append(orb_tip),
-			(meaning.map_ok(|shown| [shown]) ?? [])
-				.concat(explained_by_tip(verdict_on_it.orb_tip)),
+			(meaning.map_ok(said_to_do_so) ?? []).concat(explained_by_tip(verdict_on_it.orb_tip)),
 		)
 	}
 
@@ -897,7 +910,7 @@ Cards :: [].{
 		pointed = {
 			..shown,
 			lines: shown.lines.append(point_at_gear(gear.map(|{ slot, .. }| slot))),
-			explains: shown.explains.append(ToPointAt),
+			explains: shown.explains.append(to_point_at),
 		}
 		if (gear.is_empty()) shown else Cards.mark_gear(pointed, gear.map(|{ frame, .. }| frame))
 	}
@@ -905,76 +918,87 @@ Cards :: [].{
 	## Outlines the gear that needs to be pointed at.
 	mark_gear : Draft, List(Overlay.ScreenArea) -> Draft
 	mark_gear = |shown, frames|
-		with_outlines(shown, frames, { meaning: ToPointAt, color: point_at_color })
+		with_outlines(shown, frames, { mark: to_point_at, color: point_at_color })
 
-	## Outlines something to use, and what to use it on.
+	## Outlines something to use now, and what to use it on.
 	mark_use : Draft, List(Overlay.ScreenArea) -> Draft
-	mark_use = |shown, areas| with_outlines(shown, areas, { meaning: ToUse, color: tip_color })
-
-	## Outlines what isn't for this build, when it isn't known what to do with it.
-	mark_not_for_build : Draft, List(Overlay.ScreenArea) -> Draft
-	mark_not_for_build = |shown, areas|
-		with_outlines(shown, areas, { meaning: ToPointAt, color: point_at_color })
-
-	## Outlines gear in a seller's window or a stash tab that this build never uses. Grey there
-	## doesn't mean to sell it.
-	mark_unused : Draft, List(Overlay.ScreenArea) -> Draft
-	mark_unused = |shown, areas|
-		with_outlines(shown, areas, { meaning: NotForBuild, color: sell_color })
-
-	## Outlines the checked items in the bag in the colour of what to do with them.
-	mark_checked :
-		Draft,
-		List({ area : Overlay.ScreenArea, action : Verdict.Action }),
-		{
-			look : Look.Choices,
-		} -> Draft
-	mark_checked = |shown, marks, { look }| {
-		outline = |{ area, action }|
-			meaning_of(action).map_ok(
-				|meaning| { area, meaning, color: action_color(action, look) },
-			)
-		{ ..shown, outlines: shown.outlines.concat(marks.keep_oks(outline)) }
+	mark_use = |shown, areas| {
+		mark = { meaning: ToUse, standing: DoNow }
+		with_outlines(shown, areas, { mark, color: tip_color })
 	}
 
-	## Outlines the flasks in the bag that are better than what's equipped.
-	mark_to_equip : Draft, List(Overlay.ScreenArea), { look : Look.Choices } -> Draft
-	mark_to_equip = |shown, areas, { look }|
-		with_outlines(shown, areas, { meaning: ToEquip, color: action_color(Wear, look) })
+	## Outlines what isn't for this build going by its picture. Most of that is to sell, but only
+	## its text says for sure.
+	mark_not_for_build : Draft, List(Overlay.ScreenArea) -> Draft
+	mark_not_for_build = |shown, areas|
+		with_outlines(shown, areas, { mark: likely_to_sell, color: sell_color })
 
-	## Says why some of the items to point at were checked before, however many there are.
+	## Outlines gear in a seller's window or a stash tab that this build never uses, going by its
+	## picture. Grey there doesn't mean to sell it.
+	mark_unused : Draft, List(Overlay.ScreenArea) -> Draft
+	mark_unused = |shown, areas| {
+		mark = { meaning: NotForBuild, standing: NotChecked }
+		with_outlines(shown, areas, { mark, color: sell_color })
+	}
+
+	## Outlines the items in the bag in the colour of what to do with them.
+	mark_in_bag : Draft, List(InBag), { look : Look.Choices } -> Draft
+	mark_in_bag = |shown, items, { look }| {
+		outline = |{ area, action, standing }|
+			meaning_of(action).map_ok(
+				|meaning| {
+					area,
+					mark: { meaning, standing },
+					color: outline_color(action, look),
+				},
+			)
+		{ ..shown, outlines: shown.outlines.concat(items.keep_oks(outline)) }
+	}
+
+	## Outlines a flask in the bag that's better than what's equipped.
+	mark_to_equip :
+		Draft, Overlay.ScreenArea, { standing : Standing, look : Look.Choices } -> Draft
+	mark_to_equip = |shown, area, { standing, look }| {
+		mark = { meaning: ToEquip, standing }
+		with_outlines(shown, [area], { mark, color: action_color(Wear, look) })
+	}
+
+	## Says why some of the items that aren't checked were checked before, however many there are.
 	explain_asked_again : Draft, U64 -> Draft
 	explain_asked_again = |shown, count| {
 		reason = "but I can't tell them apart until you point at each."
 		line = match count {
 			0 => ""
-			1 => "One to point at looks like one I've seen, ${reason}"
-			_ => "${count.to_str()} to point at look like ones I've seen, ${reason}"
+			1 => "One that isn't checked looks like one I've seen, ${reason}"
+			_ => "${count.to_str()} that aren't checked look like ones I've seen, ${reason}"
 		}
 		if (count == 0) shown else { ..shown, lines: shown.lines.append(body(line, muted)) }
 	}
 
-	## The card to show. Its row says how many outlines of each colour there are and what to do with
-	## them, such as "2 to sell" in grey, in the same order every time, with a mark that's drawn
-	## like the outlines. What the card already explains isn't said again.
+	## The card to show. Its row says how many outlines there are of each colour and style and what
+	## they stand for, such as "2 to sell" in grey, in the same order every time, with a mark that's
+	## drawn like the outlines. What the card already explains isn't said again.
 	finished : Draft, Look.Choices -> Overlay.Card
 	finished = |{ lines, explains, counts, outlines, .. }, look| {
-		key_entry = |meaning|
-			match counts.find_first(|count| count.meaning == meaning) {
+		to_count = |mark| {
+			{ meaning, standing } = mark
+			is_counted = |count| count.meaning == meaning and count.standing == standing
+			match counts.find_first(is_counted) {
 				Ok(count) => Ok(count)
-				Err(NotFound) if explains.contains(meaning) => Err(NothingToSay)
+				Err(NotFound) if explains.contains(mark) => Err(NothingToSay)
 				Err(NotFound) => {
-					outlined = outlines.keep_if(|outline| outline.meaning == meaning)
+					outlined = outlines.keep_if(|outline| outline.mark == mark)
 					outlined.first()
-						.map_ok(|{ color, .. }| { meaning, count: outlined.len(), color })
+						.map_ok(|{ color, .. }| { meaning, standing, count: outlined.len(), color })
 						.map_err(|_| NothingToSay)
 				}
 			}
+		}
 		{
 			..card(lines),
-			row: if (look.shows_color_key) meanings.keep_oks(key_entry).map(key_line) else [],
+			row: if (look.shows_color_key) key_to(every_mark.keep_oks(to_count)) else [],
 			outlines: outlines.map(
-				|{ area, meaning, color }| { area, color, style: style_of(meaning) },
+				|{ area, mark, color }| { area, color, style: style_of(mark.standing) },
 			),
 		}
 	}
@@ -1049,13 +1073,13 @@ message : Str, Str -> Overlay.Card
 message = |title, detail| card([heading(title), body(detail, muted)])
 
 ## Leaves open what the outlined items are worth, because that takes pointing at them.
-outlined_to_point_at : U64 -> Str
-outlined_to_point_at = |count|
+outlined_to_check : U64 -> Str
+outlined_to_check = |count|
 	match count {
 		0 => ""
-		1 => "The one in white dashes isn't for this build. Point at it before you sell it."
+		1 => "The one in grey dashes isn't for this build. Point at it before you sell it."
 		_ =>
-			"The ${count.to_str()} in white dashes aren't for this build."
+			"The ${count.to_str()} in grey dashes aren't for this build."
 				.concat(" Point at each before you sell it.")
 	}
 
@@ -1109,8 +1133,9 @@ step_line = |step, look|
 		PointAtGear(slots) => point_at_gear(slots)
 		Wear(items) => {
 			they = if (items.len() == 1) "It's" else "They're"
-			gear = joined(items.drop_if(|{ is_flask, .. }| is_flask).map(name_to_wear))
-			flasks = joined(items.keep_if(|{ is_flask, .. }| is_flask).map(name_to_wear))
+			is_flask = |{ item, .. }| Kind.is_flask(item.class)
+			gear = joined(items.drop_if(is_flask).map(name_to_wear))
+			flasks = joined(items.keep_if(is_flask).map(name_to_wear))
 			to_do = if flasks.is_empty() {
 				"Wear ${gear}"
 			} else if gear.is_empty() {
@@ -1308,20 +1333,25 @@ read_resistances : Age.Known -> Str
 read_resistances = |age|
 	passed(age).map_ok(|when| " I read your resistances ${when_words(when)}.") ?? ""
 
-name_to_wear : { name : Str, level_to_check : Try(U64, [LevelIsFine]), .. } -> Str
-name_to_wear = |{ name, level_to_check, .. }|
+name_to_wear : { item : Item, level_to_check : Try(U64, [LevelIsFine]) } -> Str
+name_to_wear = |{ item, level_to_check }|
 	match level_to_check {
-		Ok(level) => "${name} if you're level ${level.to_str()}"
-		Err(LevelIsFine) => name
+		Ok(level) => "${item.name} if you're level ${level.to_str()}"
+		Err(LevelIsFine) => item.name
 	}
 
-explained_by_step : Next.Step -> List(Cards.Meaning)
+explained_by_step : Next.Step -> List(Cards.Mark)
 explained_by_step = |step|
 	match step {
-		PointAtGear(_) => [ToPointAt]
+		PointAtGear(_) => [to_point_at]
 		Wear(items) =>
-			items.map(|{ is_flask, .. }| if (is_flask) ToEquip else ToWear)
-		UseOrb(_) | UseMaterial(_) | UseGem(_) => [ToUse]
+			items.map(
+				|{ item, .. }| {
+					meaning: if (Kind.is_flask(item.class)) ToEquip else ToWear,
+					standing: DoNow,
+				},
+			)
+		UseOrb(_) | UseMaterial(_) | UseGem(_) => [{ meaning: ToUse, standing: DoNow }]
 		CheckBag(_)
 		| UseRune(_)
 		| LevelUp(_)
@@ -1377,8 +1407,28 @@ passed = |age|
 		Aged(when) | Old(when) => Ok(when)
 	}
 
-## How many checked items there are to do something with, such as "You have 2 to sell and 1 to
-## stash."
+## How many checked items there are to do something with. The ones that may change aren't said to
+## be for anything yet.
+said_to_do : List(Cards.ToDo) -> Str
+said_to_do = |to_do| {
+	may_change = to_do.keep_if(|{ standing, .. }| standing == MayChange)
+	known = to_do.drop_if(|{ standing, .. }| standing == MayChange)
+	count_all = |action|
+		known.keep_if(|entry| entry.action == action).map(|{ count, .. }| count).sum()
+	add_new = |actions, { action, .. }|
+		if (actions.contains(action)) actions else actions.append(action)
+	settled = you_have(
+		known.fold([], add_new).map(|action| { action, count: count_all(action) }),
+	)
+	others = match may_change.map(|{ count, .. }| count).sum() {
+		0 => ""
+		1 => "What to do with 1 may change."
+		count => "What to do with ${count.to_str()} may change."
+	}
+	Str.join_with([settled, others].drop_if(Str.is_empty), " ")
+}
+
+## Such as "You have 2 to sell and 1 to stash."
 you_have : List({ action : Verdict.Action, count : U64 }) -> Str
 you_have = |to_do| {
 	count_words = |{ action, count }| {
@@ -1459,8 +1509,9 @@ short_orb = |orb|
 		Exalted => "Exalted"
 	}
 
-explained_by_tip : Verdict.OrbTip -> List(Cards.Meaning)
-explained_by_tip = |orb_tip| if (orb_tip.is_ok()) [ToUse] else []
+explained_by_tip : Verdict.OrbTip -> List(Cards.Mark)
+explained_by_tip = |orb_tip|
+	if (orb_tip.is_ok()) [{ meaning: ToUse, standing: DoNow }] else []
 
 ## Why to use an orb in the crafting menu or not.
 craft_words : Upgrade.Reason -> Str
@@ -2012,8 +2063,8 @@ unchecked_warning =
 draft_message : Str, Str -> Cards.Draft
 draft_message = |title, detail| draft([heading(title), body(detail, muted)], [])
 
-## A card with these lines, which explain these meanings in their colours.
-draft : List(Overlay.Line), List(Cards.Meaning) -> Cards.Draft
+## A card with these lines, which explain these outlines.
+draft : List(Overlay.Line), List(Cards.Mark) -> Cards.Draft
 draft = |lines, explains| {
 	lines: card(lines).lines,
 	explains,
@@ -2067,8 +2118,12 @@ joined = |names|
 	}
 
 ## What a headline that says what to do explains.
-explained_by : Verdict.Action -> List(Cards.Meaning)
-explained_by = |action| meaning_of(action).map_ok(|meaning| [meaning]) ?? []
+explained_by : Verdict.Action -> List(Cards.Mark)
+explained_by = |action| meaning_of(action).map_ok(said_to_do_so) ?? []
+
+## What a headline explains that says to do this with an item, which is outlined for that too.
+said_to_do_so : Cards.Meaning -> List(Cards.Mark)
+said_to_do_so = |meaning| [Settled, DoNow].map(|standing| { meaning, standing })
 
 ## Such as "a random belt" or "random boots".
 a_random : Kind.Class -> Str
@@ -2080,11 +2135,18 @@ a_random = |class| {
 point_at_color : U32
 point_at_color = 0xffffff
 
+## Gear that nothing is known about until it's pointed at.
+to_point_at : Cards.Mark
+to_point_at = { meaning: ToPointAt, standing: NotChecked }
+
+likely_to_sell : Cards.Mark
+likely_to_sell = { meaning: ToSell, standing: NotChecked }
+
 with_outlines :
-	Cards.Draft, List(Overlay.ScreenArea), { meaning : Cards.Meaning, color : U32 } -> Cards.Draft
-with_outlines = |shown, areas, { meaning, color }| {
+	Cards.Draft, List(Overlay.ScreenArea), { mark : Cards.Mark, color : U32 } -> Cards.Draft
+with_outlines = |shown, areas, { mark, color }| {
 	..shown,
-	outlines: shown.outlines.concat(areas.map(|area| { area, meaning, color })),
+	outlines: shown.outlines.concat(areas.map(|area| { area, mark, color })),
 }
 
 ## What an item is outlined for. The game has another word than "wear" for a flask.
@@ -2121,6 +2183,11 @@ meaning_of = |action|
 		| LookAgain
 		| CantTellYet => Err(NotOutlined)
 	}
+
+## An item in the bag that's yours to decide on is a material to use if you like, so it's outlined
+## like one to use.
+outline_color : Verdict.Action, Look.Choices -> U32
+outline_color = |action, look| if (action == YourCall) tip_color else action_color(action, look)
 
 ## What to do with an item is in the colour the filter gives gear worth trying and gear to salvage.
 ## An item to identify is gear worth trying too.
@@ -2200,7 +2267,13 @@ card = |lines| {
 	seconds: 8,
 }
 
-## Every meaning, in the order the key says them.
+## Everything an outline can stand for, in the order the key says it.
+every_mark : List(Cards.Mark)
+every_mark = {
+	standings = [DoNow, Settled, MayChange, NotChecked]
+	meanings.join_map(|meaning| standings.map(|standing| { meaning, standing }))
+}
+
 meanings : List(Cards.Meaning)
 meanings = [
 	ToWear,
@@ -2218,51 +2291,94 @@ meanings = [
 	NotForBuild,
 ]
 
-## A count in the key, such as "2 to sell".
-key_line : Cards.Count -> Overlay.KeyLine
-key_line = |{ meaning, count, color }| {
-	what_for = match meaning {
-		ToWear => "to wear"
-		ToEquip => "to equip"
-		ToKeep => "to keep"
-		ToIdentify => "to identify"
-		ToUse => "to use"
-		ToUpgrade => "to upgrade"
-		ToSell => "to sell"
-		ToDisenchant => "to disenchant"
-		ToSalvage => "to salvage"
-		ToStash => "to stash"
-		ToDecide => "to decide on"
-		ToPointAt => "to point at"
-		NotForBuild => "not for your build"
+## The entries of the key. Outlines that look the same share one, whatever they're for.
+key_to : List(Cards.Count) -> List(Overlay.KeyLine)
+key_to = |counts| {
+	add = |entries, { meaning, standing, count, color }| {
+		looks_same = |entry| entry.color == color and style_of(entry.standing) == style_of(standing)
+		if entries.any(looks_same) {
+			entries.map(
+				|entry| if looks_same(entry) {
+					stands_for = entry.stands_for.append(meaning)
+					{ ..entry, stands_for, count: entry.count + count }
+				} else {
+					entry
+				},
+			)
+		} else {
+			entries.append({ stands_for: [meaning], standing, count, color })
+		}
+	}
+	counts.fold([], add).map(key_line)
+}
+
+## An entry of the key, such as "2 to sell" or "3 to wear or keep".
+key_line :
+	{
+		stands_for : List(Cards.Meaning),
+		standing : Cards.Standing,
+		count : U64,
+		color : U32,
+	} -> Overlay.KeyLine
+key_line = |{ stands_for, standing, count, color }| {
+	verbs = stands_for.keep_oks(verb_for)
+
+	# This is true of everything that's outlined like it.
+	what_for = if verbs.len() < stands_for.len() {
+		"not for your build"
+	} else {
+		"to ${either(verbs)}"
+	}
+	how_sure = match standing {
+		DoNow => " now"
+		Settled => ""
+		MayChange => ", may change"
+		NotChecked => if (stands_for == [ToPointAt]) "" else ", not checked"
 	}
 	{
-		text: "${count.to_str()} ${what_for}",
+		text: "${count.to_str()} ${what_for}${how_sure}",
 		color,
 		size: 14,
 		bold: True,
-		style: style_of(meaning),
+		style: style_of(standing),
 	}
 }
 
-## How the outlines with a meaning are drawn. What to point at is the only thing that isn't known
-## yet, and its white is easily taken for the grey of what to sell.
-style_of : Cards.Meaning -> Overlay.Style
-style_of = |meaning|
+## What to do with what's outlined for this, as far as that's known.
+verb_for : Cards.Meaning -> Try(Str, [NotKnown])
+verb_for = |meaning|
 	match meaning {
-		ToPointAt => Dashed
-		ToWear
-		| ToEquip
-		| ToKeep
-		| ToIdentify
-		| ToUse
-		| ToUpgrade
-		| ToSell
-		| ToDisenchant
-		| ToSalvage
-		| ToStash
-		| ToDecide
-		| NotForBuild => Plain
+		ToWear => Ok("wear")
+		ToEquip => Ok("equip")
+		ToKeep => Ok("keep")
+		ToIdentify => Ok("identify")
+		ToUse => Ok("use")
+		ToUpgrade => Ok("upgrade")
+		ToSell => Ok("sell")
+		ToDisenchant => Ok("disenchant")
+		ToSalvage => Ok("salvage")
+		ToStash => Ok("stash")
+		ToDecide => Ok("decide on")
+		ToPointAt => Ok("point at")
+		NotForBuild => Err(NotKnown)
+	}
+
+## Words in a list to choose from, such as "wear, keep or identify".
+either : List(Str) -> Str
+either = |words|
+	match words {
+		[.. as others, last] if !others.is_empty() => "${others |> Str.join_with(", ")} or ${last}"
+		_ => words |> Str.join_with(", ")
+	}
+
+## How an outline is drawn. What to do now has the most to it, and what may change is the lightest.
+style_of : Cards.Standing -> Overlay.Style
+style_of = |standing|
+	match standing {
+		DoNow => FilledCorner
+		Settled => Plain
+		MayChange => CornerMarks
+		NotChecked => Dashed
 	}
 
 expect Verdict.every_orb.map(an_orb) == [
@@ -2421,7 +2537,7 @@ expect {
 expect {
 	gear = Fixture.item("Item Class: Wands\nRarity: Normal\nBone Wand")
 	step = UseMaterial({ material: Alchemy, gear, is_worn: True, is_in_sight: True })
-	is_about_gear(step) and explained_by_step(step) == [ToUse]
+	is_about_gear(step) and explained_by_step(step) == [{ meaning: ToUse, standing: DoNow }]
 }
 
 # A gem for a support names the skill it's for, and only says what's known about its attribute.
@@ -3042,8 +3158,10 @@ expect {
 expect {
 	look = { ..Look.defaults, try_color: 0x010203, salvage_color: 0x040506 }
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	marks = [Wear, Keep, Identify, Salvage, Stash, Disenchant, Sell].map(|action| { area, action })
-	Cards.mark_checked(Cards.nothing, marks, { look: look })
+	marks = [Wear, Keep, Identify, Salvage, Stash, Disenchant, Sell].map(
+		|action| { area, action, standing: Settled },
+	)
+	Cards.mark_in_bag(Cards.nothing, marks, { look: look })
 		.outlines.map(|outline| outline.color) == [
 		0x010203,
 		0x010203,
@@ -3059,9 +3177,9 @@ expect {
 # what the card already says in that colour.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	marks = [Sell, Stash, Sell, QuestItem, Wear].map(|action| { area, action })
+	marks = [Sell, Stash, Sell, QuestItem, Wear].map(|action| { area, action, standing: Settled })
 	key = |shown, look| {
-		checked = Cards.mark_checked(shown, marks, { look: look })
+		checked = Cards.mark_in_bag(shown, marks, { look: look })
 		row = Cards.finished(Cards.mark_not_for_build(checked, [area]), look).row
 		row.map(|line| (line.text, line.color))
 	}
@@ -3075,17 +3193,15 @@ expect {
 		key(Cards.nothing, { ..Look.defaults, shows_color_key: False }),
 	] == [
 		[
-			("1 to wear", 0xcd5aff),
-			("1 to keep", 0xcd5aff),
+			("2 to wear or keep", 0xcd5aff),
 			("2 to sell", 0x808080),
+			("1 to sell, not checked", 0x808080),
 			("1 to stash", 0xff3344),
-			("1 to point at", 0xffffff),
 		],
 		[
-			("1 to wear", 0xcd5aff),
-			("1 to keep", 0xcd5aff),
+			("2 to wear or keep", 0xcd5aff),
+			("1 to sell, not checked", 0x808080),
 			("1 to stash", 0xff3344),
-			("1 to point at", 0xffffff),
 		],
 		[],
 	]
@@ -3107,8 +3223,8 @@ expect {
 			play: Err(NothingPlanned),
 			look: Look.defaults,
 		})
-		marks = [Wear, Use].map(|action| { area, action })
-		checked = Cards.mark_checked(status, marks, { look: Look.defaults })
+		marks = [Wear, Use].map(|action| { area, action, standing: Settled })
+		checked = Cards.mark_in_bag(status, marks, { look: Look.defaults })
 		Cards.finished(Cards.mark_gear(checked, [area]), Look.defaults).row.map(|line| line.text)
 	}
 	use_orb_on_belt = UseOrb({
@@ -3119,21 +3235,21 @@ expect {
 		count_age: Fresh,
 		is_in_sight: True,
 	})
-	wear_belt = Wear([{ name: belt.name, is_flask: False, level_to_check: Err(LevelIsFine) }])
+	wear_belt = Wear([{ item: belt, level_to_check: Err(LevelIsFine) }])
 	[CountOrbs(NeverRead), PointAtGear([Belt]), wear_belt, use_orb_on_belt].map(after_step) == [
 		["1 to wear", "1 to use", "1 to point at"],
 		["1 to wear", "1 to use"],
-		["1 to use", "1 to point at"],
-		["1 to wear", "1 to point at"],
+		["1 to wear", "1 to use", "1 to point at"],
+		["1 to wear", "1 to use", "1 to point at"],
 	]
 }
 
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
 	key = |shown| {
-		checked = Cards.mark_checked(
+		checked = Cards.mark_in_bag(
 			Cards.mark_gear(shown, [area]),
-			[Use, Sell].map(|action| { area, action }),
+			[Use, Sell].map(|action| { area, action, standing: Settled }),
 			{ look: Look.defaults },
 		)
 		Cards.finished(checked, Look.defaults).row.map(|line| line.text)
@@ -3176,11 +3292,11 @@ expect {
 		key(status(1)),
 	] == [
 		["1 to use", "1 to sell", "1 to point at"],
-		["1 to sell", "1 to point at"],
+		["1 to use", "1 to sell", "1 to point at"],
 		["1 to use", "1 to sell", "1 to point at"],
 		["1 to use", "1 to point at"],
 		["1 to use", "1 to sell", "1 to point at"],
-		["1 to use", "1 to sell"],
+		["1 to use", "1 to sell", "1 to point at"],
 	]
 }
 
@@ -3213,19 +3329,18 @@ expect [
 # A material to use or to decide on is outlined too, so the key says so.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	marks = [UseIt, YourCall].map(|action| { area, action })
-	checked = Cards.mark_checked(Cards.nothing, marks, { look: Look.defaults })
-	Cards.finished(checked, Look.defaults).row.map(|line| line.text) == [
-		"1 to use",
-		"1 to decide on",
+	marks = [UseIt, YourCall].map(|action| { area, action, standing: Settled })
+	checked = Cards.mark_in_bag(Cards.nothing, marks, { look: Look.defaults })
+	Cards.finished(checked, Look.defaults).row.map(|line| (line.text, line.color)) == [
+		("2 to use or decide on", tip_color),
 	]
 }
 
 # An item to identify and one to upgrade are each counted as that.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	marks = [Identify, Upgrade].map(|action| { area, action })
-	checked = Cards.mark_checked(Cards.nothing, marks, { look: Look.defaults })
+	marks = [Identify, Upgrade].map(|action| { area, action, standing: Settled })
+	checked = Cards.mark_in_bag(Cards.nothing, marks, { look: Look.defaults })
 	Cards.finished(checked, Look.defaults).row.map(|line| line.text) == [
 		"1 to identify",
 		"1 to upgrade",
@@ -3243,9 +3358,9 @@ expect {
 		key(Cards.mark_unused(Cards.nothing, [area])),
 	] == [
 		[("1 to point at", 0xffffff)],
-		[("2 to use", 0x78b4ff)],
-		[("1 to point at", 0xffffff)],
-		[("1 not for your build", 0x808080)],
+		[("2 to use now", 0x78b4ff)],
+		[("1 to sell, not checked", 0x808080)],
+		[("1 not for your build, not checked", 0x808080)],
 	]
 }
 
@@ -3254,7 +3369,7 @@ expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
 	status = Cards.status({
 		steps: [],
-		to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }],
+		to_do: two_to_sell_and_one_to_stash,
 		not_for_build: 0,
 		seen_now: Part,
 		level: Ok(8),
@@ -3263,7 +3378,8 @@ expect {
 		play: Err(NothingPlanned),
 		look: Look.defaults,
 	})
-	checked = Cards.mark_checked(status, [{ area, action: QuestItem }], { look: Look.defaults })
+	quest_item = { area, action: QuestItem, standing: Settled }
+	checked = Cards.mark_in_bag(status, [quest_item], { look: Look.defaults })
 	Cards.finished(checked, Look.defaults).row.map(|line| line.text) == [
 		"1 to keep",
 		"2 to sell",
@@ -3410,41 +3526,102 @@ expect {
 	)
 }
 
-# Outlines whose colours only differ in how light they are, such as grey and white, are drawn
-# differently too.
+# Every two outlines that can be on screen together and don't mean the same are told apart, by
+# their style or else by colours that differ in more than how light they are. Gear to point at is
+# only on what's worn, where nothing else is dashed.
 expect {
-	outlines = [
-		(ToWear, Look.defaults.try_color),
-		(ToSalvage, Look.defaults.salvage_color),
-		(ToUse, tip_color),
-		(ToStash, save_color),
-		(ToDisenchant, disenchant_color),
-		(ToSell, sell_color),
-		(NotForBuild, sell_color),
-		(ToPointAt, point_at_color),
+	possible = [
+		(Look.defaults.try_color, [DoNow, Settled, MayChange]),
+		(tip_color, [DoNow, Settled, MayChange]),
+		(Look.defaults.salvage_color, [Settled, MayChange, NotChecked]),
+		(save_color, [Settled, MayChange, NotChecked]),
+		(sell_color, [Settled, MayChange, NotChecked]),
+		(disenchant_color, [Settled, MayChange]),
 	]
+	outlines = possible.join_map(
+		|(color, standings)| standings.map(|standing| { color, style: style_of(standing) }),
+	)
+	colour_blindness = [protanopia, deuteranopia, tritanopia]
+	apart = |one, other, vision| distance(oklab(one, vision), oklab(other, vision))
 	shade_free = |color| oklab(color, normal_vision).drop_first(1)
-	is_told_apart = |((meaning, color), (other_meaning, other_color))| {
-		is_only_lighter = color != other_color
-			and distance(shade_free(color), shade_free(other_color)) < 0.05
-		!is_only_lighter or style_of(meaning) != style_of(other_meaning)
-	}
+	has_other_colour = |one, other|
+		apart(one, other, normal_vision) >= 0.2
+			and distance(shade_free(one), shade_free(other)) >= 0.05
+			and colour_blindness.all(|vision| apart(one, other, vision) >= 0.05)
+	is_told_apart = |(one, other)|
+		one.style != other.style or has_other_colour(one.color, other.color)
 	pairs_from = |one, index| outlines.drop_first(index + 1).map(|other| (one, other))
 	outlines.map_with_index(pairs_from).join().all(is_told_apart)
 }
 
-# What to point at is outlined in dashes, and so is its mark in the row. Everything else is plain.
+# White is never taken for the grey of what to sell, because it's always dashed.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	drawn = |mark| {
-		{ row, outlines, .. } = Cards.finished(mark(Cards.nothing), Look.defaults)
-		(row.map(|line| line.style), outlines.map(|outline| outline.style))
+	marked = Cards.mark_gear(Cards.nothing, [area])
+	Cards.finished(marked, Look.defaults).outlines == [
+		{ area, color: point_at_color, style: Dashed },
+	]
+}
+
+# Each standing has a style of its own, which its mark in the row has too, and words that say it.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	drawn = |standing| {
+		marked = Cards.mark_in_bag(
+			Cards.nothing,
+			[{ area, action: Stash, standing }],
+			{ look: Look.defaults },
+		)
+		{ row, outlines, .. } = Cards.finished(marked, Look.defaults)
+		(row.map(|line| (line.text, line.style)), outlines.map(|outline| outline.style))
 	}
-	[
-		drawn(|shown| Cards.mark_gear(shown, [area])),
-		drawn(|shown| Cards.mark_checked(shown, [{ area, action: Sell }], { look: Look.defaults })),
-		drawn(|shown| Cards.mark_checked(shown, [{ area, action: Wear }], { look: Look.defaults })),
-	] == [([Dashed], [Dashed]), ([Plain], [Plain]), ([Plain], [Plain])]
+	[DoNow, Settled, MayChange, NotChecked].map(drawn) == [
+		([("1 to stash now", FilledCorner)], [FilledCorner]),
+		([("1 to stash", Plain)], [Plain]),
+		([("1 to stash, may change", CornerMarks)], [CornerMarks]),
+		([("1 to stash, not checked", Dashed)], [Dashed]),
+	]
+}
+
+# Outlines that look the same share an entry that's true of all of them, and no two entries have
+# the same mark. What to do now comes before the rest of its colour.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	settled = [Upgrade, Identify, Sell, Use, Keep, Wear].map(
+		|action| { area, action, standing: Settled },
+	)
+	marked = Cards.mark_in_bag(Cards.nothing, settled, { look: Look.defaults })
+		|> Cards.mark_not_for_build([area, area])
+		|> Cards.mark_use([area])
+	row_of = |shown|
+		Cards.finished(shown, Look.defaults).row.map(|line| (line.text, line.color, line.style))
+	[row_of(marked), row_of(Cards.mark_unused(marked, [area])).take_last(1)] == [
+		[
+			("3 to wear, keep or identify", 0xcd5aff, Plain),
+			("1 to use now", 0x78b4ff, FilledCorner),
+			("2 to use or upgrade", 0x78b4ff, Plain),
+			("1 to sell", 0x808080, Plain),
+			("2 to sell, not checked", 0x808080, Dashed),
+		],
+		[("3 not for your build, not checked", 0x808080, Dashed)],
+	]
+}
+
+# A headline or a step only explains the outlines it's about, and not the ones that may change or
+# aren't checked.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	sell = |standing| { area, action: Sell, standing }
+	advice = advise("Belt", { action: Sell, reason: "It's no better than what you're wearing." })
+	marked = Cards.mark_in_bag(
+		advice,
+		[Settled, MayChange, NotChecked].map(sell),
+		{ look: Look.defaults },
+	)
+	Cards.finished(marked, Look.defaults).row.map(|line| line.text) == [
+		"1 to sell, may change",
+		"1 to sell, not checked",
+	]
 }
 
 # It says how many were checked before, if any were.
@@ -3457,15 +3634,21 @@ expect {
 	[0, 1, 2].map(said) == [
 		[],
 		[
-			"One to point at looks like one I've seen, but I can't tell them apart until you"
+			"One that isn't checked looks like one I've seen, but I can't tell them apart until you"
 				.concat(" point at each."),
 		],
 		[
-			"2 to point at look like ones I've seen, but I can't tell them apart until you"
+			"2 that aren't checked look like ones I've seen, but I can't tell them apart until you"
 				.concat(" point at each."),
 		],
 	]
 }
+
+two_to_sell_and_one_to_stash : List(Cards.ToDo)
+two_to_sell_and_one_to_stash = [
+	{ action: Sell, standing: Settled, count: 2 },
+	{ action: Stash, standing: Settled, count: 1 },
+]
 
 shown_as_status : {
 	steps : List(Next.Step),
@@ -3476,7 +3659,7 @@ shown_as_status : {
 shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
 	shown = Cards.status({
 		steps,
-		to_do: to_do.map(|(action, count)| { action, count }),
+		to_do: to_do.map(|(action, count)| { action, standing: Settled, count }),
 		not_for_build,
 		seen_now,
 		level: Ok(8),
@@ -3512,12 +3695,32 @@ expect {
 	]
 }
 
+# Without the key, the sentence counts what isn't checked too, and leaves open what to do with what
+# may change.
+expect {
+	said = |may_change|
+		said_to_do([
+			{ action: Sell, standing: Settled, count: 2 },
+			{ action: Sell, standing: MayChange, count: may_change },
+			{ action: Salvage, standing: NotChecked, count: 1 },
+			{ action: Salvage, standing: Settled, count: 1 },
+			{ action: Stash, standing: Settled, count: 0 },
+		])
+	[0, 1, 2].map(said) == [
+		"You have 2 to sell and 2 to salvage.",
+		"You have 2 to sell and 2 to salvage. What to do with 1 may change.",
+		"You have 2 to sell and 2 to salvage. What to do with 2 may change.",
+	]
+}
+expect said_to_do([{ action: Stash, standing: MayChange, count: 1 }])
+	== "What to do with 1 may change."
+
 # Without the key, the counts are a sentence.
 expect {
 	status = |look| {
 		shown = Cards.status({
 			steps: [],
-			to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }],
+			to_do: two_to_sell_and_one_to_stash,
 			not_for_build: 0,
 			seen_now: Part,
 			level: Ok(8),
@@ -3540,7 +3743,7 @@ expect {
 	status = |look| {
 		shown = Cards.status({
 			steps: [],
-			to_do: [{ action: Sell, count: 2 }, { action: Stash, count: 1 }],
+			to_do: two_to_sell_and_one_to_stash,
 			not_for_build: 0,
 			seen_now: Part,
 			level: Ok(8),
@@ -3757,11 +3960,11 @@ expect {
 	}
 	[1, 3].map(without_title) == [
 		[
-			"The one in white dashes isn't for this build. Point at it before you sell it.",
+			"The one in grey dashes isn't for this build. Point at it before you sell it.",
 			"2 to sell",
 		],
 		[
-			"The 3 in white dashes aren't for this build. Point at each before you sell it.",
+			"The 3 in grey dashes aren't for this build. Point at each before you sell it.",
 			"2 to sell",
 		],
 	]
@@ -4164,7 +4367,8 @@ shown_with_age = |{ steps, seen_now, age }|
 
 # The age of the gear is only said from memory, and only for a step that depends on it.
 expect {
-	wear_belt = Wear([{ name: "Belt", is_flask: False, level_to_check: Err(LevelIsFine) }])
+	belt = Fixture.item("Item Class: Belts\nRarity: Normal\nLinen Belt")
+	wear_belt = Wear([{ item: belt, level_to_check: Err(LevelIsFine) }])
 	says_age = |step, seen_now| {
 		shown = shown_with_age({ steps: [step], seen_now, age: Aged(AtLevel(11)) })
 		shown.contains("I last saw your gear at level 11.")
@@ -4289,7 +4493,7 @@ expect {
 }
 expect {
 	greater = mana_flask({ amount: 90, seconds: "2.50", most: 70, modifier: "Refill at Wells" })
-	flask_card(greater, [medium_flask]).explains == [ToEquip]
+	flask_card(greater, [medium_flask]).explains == said_to_do_so(ToEquip)
 }
 
 # What's the same is only said once, and a flask that can't be read or isn't there is left out.
@@ -4338,26 +4542,32 @@ expect {
 		]
 }
 expect {
-	ring = { name: "Ring", is_flask: False, level_to_check: Err(LevelIsFine) }
-	flask = { name: "Flask", is_flask: True, level_to_check: Err(LevelIsFine) }
+	to_put_on = |text| {
+		item: Fixture.item("Item Class: ${text}"),
+		level_to_check: Err(LevelIsFine),
+	}
+	ring = to_put_on("Rings\nRarity: Normal\nRing")
+	flask = to_put_on("Life Flasks\nRarity: Normal\nFlask")
+	now = |meaning| { meaning, standing: DoNow }
 	steps = [[flask], [flask, ring], [ring]].map(|items| Wear(items))
 	steps.map(
 		|step| (step_line(step, Look.defaults).text, explained_by_step(step)),
 	) == [
-		("Equip Flask. It's better than yours.", [ToEquip]),
-		("Wear Ring and equip Flask. They're better than yours.", [ToEquip, ToWear]),
-		("Wear Ring. It's better than yours.", [ToWear]),
+		("Equip Flask. It's better than yours.", [now(ToEquip)]),
+		("Wear Ring and equip Flask. They're better than yours.", [now(ToEquip), now(ToWear)]),
+		("Wear Ring. It's better than yours.", [now(ToWear)]),
 	]
 }
 
-# In the bag, it's counted apart from gear to wear, in the same colour.
+# In the bag, it's outlined like gear to wear.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
-	marked = Cards.mark_checked(Cards.nothing, [{ area, action: Wear }], { look: Look.defaults })
-		|> Cards.mark_to_equip([area, area], { look: Look.defaults })
+	to_wear = { area, action: Wear, standing: Settled }
+	marked = Cards.mark_in_bag(Cards.nothing, [to_wear], { look: Look.defaults })
+		|> Cards.mark_to_equip(area, { standing: Settled, look: Look.defaults })
+		|> Cards.mark_to_equip(area, { standing: Settled, look: Look.defaults })
 	Cards.finished(marked, Look.defaults).row.map(|{ text, color, .. }| (text, color)) == [
-		("1 to wear", 0xcd5aff),
-		("2 to equip", 0xcd5aff),
+		("3 to wear or equip", 0xcd5aff),
 	]
 }
 

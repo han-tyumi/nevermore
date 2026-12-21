@@ -196,7 +196,7 @@ Known : {
 }
 
 ## The card for the item that's pointed at. What to use, or to use it on, stands out when nothing
-## else in the bag is outlined.
+## else in the bag is outlined. An item to wear stands out among the others.
 item_card : Known -> Cards.Draft
 item_card = |known| {
 	about = about_item(known)
@@ -204,16 +204,22 @@ item_card = |known| {
 	named = if (is_unnamed) Cards.with_unread_name(about) else about
 	card = with_news(named, known) |> Cards.point_out(unsure_beside(known))
 	used = to_use_with_item(known)
+	checked = checked_in_sight(known).map(
+		|entry| {
+			is_pointed_at = Ok(entry.place) == known.seen.place_in_bag
+			if (is_pointed_at) entry |> to_wear_now else entry
+		},
+	)
 	if !used.is_empty() {
 		Cards.mark_use(card, used)
 	} else if known.seen.purpose.is_err() {
 		card
 			|> explain_asked_again({ known, asks_for_all: False })
-			|> mark_bag(checked_in_sight(known), { look: known.look })
+			|> mark_bag(checked, { look: known.look })
 			|> mark_not_for_build(known)
 	} else {
 		# Whether these go in the window isn't known.
-		mark_bag(card, checked_in_sight(known), { look: known.look })
+		mark_bag(card, checked, { look: known.look })
 	}
 }
 
@@ -459,7 +465,7 @@ window_card = |action, known| {
 	with_socket = unchecked_with_socket(known)
 	unchecked_for_window = with_socket.keep_if(|marked| marked.action == action)
 	for_window = checked_in_sight(known).keep_if(|{ verdict, .. }| verdict.action == action)
-	settled = for_window.keep_if(|{ is_settled, .. }| is_settled)
+	settled = for_window.keep_if(|{ standing, .. }| standing == Settled)
 	is_waiting = settled.len() < for_window.len()
 
 	# These can be greyed out here, so they don't have to be in sight.
@@ -483,7 +489,7 @@ window_card = |action, known| {
 		|> with_news(known)
 		|> Cards.point_out(if (is_waiting) unsure_gear(known) else [])
 		|> mark_bag(settled, { look: known.look })
-		|> Cards.mark_checked(unchecked_for_window, { look: known.look })
+		|> Cards.mark_in_bag(unchecked_for_window, { look: known.look })
 }
 
 ## The card for the stash tab that's open.
@@ -503,12 +509,13 @@ stash_tab_card = |known| {
 		area: Err(Unsure),
 	}
 	steps = Next.steps(in_tab, profile)
+	used = to_use_in_steps(steps, known, { needs_both: True })
 	is_new = memory.orbs != before.orbs or memory.in_stash != before.in_stash
 	Cards.stash_tab({ found: found_in_tab(seen.stash, memory), is_new, steps, look })
 		|> explain_asked_again({ known, asks_for_all: False })
 		|> with_news(known)
 		|> suggest_sockets({ steps, memory })
-		|> outline_steps({ used: to_use_in_steps(steps, known, { needs_both: True }), known })
+		|> outline_steps({ steps, used, known })
 }
 
 found_in_tab : List(Squares.Picture), Memory -> Cards.Found
@@ -540,14 +547,23 @@ to_do_card : Known -> Cards.Draft
 to_do_card = |known| {
 	{ seen, looked: { memory, still_there, not_for_build, .. }, bag, profile, look, .. } = known
 	steps = Next.steps(known_for_steps(known), profile)
-	with_socket = unchecked_with_socket(known)
-	count_for = |action| {
-		is_done = |{ place, verdict, is_settled, .. }|
-			is_settled and still_there.contains(place) and verdict.action == action
-		bag.count_if(is_done) + with_socket.count_if(|marked| marked.action == action)
-	}
-	to_do = [Identify, Use, Sell, Disenchant, Salvage, Stash]
-		.map(|action| { action, count: count_for(action) })
+	used = to_use_in_steps(steps, known, { needs_both: !seen.is_gear_shown })
+	in_use = checked_in_sight(known).keep_if(|{ area, .. }| used.contains(area))
+	is_left = |{ place, .. }|
+		still_there.contains(place) and !in_use.any(|entry| entry.place == place)
+	to_count = |entry| { action: entry.verdict.action, standing: standing_of(entry, memory) }
+	left = bag.keep_if(is_left).map(to_count)
+	unchecked = unchecked_with_socket(known).map(|{ action, standing, .. }| { action, standing })
+	outlined = left.concat(unchecked)
+	count_for = |action|
+		[Settled, MayChange, NotChecked].map(
+			|standing| {
+				action,
+				standing,
+				count: outlined.count_if(|entry| entry == { action, standing }),
+			},
+		)
+	to_do = [Identify, Use, Sell, Disenchant, Salvage, Stash].join_map(count_for)
 	seen_now = if !seen.is_gear_shown {
 		Nothing
 	} else if seen.pointed_at == Err(NoTooltip) or !seen.is_panel_covered {
@@ -555,7 +571,6 @@ to_do_card = |known| {
 	} else {
 		Part
 	}
-	used = to_use_in_steps(steps, known, { needs_both: !seen.is_gear_shown })
 	counted_orb = |orb| {
 		orb,
 		count: Verdict.count_of(memory.orbs, orb),
@@ -583,7 +598,7 @@ to_do_card = |known| {
 		|> with_news(known)
 		|> with_age_for_gem({ steps, memory })
 		|> suggest_sockets({ steps, memory })
-		|> outline_steps({ used, known })
+		|> outline_steps({ steps, used, known })
 }
 
 is_bag_check : Next.Step -> Bool
@@ -775,10 +790,19 @@ suggest_sockets = |card, { steps, memory: { options, suggested, .. } }| {
 	if (steps.any(is_left_to_you) and can_suggest) Cards.suggest_sockets(card) else card
 }
 
-## Outlines the gear to point at, what to use, and the rest of the bag.
-outline_steps : Cards.Draft, { used : List(Overlay.ScreenArea), known : Known } -> Cards.Draft
-outline_steps = |card, { used, known }| {
-	others = checked_in_sight(known).drop_if(|{ area, .. }| used.contains(area))
+## Outlines the gear to point at, what to wear or use, and the rest of the bag.
+outline_steps :
+	Cards.Draft,
+	{
+		steps : List(Next.Step),
+		used : List(Overlay.ScreenArea),
+		known : Known,
+	} -> Cards.Draft
+outline_steps = |card, { steps, used, known }| {
+	worn_next = steps.join_map(to_wear_in)
+	others = checked_in_sight(known).drop_if(|{ area, .. }| used.contains(area)).map(
+		|entry| if (worn_next.contains(entry.item)) to_wear_now(entry) else entry,
+	)
 	card
 		|> Cards.mark_gear(unsure_gear(known).map(|{ frame, .. }| frame))
 		|> mark_bag(others, { look: known.look })
@@ -812,17 +836,54 @@ unsure_gear : Known -> List({ slot : Kind.Slot, frame : Overlay.ScreenArea })
 unsure_gear = |{ seen, looked, .. }|
 	seen.gear_frames.keep_if(|{ slot, .. }| looked.unsure_of.contains(slot))
 
-InSight : { item : Item, area : Overlay.ScreenArea, verdict : Verdict, is_settled : Bool }
+## A checked item that can be seen in the bag.
+InSight : {
+	item : Item,
+	place : Squares.Place,
+	area : Overlay.ScreenArea,
+	verdict : Verdict,
+	standing : Cards.Standing,
+}
+
+to_wear_in : Next.Step -> List(Item)
+to_wear_in = |step|
+	match step {
+		Wear(items) => items.map(|{ item, .. }| item)
+		PointAtGear(_)
+		| CheckBag(_)
+		| UseOrb(_)
+		| UseRune(_)
+		| UseMaterial(_)
+		| UseGem(_)
+		| LevelUp(_)
+		| Died(_)
+		| CountOrbs(_)
+		| SeeRunes(_)
+		| LookAtSellers(_) => []
+	}
+
+## An item the card says to put on, unless that may change or the card names a better one.
+to_wear_now : InSight -> InSight
+to_wear_now = |entry| {
+	{ verdict: { action, better_find, .. }, standing, .. } = entry
+	if action == Wear and standing == Settled and better_find.is_err() {
+		{ ..entry, standing: DoNow }
+	} else {
+		entry
+	}
+}
 
 mark_bag : Cards.Draft, List(InSight), { look : Look.Choices } -> Cards.Draft
-mark_bag = |card, items, { look }| {
-	is_to_equip = |{ item, verdict, .. }| verdict.action == Wear and Kind.is_flask(item.class)
-	marks = items.drop_if(is_to_equip).map(
-		|{ area, verdict, .. }| { area, action: verdict.action },
+mark_bag = |card, items, { look }|
+	items.fold(
+		card,
+		|marked, { item, area, verdict, standing, .. }| if verdict.action == Wear
+			and Kind.is_flask(item.class) {
+			Cards.mark_to_equip(marked, area, { standing, look })
+		} else {
+			Cards.mark_in_bag(marked, [{ area, action: verdict.action, standing }], { look: look })
+		},
 	)
-	to_equip = items.keep_if(is_to_equip).map(|{ area, .. }| area)
-	Cards.mark_checked(card, marks, { look: look }) |> Cards.mark_to_equip(to_equip, { look: look })
-}
 
 ## Says why items that were checked before have to be pointed at again, if it's because another
 ## looks the same. A card that doesn't ask to check the whole bag only does so for the ones it
@@ -837,15 +898,17 @@ mark_not_for_build : Cards.Draft, Known -> Cards.Draft
 mark_not_for_build = |card, known| {
 	{ seen, looked, look, .. } = known
 	Cards.mark_not_for_build(card, frames_in_bag(looked.not_for_build, seen))
-		|> Cards.mark_checked(unchecked_with_socket(known), { look: look })
+		|> Cards.mark_in_bag(unchecked_with_socket(known), { look: look })
 }
 
 ## The unchecked items that aren't for the build and show an empty socket. As with a checked one,
 ## they're salvaged, or kept until salvaging is unlocked.
-unchecked_with_socket : Known -> List({ area : Overlay.ScreenArea, action : Verdict.Action })
+unchecked_with_socket : Known -> List(Cards.InBag)
 unchecked_with_socket = |{ seen, looked, .. }| {
 	action = if (looked.memory.can_salvage) Salvage else Stash
-	frames_in_bag(looked.with_empty_socket, seen).map(|area| { area, action })
+	frames_in_bag(looked.with_empty_socket, seen).map(
+		|area| { area, action, standing: NotChecked },
+	)
 }
 
 ## Where these places in the bag are on screen. The bag isn't looked at on a screen of an unknown
@@ -903,15 +966,38 @@ checked_in_sight = |{ seen, looked, bag, .. }|
 			bag
 				.keep_if(|{ place, .. }| looked.in_sight.contains(place))
 				.map(
-					|{ item, place, verdict, is_settled }| {
-						item,
-						area: Squares.frame(place, panel_side),
-						verdict,
-						is_settled,
+					|entry| {
+						item: entry.item,
+						place: entry.place,
+						area: Squares.frame(entry.place, panel_side),
+						verdict: entry.verdict,
+						standing: standing_of(entry, looked.memory),
 					},
 				)
 		Err(UnknownShape) => []
 	}
+
+## Whether what to do with a checked item may change. That's so when it's about gear that has to be
+## pointed at again, or goes by something so old that the card on the item asks to look again.
+standing_of : Advice.InBag, Memory -> Cards.Standing
+standing_of = |{ verdict, is_settled, .. }, memory| {
+	of_room = if goes_by_room(verdict.reason) {
+		Support.room_age(memory.support_room, memory.now())
+	} else {
+		Fresh
+	}
+	of_count = if (verdict.action == Upgrade) tip_age(verdict.orb_tip, memory) else Fresh
+	is_out_of_date = |age|
+		match age {
+			Old(_) => True
+			NeverRead | Fresh | Aged(_) => False
+		}
+	if !is_settled or [skills_age(verdict.reason, memory), of_room, of_count].any(is_out_of_date) {
+		MayChange
+	} else {
+		Settled
+	}
+}
 
 ## Adds the resistances, if the character screen shows them.
 with_resistances : Cards.Draft, Known -> Cards.Draft
@@ -1213,7 +1299,7 @@ expect {
 	texts(wear(after_wand, flask)).first() == Ok("Remembered as equipped")
 }
 expect {
-	marked = |class, action| {
+	marked = |class, (action, standing)| {
 		item = Fixture.item("Item Class: ${class}\nRarity: Normal\nThis")
 		decided = Verdict.decide(
 			item,
@@ -1224,14 +1310,19 @@ expect {
 			},
 		)
 		area = { left: 0, top: 0, right: 9, bottom: 9 }
-		in_sight = { item, area, verdict: { ..decided, action }, is_settled: True }
+		place = { column: 0, row: 0, columns: 1, rows: 1 }
+		in_sight = { item, place, area, verdict: { ..decided, action }, standing }
 		mark_bag(Cards.nothing, [in_sight], { look: Look.defaults })
-			.outlines.map(|{ meaning, .. }| meaning)
+			.outlines.map(|{ mark, .. }| mark)
 	}
-	[marked("Mana Flasks", Wear), marked("Mana Flasks", Keep), marked("Belts", Wear)] == [
-		[ToEquip],
-		[ToKeep],
-		[ToWear],
+	[
+		marked("Mana Flasks", (Wear, MayChange)),
+		marked("Mana Flasks", (Keep, Settled)),
+		marked("Belts", (Wear, DoNow)),
+	] == [
+		[{ meaning: ToEquip, standing: MayChange }],
+		[{ meaning: ToKeep, standing: Settled }],
+		[{ meaning: ToWear, standing: DoNow }],
 	]
 }
 
@@ -1817,12 +1908,24 @@ bag_outlines = |judged|
 belt_area : Overlay.ScreenArea
 belt_area = { left: 3070, top: 2436, right: 3390, bottom: 2596 }
 
-## An outline of anything but what has to be pointed at.
+## An outline of something that's checked and doesn't have to be done now.
 outlined : Overlay.ScreenArea, U32 -> Overlay.Outline
 outlined = |area, color| { area, color, style: Plain }
 
-# Once it's checked, the belt is outlined in the colour of its verdict on the next press too.
-expect bag_outlines(look(after_wand, Fixture.linen_belt)) == [outlined(belt_area, 0xcd5aff)]
+outlined_now : Overlay.ScreenArea, U32 -> Overlay.Outline
+outlined_now = |area, color| { area, color, style: FilledCorner }
+
+outlined_loosely : Overlay.ScreenArea, U32 -> Overlay.Outline
+outlined_loosely = |area, color| { area, color, style: CornerMarks }
+
+outlined_unchecked : Overlay.ScreenArea, U32 -> Overlay.Outline
+outlined_unchecked = |area, color| { area, color, style: Dashed }
+
+# Once it's checked, the belt is outlined in the colour of its verdict on the next press too. What
+# to do with it may change, because the belt that's worn has to be pointed at.
+expect bag_outlines(look(after_wand, Fixture.linen_belt)) == [
+	outlined_loosely(belt_area, 0xcd5aff),
+]
 
 after_belt : Memory
 after_belt = look(after_wand, Fixture.linen_belt).memory
@@ -1830,7 +1933,7 @@ after_belt = look(after_wand, Fixture.linen_belt).memory
 # The card is about the tooltip that's shown, not about what was last read at that square.
 expect texts(look(after_belt, unidentified_belt_text)).take_first(2) == ["Identify", "Linen Belt"]
 
-expect bag_outlines(look(after_belt, Fixture.full_bag)) == [outlined(belt_area, 0xcd5aff)]
+expect bag_outlines(look(after_belt, Fixture.full_bag)) == [outlined_loosely(belt_area, 0xcd5aff)]
 expect bag_outlines(look(after_wand, Fixture.full_bag)) == []
 
 ## The cards for a seller's window, a stash tab, and the seller's window while the belt is pointed
@@ -1891,9 +1994,120 @@ expect {
 	cards_with_unused_gear.map(grey) == [[in_seller], [in_stash], [in_seller]]
 }
 expect cards_with_unused_gear.take_first(2).map(|card| card.row.map(|line| line.text)) == [
-	["1 not for your build"],
-	["1 not for your build"],
+	["1 not for your build, not checked"],
+	["1 not for your build, not checked"],
 ]
+
+# Once it's known what's worn, a belt to wear stands out on its own card, but not when there's a
+# better one in the bag. On the card for what to do next, the one it names does.
+expect {
+	purple = |judged| bag_outlines(judged).keep_if(|outline| outline.color == 0xcd5aff)
+	only_linen = { ..after_belt, worn: [], pictures: two_belts.pictures }
+	[
+		purple(look(only_linen, Fixture.linen_belt)),
+		purple(look(two_belts, Fixture.linen_belt)),
+		purple(look(two_belts, Fixture.full_bag)),
+	] == [
+		[outlined_now(belt_area, 0xcd5aff)],
+		[outlined(belt_area, 0xcd5aff)],
+		[outlined(belt_area, 0xcd5aff), outlined_now(orb_area, 0xcd5aff)],
+	]
+}
+
+# Its headline and the step say so already. What else is purple is still counted.
+expect {
+	only_linen = { ..after_belt, worn: [], pictures: two_belts.pictures }
+	row = |judged| judged.card.row.map(|line| line.text)
+	[row(look(only_linen, Fixture.linen_belt)), row(look(two_belts, Fixture.full_bag))] == [
+		[],
+		["1 to wear"],
+	]
+}
+
+# Only the item that's pointed at stands out on its card, and only if it's to be worn.
+expect {
+	twins = { ..after_reading(Fixture.worn_linen_belt), worn: [], pictures: two_belts.pictures }
+	beaten = { ..twins, worn: [Fixture.item(Fixture.copied_belt)] }
+	outlines = |memory| bag_outlines(judge_shown(memory, tooltip_beside_bag, usual_press))
+	[outlines(twins), outlines(beaten)] == [
+		[outlined(orb_area, 0xcd5aff), outlined_now(belt_area, 0xcd5aff)],
+		[outlined(orb_area, 0x808080), outlined(belt_area, 0x808080)],
+	]
+}
+
+## The belt in the bag is pointed at, and its tooltip is further left than usual, so that the whole
+## bag can be seen.
+tooltip_beside_bag : Sight.Screen
+tooltip_beside_bag = {
+	screen = screen_from(Fixture.linen_belt)
+	moved_left = |line| {
+		..line,
+		left: line.left.minus_saturated(1500),
+		right: line.right.minus_saturated(1500),
+	}
+	lines = screen.lines.map(|line| if (line.top > 2780) line else moved_left(line))
+	bag = { ..screen_from(Fixture.full_bag).bag, edges: screen.bag.edges }
+	{ ..screen, lines, bag }
+}
+
+## What's remembered once two belts in the bag were checked, with none worn. The better one is where
+## the orb is.
+two_belts : Memory
+two_belts = {
+	..after_reading(good_belt),
+	worn: [],
+	pictures: screen_from(Fixture.full_bag).slots,
+}
+
+## Where an item stands that's to do this with, after the skills, the room for supports and an orb
+## were seen at these levels. It's level 12 now.
+standing_after :
+	Verdict.Action, Verdict.Reason, { skills : U64, room : U64, orb : U64 } -> Cards.Standing
+standing_after = |action, reason, { skills, room, orb }| {
+	item = Fixture.item(good_belt)
+	place = { column: 0, row: 0, columns: 1, rows: 1 }
+	player = { level: Ok(12), can_salvage: True, gear: { kept: [], replaced: [] } }
+	decided = Verdict.decide(item, { worn_score: 0, profile: Fixture.profile, player })
+	orb_tip = Ok({ orb: Transmutation, last_count: 1 })
+	counts = [{ orb: Transmutation, at: at_level(orb) }]
+	memory = at_twelve({
+		..new_memory,
+		in_stash: { ..new_memory.in_stash, counts },
+		skill_levels: [
+			{ name: "BONE CAGE", level: 1, is_raised: False, seen_at: at_level(skills) },
+		],
+		support_room: Ok({ room: no_intelligence_left, seen_at: at_level(room) }),
+	})
+	verdict = { ..decided, action, reason, orb_tip }
+	standing_of({ item, place, verdict, is_settled: True }, memory)
+}
+
+# What to do may change when it goes by the skills, the room for supports or the count of an orb,
+# and that's likely out of date. A level later, it can still be relied on.
+expect {
+	put_in = |takes| PutSupport({ skill: "BoneCage", next: Err(NoneNext), takes })
+	seen_before = [
+		{ skills: 12, room: 12, orb: 12 },
+		{ skills: 11, room: 11, orb: 11 },
+		{ skills: 10, room: 12, orb: 12 },
+		{ skills: 12, room: 10, orb: 12 },
+		{ skills: 12, room: 12, orb: 10 },
+	]
+	standings = |(action, reason)| seen_before.map(|seen| standing_after(action, reason, seen))
+	[
+		(Use, CutSkill("BoneCage")),
+		(Use, put_in(Err(KnownToFit))),
+		(Use, put_in(Err(Unsaid))),
+		(Upgrade, Better),
+		(Wear, Better),
+	].map(standings) == [
+		[Settled, Settled, MayChange, Settled, Settled],
+		[Settled, Settled, MayChange, MayChange, Settled],
+		[Settled, Settled, MayChange, Settled, Settled],
+		[Settled, Settled, Settled, Settled, MayChange],
+		[Settled, Settled, Settled, Settled, Settled],
+	]
+}
 
 orange_belt : Judge.Judged
 orange_belt = judge_shown(
@@ -1906,7 +2120,7 @@ orange_belt = judge_shown(
 orange_look : Look.Choices
 orange_look = { ..Look.defaults, try_color: 0xff8800 }
 
-expect bag_outlines(orange_belt) == [outlined(belt_area, 0xff8800)]
+expect bag_outlines(orange_belt) == [outlined_loosely(belt_area, 0xff8800)]
 expect {
 	usual = look(after_wand, Fixture.linen_belt)
 	orange_color = orange_belt.card.lines.first().map_ok(|line| line.color)
@@ -1962,11 +2176,11 @@ unchecked_reminder : Str
 unchecked_reminder = "Point at the bag items without an outline to check them."
 
 expect {
-	at_level = |level| {
+	said_at = |level| {
 		judged = look_at_bag({ ..high_belt, level }, { worn: [Fixture.worn_linen_belt] })
 		said(judged).drop_first(1)
 	}
-	[Ok(8), Ok(9), Err(UnknownLevel)].map(at_level) == [
+	[Ok(8), Ok(9), Err(UnknownLevel)].map(said_at) == [
 		[unchecked_reminder, "1 to stash"],
 		["Wear Good Belt. It's better than yours.", unchecked_reminder],
 		["Wear Good Belt if you're level 9. It's better than yours.", unchecked_reminder],
@@ -2004,6 +2218,24 @@ after_reading = |text| {
 	{ ..after_belt, bag: Bag.sync(after_belt.bag, looked).remembered }
 }
 
+# From memory, a gem is counted as one that may change once the skills are likely out of date.
+expect {
+	gem = "Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 2)"
+	row_after = |seen_at| {
+		skill_levels = [{ name: "BONE CAGE", level: 1, is_raised: False, seen_at }]
+		memory = at_twelve({ ..after_reading(gem), skill_levels })
+		press = { ..usual_press, profile: bone_cage_profile }
+		judge_shown(memory, Sight.unreadable, press).card.row.map(|line| line.text)
+	}
+	[at_level(12), at_level(10)].map(row_after).map(|row| row.take_first(1)) == [
+		["1 to use"],
+		["1 to use, may change"],
+	]
+}
+
+# The step says what to do with the gem, so it isn't counted too.
+expect gem_beside_skills.card.row == []
+
 # With the skills window open and nothing pointed at, the uncut gem in the bag and the row of the
 # skill it levels are outlined.
 expect texts(gem_beside_skills).contains("The outlined Uncut Skill Gem (level 2): ${level_cage}")
@@ -2028,20 +2260,9 @@ after_stack = |text| after_reading("Item Class: Stackable Currency\nRarity: Curr
 
 # The orb to use is outlined instead, once its stack has been read in the bag.
 expect texts(look(after_orb, Fixture.linen_belt)).contains("Use a Transmutation. You last had 1.")
-expect {
-	screen = screen_from(Fixture.linen_belt)
-
-	# The tooltip is further left here, beside the bag.
-	moved_left = |line| {
-		..line,
-		left: line.left.minus_saturated(1500),
-		right: line.right.minus_saturated(1500),
-	}
-	lines = screen.lines.map(|line| if (line.top > 2780) line else moved_left(line))
-	full_bag = screen_from(Fixture.full_bag).bag
-	judged = judge_shown(after_orb, { ..screen, lines, bag: full_bag }, usual_press)
-	bag_outlines(judged) == [outlined(orb_area, 0x78b4ff)]
-}
+expect bag_outlines(judge_shown(after_orb, tooltip_beside_bag, usual_press)) == [
+	outlined_now(orb_area, 0x78b4ff),
+]
 
 look_at_belt : Memory, { bag : Squares.Seen, stash : List(Squares.Picture) } -> Judge.Judged
 look_at_belt = |memory, { bag, stash }|
@@ -2051,7 +2272,7 @@ tooltip_over_orb : Squares.Seen
 tooltip_over_orb = screen_from(Fixture.linen_belt).bag
 
 expect bag_outlines(look_at_belt(after_orb, { bag: tooltip_over_orb, stash: [] })) == [
-	outlined(belt_area, 0xcd5aff),
+	outlined_loosely(belt_area, 0xcd5aff),
 ]
 
 # With nothing pointed at, the belt to use it on is outlined too.
@@ -2075,7 +2296,7 @@ expect {
 expect {
 	judged = look_at_bag({ ..after_orb, bag: Bag.nothing }, { worn: [Fixture.worn_linen_belt] })
 	judged.card.outlines == [
-		outlined({ left: 3856, top: 1323, right: 4180, bottom: 1507 }, 0x78b4ff),
+		outlined_now({ left: 3856, top: 1323, right: 4180, bottom: 1507 }, 0x78b4ff),
 	]
 }
 
@@ -2240,12 +2461,12 @@ expect bag_outlines(look_at_belt(after_orb, { bag: tooltip_over_orb, stash: orbs
 expect {
 	judged = look_at_belt(after_orb, { bag: tooltip_over_orb, stash: orbs_in_stash })
 	outlines = judged.card.outlines
-	outlines.contains(outlined({ left: 782, top: 578, right: 938, bottom: 734 }, 0x78b4ff))
+	outlines.contains(outlined_now({ left: 782, top: 578, right: 938, bottom: 734 }, 0x78b4ff))
 }
 
 # No orb is suggested without one.
 expect bag_outlines(look_at_belt(after_belt, { bag: tooltip_over_orb, stash: orbs_in_stash })) == [
-	outlined(belt_area, 0xcd5aff),
+	outlined_loosely(belt_area, 0xcd5aff),
 ]
 
 ## Looks at a tab of the stash with the full bag beside it, and a belt on that an orb can be used
@@ -2419,7 +2640,7 @@ expect texts(needing_look) == [
 	"Score 3.1, yours 0",
 	belt_reminder,
 ]
-expect bag_outlines(needing_look) == [outlined(belt_area, 0xff3344)]
+expect bag_outlines(needing_look) == [outlined_loosely(belt_area, 0xff3344)]
 
 # One that's read without its own name this time hasn't been put on either. The card says that the
 # name is missing.
@@ -2659,15 +2880,16 @@ full_squares = screen_from(Fixture.full_bag).bag.squares
 # It doesn't have to be checked again to know that it isn't for the build, but what's beside it
 # does.
 expect {
-	is_outlined_white = |subject| {
+	is_outlined_grey = |subject| {
 		judged = look_at_unused_belt(only_belt, { lines: [], subject })
 		is_said = texts(judged) == [
 			"What to do next",
-			"The one in white dashes isn't for this build. Point at it before you sell it.",
+			"The one in grey dashes isn't for this build. Point at it before you sell it.",
 		]
-		is_said and bag_outlines(judged) == [{ area: belt_area, color: 0xffffff, style: Dashed }]
+		is_said and judged.card.row == []
+			and bag_outlines(judged) == [outlined_unchecked(belt_area, 0x808080)]
 	}
-	[InFocus, Status].all(is_outlined_white)
+	[InFocus, Status].all(is_outlined_grey)
 }
 expect {
 	judged = look_at_unused_belt(full_squares, { lines: [], subject: InFocus })
@@ -2675,7 +2897,7 @@ expect {
 }
 expect {
 	judged = look_at_unused_belt(full_squares, { lines: [], subject: InFocus })
-	bag_outlines(judged) == [{ area: belt_area, color: 0xffffff, style: Dashed }]
+	bag_outlines(judged) == [outlined_unchecked(belt_area, 0x808080)]
 }
 
 # A window's outlines are for what surely goes there.
@@ -2725,8 +2947,8 @@ with_twin = |squares| {
 # It's the same while one of two belts that look the same is pointed at.
 expect {
 	other_area = Squares.frame({ column: 10, row: 4, columns: 2, rows: 1 }, 5120)
-	dashed = |area| { area, color: 0xffffff, style: Dashed }
-	outlines_with_twin([]) == [belt_area, other_area].map(dashed)
+	grey = |area| outlined_unchecked(area, 0x808080)
+	outlines_with_twin([]) == [belt_area, other_area].map(grey)
 }
 expect outlines_with_twin(["YOUR OFFER"]) == []
 
@@ -2748,7 +2970,8 @@ look_beside_twin = |squares, { title, subject, profile }| {
 
 twin_reason : Str
 twin_reason =
-	"One to point at looks like one I've seen, but I can't tell them apart until you point at each."
+	"One that isn't checked looks like one I've seen, but I can't tell them apart until you"
+		.concat(" point at each.")
 
 # A card that asks to check the whole bag says why the belt is asked for again, and one that only
 # outlines what isn't for the build does if the belt is.
@@ -2885,8 +3108,8 @@ expect {
 	texts(about_belt("")).contains(advice)
 }
 expect bag_outlines(about_belt("")) == [
-	outlined(belt_area, 0x78b4ff),
-	outlined(orb_area, 0x78b4ff),
+	outlined_now(belt_area, 0x78b4ff),
+	outlined_now(orb_area, 0x78b4ff),
 ]
 expect {
 	dressed = { ..after_orb, worn: [Fixture.item(Fixture.copied_belt)] }
@@ -3509,7 +3732,7 @@ expect texts(material_for_wand) == [
 		.concat(" An item can only be reforged once, so look again before you pick."),
 ]
 expect material_for_wand.card.outlines == [
-	outlined({ left: 3285, top: 524, right: 3608, bottom: 1138 }, 0x78b4ff),
+	outlined_now({ left: 3285, top: 524, right: 3608, bottom: 1138 }, 0x78b4ff),
 ]
 expect material_for_wand.memory.bag.checked.map(|entry| entry.item.name) == ["Crimson Copper"]
 
@@ -3728,7 +3951,19 @@ look_at_armour :
 		lines : List(Str),
 		unknown : List(Squares.Place),
 	} -> Judge.Judged
-look_at_armour = |middle, { memory, shown, lines, unknown }| {
+look_at_armour = |middle, { memory, shown, lines, unknown }|
+	judge_armour(middle, { memory, shown, lines, unknown, look: Look.defaults })
+
+judge_armour :
+	Squares.Picture,
+	{
+		memory : Memory,
+		shown : Str,
+		lines : List(Str),
+		unknown : List(Squares.Place),
+		look : Look.Choices,
+	} -> Judge.Judged
+judge_armour = |middle, { memory, shown, lines, unknown, look: chosen }| {
 	place = { column: 6, row: 0, columns: 2, rows: 3 }
 	is_in = |index, { left, top, across, down }| {
 		at_across = index % 96
@@ -3770,7 +4005,7 @@ look_at_armour = |middle, { memory, shown, lines, unknown }| {
 		options: Options.from_lines(["always_show_sockets=${shown}"]),
 	}
 	shown_bag = with_text({ ..screen, bag: { ..screen.bag, squares } }, lines)
-	press = { ..usual_press, profile: unused_belt_profile, trip: Ok("next") }
+	press = { ..usual_press, profile: unused_belt_profile, trip: Ok("next"), look: chosen }
 	judge_shown(before, shown_bag, press)
 }
 
@@ -3783,12 +4018,19 @@ expect {
 	with_socket = |memory| {
 		seen = { memory, shown: "true", lines: [], unknown: [] }
 		judged = look_at_armour(Squares.empty_socket, seen)
-		(texts(judged).first(), bag_outlines(judged), judged.card.row.map(|line| line.text))
+		(bag_outlines(judged), judged.card.row.map(|line| line.text))
 	}
 	[after_belt, after_bench].map(with_socket) == [
-		(Ok("What to do next"), [outlined(armour_area, 0xff3344)], ["1 to stash"]),
-		(Ok("What to do next"), [outlined(armour_area, 0x46dc5f)], ["1 to salvage"]),
+		([outlined_unchecked(armour_area, 0xff3344)], ["1 to stash, not checked"]),
+		([outlined_unchecked(armour_area, 0x46dc5f)], ["1 to salvage, not checked"]),
 	]
+}
+
+# Without the key, a sentence counts it.
+expect {
+	without_key = { ..Look.defaults, shows_color_key: False }
+	seen = { memory: after_bench, shown: "true", lines: [], unknown: [], look: without_key }
+	texts(judge_armour(Squares.empty_socket, seen)) == ["What to do next", "You have 1 to salvage."]
 }
 
 # Something in the socket, or a game that may hide sockets, leaves it to be pointed at.
@@ -3798,7 +4040,7 @@ expect {
 	with_rune = Squares.empty_socket.map_with_index(rune_color)
 	is_to_point_at = |(middle, shown)| {
 		judged = look_at_armour(middle, { memory: after_bench, shown, lines: [], unknown: [] })
-		bag_outlines(judged) == [{ area: armour_area, color: 0xffffff, style: Dashed }]
+		bag_outlines(judged) == [outlined_unchecked(armour_area, 0x808080)]
 	}
 	sockets = [(with_rune, "true"), (Squares.empty_socket, "false"), (Squares.empty_socket, "")]
 	sockets.all(is_to_point_at)
@@ -3819,7 +4061,7 @@ expect {
 	judged = look_at_armour(Squares.empty_socket, seen)
 	(texts(judged).first(), bag_outlines(judged)) == (
 		Ok("Salvage the outlined item"),
-		[outlined(armour_area, 0x46dc5f)],
+		[outlined_unchecked(armour_area, 0x46dc5f)],
 	)
 }
 

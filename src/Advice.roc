@@ -39,8 +39,13 @@ Advice :: [].{
 					can_salvage: memory.can_salvage,
 					gear: Worn.beside(memory.worn, { item, profile }),
 				}
-				on_its_own = Verdict.decide(item, { worn_score: 0, profile, player })
-				is_settled = !Next.is_unsure(item, unsure_of) or on_its_own.action == verdict.action
+				stays_beside = |worn_score| {
+					beside = Verdict.decide(item, { worn_score, profile, player })
+					beside.action == verdict.action
+				}
+				is_settled =
+					!Next.is_unsure(item, unsure_of)
+						or (stays_beside(0) and stays_beside(unbeatable_score))
 				{ item, place, verdict, is_settled }
 			},
 		)
@@ -223,6 +228,10 @@ Advice :: [].{
 		)
 }
 
+## Far more than any item scores.
+unbeatable_score : Dec
+unbeatable_score = 1000000
+
 judge_bag :
 	Memory, Verdict.Profile -> List({ item : Item, place : Squares.Place, verdict : Verdict })
 judge_bag = |memory, profile| {
@@ -357,6 +366,15 @@ expect {
 		Advice.on_bag(memory, { unsure_of, profile: test_profile })
 			.map(|{ is_settled, .. }| is_settled)
 	[settled([]), settled([Weapon, Belt])] == [[True, True], [False, True]]
+}
+
+# What's better than nothing can still be beaten by what's worn there.
+expect {
+	memory = remember({ worn: [], in_bag: [plain_belt] })
+	on_belt = |unsure_of|
+		Advice.on_bag(memory, { unsure_of, profile: test_profile })
+			.map(|{ verdict, is_settled, .. }| (verdict.action, is_settled))
+	[on_belt([]), on_belt([Belt])] == [[(Wear, True)], [(Wear, False)]]
 }
 
 # An item that's read again doesn't compete with itself for the only orb.

@@ -17,8 +17,9 @@ Overlay :: [].{
 	## Part of the screen, measured as a [Overlay.ScreenLine] is.
 	ScreenArea : { left : U32, top : U32, right : U32, bottom : U32 }
 
-	## How an outline is drawn, so that it's told from others by more than its colour.
-	Style : [Plain, Dashed]
+	## How an outline is drawn, so that it's told from others by more than its colour. Corner marks
+	## are only the corners of a plain one, and a filled corner is added to a plain one.
+	Style : [Plain, Dashed, CornerMarks, FilledCorner]
 
 	## A box drawn around part of what [Overlay.read_screen!] just saw, for as long as the card
 	## shows.

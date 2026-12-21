@@ -5,6 +5,7 @@ EXPORTS
     CreateCompatibleDC
     CreateDIBSection
     CreateFontIndirectW
+    CreatePolygonRgn
     CreateRectRgn
     CreateSolidBrush
     DeleteDC

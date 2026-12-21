@@ -87,13 +87,19 @@ Host := [].{
 	show_card! : {
 		lines : List({ text : Str, color : U32, size : U32, bold : Bool }),
 		row : List(
-			{ text : Str, color : U32, size : U32, bold : Bool, style : [Plain, Dashed] },
+			{
+				text : Str,
+				color : U32,
+				size : U32,
+				bold : Bool,
+				style : [Plain, Dashed, CornerMarks, FilledCorner],
+			},
 		),
 		outlines : List(
 			{
 				area : { left : U32, top : U32, right : U32, bottom : U32 },
 				color : U32,
-				style : [Plain, Dashed],
+				style : [Plain, Dashed, CornerMarks, FilledCorner],
 			},
 		),
 		background : U32,

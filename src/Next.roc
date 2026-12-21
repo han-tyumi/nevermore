@@ -70,7 +70,7 @@ Next :: [].{
 	Step : [
 		PointAtGear(List(Kind.Slot)),
 		Wear(
-			List({ name : Str, is_flask : Bool, level_to_check : Try(U64, [LevelIsFine]) }),
+			List({ item : Item, level_to_check : Try(U64, [LevelIsFine]) }),
 		),
 		CheckBag({ some_are_outlined : Bool }),
 		UseOrb(
@@ -145,11 +145,7 @@ Next :: [].{
 				Err(LevelIsFine)
 			}
 		to_wear = better.map(
-			|item| {
-				name: item.name,
-				is_flask: Kind.is_flask(item.class),
-				level_to_check: level_to_check(item),
-			},
+			|item| { item, level_to_check: level_to_check(item) },
 		)
 		wear = if (better.is_empty()) [] else [Wear(to_wear)]
 		is_outlined = known.some_not_for_build or !known.checked.is_empty()
@@ -429,7 +425,7 @@ names = |found|
 		|step|
 			match step {
 				PointAtGear(_) => "gear"
-				Wear(items) => "wear ${items.map(|item| item.name) |> Str.join_with(", ")}"
+				Wear(items) => "wear ${items.map(|{ item, .. }| item.name) |> Str.join_with(", ")}"
 				CheckBag(_) => "bag"
 				UseOrb({ orb, item, .. }) => "${Verdict.orb_name(orb)} on ${item.name}"
 				UseRune({ rune: used, item, .. }) => "${used.name} in ${item.name}"
@@ -785,14 +781,14 @@ expect {
 	)
 	next_steps({ ..all_done, checked: found }) == [
 		Wear([
-			{ name: "Good Boots", is_flask: False, level_to_check: Err(LevelIsFine) },
-			{ name: "Flask", is_flask: True, level_to_check: Err(LevelIsFine) },
+			{ item: { ..better_boots, level_needed: 0 }, level_to_check: Err(LevelIsFine) },
+			{ item: flask, level_to_check: Err(LevelIsFine) },
 		]),
 	]
 }
 expect {
 	steps_at = |level| next_steps({ ..all_done, level, checked: checked([better_boots]) })
-	wear_at = |level_to_check| [Wear([{ name: "Good Boots", is_flask: False, level_to_check }])]
+	wear_at = |level_to_check| [Wear([{ item: better_boots, level_to_check }])]
 	[Ok(8), Ok(100), Err(UnknownLevel)].map(steps_at) == [
 		Err(LevelIsFine),
 		Err(LevelIsFine),

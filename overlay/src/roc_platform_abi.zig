@@ -1393,11 +1393,11 @@ comptime {
     }
 }
 
-/// Element type for __AnonStruct_b1a200d8fec28386
-pub const __AnonStruct_b1a200d8fec28386 = if (@sizeOf(usize) == 4) extern struct {
+/// Element type for __AnonStruct_a82333f8353eb5f4
+pub const __AnonStruct_a82333f8353eb5f4 = if (@sizeOf(usize) == 4) extern struct {
     lines: RocList(__AnonStruct_96f40cad83fc03f2),
-    outlines: RocListWith(__AnonStruct_30bbc346af54198f, false),
-    row: RocList(__AnonStruct_1cae70d08799c3d3),
+    outlines: RocListWith(__AnonStruct_c14aa48c45a415f7, false),
+    row: RocList(__AnonStruct_c5057f42c96a6226),
     background: u32,
     border: u32,
     seconds: u32,
@@ -1406,7 +1406,7 @@ pub const __AnonStruct_b1a200d8fec28386 = if (@sizeOf(usize) == 4) extern struct
         const value = self;
         decrefListOf__AnonStruct_96f40cad83fc03f2(value.lines, roc_host);
         value.outlines.decref(roc_host);
-        decrefListOf__AnonStruct_1cae70d08799c3d3(value.row, roc_host);
+        decrefListOf__AnonStruct_c5057f42c96a6226(value.row, roc_host);
     }
 
     /// Increment Roc-owned fields.
@@ -1418,8 +1418,8 @@ pub const __AnonStruct_b1a200d8fec28386 = if (@sizeOf(usize) == 4) extern struct
     }
 } else extern struct {
     lines: RocList(__AnonStruct_96f40cad83fc03f2),
-    outlines: RocListWith(__AnonStruct_30bbc346af54198f, false),
-    row: RocList(__AnonStruct_1cae70d08799c3d3),
+    outlines: RocListWith(__AnonStruct_c14aa48c45a415f7, false),
+    row: RocList(__AnonStruct_c5057f42c96a6226),
     background: u32,
     border: u32,
     seconds: u32,
@@ -1428,7 +1428,7 @@ pub const __AnonStruct_b1a200d8fec28386 = if (@sizeOf(usize) == 4) extern struct
         const value = self;
         decrefListOf__AnonStruct_96f40cad83fc03f2(value.lines, roc_host);
         value.outlines.decref(roc_host);
-        decrefListOf__AnonStruct_1cae70d08799c3d3(value.row, roc_host);
+        decrefListOf__AnonStruct_c5057f42c96a6226(value.row, roc_host);
     }
 
     /// Increment Roc-owned fields.
@@ -1442,12 +1442,12 @@ pub const __AnonStruct_b1a200d8fec28386 = if (@sizeOf(usize) == 4) extern struct
 
 comptime {
     if (@sizeOf(usize) == 8) {
-        if (@sizeOf(__AnonStruct_b1a200d8fec28386) != 88) @compileError("__AnonStruct_b1a200d8fec28386 size mismatch");
-        if (@alignOf(__AnonStruct_b1a200d8fec28386) != 8) @compileError("__AnonStruct_b1a200d8fec28386 alignment mismatch");
+        if (@sizeOf(__AnonStruct_a82333f8353eb5f4) != 88) @compileError("__AnonStruct_a82333f8353eb5f4 size mismatch");
+        if (@alignOf(__AnonStruct_a82333f8353eb5f4) != 8) @compileError("__AnonStruct_a82333f8353eb5f4 alignment mismatch");
     }
     if (@sizeOf(usize) == 4) {
-        if (@sizeOf(__AnonStruct_b1a200d8fec28386) != 48) @compileError("__AnonStruct_b1a200d8fec28386 size mismatch");
-        if (@alignOf(__AnonStruct_b1a200d8fec28386) != 4) @compileError("__AnonStruct_b1a200d8fec28386 alignment mismatch");
+        if (@sizeOf(__AnonStruct_a82333f8353eb5f4) != 48) @compileError("__AnonStruct_a82333f8353eb5f4 size mismatch");
+        if (@alignOf(__AnonStruct_a82333f8353eb5f4) != 4) @compileError("__AnonStruct_a82333f8353eb5f4 alignment mismatch");
     }
 }
 
@@ -1497,11 +1497,11 @@ comptime {
     }
 }
 
-/// Element type for __AnonStruct_30bbc346af54198f
-pub const __AnonStruct_30bbc346af54198f = if (@sizeOf(usize) == 4) extern struct {
+/// Element type for __AnonStruct_c14aa48c45a415f7
+pub const __AnonStruct_c14aa48c45a415f7 = if (@sizeOf(usize) == 4) extern struct {
     area: __AnonStruct_99d16cc1b71aee2b,
     color: u32,
-    style: DashedOrPlain,
+    style: CornerMarksOrDashedOrFilledCornerOrPlain,
     /// Recursively decrement Roc-owned fields.
     pub fn decref(self: @This(), roc_host: *RocHost) void {
         const value = self;
@@ -1518,7 +1518,7 @@ pub const __AnonStruct_30bbc346af54198f = if (@sizeOf(usize) == 4) extern struct
 } else extern struct {
     area: __AnonStruct_99d16cc1b71aee2b,
     color: u32,
-    style: DashedOrPlain,
+    style: CornerMarksOrDashedOrFilledCornerOrPlain,
     /// Recursively decrement Roc-owned fields.
     pub fn decref(self: @This(), roc_host: *RocHost) void {
         const value = self;
@@ -1536,22 +1536,22 @@ pub const __AnonStruct_30bbc346af54198f = if (@sizeOf(usize) == 4) extern struct
 
 comptime {
     if (@sizeOf(usize) == 8) {
-        if (@sizeOf(__AnonStruct_30bbc346af54198f) != 24) @compileError("__AnonStruct_30bbc346af54198f size mismatch");
-        if (@alignOf(__AnonStruct_30bbc346af54198f) != 4) @compileError("__AnonStruct_30bbc346af54198f alignment mismatch");
+        if (@sizeOf(__AnonStruct_c14aa48c45a415f7) != 24) @compileError("__AnonStruct_c14aa48c45a415f7 size mismatch");
+        if (@alignOf(__AnonStruct_c14aa48c45a415f7) != 4) @compileError("__AnonStruct_c14aa48c45a415f7 alignment mismatch");
     }
     if (@sizeOf(usize) == 4) {
-        if (@sizeOf(__AnonStruct_30bbc346af54198f) != 24) @compileError("__AnonStruct_30bbc346af54198f size mismatch");
-        if (@alignOf(__AnonStruct_30bbc346af54198f) != 4) @compileError("__AnonStruct_30bbc346af54198f alignment mismatch");
+        if (@sizeOf(__AnonStruct_c14aa48c45a415f7) != 24) @compileError("__AnonStruct_c14aa48c45a415f7 size mismatch");
+        if (@alignOf(__AnonStruct_c14aa48c45a415f7) != 4) @compileError("__AnonStruct_c14aa48c45a415f7 alignment mismatch");
     }
 }
 
-/// Element type for __AnonStruct_1cae70d08799c3d3
-pub const __AnonStruct_1cae70d08799c3d3 = if (@sizeOf(usize) == 4) extern struct {
+/// Element type for __AnonStruct_c5057f42c96a6226
+pub const __AnonStruct_c5057f42c96a6226 = if (@sizeOf(usize) == 4) extern struct {
     text: RocStr,
     color: u32,
     size: u32,
     bold: bool,
-    style: DashedOrPlain,
+    style: CornerMarksOrDashedOrFilledCornerOrPlain,
     /// Recursively decrement Roc-owned fields.
     pub fn decref(self: @This(), roc_host: *RocHost) void {
         const value = self;
@@ -1570,7 +1570,7 @@ pub const __AnonStruct_1cae70d08799c3d3 = if (@sizeOf(usize) == 4) extern struct
     color: u32,
     size: u32,
     bold: bool,
-    style: DashedOrPlain,
+    style: CornerMarksOrDashedOrFilledCornerOrPlain,
     /// Recursively decrement Roc-owned fields.
     pub fn decref(self: @This(), roc_host: *RocHost) void {
         const value = self;
@@ -1588,12 +1588,12 @@ pub const __AnonStruct_1cae70d08799c3d3 = if (@sizeOf(usize) == 4) extern struct
 
 comptime {
     if (@sizeOf(usize) == 8) {
-        if (@sizeOf(__AnonStruct_1cae70d08799c3d3) != 40) @compileError("__AnonStruct_1cae70d08799c3d3 size mismatch");
-        if (@alignOf(__AnonStruct_1cae70d08799c3d3) != 8) @compileError("__AnonStruct_1cae70d08799c3d3 alignment mismatch");
+        if (@sizeOf(__AnonStruct_c5057f42c96a6226) != 40) @compileError("__AnonStruct_c5057f42c96a6226 size mismatch");
+        if (@alignOf(__AnonStruct_c5057f42c96a6226) != 8) @compileError("__AnonStruct_c5057f42c96a6226 alignment mismatch");
     }
     if (@sizeOf(usize) == 4) {
-        if (@sizeOf(__AnonStruct_1cae70d08799c3d3) != 24) @compileError("__AnonStruct_1cae70d08799c3d3 size mismatch");
-        if (@alignOf(__AnonStruct_1cae70d08799c3d3) != 4) @compileError("__AnonStruct_1cae70d08799c3d3 alignment mismatch");
+        if (@sizeOf(__AnonStruct_c5057f42c96a6226) != 24) @compileError("__AnonStruct_c5057f42c96a6226 size mismatch");
+        if (@alignOf(__AnonStruct_c5057f42c96a6226) != 4) @compileError("__AnonStruct_c5057f42c96a6226 alignment mismatch");
     }
 }
 
@@ -2324,10 +2324,12 @@ comptime {
     }
 }
 
-/// Tag union: DashedOrPlain
-pub const DashedOrPlain = enum(u8) {
-    dashed = 0,
-    plain = 1,
+/// Tag union: CornerMarksOrDashedOrFilledCornerOrPlain
+pub const CornerMarksOrDashedOrFilledCornerOrPlain = enum(u8) {
+    corner_marks = 0,
+    dashed = 1,
+    filled_corner = 2,
+    plain = 3,
     /// Recursively decrement Roc-owned payloads.
     pub fn decref(self: @This(), roc_host: *RocHost) void {
         _ = self;
@@ -2343,12 +2345,12 @@ pub const DashedOrPlain = enum(u8) {
 
 comptime {
     if (@sizeOf(usize) == 8) {
-        if (@sizeOf(DashedOrPlain) != 1) @compileError("DashedOrPlain size mismatch");
-        if (@alignOf(DashedOrPlain) != 1) @compileError("DashedOrPlain alignment mismatch");
+        if (@sizeOf(CornerMarksOrDashedOrFilledCornerOrPlain) != 1) @compileError("CornerMarksOrDashedOrFilledCornerOrPlain size mismatch");
+        if (@alignOf(CornerMarksOrDashedOrFilledCornerOrPlain) != 1) @compileError("CornerMarksOrDashedOrFilledCornerOrPlain alignment mismatch");
     }
     if (@sizeOf(usize) == 4) {
-        if (@sizeOf(DashedOrPlain) != 1) @compileError("DashedOrPlain size mismatch");
-        if (@alignOf(DashedOrPlain) != 1) @compileError("DashedOrPlain alignment mismatch");
+        if (@sizeOf(CornerMarksOrDashedOrFilledCornerOrPlain) != 1) @compileError("CornerMarksOrDashedOrFilledCornerOrPlain size mismatch");
+        if (@alignOf(CornerMarksOrDashedOrFilledCornerOrPlain) != 1) @compileError("CornerMarksOrDashedOrFilledCornerOrPlain alignment mismatch");
     }
 }
 
@@ -2896,12 +2898,12 @@ pub const HostSet_card_opacityArgs = extern struct {
 };
 
 /// Arguments for Host.show_card!
-/// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32, style : [Dashed, Plain] }), row : List({ bold : Bool, color : U32, size : U32, style : [Dashed, Plain], text : Str }), seconds : U32 } => {}
+/// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32, style : [CornerMarks, Dashed, FilledCorner, Plain] }), row : List({ bold : Bool, color : U32, size : U32, style : [CornerMarks, Dashed, FilledCorner, Plain], text : Str }), seconds : U32 } => {}
 /// Refcounted fields are owned by the hosted function.
 pub const HostShow_cardArgs = if (@sizeOf(usize) == 4) extern struct {
     lines: RocList(__AnonStruct_96f40cad83fc03f2),
-    outlines: RocListWith(__AnonStruct_30bbc346af54198f, false),
-    row: RocList(__AnonStruct_1cae70d08799c3d3),
+    outlines: RocListWith(__AnonStruct_c14aa48c45a415f7, false),
+    row: RocList(__AnonStruct_c5057f42c96a6226),
     background: u32,
     border: u32,
     seconds: u32,
@@ -2910,7 +2912,7 @@ pub const HostShow_cardArgs = if (@sizeOf(usize) == 4) extern struct {
         const value = self;
         decrefListOf__AnonStruct_96f40cad83fc03f2(value.lines, roc_host);
         value.outlines.decref(roc_host);
-        decrefListOf__AnonStruct_1cae70d08799c3d3(value.row, roc_host);
+        decrefListOf__AnonStruct_c5057f42c96a6226(value.row, roc_host);
     }
 
     /// Increment Roc-owned fields.
@@ -2922,8 +2924,8 @@ pub const HostShow_cardArgs = if (@sizeOf(usize) == 4) extern struct {
     }
 } else extern struct {
     lines: RocList(__AnonStruct_96f40cad83fc03f2),
-    outlines: RocListWith(__AnonStruct_30bbc346af54198f, false),
-    row: RocList(__AnonStruct_1cae70d08799c3d3),
+    outlines: RocListWith(__AnonStruct_c14aa48c45a415f7, false),
+    row: RocList(__AnonStruct_c5057f42c96a6226),
     background: u32,
     border: u32,
     seconds: u32,
@@ -2932,7 +2934,7 @@ pub const HostShow_cardArgs = if (@sizeOf(usize) == 4) extern struct {
         const value = self;
         decrefListOf__AnonStruct_96f40cad83fc03f2(value.lines, roc_host);
         value.outlines.decref(roc_host);
-        decrefListOf__AnonStruct_1cae70d08799c3d3(value.row, roc_host);
+        decrefListOf__AnonStruct_c5057f42c96a6226(value.row, roc_host);
     }
 
     /// Increment Roc-owned fields.
@@ -3180,11 +3182,11 @@ pub const HostRead_screenOkLines = __AnonStruct_11b12631e9ef5fc7;
 pub const HostRegister_shortcutArg0 = __AnonStruct_dffaa93267ee0100;
 pub const HostRename_fileArg0 = __AnonStruct_3068748d2edf1966;
 pub const HostSave_with_cardArg0 = __AnonStruct_4c836eeacfe7b3a;
-pub const HostShow_cardArg0 = __AnonStruct_b1a200d8fec28386;
+pub const HostShow_cardArg0 = __AnonStruct_a82333f8353eb5f4;
 pub const HostShow_cardArg0Lines = __AnonStruct_96f40cad83fc03f2;
-pub const HostShow_cardArg0Outlines = __AnonStruct_30bbc346af54198f;
+pub const HostShow_cardArg0Outlines = __AnonStruct_c14aa48c45a415f7;
 pub const HostShow_cardArg0OutlinesArea = __AnonStruct_99d16cc1b71aee2b;
-pub const HostShow_cardArg0Row = __AnonStruct_1cae70d08799c3d3;
+pub const HostShow_cardArg0Row = __AnonStruct_c5057f42c96a6226;
 pub const HostShow_iconArg0 = __AnonStruct_e83cc964b5974c65;
 pub const HostUnregister_shortcutArg0 = __AnonStruct_dffaa93267ee0100;
 pub const HostWait_for_keyArg0 = __AnonStruct_65b0b54f32a11458;
@@ -3472,8 +3474,8 @@ pub const __AnonStruct_4c836eeacfe7b3aRelease = struct {
     }
 };
 
-pub const __AnonStruct_b1a200d8fec28386Release = struct {
-    pub fn release(value: __AnonStruct_b1a200d8fec28386, roc_host: *RocHost) void {
+pub const __AnonStruct_a82333f8353eb5f4Release = struct {
+    pub fn release(value: __AnonStruct_a82333f8353eb5f4, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
@@ -3484,14 +3486,14 @@ pub const __AnonStruct_96f40cad83fc03f2Release = struct {
     }
 };
 
-pub const __AnonStruct_30bbc346af54198fRelease = struct {
-    pub fn release(value: __AnonStruct_30bbc346af54198f, roc_host: *RocHost) void {
+pub const __AnonStruct_c14aa48c45a415f7Release = struct {
+    pub fn release(value: __AnonStruct_c14aa48c45a415f7, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
 
-pub const __AnonStruct_1cae70d08799c3d3Release = struct {
-    pub fn release(value: __AnonStruct_1cae70d08799c3d3, roc_host: *RocHost) void {
+pub const __AnonStruct_c5057f42c96a6226Release = struct {
+    pub fn release(value: __AnonStruct_c5057f42c96a6226, roc_host: *RocHost) void {
         value.decref(roc_host);
     }
 };
@@ -3540,12 +3542,12 @@ pub fn decrefListOf__AnonStruct_96f40cad83fc03f2(value: RocList(__AnonStruct_96f
     value.deinitWith(__AnonStruct_96f40cad83fc03f2Release, roc_host);
 }
 
-/// Release one owned reference to a `RocList(__AnonStruct_1cae70d08799c3d3)`.
+/// Release one owned reference to a `RocList(__AnonStruct_c5057f42c96a6226)`.
 ///
 /// The allocation's final reference is claimed atomically before any element
 /// is read, so concurrent owners cannot skip or duplicate element teardown.
-pub fn decrefListOf__AnonStruct_1cae70d08799c3d3(value: RocList(__AnonStruct_1cae70d08799c3d3), roc_host: *RocHost) void {
-    value.deinitWith(__AnonStruct_1cae70d08799c3d3Release, roc_host);
+pub fn decrefListOf__AnonStruct_c5057f42c96a6226(value: RocList(__AnonStruct_c5057f42c96a6226), roc_host: *RocHost) void {
+    value.deinitWith(__AnonStruct_c5057f42c96a6226Release, roc_host);
 }
 
 fn rocReleasePolicy(comptime T: type) type {
@@ -3569,12 +3571,12 @@ fn rocReleasePolicy(comptime T: type) type {
     if (T == HostRead_screenResult) return HostRead_screenResultRelease;
     if (T == __AnonStruct_3068748d2edf1966) return __AnonStruct_3068748d2edf1966Release;
     if (T == __AnonStruct_4c836eeacfe7b3a) return __AnonStruct_4c836eeacfe7b3aRelease;
-    if (T == __AnonStruct_b1a200d8fec28386) return __AnonStruct_b1a200d8fec28386Release;
+    if (T == __AnonStruct_a82333f8353eb5f4) return __AnonStruct_a82333f8353eb5f4Release;
     if (T == RocList(__AnonStruct_96f40cad83fc03f2)) return RocListRelease(RocList(__AnonStruct_96f40cad83fc03f2), __AnonStruct_96f40cad83fc03f2Release);
     if (T == __AnonStruct_96f40cad83fc03f2) return __AnonStruct_96f40cad83fc03f2Release;
-    if (T == RocListWith(__AnonStruct_30bbc346af54198f, false)) return RocListSpineRelease(RocListWith(__AnonStruct_30bbc346af54198f, false));
-    if (T == RocList(__AnonStruct_1cae70d08799c3d3)) return RocListRelease(RocList(__AnonStruct_1cae70d08799c3d3), __AnonStruct_1cae70d08799c3d3Release);
-    if (T == __AnonStruct_1cae70d08799c3d3) return __AnonStruct_1cae70d08799c3d3Release;
+    if (T == RocListWith(__AnonStruct_c14aa48c45a415f7, false)) return RocListSpineRelease(RocListWith(__AnonStruct_c14aa48c45a415f7, false));
+    if (T == RocList(__AnonStruct_c5057f42c96a6226)) return RocListRelease(RocList(__AnonStruct_c5057f42c96a6226), __AnonStruct_c5057f42c96a6226Release);
+    if (T == __AnonStruct_c5057f42c96a6226) return __AnonStruct_c5057f42c96a6226Release;
     if (T == __AnonStruct_e83cc964b5974c65) return __AnonStruct_e83cc964b5974c65Release;
     @compileError("generated glue has no recursive release policy for " ++ @typeName(T));
 }
@@ -3803,7 +3805,7 @@ pub extern fn overlay_save_with_card(arg0: HostSave_with_cardArgs) callconv(.c) 
 pub extern fn overlay_set_card_opacity(arg0: u8) callconv(.c) void;
 
 /// Hosted symbol for Host.show_card!
-/// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32, style : [Dashed, Plain] }), row : List({ bold : Bool, color : U32, size : U32, style : [Dashed, Plain], text : Str }), seconds : U32 } => {}
+/// Roc signature: { background : U32, border : U32, lines : List({ bold : Bool, color : U32, size : U32, text : Str }), outlines : List({ area : { bottom : U32, left : U32, right : U32, top : U32 }, color : U32, style : [CornerMarks, Dashed, FilledCorner, Plain] }), row : List({ bold : Bool, color : U32, size : U32, style : [CornerMarks, Dashed, FilledCorner, Plain], text : Str }), seconds : U32 } => {}
 /// Owned arguments. Release each exactly once before returning, unless it is
 /// moved into storage or into the result:
 ///     arg0.decref(roc_host);
