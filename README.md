@@ -183,7 +183,7 @@ gloves or boots that you're wearing or should wear names the rune for its socket
 Glacial for cold or Storm for lightning, whichever is lowest with that item on. It says so whether or
 not you have the rune. At 75% there's nothing to raise, so it says nothing. The next step goes by the
 same resistance. Until they've been read, or once they're likely out of date, the card asks you to look
-at the character screen first. That's after gear other than a flask changed, after five levels, or once
+at the character screen first. That's after gear with a resistance changed, after five levels, or once
 you're in an area where the game lowers them.
 
 When a reward offers charms, point at one that raises fire, cold or lightning resistance. The card says
@@ -223,8 +223,8 @@ with yours. Point at a support that's already made, and it says which skill to p
 pick a support, it says whether the one you point at is the one to pick, or which one is.
 
 A support takes 5 of an attribute. The game's skills window says how many more supports of each
-attribute you have room for, so look there once, and again after you change gear or use a gem. That's
-remembered until you change gear. Then a support you're too weak for is passed over, and the card says
+attribute you have room for, so look there once, and again after you use a gem or change gear that
+gives an attribute. That's remembered until such gear changes. Then a support you're too weak for is passed over, and the card says
 how much more it could need, and at which level it last saw the room if that wasn't at yours. Until then
 the card only says what the support takes.
 

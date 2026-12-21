@@ -61,15 +61,24 @@ Worn :: [].{
 		{ kept: worn.drop_if(|other| replaced.contains(other)), replaced }
 	}
 
-	## The first kind of gear that isn't the same as before. Flasks are left out, because they
-	## change nothing about the character.
-	changed : List(Item), List(Item) -> Try(Kind.Class, [NoneChanged])
-	changed = |before, now| {
-		times_in = |items, item| items.count_if(|other| other == item)
-		is_other = |item| times_in(before, item) != times_in(now, item)
-		now.concat(before)
-			.find_first(|item| !Kind.is_flask(item.class) and is_other(item))
-			.map_ok(|item| item.class)
+	## The first kind of gear with other stats than before, of the ones that name something. Other
+	## gear without any of those changes nothing about it, unless it isn't identified, because then
+	## it can have any. Flasks are left out, because they change nothing about the character.
+	changed : List(Item), List(Item), { names : Str -> Bool } -> Try(Kind.Class, [NoneChanged])
+	changed = |before, now, { names }| {
+		told_by = |{ class, is_identified, stats, .. }| {
+			class,
+			is_identified,
+			stats: stats.keep_if(|{ pattern, .. }| names(pattern.with_ascii_lowercased())),
+		}
+		tells_nothing = |{ class, is_identified, stats }|
+			Kind.is_flask(class) or (is_identified and stats.is_empty())
+		told_before = before.map(told_by).drop_if(tells_nothing)
+		told_now = now.map(told_by).drop_if(tells_nothing)
+		times_in = |told, one| told.count_if(|other| other == one)
+		told_now.concat(told_before)
+			.find_first(|one| times_in(told_before, one) != times_in(told_now, one))
+			.map_ok(|{ class, .. }| class)
 			.map_err(|_| NoneChanged)
 	}
 
@@ -168,7 +177,8 @@ expect Worn.wear([ring("5"), ring("9")], { item: ring("5"), profile: test_profil
 	ring("5"),
 ]
 
-# Gear that's put on, taken off or swapped has changed, and a flask or another order hasn't.
+# Gear with a stat for life that's put on, taken off or swapped has changed, and a flask or another
+# order hasn't.
 expect {
 	flask = test_item("Life Flasks", "5")
 	before = [ring("5"), ring("5"), wand]
@@ -179,12 +189,30 @@ expect {
 		[ring("5"), wand],
 		[ring("5"), ring("5"), test_item("Wands", "4")],
 		[ring("5"), ring("5"), wand, test_item("Belts", "4")],
-	].map(|now| Worn.changed(before, now)) == [
+	].map(|now| Worn.changed(before, now, { names: names_life })) == [
 		Err(NoneChanged),
 		Err(NoneChanged),
 		Ok(Wands),
 		Ok(Rings),
 		Ok(Wands),
+		Ok(Belts),
+	]
+}
+
+names_life : Str -> Bool
+names_life = |pattern| pattern.contains("life")
+
+# What else it has makes no difference, unless it could have anything.
+expect {
+	belt = |lines| Fixture.item("Item Class: Belts\nRarity: Magic\nBelt\n--------\n${lines}")
+	before = [ring("5"), belt("+5 to Strength")]
+	[
+		belt("+9 to Strength"),
+		belt("+5 to Strength\n+5 to Maximum Life"),
+		belt("Unidentified"),
+	].map(|now| Worn.changed(before, [ring("5"), now], { names: names_life })) == [
+		Err(NoneChanged),
+		Ok(Belts),
 		Ok(Belts),
 	]
 }

@@ -1324,7 +1324,7 @@ expect {
 }
 
 # An item that's worn, or to be worn, names the rune for its socket. One that's to be replaced,
-# isn't worth wearing, or is only just put on doesn't.
+# isn't worth wearing, or has just changed the resistances doesn't.
 expect {
 	helmet = |name, life|
 		\\Item Class: Helmets
@@ -1371,7 +1371,8 @@ expect {
 		has_rune(replaceable, worn, False),
 		has_rune(memory, helmet("Worse", "10"), False),
 		has_rune(memory, better, True),
-	] == [True, True, False, False, False]
+		has_rune(memory, better.concat("\n+9% to Cold Resistance"), True),
+	] == [True, True, False, False, True, False]
 }
 
 # Until the resistances can be gone by, that's what the card asks for.

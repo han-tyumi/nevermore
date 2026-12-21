@@ -431,15 +431,19 @@ swapped_in = |worn, { gone, pointed_at, place, unsure_of, profile }| {
 ## The resistances, once this is what's worn.
 resistances_with : Memory, List(Item) -> Resistances.Remembered
 resistances_with = |before, worn|
-	match Worn.changed(before.worn, worn) {
+	match Worn.changed(before.worn, worn, { names: |stat| stat.contains("resistance") }) {
 		Ok(class) => Resistances.after_gear(before.resistances, class)
 		Err(NoneChanged) => before.resistances
 	}
 
-## The room for supports, once this is what's worn. Other gear can change the attributes.
+## The room for supports, once this is what's worn. It goes by the attributes.
 room_with : Memory, List(Item) -> Support.Remembered
-room_with = |before, worn|
-	if (Worn.changed(before.worn, worn).is_ok()) Err(NotKnown) else before.support_room
+room_with = |before, worn| {
+	names_attribute = |stat|
+		["strength", "dexterity", "intelligence", "attributes"].any(|name| stat.contains(name))
+	changed = Worn.changed(before.worn, worn, { names: names_attribute })
+	if (changed.is_ok()) Err(NotKnown) else before.support_room
+}
 
 ## The orbs and runes, going by the stash, the bag as it is now, and what the item that was read had
 ## used on it.
@@ -1270,21 +1274,34 @@ expect {
 	] == [[6, 0, 0], [6, 18, 0, 0], [6, 18, 0, 0], [6, 18, 0, 0]]
 }
 
-# Resistances come from gear, so they can't be gone by once it changes.
+## A belt with these lines, as the game copies it.
+belt_with : Str -> Str
+belt_with = |lines| "Item Class: Belts\nRarity: Magic\nBelt\n--------\n${lines}"
+
+# Resistances come from gear, so they can't be gone by once gear with any of them changes. Other
+# gear leaves them as they were, and so does another stat on the same gear.
 expect {
 	known = look_at(after_wand, cold_read_again)
-	before_wand = look_at(new_memory, cold_read_again)
+	put_on = |memory, lines| copy(memory, belt_with(lines), { puts_on: True })
+	in_plain = put_on(known, "+5 to maximum Life")
+	in_warm = look_at(put_on(known, "+9% to Fire Resistance"), cold_read_again)
 	memories = [
-		copy(known, Fixture.worn_linen_belt, { puts_on: False }),
-		copy(known, Fixture.worn_linen_belt, { puts_on: True }),
-		before_wand,
-		look(before_wand, Fixture.worn_wand),
+		copy(known, belt_with("+9% to Fire Resistance"), { puts_on: False }),
+		in_plain,
+		put_on(in_plain, "+5 to maximum Life\n+9 to maximum Mana"),
+		put_on(in_plain, "+9% to Fire Resistance"),
+		in_warm,
+		put_on(in_warm, "+9% to Fire Resistance\n+5 to maximum Life"),
+		put_on(in_warm, "+8% to Fire Resistance"),
+		put_on(in_warm, "+5 to maximum Life"),
 	]
-	memories.map(percents_of) == [[6, 18, 0, 0], [], [6, 18, 0, 0], []]
+	all = [6, 18, 0, 0]
+	memories.map(percents_of) == [all, all, all, [], all, all, [], []]
 }
 expect {
 	known = look_at(after_wand, cold_read_again)
-	copy(known, Fixture.worn_linen_belt, { puts_on: True }).resistances == GearChanged(Belts)
+	warm = belt_with("+9% to all Elemental Resistances")
+	copy(known, warm, { puts_on: True }).resistances == GearChanged(Belts)
 }
 
 # All of the gear is seen when nothing is pointed at, and what's read at a press is as old as that.
@@ -1373,15 +1390,21 @@ expect {
 	at_twelve = { ..after_wand, level: Ok(12), today: Ok("2026-12-15") }
 	known = look_at(at_twelve, { ..screen, lines: screen.lines.concat(capacity) })
 	later = look({ ..known, level: Ok(13) }, Fixture.worn_wand)
-	plain_wand = Fixture.item("Item Class: Wands\nRarity: Normal\nWhite Wand")
-	profile = Fixture.wand_and_belt_profile
-	changed = later.after_copy(plain_wand, { profile, puts_on: True })
+	put_on = |lines| copy(later, belt_with(lines), { puts_on: True })
 	read = Ok({
 		room: [{ attribute: Strength, used: 2, holds: 3 }],
 		seen_at: { level: Ok(12), area_level: Err(Unsure), day: Ok("2026-12-15") },
 	})
-	rooms = [known, later, changed, Memory.from_saved(known.to_saved())]
-	rooms.map(|memory| memory.support_room) == [read, read, Err(NotKnown), read]
+	kept = [known, later, put_on("+9% to Fire Resistance"), Memory.from_saved(known.to_saved())]
+	forgotten = [
+		"+9 to Strength",
+		"+9 to Strength and Dexterity",
+		"+9 to Intelligence",
+		"9% increased Dexterity",
+		"+3 to all Attributes",
+	].map(put_on)
+	rooms = |memories| memories.map(|memory| memory.support_room)
+	rooms(kept) == kept.map(|_| read) and rooms(forgotten) == forgotten.map(|_| Err(NotKnown))
 }
 
 # The level a seller's gear was seen at is kept.
