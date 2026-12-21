@@ -1,5 +1,5 @@
 //! Builds the overlay's Zig host for the Roc platform, with the Windows libraries it links and
-//! its icon, and runs its tests.
+//! its icon, checks that all of it links, and runs its tests.
 
 const std = @import("std");
 
@@ -105,7 +105,9 @@ pub fn build(builder: *std.Build) !void {
         compile_resources.addOutputFileArg("app.res"),
         target_folder ++ "/app.res",
     );
-    builder.getInstallStep().dependOn(&copy.step);
+    const link = try linkWithoutApp(builder);
+    link.step.dependOn(&copy.step);
+    builder.getInstallStep().dependOn(&link.step);
 
     const test_step = builder.step("test", "Run the tests");
     const tested = builder.createModule(.{
@@ -122,6 +124,42 @@ pub fn build(builder: *std.Build) !void {
     for (extra_library_files) |file| tested.addLibraryPath(file.dirname());
     test_step.dependOn(&builder.addRunArtifact(builder.addTest(.{ .root_module = tested })).step);
     if (try filesLeftOut(builder)) |message| test_step.dependOn(&builder.addFail(message).step);
+}
+
+/// Links the host with what `platform/main.roc` lists, like `roc build` does, but without the Roc
+/// app. That fails in a moment if a library doesn't export a function the host calls, if one isn't
+/// listed, or if the host doesn't export a function the platform declares.
+fn linkWithoutApp(builder: *std.Build) !*std.Build.Step.Run {
+    const io = builder.graph.io;
+    const allocator = builder.allocator;
+    builder.dependOnFileContents(builder.path("platform/main.roc"));
+    var overlay = try builder.root.openDir(io, "", .{});
+    defer overlay.close(io);
+    const platform = try overlay.readFileAlloc(io, "platform/main.roc", allocator, .unlimited);
+
+    // The app has `roc_main`, so any other function stands in for it.
+    const link = builder.addSystemCommand(&.{
+        builder.graph.zig_exe,
+        "lld-link",
+        "-nologo",
+        "-machine:x64",
+        "-alternatename:roc_main=main",
+    });
+    link.setCwd(builder.path(target_folder));
+    _ = link.addPrefixedOutputFileArg("-out:", "host.exe");
+
+    // The linked files aren't declared as inputs, so nothing else says when to link again.
+    link.has_side_effects = true;
+    var quoted = std.mem.splitScalar(u8, platform, '"');
+    _ = quoted.next();
+    while (quoted.next()) |name| : (_ = quoted.next()) {
+        if (std.mem.startsWith(u8, name, "overlay_")) {
+            link.addArg(builder.fmt("-include:{s}", .{name}));
+        } else if (std.mem.endsWith(u8, name, ".lib") or std.mem.endsWith(u8, name, ".res")) {
+            link.addArg(name);
+        }
+    }
+    return link;
 }
 
 /// Says which Zig files in `src` the tests or ziglint leave out, if any do. Only the host's root
