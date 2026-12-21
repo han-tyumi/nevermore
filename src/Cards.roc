@@ -4192,6 +4192,14 @@ expect {
 	]
 }
 
+# A skill beside a level or gear still says to look at the skills.
+expect {
+	exsanguinate = Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })
+	[BetterFrom([Level(28), exsanguinate]), BetterFrom([exsanguinate, Gear(Staves)])]
+		.map(reason_words)
+		.all(|words| words.ends_with(" Look with the skills window open then."))
+}
+
 # The name of each case stands out from the skills under it.
 expect {
 	shown = Cards.skills_to_use(test_rotation, { level: 12, waits: [] })

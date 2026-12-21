@@ -1411,6 +1411,25 @@ expect {
 	]
 }
 
+# A skill the build names can come from a source of play or from gear that grants it.
+expect {
+	needs_in = |build|
+		profile_in(build).map_ok(
+			|{ later_slots, .. }| later_slots.map(|{ needs, .. }| needs),
+		)
+	waits_for_skill = "\"needs_energy_shield\": false, \"from_skill\": \"Exsanguinate\""
+	from_source = with_optional(play_section)
+		.replace_each("\"needs_energy_shield\": false", waits_for_skill)
+	granted =
+		\\"granted_skills": [{ "class": "Sceptres", "skill": "Skeletal Warrior", "bases": [] }]
+	from_gear = boots_with("\"from_skill\": \"Skeletal Warrior\"")
+		.replace_each("\"granted_skills\": []", granted)
+	[needs_in(from_source), needs_in(from_gear)] == [
+		Ok([[Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })]]),
+		Ok([[Skill({ skill: "Skeletal Warrior", level: Err(AnyLevel) })]]),
+	]
+}
+
 # A skill the build doesn't name would never be seen, and a skill's level needs the skill.
 expect profile_in(boots_with("\"from_skill\": \"Bonestorm\"")) == Err(
 	UnknownSkill({ place: "slots entry 2: from_skill", skill: "Bonestorm" }),

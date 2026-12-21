@@ -1896,6 +1896,18 @@ expect {
 	]
 }
 
+# Of slots it fits, one that waits for no level counts before one that waits for a level.
+expect {
+	exsanguinate = Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })
+	slot = { class: Staves, needs_energy_shield: False }
+	later = {
+		..staves_later,
+		later_slots: [{ slot, needs: [Level(31)] }, { slot, needs: [exsanguinate] }],
+	}
+	now = Verdict.wanted_now(later, at_level(Ok(30)))
+	Verdict.used_from(test_item(yellow_staff), now) == Ok([exsanguinate])
+}
+
 # Of what a slot waits for, only what isn't met yet is left.
 expect {
 	exsanguinate = Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })

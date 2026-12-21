@@ -4254,8 +4254,41 @@ expect {
 # A staff that waits for a skill is worn once the skills window has shown it, whatever the level.
 expect {
 	exsanguinate = Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })
+	first_line = |skills| {
+		seen_at = after_wand.now()
+		rows = skills.map(|name| { name, level: 1, is_raised: False, seen_at })
+		staff_reason([exsanguinate], { ..after_wand, level: Ok(40), skill_levels: rows })
+	}
+	[first_line([]), first_line(["EXSANGUINATE"])] == [
+		"It's better, but this build only uses it once you have Exsanguinate."
+			.concat(" Look with the skills window open then."),
+		"It's better than what you're wearing.",
+	]
+}
+
+# A skill's level is the one the skills window last showed.
+expect {
+	needs = [Skill({ skill: "Exsanguinate", level: Ok(5) })]
+	at_skill_level = |level| {
+		rows = [{ name: "EXSANGUINATE", level, is_raised: False, seen_at: after_wand.now() }]
+		staff_reason(needs, { ..after_wand, level: Ok(40), skill_levels: rows })
+	}
+	[4, 5].map(at_skill_level) == [
+		"It's better, but this build only uses it once Exsanguinate is level 5."
+			.concat(" Look with the skills window open then."),
+		"It's better than what you're wearing.",
+	]
+}
+
+# Gear that waits for other gear goes by what's remembered as worn.
+expect staff_reason([Gear(Wands)], { ..after_wand, level: Ok(40) })
+	== "It's better than what you're wearing."
+
+## The reason given for a copied staff, by a build that wears one once it has what it needs.
+staff_reason : List(Start.Need), Memory -> Str
+staff_reason = |needs, memory| {
 	slot = { class: Staves, needs_energy_shield: False }
-	waiting = { ..staves_later, later_slots: [{ slot, needs: [exsanguinate] }] }
+	waiting = { ..staves_later, later_slots: [{ slot, needs }] }
 	staff =
 		\\Item Class: Staves
 		\\Rarity: Rare
@@ -4263,21 +4296,12 @@ expect {
 		\\Voltaic Staff
 		\\--------
 		\\50% more Spell Damage
-	first_line = |skills| {
-		seen_at = after_wand.now()
-		rows = skills.map(|name| { name, level: 1, is_raised: False, seen_at })
-		pressed = Judge.press(
-			{ ..after_wand, level: Ok(40), skill_levels: rows },
-			Copied({ text: staff, puts_on: False }),
-			{ subject: InFocus, build: Ok(waiting), trip: Err(Untold), look: Look.defaults },
-		)
-		texts(pressed).get(2) ?? ""
-	}
-	[first_line([]), first_line(["EXSANGUINATE"])] == [
-		"It's better, but this build only uses it once you have Exsanguinate."
-			.concat(" Look with the skills window open then."),
-		"It's better than what you're wearing.",
-	]
+	pressed = Judge.press(
+		memory,
+		Copied({ text: staff, puts_on: False }),
+		{ subject: InFocus, build: Ok(waiting), trip: Err(Untold), look: Look.defaults },
+	)
+	texts(pressed).get(2) ?? ""
 }
 
 # Gear that waits for a skill counts on the press that shows the skill, as the next thing to do.
@@ -4311,20 +4335,7 @@ expect {
 # The skills window starts a stage of play that waits for a skill on the press that shows it, and
 # until then the card says what the next stage waits for.
 expect {
-	bonestorm = Skill({ skill: "Bonestorm", level: Err(AnyLevel) })
-	stages = test_play.stages.append({
-		needs: [bonestorm],
-		rule: Err(Unsaid),
-		against: [
-			{
-				what: "Bosses",
-				seen_as: Err(Unsaid),
-				use: [{ skill: "Bonestorm", how: Err(Unsaid) }],
-			},
-		],
-		others: [],
-	})
-	profile = { ..Fixture.wand_and_belt_profile, play: { sources: [], stages } }
+	profile = { ..Fixture.wand_and_belt_profile, play: bonestorm_next }
 	row = { ..skills_window, text: "LVL:7 BONESTORM", top: 625, bottom: 670 }
 	shown = |lines| {
 		window = { ..Sight.unreadable, width: Ok(5120), lines }
@@ -4339,6 +4350,38 @@ expect {
 		],
 		["Skills to use at level 15", "Bosses", "1. Bonestorm"],
 	]
+}
+
+# With nothing to do, the status says what the next stage waits for too.
+expect {
+	screen = screen_from(Fixture.character)
+	empty_bag = { ..screen.bag, squares: screen.bag.squares.map(|_| 0x060606) }
+	press = { ..usual_press, profile: { ..Fixture.wand_and_belt_profile, play: bonestorm_next } }
+	memory = { ..new_memory, level: Ok(12), pictures: screen.slots }
+	texts(judge_shown(memory, { ..screen, bag: empty_bag }, press)).take_first(4) == [
+		"Nothing to do right now",
+		"Level 12, 60 of 60 bag squares free",
+		"Packs: Contagion",
+		"How you play changes once you have Bonestorm. Look with the skills window open then.",
+	]
+}
+
+## The test play, with a stage after it that waits for Bonestorm.
+bonestorm_next : Play.Plan
+bonestorm_next = {
+	sources: [],
+	stages: test_play.stages.append({
+		needs: [Skill({ skill: "Bonestorm", level: Err(AnyLevel) })],
+		rule: Err(Unsaid),
+		against: [
+			{
+				what: "Bosses",
+				seen_as: Err(Unsaid),
+				use: [{ skill: "Bonestorm", how: Err(Unsaid) }],
+			},
+		],
+		others: [],
+	}),
 }
 
 # What's in the other hand has to be known before a modifier is picked on a staff.

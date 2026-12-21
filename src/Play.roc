@@ -225,8 +225,9 @@ expect [
 
 # Before any stage has started, the first one is next.
 expect {
-	stages = test_plan.stages.map(|stage| { ..stage, needs: [Gear(Staves)] })
-	Play.waits_for({ ..test_plan, stages }, at_level(10, [])) == [Gear(Staves)]
+	first = test_plan.stages.take_first(1).map(|stage| { ..stage, needs: [Gear(Staves)] })
+	rest = test_plan.stages.drop_first(1).map(|stage| { ..stage, needs: [exsanguinate] })
+	Play.waits_for({ ..test_plan, stages: first.concat(rest) }, at_level(10, [])) == [Gear(Staves)]
 }
 
 # The rule and what each skill is for come along with the skills.
