@@ -1,6 +1,7 @@
 import Item
 import Reach
 import Resisted
+import Support
 import Verdict
 import "screens/boots_in_bag.json" as boots_in_bag_text : Str
 import "screens/character.json" as character_text : Str
@@ -176,6 +177,24 @@ Fixture :: [].{
 		\\2868|1950|3807|1992|163|163|242|INCREASED MANA REGENERATION RATE
 		\\2606|2020|3779|2074|163|163|242|8(8-12)% INCREASED MANA REGENERATION RATE
 
+	## The rows of text while a support is picked for a skill, with one pointed at.
+	picking_support : Str
+	picking_support =
+		\\3916|283|4206|323|234|234|191|BONESTORM
+		\\3690|704|3958|743|231|209|154|BRUTALITY I
+		\\4184|704|4432|743|229|207|152|BURGEON I
+		\\3925|1044|4210|1083|171|171|171|BRUTALITY II
+		\\1437|1204|1720|1250|117|205|193|BURGEON I
+		\\1434|1274|1603|1319|113|159|156|Support
+		\\1414|1368|1669|1413|221|219|208|Channelling
+		\\1415|1457|1916|1497|222|219|209|CATEGORY: BURGEON
+		\\1415|1532|1994|1574|221|219|208|COST MULTIPLIER: 120%
+		\\2046|1614|2310|1668|222|220|209|+5 INT (25)
+		\\1415|1615|2025|1663|165|163|161|SUPPORT REQUIREMENTS:
+		\\1307|3106|1506|3145|154|182|111|A Select
+		\\1677|3106|2143|3145|181|181|147|Show Recommended
+		\\2599|3106|3018|3156|183|183|149|Search/Select Build
+
 	## A build that uses the wand and the belt on the saved screens.
 	wand_and_belt_profile : Verdict.Profile
 	wand_and_belt_profile = {
@@ -189,6 +208,36 @@ Fixture :: [].{
 			{ stat: "#% increased Mana Regeneration Rate", weight: 0.5 },
 			{ stat: "#% increased Mana Recovery from Flasks", weight: 0.1 },
 		],
+	}
+
+	## A build with two skills and the supports for them, most of them made at any level.
+	supported_profile : Verdict.Profile
+	supported_profile = {
+		planned = |id, attribute, gem_level| {
+			id,
+			name: if (id == "BrutalityTwo") Support.name_from(id) else "${id} I",
+			from_level: 1,
+			to_level: 100,
+			gem_level: Ok(gem_level),
+			attribute: Ok(attribute),
+		}
+		{
+			..profile,
+			skills: ["BoneCage", "Bonestorm"].map(
+				|name| { name, note: Err(NoNote), from_level: 1, is_cut: True },
+			),
+			supports: [
+				{ skill: "BoneCage", wanted: [planned("Tempo", Intelligence, 1)] },
+				{
+					skill: "Bonestorm",
+					wanted: [
+						planned("Brutality", Strength, 1),
+						planned("BrutalityTwo", Strength, 2),
+						planned("Burgeon", Intelligence, 1),
+					],
+				},
+			],
+		}
 	}
 
 	## A build that wants nothing, for a test to add to.
@@ -205,6 +254,7 @@ Fixture :: [].{
 		skills: [],
 		level_order: [],
 		support_order: [],
+		supports: [],
 		plan: Reach.no_plan,
 		play: { sources: [], stages: [] },
 	}

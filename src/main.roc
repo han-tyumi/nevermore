@@ -376,6 +376,7 @@ judge_press! = |running, reading, { subject, started, read_at, options }| {
 			level,
 			area,
 			area_level,
+			support_room: Ok(memory.support_room),
 			today,
 			trip,
 			options: options.to_lines(),

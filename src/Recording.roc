@@ -13,6 +13,7 @@ import Options
 import Ready
 import Settings
 import Sight
+import Support
 import Trip
 import Verdict
 
@@ -30,6 +31,9 @@ Recording :: [].{
 		level : Level.Known,
 		area : Try(Ready.Area, [Unsure]),
 		area_level : Try(U64, [Unsure]),
+
+		## This isn't in the saved state, and a recording can be without it.
+		support_room : Try(Support.Room, [Missing]),
 		today : Try(Str, [Untold]),
 		trip : Trip.Known,
 		options : List(Str),
@@ -59,7 +63,7 @@ Recording :: [].{
 	judge_again : Press, Judge.Reading -> Overlay.Card
 	judge_again = |press, reading| {
 		{ subject, state, level, area, area_level, today, .. } = press
-		{ trip, options, builds, settings, .. } = press
+		{ trip, options, builds, settings, support_room, .. } = press
 		look = Settings.read(settings).map_ok(|chosen| chosen.look) ?? Look.defaults
 		build = Build.profile_of(builds).map_ok(|picked| picked.profile)
 		known = {
@@ -69,6 +73,7 @@ Recording :: [].{
 			area_level,
 			today,
 			options: Options.from_lines(options),
+			support_room: support_room ?? [],
 		}
 		judged = Judge.press(known, reading, { subject, build, trip, look })
 		judged.card
@@ -283,6 +288,7 @@ recorded_with = |{ worn_belt, build, settings }| {
 		level: Ok(8),
 		area: Err(Unsure),
 		area_level: Ok(4),
+		support_room: Ok([{ attribute: Strength, used: 1, holds: 2 }]),
 		today: Ok("2026-12-15"),
 		trip: Ok("2026/12/15 21:06:10 30892781 2caa05ff [DEBUG"),
 		options: [],
@@ -544,6 +550,13 @@ expect {
 				.concat(" Lowest: lightning."),
 		),
 	)
+}
+
+# One without the room for supports can still be judged.
+expect {
+	without_room = { ..recorded, support_room: Err(Missing) }
+	text = Recording.to_text(without_room)
+	!text.contains("support_room") and Recording.from_text(text) == Ok(without_room)
 }
 
 # The file ends early, or is another one.

@@ -198,6 +198,21 @@ raised by gear, and is taken to be above the gem's own by every level that your 
 With the skills window open, that skill's row is outlined. Look there again after using the gem, so the
 level is up to date.
 
+Point at an uncut support gem, and the card says which support to make from it and for which skill. The
+skills you use at your level come first, in the order `play` has them, then the ones in
+`support_order`, then the rest. Each gets its supports in the order the build file lists them. What the skill already has can't be read, because the skills
+window only shows it as icons. So the card lists what to make next for up to three skills, to compare
+with yours. Point at a support that's already made, and it says which skill to put it in. Where you
+pick a support, it says whether the one you point at is the one to pick, or which one is.
+
+A support takes 5 of an attribute. The game's skills window says how many more supports of each
+attribute you have room for, so look there once each time you start Nevermore, and again after you
+change gear or use a gem. Then a support you're too weak for is passed over, and the card says how much
+more it could need. Until then the card only says what the support takes.
+
+An uncut gem or a support you've checked in your bag is also named on the card for what to do next,
+with what to make from it or where to put it.
+
 Point at a Jeweller's Orb, which gives a skill more support sockets, and the card says which skill to
 use it on, if the build has a `support_order`. With the skills window open, that skill's row is
 outlined, and an orb you've checked in your bag is named on the card. An orb works on any skill with
@@ -461,6 +476,25 @@ from a level on, as the build planner can say, is cut once you reach it.
 `"support_order": ["Bonestorm", "Bone Cage"]`. A skill you don't have yet is skipped. So is one from a
 passive or an ascendancy, because its sockets come with your level and no orb adds one. One from gear can
 be in the list. Without `support_order`, the card for a Jeweller's Orb only says how many you have.
+
+Which supports each skill gets, and at which levels, comes from the build itself. `supports` can add what
+the game's part of the file leaves out about each one: its `name` in the game, the `gem_level` of the
+uncut gem that makes it, and the `attribute` it takes, which is Strength, Dexterity or Intelligence.
+
+```json
+"supports": [
+  {
+    "id": "SupportGemArcaneTempo",
+    "name": "Rapid Casting I",
+    "gem_level": 1,
+    "attribute": "Intelligence"
+  }
+]
+```
+
+The `id` is the one from the build's `support_skills`, and everything else can be left out. A support
+without a `name` goes by its `id`, such as Arcane Tempo. Without a `gem_level` or an `attribute`, the
+card can suggest one that your gem can't make or that you're too weak for.
 
 `search` names the stats the copied search looks for after the skills in `granted_skills`, in the
 order they matter, as `weights` writes them, such as

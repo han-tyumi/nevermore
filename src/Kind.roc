@@ -2,7 +2,7 @@
 Kind :: [].{
 
 	## What the game calls the class of an item. Other is for a class that nothing has to be known
-	## about, such as "Support Gems". The text the game copies, the build file and saved files all
+	## about, such as "Waystones". The text the game copies, the build file and saved files all
 	## name a class the way `name` does.
 	Class := [
 		Amulets,
@@ -43,6 +43,7 @@ Kind :: [].{
 		QuestItems,
 		SkillGems,
 		StackableCurrency,
+		SupportGems,
 		UncutGems,
 		Other(Str),
 	].{
@@ -68,7 +69,8 @@ Kind :: [].{
 		## The class with a name, such as "Body Armours".
 		named : Str -> Kind.Class
 		named = |text|
-			Kind.all_classes.concat([QuestItems, SkillGems, StackableCurrency, UncutGems])
+			Kind.all_classes
+				.concat([QuestItems, SkillGems, StackableCurrency, SupportGems, UncutGems])
 				.find_first(|class| name(class) == text)
 				?? Other(text)
 
@@ -394,29 +396,30 @@ facts = |class|
 			shown: "STACKABLE CURRENCY",
 			use: NotGear,
 		}
+		SupportGems => { name: "Support Gems", shown: "SUPPORT GEM", use: NotGear }
 		UncutGems => { name: "Uncut Gems", shown: "UNCUT GEM", use: NotGear }
 		Other(name) => { name, shown: name, use: NotGear }
 	}
 
 expect Kind.all_classes.all(|class| Kind.Class.named(class.name()) == class)
-expect ["Quest Items", "Skill Gems", "Stackable Currency", "Uncut Gems", "Support Gems"]
+expect ["Quest Items", "Skill Gems", "Stackable Currency", "Support Gems", "Waystones"]
 	.map(Kind.Class.named) == [
 	QuestItems,
 	SkillGems,
 	StackableCurrency,
-	UncutGems,
-	Other("Support Gems"),
+	SupportGems,
+	Other("Waystones"),
 ]
 
 # One that isn't known keeps its name.
-expect Kind.Class.named("Support Gems").name() == "Support Gems"
+expect Kind.Class.named("Waystones").name() == "Waystones"
 
 # Saved files name a class the way the game does.
 expect Json.to_str(Kind.Class.named("Body Armours")) == "\"Body Armours\""
 expect {
 	read : Try(List(Kind.Class), [InvalidJson(Str)])
-	read = Json.parse("[\"Body Armours\",\"Support Gems\"]")
-	read == Ok([BodyArmours, Other("Support Gems")])
+	read = Json.parse("[\"Body Armours\",\"Waystones\"]")
+	read == Ok([BodyArmours, Other("Waystones")])
 }
 
 expect Kind.all_slots.all(|slot| Kind.Slot.named(slot.name()) == Ok(slot))

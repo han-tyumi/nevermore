@@ -55,6 +55,11 @@ Window :: [].{
 	is_reward : List({ text : Str, .. }) -> Bool
 	is_reward = |lines| lines.any(|line| Window.is_button(line.text, "Take Item"))
 
+	## Whether a gem is being picked for a skill, from the panel that can be searched by build.
+	is_picking_gem : List({ text : Str, .. }) -> Bool
+	is_picking_gem = |lines|
+		lines.any(|line| Window.is_button(line.text, "Search/Select Build"))
+
 	## Whether this is the button with that name. The one to press can be read along with it, as in
 	## "Y Buy Item".
 	is_button : Str, Str -> Bool

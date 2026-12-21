@@ -6,6 +6,7 @@ import Play
 import Reach
 import Resisted
 import Skill
+import Support
 
 ## What to do with an item, given a build profile and what's worn in that slot.
 Verdict := {
@@ -71,8 +72,8 @@ Verdict := {
 	Missing : [Level(U64), Attribute(Item.AttributeNeeded)]
 
 	## Why to do what the action says, for `Cards` to word. `Upgrade` says when an orb would make an
-	## item better than what's worn, and `Advice` which skill an uncut gem or a Jeweller's Orb is
-	## for and where an Artificer's Orb goes.
+	## item better than what's worn, and `Advice` which skill a gem or a Jeweller's Orb is for and
+	## where an Artificer's Orb goes.
 	Reason : [
 		UsesSkill,
 		NotForBuild,
@@ -105,6 +106,10 @@ Verdict := {
 		LevelSkill({ skill : Str, to : U64, why : [UsedMost, UsedNow, NextInBuild] }),
 		SeeSkills,
 		NoneBelow(U64),
+		MakeSupport(Support.Making),
+		NoSupportToMake(Support.NoMaking),
+		PutSupport(Support.Placing),
+		NoPlaceForSupport(Support.NoPlacing),
 		ArtificerFor({ count : U64, gear : Item, is_worn : Bool }),
 		MaterialFor({ count : U64, material : Material, use : MaterialUse }),
 		JewellerFor({ count : U64, skill : Str, next : Try(Str, [NoneNext]), sockets : U64 }),
@@ -177,6 +182,9 @@ Verdict := {
 
 		## The skills to give more support sockets with orbs, by name, in the order they get them.
 		support_order : List(Str),
+
+		## The supports for each skill, in the build's order.
+		supports : List(Support.InSkill),
 		plan : Reach.Plan,
 		play : Play.Plan,
 	}
@@ -689,7 +697,7 @@ better_reason = |item, { kept, replaced }| {
 				is_unmet: False,
 			},
 		)
-		.keep_if(|{ amount, .. }| amount >= needed_by_support_gem)
+		.keep_if(|{ amount, .. }| amount >= Support.attribute_each)
 	is_needed_by_gear = kept.any(
 		|other| other.attributes_needed.any(
 			|{ name, .. }| lost.any(|attribute| attribute.name == name),
@@ -715,10 +723,6 @@ is_no_better = |reason|
 scores_more : Item, { replaced : List(Item), profile : Verdict.Profile } -> Bool
 scores_more = |item, { replaced, profile }|
 	Verdict.score(item, profile) > replaced.map(|other| Verdict.score(other, profile)).sum()
-
-## Each support gem takes this much of its colour's attribute, and stops working without it.
-needed_by_support_gem : U64
-needed_by_support_gem = 5
 
 ## The stat as the build spells it, because a word read off the screen can be wrong.
 shown_stat : Item.Stat, Verdict.Profile -> Str
@@ -887,6 +891,7 @@ test_profile = {
 	),
 	level_order: [],
 	support_order: [],
+	supports: [],
 	plan: Reach.no_plan,
 	play: { sources: [], stages: [] },
 }

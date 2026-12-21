@@ -7,6 +7,7 @@ import Item
 import Level
 import Play
 import Skill
+import Support
 import Tooltip
 
 ## The skills in the game's skills window and on the screen where an uncut gem is spent, and which
@@ -89,6 +90,38 @@ Gems :: [].{
 			"uncut spirit gem${_}level ${level}" => uncut_at(SpiritGem, level)
 			_ => Err(NotUncut)
 		}
+
+	## The level of an uncut support gem, from a name such as "Uncut Support Gem (level 1)".
+	uncut_support_in : Str -> Try(U64, [NotUncut])
+	uncut_support_in = |name|
+		match name.with_ascii_lowercased() {
+			"uncut support gem${_}level ${level}" => gem_level_in(level)
+			_ => Err(NotUncut)
+		}
+
+	## How many supports of each attribute there's room for, from the bottom of the skills window,
+	## such as "STR (2/3), DEX (1/1), INT (4/6)". Some of the numbers can be missed.
+	support_room_in : List(Tooltip.Line) -> Support.Room
+	support_room_in = |lines|
+		match lines.find_first(|line| line.text.starts_with("SUPPORT GEM CAPACITY")) {
+			Err(NotFound) => []
+			Ok(label) => {
+				is_in_row = |line| line.top > label.bottom and line.top < label.bottom + 100
+				is_under = |line| line.right + 200 > label.left and line.left < label.right + 200
+				words = lines.keep_if(|line| is_in_row(line) and is_under(line))
+					.sort_by(|line| line.left)
+					.join_map(|line| line.text.split_on(" "))
+				words.map2(words.drop_first(1), support_room_from).keep_oks(|entry| entry)
+			}
+		}
+
+	## What the screen for picking a support shows. The skill is named at its top, and what the gem
+	## can't make is in grey.
+	picking_screen : List(Tooltip.Line) -> Support.Screen
+	picking_screen = |lines| {
+		titles: lines.keep_if(|line| line.bottom <= title_bottom).map(|line| line.text),
+		greyed: lines.keep_if(|line| is_grey(line.color)).map(|line| line.text),
+	}
 
 	## A skill that the uncut gem being spent can level, and the level it gets.
 	Offer : { name : Str, to : U64 }
@@ -204,8 +237,7 @@ Gems :: [].{
 	Socketing : { skill : Str, next : Try(Str, [NoneNext]), sockets : U64 }
 
 	## Which skills a Jeweller's Orb goes to, in the order they get more support sockets. How many
-	## each has isn't known. Until the skills window is seen, the skills the build uses by the
-	## character's level are taken to be there.
+	## each has isn't known.
 	socket_on :
 		Str,
 		{
@@ -219,17 +251,29 @@ Gems :: [].{
 		)
 	socket_on = |orb_name, { support_order, known, level, skills }| {
 		sockets = sockets_from(orb_name)?
-		is_used_by_now = |skill| level.map_ok(|now| skill.from_level <= now) ?? False
-		is_there = |name|
-			if known.is_empty() {
-				skills.any(|skill| Skill.is_same(skill.name, name) and is_used_by_now(skill))
-			} else {
-				known.any(|row| Skill.is_named_in(name, row.name))
-			}
+		is_there = |name| Gems.is_had(name, { known, level, skills })
 		match support_order.keep_if(is_there) {
 			[] => Err(NoneToSocket)
 			[skill] => Ok({ skill, next: Err(NoneNext), sockets })
 			[skill, next, ..] => Ok({ skill, next: Ok(next), sockets })
+		}
+	}
+
+	## Whether the character has a skill. Until the skills window is seen, the ones the build uses
+	## by the character's level are taken to be there.
+	is_had :
+		Str,
+		{
+			known : Known,
+			level : Level.Known,
+			skills : List({ name : Str, from_level : U64, ..others }),
+		} -> Bool
+	is_had = |name, { known, level, skills }| {
+		is_used_by_now = |skill| level.map_ok(|now| skill.from_level <= now) ?? False
+		if known.is_empty() {
+			skills.any(|skill| Skill.is_same(skill.name, name) and is_used_by_now(skill))
+		} else {
+			known.any(|row| Skill.is_named_in(name, row.name))
 		}
 	}
 
@@ -265,10 +309,41 @@ is_blue = |color| {
 	blue > red + 0x20
 }
 
+## The titles of windows are above this.
+title_bottom : U32
+title_bottom = 340
+
+is_grey : U32 -> Bool
+is_grey = |color| {
+	{ red, green, blue } = Color.channels(color)
+	red.abs_diff(green) < 0x08 and green.abs_diff(blue) < 0x08
+}
+
 uncut_at : [SkillGem, SpiritGem], Str -> Try(Gems.Uncut, [NotUncut])
-uncut_at = |gem, level_text| {
-	level = U64.from_str(level_text.drop_suffix(")").trim()) ? |_| NotUncut
-	Ok({ gem, level })
+uncut_at = |gem, level_text| gem_level_in(level_text).map_ok(|level| { gem, level })
+
+gem_level_in : Str -> Try(U64, [NotUncut])
+gem_level_in = |level_text|
+	U64.from_str(level_text.drop_suffix(")").trim()).map_err(|_| NotUncut)
+
+## Reads an attribute and what's after it, such as "INT" and "(4/6)".
+support_room_from :
+	Str, Str -> Try({ attribute : Item.Attribute, used : U64, holds : U64 }, [NotRead])
+support_room_from = |name, numbers| {
+	attribute = match name {
+		"STR" => Strength
+		"DEX" => Dexterity
+		"INT" => Intelligence
+		_ => return Err(NotRead)
+	}
+	match numbers.drop_suffix(",") {
+		"(${taken}/${most})" => {
+			used = Tooltip.level_in(taken) ? |_| NotRead
+			holds = Tooltip.level_in(most) ? |_| NotRead
+			Ok({ attribute, used, holds })
+		}
+		_ => Err(NotRead)
+	}
 }
 
 ## The skills to use against the cases now, in order.
@@ -410,6 +485,35 @@ expect {
 		Ok({ gem: SpiritGem, level: 10 }),
 		Err(NotUncut),
 		Err(NotUncut),
+	]
+}
+
+expect ["Uncut Support Gem (level 1)", "UNCUT SUPPORT GEM (LEVEL 3)", "Uncut Skill Gem (level 2)"]
+	.map(Gems.uncut_support_in) == [Ok(1), Ok(3), Err(NotUncut)]
+
+# The room for supports is read with a number missing, whichever words were found together. More
+# can be in use than there's room for.
+expect {
+	room = |rows| Gems.support_room_in(window.concat(Fixture.lines(rows)))
+	dexterity_unread =
+		\\740|2682|961|2736|218|216|205|STR (2/3),
+		\\1233|2682|1314|2722|223|220|209|INT
+		\\984|2683|1073|2722|221|218|208|DEX
+		\\1334|2683|1437|2736|131|122|96|(4/6)
+		\\140|3046|630|3105|221|218|208|Toggle Weapon Set
+	read_together =
+		\\740|2682|1180|2736|218|216|205|STR (2/1), DEX
+		\\1233|2682|1437|2722|223|220|209|INT (3/5)
+	[room(dexterity_unread), room(read_together), room("")] == [
+		[
+			{ attribute: Strength, used: 2, holds: 3 },
+			{ attribute: Intelligence, used: 4, holds: 6 },
+		],
+		[
+			{ attribute: Strength, used: 2, holds: 1 },
+			{ attribute: Intelligence, used: 3, holds: 5 },
+		],
+		[],
 	]
 }
 

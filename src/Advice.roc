@@ -9,6 +9,7 @@ import Play
 import Resistances
 import Runes
 import Squares
+import Support
 import Upgrade
 import Verdict
 import Worn
@@ -156,6 +157,55 @@ Advice :: [].{
 		)
 	}
 
+	## Which support to make from an uncut support gem, or which skill a support goes in. A build
+	## that lists no supports says nothing about them.
+	on_support :
+		Item,
+		Memory,
+		Verdict.Profile -> Try(
+			{ action : Verdict.Action, reason : Verdict.Reason },
+			[NotASupport, NonePlanned],
+		)
+	on_support = |item, memory, profile| {
+		about = Advice.about_supports(memory, profile)
+		uncut = Gems.uncut_support_in(item.name)
+		if uncut.is_err() and item.class != SupportGems {
+			return Err(NotASupport)
+		}
+		if about.supports.all(|{ wanted, .. }| wanted.is_empty()) {
+			return Err(NonePlanned)
+		}
+		match uncut {
+			Ok(gem_level) =>
+				match Support.make(gem_level, about) {
+					Ok(making) => Ok({ action: Use, reason: MakeSupport(making) })
+					Err(why) => Ok({ action: Keep, reason: NoSupportToMake(why) })
+				}
+			Err(NotUncut) =>
+				match Support.place(item.name, about) {
+					Ok(placing) => Ok({ action: Use, reason: PutSupport(placing) })
+					Err(why) => {
+						action = if (why == Replaced or why == NotInBuild) Stash else Keep
+						Ok({ action, reason: NoPlaceForSupport(why) })
+					}
+				}
+		}
+	}
+
+	## What a choice between supports goes by. The skills to use at the character's level come
+	## first, as they do for an uncut skill gem.
+	about_supports : Memory, Verdict.Profile -> Support.About
+	about_supports = |{ skill_levels: known, level, worn, support_room, .. }, profile| {
+		{ skills, supports, play, .. } = profile
+		used_now = Play.at(play, { level, worn }).map_ok(Play.used_against) ?? []
+		{
+			supports: Support.in_order(supports, used_now),
+			is_had: |skill| Gems.is_had(skill, { known, level, skills }),
+			level,
+			room: support_room,
+		}
+	}
+
 	## Which worn item to use a forgemark material on.
 	on_material :
 		Item,
@@ -183,8 +233,8 @@ judge_bag = |memory, profile| {
 	)
 }
 
-## Says where to use an Artificer's Orb, a Jeweller's Orb, an uncut gem, an Orb of Alchemy or a
-## quality material, if that's what it is.
+## Says where to use an Artificer's Orb, a Jeweller's Orb, a gem, an Orb of Alchemy or a quality
+## material, if that's what it is.
 with_place_for :
 	Verdict,
 	{
@@ -194,15 +244,16 @@ with_place_for :
 		profile : Verdict.Profile,
 	} -> Verdict
 with_place_for = |verdict, { item, memory, unsure_of, profile }| {
-	match Gems.uncut_in(item.name) {
-		Ok(uncut) =>
+	match (Advice.on_support(item, memory, profile), Gems.uncut_in(item.name)) {
+		(Ok({ action, reason }), _) => { ..verdict, action, reason }
+		(_, Ok(uncut)) =>
 			match Advice.on_uncut(uncut, memory, { offers: [], profile }) {
 				Ok(Cut(skill)) => { ..verdict, reason: CutSkill(skill) }
 				Ok(Level(levelled)) => { ..verdict, reason: LevelSkill(levelled) }
 				Err(NotSeen) => { ..verdict, reason: SeeSkills }
 				Err(NoneBelow) => { ..verdict, action: Keep, reason: NoneBelow(uncut.level) }
 			}
-		Err(NotUncut) => with_gear_for(verdict, { item, memory, unsure_of, profile })
+		_ => with_gear_for(verdict, { item, memory, unsure_of, profile })
 	}
 }
 

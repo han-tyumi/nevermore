@@ -17,6 +17,7 @@ import Resisted
 import Sight
 import Squares
 import Stash
+import Support
 import Tooltip
 import Trip
 import Upgrade
@@ -27,8 +28,9 @@ import Worn
 ## come from the game's log, the options from its settings file, and today from the clock. Only the
 ## level is saved of these, because each press reads them again. The options that a card has
 ## suggested are saved too, so that's only once. The orbs that the game refuses are only known for
-## one press. What can be out of date comes with when it was read. The level at the last look at a
-## seller's gear tells whether a seller may have new things since.
+## one press. How many supports there's room for isn't saved either, and goes by the gear that was
+## on when the skills window was seen. What can be out of date comes with when it was read. The
+## level at the last look at a seller's gear tells whether a seller may have new things since.
 Memory := {
 	level : Level.Known,
 	area : Try(Ready.Area, [Unsure]),
@@ -47,6 +49,7 @@ Memory := {
 	suggested : List(Str),
 	resistances : Resistances.Remembered,
 	skill_levels : Gems.Known,
+	support_room : Support.Room,
 	seller_seen_at : Try(U64, [NeverSeen]),
 }.{
 	is_eq : _
@@ -152,6 +155,11 @@ Memory := {
 					before.skill_levels,
 					{ rows: seen.skill_rows, now: this_press },
 				),
+				support_room: if seen.support_room.is_empty() {
+					room_with(before, gear.remembered.worn)
+				} else {
+					seen.support_room
+				},
 				seller_seen_at,
 			},
 			unsure_of: gear.unsure_of,
@@ -196,6 +204,7 @@ Memory := {
 			refused: Err(NoneRefused),
 			in_stash,
 			resistances: resistances_with(before, worn),
+			support_room: room_with(before, worn),
 		}
 	}
 
@@ -291,6 +300,7 @@ Memory := {
 		suggested: [],
 		resistances: NeverRead,
 		skill_levels: [],
+		support_room: [],
 		seller_seen_at: Err(NeverSeen),
 	}
 }
@@ -417,6 +427,11 @@ resistances_with = |before, worn|
 		Err(NoneChanged) => before.resistances
 	}
 
+## The room for supports, once this is what's worn. Other gear can change the attributes.
+room_with : Memory, List(Item) -> Support.Room
+room_with = |before, worn|
+	if (Worn.changed(before.worn, worn).is_ok()) [] else before.support_room
+
 ## The orbs and runes, going by the stash, the bag as it is now, and what the item that was read had
 ## used on it.
 owned_after :
@@ -519,6 +534,7 @@ remembered = |saved| {
 		suggested,
 		resistances,
 		skill_levels,
+		support_room: [],
 		seller_seen_at,
 	}
 }
@@ -1284,6 +1300,23 @@ expect {
 	screen = screen_from(Fixture.worn_wand)
 	known = look_at(after_belt, { ..screen, lines: screen.lines.concat([skills_window, row]) })
 	Memory.from_saved(known.to_saved()) == known
+}
+
+# The room for supports is remembered until other gear is worn, and isn't saved.
+expect {
+	capacity = Fixture.lines(
+		\\793|2603|1387|2643|174|174|141|SUPPORT GEM CAPACITY:
+		\\740|2682|961|2736|218|216|205|STR (2/3)
+	)
+	screen = screen_from(Fixture.worn_wand)
+	known = look_at(after_wand, { ..screen, lines: screen.lines.concat(capacity) })
+	later = look(known, Fixture.worn_wand)
+	plain_wand = Fixture.item("Item Class: Wands\nRarity: Normal\nWhite Wand")
+	profile = Fixture.wand_and_belt_profile
+	changed = later.after_copy(plain_wand, { profile, puts_on: True })
+	room = [{ attribute: Strength, used: 2, holds: 3 }]
+	rooms = [known, later, changed, Memory.from_saved(known.to_saved())]
+	rooms.map(|memory| memory.support_room) == [room, room, [], []]
 }
 
 # The level a seller's gear was seen at is kept.

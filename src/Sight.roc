@@ -1,6 +1,7 @@
 import pf.Overlay
 
 import Crafting
+import Fixture
 import Forgemark
 import Gear
 import Gems
@@ -10,6 +11,7 @@ import Panel
 import Resistances
 import Resisted
 import Squares
+import Support
 import Tooltip
 import Verdict
 import Window
@@ -67,6 +69,9 @@ Sight :: [].{
 		## The skills that the uncut gem being spent can level, with the one pointed at first.
 		gem_offers : List(Gems.Offer),
 
+		## The screen where a support is picked for a skill, if one is pointed at there.
+		support_to_pick : Try(Support.Screen, [NoSupport]),
+
 		## Where the item is that the crafting menu is open for.
 		crafting_on : Try(Crafting.Target, [NotCrafting]),
 
@@ -79,6 +84,9 @@ Sight :: [].{
 
 		## The rows of the skills window, if it's open.
 		skill_rows : List(Gems.Row),
+
+		## How many supports there's room for, if the skills window is open.
+		support_room : Support.Room,
 		is_salvage_bench_near : Bool,
 		is_gear_shown : Bool,
 
@@ -182,12 +190,18 @@ Sight :: [].{
 				}
 				Err(NoGem) => []
 			},
+			support_to_pick: match pointed_at {
+				Ok({ class: SupportGems, .. }) if Window.is_picking_gem(lines) =>
+					Ok(Gems.picking_screen(lines))
+				_ => Err(NoSupport)
+			},
 			purpose,
 			sells_random: Window.sells_random(lines),
 			is_reward: Window.is_reward(lines),
 			is_stash_open: Window.is_stash(lines),
 			is_skills_open: Window.is_skills(lines),
 			skill_rows: if (Window.is_skills(lines)) Gems.rows_in(lines) else [],
+			support_room: Gems.support_room_in(lines),
 			is_salvage_bench_near: lines.any(is_salvage_bench),
 			is_gear_shown,
 			is_holding_item,
@@ -280,6 +294,19 @@ expect [
 expect {
 	gold = { text: "3,300", left: 3981, top: 2832, right: 4106, bottom: 2874, color: 0xc7ac58 }
 	!Sight.of({ ..Sight.unreadable, width: Ok(5120), lines: [gold] }).is_panel_covered
+}
+
+# While a support is picked, where a name is tells the skill it's for, and its colour tells what
+# can't be made.
+expect {
+	seen_with = |text|
+		Sight.of({ ..Sight.unreadable, width: Ok(5120), lines: Fixture.lines(text) })
+			.support_to_pick
+	elsewhere = Fixture.picking_support.replace_each("Search/Select Build", "Back")
+	[Fixture.picking_support, elsewhere].map(seen_with) == [
+		Ok({ titles: ["BONESTORM"], greyed: ["BRUTALITY II", "SUPPORT REQUIREMENTS:"] }),
+		Err(NoSupport),
+	]
 }
 
 # The gear's slots are only framed while the gear can be seen.

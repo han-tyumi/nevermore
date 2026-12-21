@@ -6,6 +6,7 @@ import Fixture
 import Item
 import Kind
 import Skill
+import Support
 import Window
 
 ## The item a tooltip on screen describes, written the way the game would copy it.
@@ -566,15 +567,24 @@ mend_property : Tooltip.Line -> Tooltip.Line
 mend_property = |row|
 	{ ..row, text: property_in(row).map_ok(|{ name, value }| "${name}: ${value}") ?? row.text }
 
-## Gems don't show a class, so they're known by their name or its colour.
+## Gems don't show a class, so they're known by their name or its colour. A support says that it's
+## one right below its name.
 gem_at : Tooltip.Line, List(Tooltip.Line) -> Try(Found, [NotFound])
 gem_at = |name_row, rows| {
 	is_below_name = |row| row.top > name_row.bottom and row.top < name_row.bottom + 300
 	is_level_row = |row| row.text.starts_with("LEVEL:") and apart(row.left, name_row.left) < 250
 	has_level = rows.any(|row| is_level_row(row) and is_below_name(row))
+	is_support_row = |row| {
+		is_beside = row.top < name_row.bottom + 60 and apart(row.left, name_row.left) < 60
+		is_beside and row.text.caseless_ascii_equals("Support")
+	}
+	is_support = rows.any(|row| is_support_row(row) and is_below_name(row))
+	is_gem_name = Tooltip.rarity_of(name_row.color) == Gem
 	gem = if name_row.text.starts_with("UNCUT") and name_row.text.contains(" GEM") {
 		{ class: UncutGems, rarity: Currency }
-	} else if Tooltip.rarity_of(name_row.color) == Gem and has_level {
+	} else if is_gem_name and is_support {
+		{ class: SupportGems, rarity: Gem }
+	} else if is_gem_name and has_level {
 		{ class: SkillGems, rarity: Gem }
 	} else {
 		return Err(NotFound)
@@ -644,7 +654,11 @@ first_item_text = |tooltips, sockets| {
 	tooltip = tooltips.first() ? |_| NoTooltip
 	named = |row| {
 		name = Tooltip.tidy(row.text)
-		if (tooltip.class == SkillGems) Skill.titled(name) else name
+		match tooltip.class {
+			SkillGems => Skill.titled(name)
+			SupportGems => Support.titled(name)
+			_ => name
+		}
 	}
 	if !is_clear(tooltip) {
 		Err(if (tooltip.shows_ranges) ShowsRanges else Unclear)
@@ -856,7 +870,13 @@ has_own_name = |{ rarity, titles, details, .. }| {
 
 ## Gems, currency and quest items say what they are by their name alone.
 is_gear : Kind.Class -> Bool
-is_gear = |class| ![StackableCurrency, UncutGems, SkillGems, QuestItems].contains(class)
+is_gear = |class| ![
+	StackableCurrency,
+	UncutGems,
+	SkillGems,
+	SupportGems,
+	QuestItems,
+].contains(class)
 
 ## Where there's room for rows that weren't found, such as a skill the item grants that's dimmed.
 areas_between :
@@ -1134,6 +1154,16 @@ skill_gem =
 	\\971|1287|1113|1327|113|159|156|LEVEL:
 
 expect read_test(skill_gem) == Ok("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper\n--------")
+
+# A support says that it's one below its name, whose numeral is written as it is in the game.
+expect ["I", "II", "1"].map(
+	|numeral| {
+		named = Fixture.picking_support.replace_each("193|BURGEON I", "193|BURGEON ${numeral}")
+		read_test(named)
+	},
+) == ["I", "II", "I"].map(
+	|numeral| Ok("Item Class: Support Gems\nRarity: Gem\nBurgeon ${numeral}\n--------"),
+)
 
 # The icon beside a skill's name can be read as a letter, and the name in pieces.
 expect ["i CONTAGION", "BON E CAGE"]

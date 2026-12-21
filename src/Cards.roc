@@ -21,6 +21,7 @@ import Resisted
 import Runes
 import Settings
 import Skill
+import Support
 import Upgrade
 import Verdict
 import Worn
@@ -49,6 +50,7 @@ Cards :: [].{
 					| UnknownClass(_)
 					| UnknownField(_)
 					| UnweightedStat(_)
+					| UnknownSupport(_)
 					| OldPlay(_) =>
 						message("Fix the nevermore section of ${file}", describe(problem))
 				}
@@ -407,7 +409,12 @@ Cards :: [].{
 	## Adds a line on why to use another item on screen.
 	with_reason : Draft, { item : Str, reason : Verdict.Reason } -> Draft
 	with_reason = |shown, { item, reason }|
-		{ ..shown, lines: shown.lines.append(body("${item}: ${reason_words(reason)}", plain)) }
+		{
+			..shown,
+			lines: shown.lines
+				.append(body("${item}: ${reason_words(reason)}", plain))
+				.concat(to_choose_from(reason)),
+		}
 
 	## How much of the gear and bag is on screen. A tooltip can hide part of it.
 	SeenNow : [Everything({ free_squares : U64 }), Part, Nothing]
@@ -619,10 +626,11 @@ Cards :: [].{
 			headline(title, action_color(action, look)),
 			body(item.name, muted),
 			body(reason_beside(verdict_on_it.reason, { yours: yours }), plain),
+		].concat(to_choose_from(verdict_on_it.reason)).concat([
 			body(verdict_on_it.resistance.map_ok(change_words) ?? "", plain),
 			body(better_find, plain),
 			body(taking_off(verdict_on_it.takes_off), plain),
-		]
+		])
 		stats = verdict_on_it.good_stats.map(|stat| body(stat, stat_color))
 		orb_tip = tip(use_orb(verdict_on_it.orb_tip, count_age))
 		draft(
@@ -666,14 +674,7 @@ Cards :: [].{
 			if Skill.is_same(skill, name) {
 				advise(name, { action: PickThis, reason: why })
 			} else {
-				draft(
-					[
-						headline("Pick ${Skill.readable(skill)}", other_action_color(PickThis)),
-						body("Not ${name}", muted),
-						body(why, plain),
-					],
-					[],
-				)
+				pick_another(Skill.readable(skill), { instead_of: name, why })
 			}
 		match use {
 			Ok(Cut(skill)) => say(skill, not_had)
@@ -685,6 +686,35 @@ Cards :: [].{
 			Err(NotSeen) => advise(name, { action: LookAgain, reason: reason_words(SeeSkills) })
 		}
 	}
+
+	## Says whether the support that's pointed at is the one to pick for a skill, or else which one
+	## is.
+	pick_support : Str, Support.Picked -> Draft
+	pick_support = |name, { best, standing }|
+		match best {
+			Err(why) =>
+				advise(name, { action: DontPickOne, reason: reason_words(NoSupportToMake(why)) })
+			Ok({ support, skill, takes, .. }) => {
+				named = Skill.readable(skill)
+				comes_first = "It comes first in ${named}."
+				say = |why| pick_another(support, { instead_of: name, why: why })
+				match standing {
+					Best({ next }) => {
+						then = match next {
+							Ok(other) => " If it's in there already, pick ${other}."
+							Err(NoneNext) => ""
+						}
+						reason = "${comes_first}${then}${takes_words(takes)}"
+						advise(name, { action: PickThis, reason })
+					}
+					After(others) =>
+						say("If ${named} has ${joined(others)}, pick ${name}.")
+					TooWeakFor(lacking) =>
+						say("${comes_first} ${name} needs ${short_words(lacking)}.")
+					NotNow => say(comes_first)
+				}
+			}
+		}
 
 	## Whether to take the charm that's pointed at from a reward, or which one to take instead. Only
 	## the one that's pointed at can be read.
@@ -966,6 +996,8 @@ describe = |problem|
 		UnknownField(field) => "I don't know the field \"${field}\". The README lists them."
 		UnweightedStat({ place, stat }) =>
 			"${place}: \"${stat}\" isn't a stat in weights. Copy it from there."
+		UnknownSupport({ place, id }) =>
+			"${place}: none of your build's skills gets \"${id}\". Copy its id from the skill."
 		OldPlay(place) =>
 			"${place}: \"pack\" and \"boss\" are gone. Write each as a case in \"against\","
 				.concat(" with \"what\" it is and the skills to \"use\".")
@@ -1116,6 +1148,14 @@ step_line = |step, look|
 			which = if (is_in_sight) "the outlined ${name}" else "the ${name} from your bag"
 			tip("Use ${which} ${on_gear(material, { gear, is_worn })}")
 		}
+		UseGem({ gem, reason, is_in_sight }) => {
+			which = if is_in_sight {
+				"The outlined ${gem.name}"
+			} else {
+				"The ${gem.name} in your bag"
+			}
+			tip("${which}: ${reason_words(reason)}${more_to_choose(reason)}")
+		}
 		LevelUp({ level, area, level_to_reach }) => {
 			area_level = if area.is_there {
 				"this area is level ${area.level.to_str()}"
@@ -1243,7 +1283,7 @@ explained_by_step = |step|
 		PointAtGear(_) => [ToPointAt]
 		Wear(items) =>
 			items.map(|{ is_flask, .. }| if (is_flask) ToEquip else ToWear)
-		UseOrb(_) | UseMaterial(_) => [ToUse]
+		UseOrb(_) | UseMaterial(_) | UseGem(_) => [ToUse]
 		CheckBag(_)
 		| UseRune(_)
 		| LevelUp(_)
@@ -1260,6 +1300,7 @@ is_about_gear = |step|
 		Wear(_) | UseOrb(_) | UseRune(_) | UseMaterial(_) => True
 		PointAtGear(_)
 		| CheckBag(_)
+		| UseGem(_)
 		| LevelUp(_)
 		| Died(_)
 		| CountOrbs(_)
@@ -1481,6 +1522,25 @@ reason_beside = |reason, { yours }|
 		SeeSkills => "Look once with the skills window open, so I can say which skill to level."
 		NoneBelow(level) =>
 			"None of your build's skills is below level ${level.to_str()}. Save it for later."
+		MakeSupport({ support, skill, takes, first_short, .. }) => {
+			before = match first_short {
+				Ok(lacking) =>
+					" ${support_in(lacking)} comes first, but needs ${short_words(lacking)}."
+				Err(NoneShort) => ""
+			}
+			made = support_in({ support, skill })
+			"Make ${made}, unless it has that.${takes_words(takes)}${before}"
+		}
+		NoSupportToMake(why) => no_making_words(why)
+		PutSupport({ skill, next, takes }) => {
+			named = Skill.readable(skill)
+			into = match next {
+				Ok(other) => "${named}, or in ${Skill.readable(other)} if ${named} has it already"
+				Err(NoneNext) => "${named}, unless that has it already"
+			}
+			"Put it in ${into}.${takes_words(takes)}"
+		}
+		NoPlaceForSupport(why) => no_placing_words(why)
 		ArtificerFor({ count, gear, is_worn }) => {
 			named = if (is_worn) Worn.your(gear) else gear.name
 			"You have ${count.to_str()}. Use one on ${named}, for a rune."
@@ -1496,6 +1556,77 @@ reason_beside = |reason, { yours }|
 			}
 			"You have ${count.to_str()}. Use one on ${target}"
 		}
+	}
+
+## What else to make from an uncut support gem, by skill, for the player to compare with what each
+## one has.
+to_choose_from : Verdict.Reason -> List(Overlay.Line)
+to_choose_from = |reason|
+	match reason {
+		MakeSupport({ options, .. }) if has_more(options) => {
+			ask = "I can't see what's in your skills. Make the first of these that's missing,"
+				.concat(" in a skill with a free socket:")
+			named = |{ skill, supports }|
+				body("${Skill.readable(skill)}: ${Str.join_with(supports, ", ")}", plain)
+			[body(ask, muted)].concat(options.map(named))
+		}
+		_ => []
+	}
+
+## Where the rest of the choice is, on a card that only has room for the first.
+more_to_choose : Verdict.Reason -> Str
+more_to_choose = |reason|
+	match reason {
+		MakeSupport({ options, .. }) if has_more(options) => " Point at it to see what comes next."
+		_ => ""
+	}
+
+has_more : List({ supports : List(Str), ..others }) -> Bool
+has_more = |options| options.map(|{ supports, .. }| supports.len()).sum() > 1
+
+no_making_words : Support.NoMaking -> Str
+no_making_words = |why|
+	match why {
+		TooWeak(lacking) =>
+			"${support_in(lacking)} needs ${short_words(lacking)}. Save it for later."
+		GemTooLow({ support, skill, gem_level }) => {
+			next = support_in({ support, skill })
+			"It can't make what your build needs now."
+				.concat(" ${next} takes an uncut gem of level ${gem_level.to_str()}.")
+		}
+		NothingWanted => "Your build needs no support for your skills now. Save it for later."
+	}
+
+no_placing_words : Support.NoPlacing -> Str
+no_placing_words = |why|
+	match why {
+		Weak(lacking) =>
+			"It's for ${Skill.readable(lacking.skill)}, but needs ${short_words(lacking)}."
+		FromLevel({ skill, level }) =>
+			"Your build uses it in ${Skill.readable(skill)} from level ${level.to_str()}."
+		SkillNotHad(skill) => "It's for ${Skill.readable(skill)}, which you don't have yet."
+		Replaced => "Your build doesn't use it any more."
+		NotInBuild => reason_words(NotForBuild)
+	}
+
+## Such as "Spell Cascade for Bone Cage".
+support_in : { support : Str, skill : Str, ..others } -> Str
+support_in = |{ support, skill, .. }| "${support} for ${Skill.readable(skill)}"
+
+## How much of an attribute is missing for a support, of which only the most it can be is known.
+short_words : Support.Short -> Str
+short_words = |{ attribute, missing, .. }|
+	"up to ${missing.to_str()} more ${Item.attribute_name(attribute)}"
+
+## What a support takes, when that has to be compared by eye.
+takes_words : Support.Takes -> Str
+takes_words = |takes|
+	match takes {
+		Ok(attribute) => {
+			amount = Support.attribute_each.to_str()
+			" It takes ${amount} ${Item.attribute_name(attribute)}."
+		}
+		Err(KnownToFit) | Err(Unsaid) => ""
 	}
 
 ## Why to cut a new skill.
@@ -1708,6 +1839,18 @@ advise = |about, { action, reason, .. }|
 			body(reason, plain),
 		],
 		explained_by(action),
+	)
+
+## Says to pick something other than what's pointed at.
+pick_another : Str, { instead_of : Str, why : Str } -> Cards.Draft
+pick_another = |better, { instead_of, why }|
+	draft(
+		[
+			headline("Pick ${better}", other_action_color(PickThis)),
+			body("Not ${instead_of}", muted),
+			body(why, plain),
+		],
+		[],
 	)
 
 ## Why to pick a modifier to mark, or none.
@@ -2213,6 +2356,55 @@ expect {
 	is_about_gear(step) and explained_by_step(step) == [ToUse]
 }
 
+# A gem for a support names the skill it's for, and only says what's known about its attribute.
+expect {
+	options = [{ skill: "BoneCage", supports: ["Chain I"] }]
+	make = |takes, first_short|
+		MakeSupport({ support: "Chain I", skill: "BoneCage", takes, first_short, options })
+	lacking = { support: "Heft", skill: "Bonestorm", attribute: Strength, missing: 5 }
+	put_in = |next, takes| PutSupport({ skill: "BoneCage", next, takes })
+	[
+		make(Err(KnownToFit), Err(NoneShort)),
+		make(Ok(Dexterity), Err(NoneShort)),
+		make(Err(Unsaid), Ok(lacking)),
+		NoSupportToMake(TooWeak(lacking)),
+		NoSupportToMake(GemTooLow({ support: "Heft", skill: "Bonestorm", gem_level: 5 })),
+		NoSupportToMake(NothingWanted),
+		put_in(Ok("RavenousSwarm"), Err(Unsaid)),
+		put_in(Err(NoneNext), Ok(Strength)),
+		NoPlaceForSupport(Weak(lacking)),
+		NoPlaceForSupport(FromLevel({ skill: "BoneCage", level: 32 })),
+		NoPlaceForSupport(SkillNotHad("BoneCage")),
+		NoPlaceForSupport(Replaced),
+		NoPlaceForSupport(NotInBuild),
+	].map(reason_words) == [
+		"Make Chain I for Bone Cage, unless it has that.",
+		"Make Chain I for Bone Cage, unless it has that. It takes 5 Dexterity.",
+		"Make Chain I for Bone Cage, unless it has that."
+			.concat(" Heft for Bonestorm comes first, but needs up to 5 more Strength."),
+		"Heft for Bonestorm needs up to 5 more Strength. Save it for later.",
+		"It can't make what your build needs now."
+			.concat(" Heft for Bonestorm takes an uncut gem of level 5."),
+		"Your build needs no support for your skills now. Save it for later.",
+		"Put it in Bone Cage, or in Ravenous Swarm if Bone Cage has it already.",
+		"Put it in Bone Cage, unless that has it already. It takes 5 Strength.",
+		"It's for Bonestorm, but needs up to 5 more Strength.",
+		"Your build uses it in Bone Cage from level 32.",
+		"It's for Bone Cage, which you don't have yet.",
+		"Your build doesn't use it any more.",
+		"This build doesn't use it.",
+	]
+}
+
+# With nothing to pick, the card for picking a support says why.
+expect texts_of(
+	Cards.pick_support("Heft", { best: Err(NothingWanted), standing: NotNow }),
+) == [
+	"Don't pick one",
+	"Heft",
+	"Your build needs no support for your skills now. Save it for later.",
+]
+
 # A Jeweller's Orb names the skill it's for, and what to do when that has no use for it.
 expect [Ok("BoneCage"), Err(NoneNext)]
 	.map(|next| JewellerFor({ count: 2, skill: "RavenousSwarm", next, sockets: 3 }))
@@ -2574,6 +2766,17 @@ expect shown_by_build_failure(
 ) == [
 	"Fix the nevermore section of One.build",
 	"search entry 1: \"+# to maximum Lif\" isn't a stat in weights. Copy it from there.",
+]
+
+expect shown_by_build_failure(
+	Unusable({
+		file: "One.build",
+		problem: UnknownSupport({ place: "supports entry 1", id: "SupportGemCain" }),
+	}),
+) == [
+	"Fix the nevermore section of One.build",
+	"supports entry 1: none of your build's skills gets \"SupportGemCain\"."
+		.concat(" Copy its id from the skill."),
 ]
 
 expect {

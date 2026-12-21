@@ -1,10 +1,12 @@
 import Anything
+import Item
 import Kind
 import Lenient
 import Play
 import Reach
 import Resisted
 import Skill
+import Support
 import Verdict
 
 ## The game's own build files, which can have a "nevermore" section with what items are worth.
@@ -42,6 +44,7 @@ Build :: [].{
 		UnknownClass({ place : Str, class : Str, meant : Try(Kind.Class, [NoGuess]) }),
 		UnknownField(Str),
 		UnweightedStat({ place : Str, stat : Str }),
+		UnknownSupport({ place : Str, id : Str }),
 		OldPlay(Str),
 	]
 
@@ -96,6 +99,14 @@ RawSection : {
 	granted_skills : Lenient(List(Lenient(RawGrantedSkill))),
 	energy_shield_weight : Lenient(Dec),
 	weights : Lenient(List(Lenient(RawWeight))),
+}
+
+## What the section says about a support, which can be only a part of it.
+RawSupport : {
+	id : Lenient(Str),
+	name : Try(Lenient(Str), [Missing]),
+	gem_level : Try(Lenient(U64), [Missing]),
+	attribute : Try(Lenient(Str), [Missing]),
 }
 
 RawSource : { skill : Lenient(Str), from : Lenient(Str) }
@@ -205,7 +216,9 @@ profile_in = |text| {
 	level_order = names_in("level_order")?
 	planned_skills = skills_in(text)
 	is_socketed_by_level = |name| is_from_passive(name, { skills: planned_skills, play })
-	support_order = names_in("support_order")?.drop_if(is_socketed_by_level)
+	planned_order = names_in("support_order")?
+	support_order = planned_order.drop_if(is_socketed_by_level)
+	supports = Support.in_order(read_supports(text)?, planned_order)
 	search = match as_text_lists.get("search") {
 		Ok(raw) => {
 			read_entry = |stat, place| weighted_stat(stat, { place, weights })
@@ -231,13 +244,11 @@ profile_in = |text| {
 		skills,
 		level_order,
 		support_order,
+		supports,
 		plan: plan_in(text),
 		play,
 	})
 }
-
-not_an_object : Build.Problem
-not_an_object = WrongType({ place: "nevermore", should_be: "an object" })
 
 needed_fields : List(Str)
 needed_fields = ["slots", "granted_skills", "energy_shield_weight", "weights"]
@@ -248,6 +259,7 @@ optional_fields = [
 	"play",
 	"level_order",
 	"support_order",
+	"supports",
 	"search",
 ]
 
@@ -364,24 +376,6 @@ case_fields = { needed: ["what", "use"], optional: ["seen_as"] }
 step_fields : Known
 step_fields = { needed: ["skill"], optional: ["how"] }
 
-check_each : List(Names), { list : Str, known : Known } -> Try({}, Build.Problem)
-check_each = |objects, { list, known }| {
-	var $number = 1.U64
-	for fields in objects {
-		check_names(fields, { place: "${list} entry ${$number.to_str()}", known })?
-		$number = $number + 1
-	}
-	Ok({})
-}
-
-check_names : Names, { place : Str, known : Known } -> Try({}, Build.Problem)
-check_names = |fields, { place, known }|
-	match Lenient.check_field_names(fields.keys(), known) {
-		Ok({}) => Ok({})
-		Err(Missing(gap)) => Err(Missing({ ..gap, place: "${place}: ${gap.place}" }))
-		Err(UnknownField(name)) => Err(UnknownField("${place}: ${name}"))
-	}
-
 read_play : RawPlay -> Try(Play.Plan, Build.Problem)
 read_play = |raw|
 	Ok({
@@ -455,6 +449,99 @@ read_step = |step, place|
 		how: said_in(step.how, "${place}: how")?,
 	})
 
+## The supports for each skill, with what the section says about them.
+read_supports : Str -> Try(List(Support.InSkill), Build.Problem)
+read_supports = |text| {
+	planned = supports_in(text)
+	named : Try({ nevermore : { supports : List(Names) } }, [InvalidJson(Str)])
+	named = Json.parse(text)
+	entries = named.map_ok(|build| build.nevermore.supports) ?? []
+	check_each(entries, { list: "supports", known: support_fields })?
+	tables : Try(
+		{ nevermore : Dict(Str, Lenient(List(Lenient(RawSupport)))) },
+		[InvalidJson(Str)],
+	)
+	tables = Json.parse(text)
+	{ nevermore: as_tables } = tables ? |_| not_an_object
+	table = match as_tables.get("supports") {
+		Ok(raw) => {
+			read_entry = |support, place| read_support(support, { place, planned })
+			Lenient.read_list(raw, { list: "supports", each_is: "an object", read_entry })?
+		}
+		Err(_) => []
+	}
+	describe = |support|
+		match table.find_first(|entry| entry.id == support.id) {
+			Ok({ name, gem_level, attribute, .. }) =>
+				{ ..support, name: name ?? support.name, gem_level, attribute }
+			Err(NotFound) => support
+		}
+	Ok(planned.map(|{ skill, wanted }| { skill, wanted: wanted.map(describe) }))
+}
+
+not_an_object : Build.Problem
+not_an_object = WrongType({ place: "nevermore", should_be: "an object" })
+
+support_fields : Known
+support_fields = { needed: ["id"], optional: ["name", "gem_level", "attribute"] }
+
+## A support has to be one that a skill in the build gets, so a typo in its id doesn't go unseen.
+read_support :
+	RawSupport,
+	{ place : Str, planned : List(Support.InSkill) } -> Try(
+		{
+			id : Str,
+			name : Try(Str, [Unsaid]),
+			gem_level : Try(U64, [Unsaid]),
+			attribute : Try(Item.Attribute, [Unsaid]),
+		},
+		Build.Problem,
+	)
+read_support = |support, { place, planned }| {
+	written = Lenient.usable(support.id, { place: "${place}: id", should_be: "text" })?
+	unknown = UnknownSupport({ place, id: written })
+	id = Support.short_id(written) ? |_| unknown
+	if !planned.any(|{ wanted, .. }| wanted.any(|known| known.id == id)) {
+		return Err(unknown)
+	}
+	gem_level = match support.gem_level {
+		Ok(raw) => {
+			should_be = "a whole number"
+			Ok(Lenient.usable(raw, { place: "${place}: gem_level", should_be })?)
+		}
+		Err(Missing) => Err(Unsaid)
+	}
+	attribute = match said_in(support.attribute, "${place}: attribute")? {
+		Ok(name) => Ok(known_attribute(name, "${place}: attribute")?)
+		Err(Unsaid) => Err(Unsaid)
+	}
+	Ok({ id, name: said_in(support.name, "${place}: name")?, gem_level, attribute })
+}
+
+check_each : List(Names), { list : Str, known : Known } -> Try({}, Build.Problem)
+check_each = |objects, { list, known }| {
+	var $number = 1.U64
+	for fields in objects {
+		check_names(fields, { place: "${list} entry ${$number.to_str()}", known })?
+		$number = $number + 1
+	}
+	Ok({})
+}
+
+check_names : Names, { place : Str, known : Known } -> Try({}, Build.Problem)
+check_names = |fields, { place, known }|
+	match Lenient.check_field_names(fields.keys(), known) {
+		Ok({}) => Ok({})
+		Err(Missing(gap)) => Err(Missing({ ..gap, place: "${place}: ${gap.place}" }))
+		Err(UnknownField(name)) => Err(UnknownField("${place}: ${name}"))
+	}
+
+known_attribute : Str, Str -> Try(Item.Attribute, Build.Problem)
+known_attribute = |name, place|
+	Reach.attributes
+		.find_first(|attribute| Item.attribute_name(attribute) == name)
+		.map_err(|_| WrongType({ place, should_be: "Strength, Dexterity or Intelligence" }))
+
 ## Text that can be left out, or left empty, to say nothing.
 said_in : Try(Lenient(Str), [Missing]), Str -> Try(Try(Str, [Unsaid]), Build.Problem)
 said_in = |raw, place|
@@ -516,6 +603,81 @@ skills_in = |text| {
 		)
 }
 
+## A support for some levels only, when it says which.
+TimedSupport : { id : Str, level_interval : Try(List(U64), [Missing]) }
+
+## The supports each skill gets, as the game's own part of the file has them. Like a skill, one can
+## be an object or only an id. A skill that's there more than once gets all its supports together.
+supports_in : Str -> List(Support.InSkill)
+supports_in = |text| {
+	timed : Try(
+		{
+			skills : List(
+				Lenient(
+					{
+						id : Str,
+						support_skills : List(
+							Lenient(TimedSupport),
+						),
+					},
+				),
+			),
+		},
+		[InvalidJson(Str)],
+	)
+	timed = Json.parse(text)
+	untimed : Try(
+		{ skills : List(Lenient({ id : Str, support_skills : List(Lenient(Str)) })) },
+		[InvalidJson(Str)],
+	)
+	untimed = Json.parse(text)
+	as_ids = untimed.map_ok(|build| objects_in(build.skills)) ?? []
+	named = (timed.map_ok(|build| objects_in(build.skills)) ?? []).map2(
+		as_ids,
+		|{ id, support_skills }, { support_skills: only_ids, .. }| {
+			skill: Skill.name_of(
+				id.split_last("/SkillGem").map_ok(|parts| parts.after) ?? id,
+			),
+			wanted: support_skills.map2(only_ids, support_from).keep_oks(|support| support),
+		},
+	)
+	named.fold(
+		[],
+		|skills, { skill, wanted }| if skills.any(|other| other.skill == skill) {
+			skills.map(
+				|other| if other.skill == skill {
+					{ skill, wanted: other.wanted.concat(wanted) }
+				} else {
+					other
+				},
+			)
+		} else {
+			skills.append({ skill, wanted })
+		},
+	)
+}
+
+## Reads a support that's written as an object or as only an id.
+support_from :
+	Lenient(TimedSupport), Lenient(Str) -> Try(Support.Wanted, [NotASupport])
+support_from = |as_object, as_id| {
+	place = { place: "support_skills", should_be: "an object" }
+	{ written, interval } = match (Lenient.usable(as_object, place), Lenient.usable(as_id, place)) {
+		(Ok({ id, level_interval }), _) => { written: id, interval: level_interval ?? [] }
+		(_, Ok(id)) => { written: id, interval: [] }
+		_ => return Err(NotASupport)
+	}
+	id = Support.short_id(written)?
+	Ok({
+		id,
+		name: Support.name_from(id),
+		from_level: (interval.first() ?? 0) + 1,
+		to_level: interval.get(1) ?? 100,
+		gem_level: Err(Unsaid),
+		attribute: Err(Unsaid),
+	})
+}
+
 ## The skills written as objects, leaving out those that are only an id.
 objects_in : List(Lenient(skill)) -> List(skill)
 objects_in = |skills|
@@ -575,6 +737,7 @@ how_far = |problem|
 		| UnknownClass(_)
 		| UnknownField(_)
 		| UnweightedStat(_)
+		| UnknownSupport(_)
 		| OldPlay(_) => 4
 	}
 
@@ -630,6 +793,21 @@ expect profile_in(test_build) == Ok({
 	],
 	level_order: [],
 	support_order: [],
+	supports: [
+		{
+			skill: "BoneCage",
+			wanted: [
+				{
+					id: "Mobility",
+					name: "Mobility",
+					from_level: 1,
+					to_level: 100,
+					gem_level: Err(Unsaid),
+					attribute: Err(Unsaid),
+				},
+			],
+		},
+	],
 	plan: {
 		ascendancy: Ok("Witch2"),
 		attribute_passives: ["strength89", "attributes33"],
@@ -964,6 +1142,107 @@ expect profile_in(with_optional("\"support_order\": [\"Bone Cage\", \"Contagion\
 expect profile_in(with_optional("\"support_order\": [\"Bone Cage\", 3]")) == Err(
 	WrongType({ place: "support_order entry 2", should_be: "text" }),
 )
+
+## A build whose skills get supports at different levels, with this in its section.
+build_with_supports : Str -> Str
+build_with_supports = |field|
+	\\{
+	\\  "skills": [
+	\\    "Metadata/Items/Gems/SkillGemUnearth",
+	\\    {
+	\\      "id": "Metadata/Items/Gems/SkillGemContagion",
+	\\      "support_skills": ["Metadata/Items/Gems/SupportGemArcaneTempo"]
+	\\    },
+	\\    {
+	\\      "id": "Metadata/Items/Gem/SkillGemBoneCage",
+	\\      "level_interval": [5, 100],
+	\\      "support_skills": [
+	\\        { "id": "Metadata/Items/Gems/SupportGemBrutality", "level_interval": [0, 25] },
+	\\        { "id": "Metadata/Items/Gem/SupportGemBrutalityTwo", "level_interval": [14, 100] }
+	\\      ]
+	\\    },
+	\\    {
+	\\      "id": "Metadata/Items/Gem/SkillGemBoneCage",
+	\\      "support_skills": [{ "id": "Metadata/Items/Gems/SupportGemHeft" }]
+	\\    }
+	\\  ],
+	\\  "nevermore": {
+	\\    ${field}
+	\\    "slots": [],
+	\\    "granted_skills": [],
+	\\    "energy_shield_weight": 0,
+	\\    "weights": []
+	\\  }
+	\\}
+
+# Each skill gets its supports in the file's order, with the levels they're for.
+expect {
+	brief = |{ skill, wanted }| {
+		skill,
+		wanted: wanted.map(|{ name, from_level, to_level, .. }| (name, from_level, to_level)),
+	}
+	contagion = { skill: "Contagion", wanted: [("Arcane Tempo", 1, 100)] }
+	bone_cage = {
+		skill: "BoneCage",
+		wanted: [("Brutality", 1, 25), ("Brutality II", 15, 100), ("Heft", 1, 100)],
+	}
+	["", "\"support_order\": [\"Bone Cage\"],"].map(
+		|field| profile_in(build_with_supports(field)).map_ok(
+			|{ supports, .. }| supports.map(brief),
+		),
+	) == [Ok([contagion, bone_cage]), Ok([bone_cage, contagion])]
+}
+
+# The section adds what it says about a support, which can be only a part.
+expect {
+	table =
+		\\"supports": [
+		\\  {
+		\\    "id": "SupportGemArcaneTempo",
+		\\    "name": "Rapid Casting I",
+		\\    "gem_level": 1,
+		\\    "attribute": "Intelligence"
+		\\  },
+		\\  { "id": "SupportGemHeft", "gem_level": 5 }
+		\\],
+	brief = |{ name, gem_level, attribute, .. }| (name, gem_level, attribute)
+	profile_in(build_with_supports(table)).map_ok(
+		|{ supports, .. }| supports.join_map(|{ wanted, .. }| wanted.map(brief)),
+	) == Ok([
+		("Rapid Casting I", Ok(1), Ok(Intelligence)),
+		("Brutality", Err(Unsaid), Err(Unsaid)),
+		("Brutality II", Err(Unsaid), Err(Unsaid)),
+		("Heft", Ok(5), Err(Unsaid)),
+	])
+}
+
+# A mistake in it is named.
+expect {
+	problem_with = |entry|
+		profile_in(build_with_supports("\"supports\": [${entry}],")).map_ok(|_| {})
+	[
+		problem_with("{ \"id\": \"SupportGemHefty\" }"),
+		problem_with("{ \"id\": \"Heft\" }"),
+		problem_with("{ \"ids\": \"SupportGemHeft\" }"),
+		problem_with("{ \"id\": \"SupportGemHeft\", \"level\": 5 }"),
+		problem_with("{ \"id\": \"SupportGemHeft\", \"gem_level\": \"5\" }"),
+		problem_with("{ \"id\": \"SupportGemHeft\", \"attribute\": \"Str\" }"),
+		problem_with("7"),
+	] == [
+		Err(UnknownSupport({ place: "supports entry 1", id: "SupportGemHefty" })),
+		Err(UnknownSupport({ place: "supports entry 1", id: "Heft" })),
+		Err(Missing({ place: "supports entry 1: id", found_instead: Ok("ids") })),
+		Err(UnknownField("supports entry 1: level")),
+		Err(WrongType({ place: "supports entry 1: gem_level", should_be: "a whole number" })),
+		Err(
+			WrongType({
+				place: "supports entry 1: attribute",
+				should_be: "Strength, Dexterity or Intelligence",
+			}),
+		),
+		Err(WrongType({ place: "supports entry 1", should_be: "an object" })),
+	]
+}
 
 # One from a passive or an ascendancy is left out, because no orb gives it a socket. One from gear
 # stays.

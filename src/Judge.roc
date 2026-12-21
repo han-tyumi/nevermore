@@ -28,6 +28,7 @@ import Sight
 import Skill
 import Squares
 import Stash
+import Support
 import Tooltip
 import Trip
 import Upgrade
@@ -114,7 +115,7 @@ judge_shown = |before, shown, { subject, profile, trip, look }| {
 				RandomItems => random_items_card(known)
 				OpenWindow(action) => window_card(action, known) |> mark_unused_in_window(known)
 				StashTab => stash_tab_card(known) |> mark_unused_in_window(known)
-				Skills => skills_card(known) |> with_gem_to_use(known)
+				Skills => skills_card(known)
 				WhatToDo => to_do_card(known) |> with_resistances(known)
 			}
 			suggested = memory.suggested.concat(card.suggests)
@@ -218,6 +219,13 @@ about_item = |known| {
 
 	# On a screen of an unknown shape, worn gear is only seen when it's shown next to the item.
 	can_see_worn = seen.panel_side.is_ok() or seen.worn.is_ok()
+	match (seen.support_to_pick, seen.pointed_at) {
+		(Ok(shown), Ok(support)) => {
+			picked = Support.pick(support.name, shown, Advice.about_supports(memory, profile))
+			return Cards.pick_support(support.name, picked)
+		}
+		_ => {}
+	}
 	match seen.planned_gem {
 		Ok(gem) => return planned_gem_card(gem, known)
 		Err(NoGem) => {}
@@ -463,8 +471,11 @@ stash_tab_card = |known| {
 	{ before, seen, looked: { memory, .. }, profile, look, .. } = known
 
 	# Someone who looks at a stash tab isn't asking about the bag, or another tab.
+	about_all = known_for_steps(known)
+	is_gem = |{ item, .. }| item.class == UncutGems or item.class == SupportGems
 	in_tab = {
-		..known_for_steps(known),
+		..about_all,
+		checked: about_all.checked.drop_if(is_gem),
 		has_unchecked: False,
 		in_stash: { ..memory.in_stash, runes_seen_at: Ok(memory.now()) },
 		area: Err(Unsure),
@@ -488,12 +499,17 @@ found_in_tab = |stash, { orbs, in_stash, .. }|
 	}
 
 ## The card for the skills to use at the character's level, or what to do next when the build
-## doesn't say.
+## doesn't say. Either says what to do with a gem or an orb from the bag.
 skills_card : Known -> Cards.Draft
 skills_card = |known|
 	match (planned_now(known), known.looked.memory.level) {
-		(Ok(steps), Ok(level)) => Cards.skills_to_use(steps, level) |> with_news(known)
-		_ => to_do_card(known)
+		(Ok(steps), Ok(level)) =>
+			Cards.skills_to_use(steps, level) |> with_news(known) |> with_gem_to_use(known)
+		_ => {
+			to_do = Next.steps(known_for_steps(known), known.profile)
+			card = to_do_card(known)
+			if (to_do.any(|step| gem_reason(step).is_ok())) card else with_gem_to_use(card, known)
+		}
 	}
 
 ## The card for what to do next, whatever is on screen.
@@ -541,9 +557,35 @@ to_do_card = |known| {
 		look,
 	})
 		|> with_news(known)
+		|> with_age_for_gem({ steps, memory })
 		|> suggest_sockets({ steps, memory })
 		|> outline_steps({ used, known })
 }
+
+## Says how old what's known about the skills is, if a gem to use goes by that.
+with_age_for_gem : Cards.Draft, { steps : List(Next.Step), memory : Memory } -> Cards.Draft
+with_age_for_gem = |card, { steps, memory }|
+	match steps.keep_oks(gem_reason) {
+		[reason, ..] => Cards.with_skills_age(card, skills_age(reason, memory))
+		[] => card
+	}
+
+gem_reason : Next.Step -> Try(Verdict.Reason, [NoGem])
+gem_reason = |step|
+	match step {
+		UseGem({ reason, .. }) => Ok(reason)
+		PointAtGear(_)
+		| Wear(_)
+		| CheckBag(_)
+		| UseOrb(_)
+		| UseRune(_)
+		| UseMaterial(_)
+		| LevelUp(_)
+		| Died(_)
+		| CountOrbs(_)
+		| SeeRunes(_)
+		| LookAtSellers(_) => Err(NoGem)
+	}
 
 known_for_steps : Known -> Next.Known
 known_for_steps = |known| {
@@ -623,6 +665,7 @@ to_use_in_steps = |steps, known, { needs_both }| {
 				target = if (is_worn) frames_of(gear, known) else in_bag.map(|{ area, .. }| area)
 				with_target(Verdict.material_name(material), target)
 			}
+			UseGem({ gem, .. }) => with_target(gem.name, skill_row_for(gem, known))
 			PointAtGear(_)
 			| Wear(_)
 			| CheckBag(_)
@@ -669,6 +712,7 @@ suggest_sockets = |card, { steps, memory: { options, suggested, .. } }| {
 			| CheckBag(_)
 			| UseOrb(_)
 			| UseMaterial(_)
+			| UseGem(_)
 			| LevelUp(_)
 			| Died(_)
 			| CountOrbs(_)
@@ -752,7 +796,7 @@ frames_in_bag = |places, seen|
 		Err(UnknownShape) => []
 	}
 
-## Says what to do with an uncut gem or a Jeweller's Orb in the bag that's for a skill in sight, and
+## Says what to do with a gem or a Jeweller's Orb in the bag that's for a skill in sight, and
 ## outlines both.
 with_gem_to_use : Cards.Draft, Known -> Cards.Draft
 with_gem_to_use = |card, known| {
@@ -768,14 +812,19 @@ with_gem_to_use = |card, known| {
 	}
 }
 
-## The row of the skill that an uncut gem levels or a Jeweller's Orb goes to, if the skills window
-## shows it.
+## The row of the skill that a gem levels or goes in, or that a Jeweller's Orb goes to, if the
+## skills window shows it.
 skill_row_for : Item, Known -> List(Overlay.ScreenArea)
 skill_row_for = |item, { seen, looked: { memory, .. }, profile, .. }| {
 	{ skill_levels: known, level, .. } = memory
 	{ support_order, skills, .. } = profile
 	row_of = |skill| Gems.row_for(skill, seen.skill_rows).map_ok(|area| [area]) ?? []
 	use_on = |uncut| Advice.on_uncut(uncut, memory, { offers: [], profile })
+	match Advice.on_support(item, memory, profile) {
+		Ok({ reason: MakeSupport({ skill, .. }), .. })
+		| Ok({ reason: PutSupport({ skill, .. }), .. }) => return row_of(skill)
+		_ => {}
+	}
 	match Gems.uncut_in(item.name).map_ok(use_on) {
 		Ok(Ok(Level({ skill, .. }))) => row_of(skill)
 		Ok(_) => []
@@ -923,7 +972,12 @@ skills_age = |reason, memory| {
 	known = memory.skill_levels
 	match reason {
 		LevelSkill({ skill, .. }) => Gems.level_age(known, { skill, now: memory.now() })
-		CutSkill(_) | NoneBelow(_) => Gems.window_age(known, memory.now())
+		CutSkill(_)
+		| NoneBelow(_)
+		| MakeSupport(_)
+		| NoSupportToMake(_)
+		| PutSupport(_)
+		| NoPlaceForSupport(_) => Gems.window_age(known, memory.now())
 		_ => Fresh
 	}
 }
@@ -1541,6 +1595,120 @@ expect {
 }
 expect card_with_gem("Uncut Skill Gem (level 1)") == Cards.nothing
 
+# Pointing at an uncut support gem says which support to make, what to make when that's there
+# already, and where the skill is.
+expect {
+	judged = look_at_support(uncut_support.concat([skills_window, bone_cage_row]), [])
+	(texts(judged), judged.card.outlines.map(|outline| outline.area)) == (
+		[
+			"Use",
+			"Uncut Support Gem (level 1)",
+			"Make Tempo I for Bone Cage, unless it has that. It takes 5 Intelligence.",
+		],
+		[{ left: 558, top: 1841, right: 981, bottom: 1880 }],
+	)
+}
+
+# Without the skills window in sight, what the build uses by now is taken to be there. An attribute
+# that's short passes the supports that take it by.
+expect texts(look_at_support(uncut_support, [])).drop_first(2) == [
+	"Make Tempo I for Bone Cage, unless it has that. It takes 5 Intelligence.",
+	"I can't see what's in your skills. Make the first of these that's missing,"
+		.concat(" in a skill with a free socket:"),
+	"Bone Cage: Tempo I",
+	"Bonestorm: Brutality I, Burgeon I",
+]
+expect texts(look_at_support(uncut_support, no_intelligence_left)) == [
+	"Use",
+	"Uncut Support Gem (level 1)",
+	"Make Brutality I for Bonestorm, unless it has that."
+		.concat(" Tempo I for Bone Cage comes first, but needs up to 5 more Intelligence."),
+]
+
+# Where one is picked, the best one for that skill is named, or the one that's pointed at is right.
+expect {
+	picking = |text, room| texts(look_at_support(Fixture.lines(text), room))
+	pointing_at = |name| Fixture.picking_support.replace_each("193|BURGEON I", "193|${name}")
+	no_strength_left = [{ attribute: Strength, used: 2, holds: 2 }]
+	[
+		picking(pointing_at("BURGEON I"), []),
+		picking(pointing_at("BRUTALITY I"), []),
+		picking(pointing_at("BRUTALITY I"), no_strength_left),
+		picking(pointing_at("CHAIN I"), []),
+	] == [
+		["Pick Brutality I", "Not Burgeon I", "If Bonestorm has Brutality I, pick Burgeon I."],
+		[
+			"Pick this",
+			"Brutality I",
+			"It comes first in Bonestorm. If it's in there already, pick Burgeon I."
+				.concat(" It takes 5 Strength."),
+		],
+		[
+			"Pick Burgeon I",
+			"Not Brutality I",
+			"It comes first in Bonestorm. Brutality I needs up to 5 more Strength.",
+		],
+		["Pick Brutality I", "Not Chain I", "It comes first in Bonestorm."],
+	]
+}
+
+# One that's already made says which skill to put it in, or that the build has no use for it.
+expect {
+	made = Fixture.picking_support.replace_each("Search/Select Build", "Back")
+	shown = |name|
+		texts(look_at_support(Fixture.lines(made.replace_each("193|BURGEON I", name)), []))
+	[shown("193|BURGEON I"), shown("193|CHAIN I")] == [
+		[
+			"Use",
+			"Burgeon I",
+			"Put it in Bonestorm, unless that has it already. It takes 5 Intelligence.",
+		],
+		["Stash", "Chain I", "This build doesn't use it."],
+	]
+}
+
+# With nothing pointed at, an uncut gem that was checked in the bag says what to make with it. One
+# that's for a skill comes first.
+expect {
+	support = "Item Class: Uncut Gems\nRarity: Currency\nUncut Support Gem (level 1)"
+	memory = {
+		..after_reading(support),
+		level: Ok(8),
+		worn: [Fixture.item(Fixture.worn_linen_belt)],
+		pictures: screen_from(Fixture.full_bag).slots,
+	}
+	judged = judge_shown(
+		memory,
+		screen_from(Fixture.full_bag),
+		{ ..usual_press, profile: Fixture.supported_profile },
+	)
+	texts(judged).contains(
+		"The outlined Uncut Support Gem (level 1): Make Tempo I for Bone Cage, unless it has that."
+			.concat(" It takes 5 Intelligence. Point at it to see what comes next."),
+	) and judged.card.outlines.any(|outline| outline.area == orb_area)
+}
+
+uncut_support : List(Tooltip.Line)
+uncut_support = Fixture.lines(
+	\\3346|1868|4238|1931|172|160|131|UNCUT SUPPORT GEM (LEVEL 1)
+	\\3490|1980|4086|2022|161|161|240|CREATES A SUPPORT GEM
+)
+
+no_intelligence_left : Support.Room
+no_intelligence_left = [
+	{ attribute: Strength, used: 0, holds: 2 },
+	{ attribute: Intelligence, used: 3, holds: 3 },
+]
+
+## A look at these lines at level 8, with room for these supports.
+look_at_support : List(Tooltip.Line), Support.Room -> Judge.Judged
+look_at_support = |lines, support_room|
+	judge_shown(
+		{ ..new_memory, level: Ok(8), support_room },
+		{ ..Sight.unreadable, width: Ok(5120), lines },
+		{ ..usual_press, profile: Fixture.supported_profile },
+	)
+
 # So is a Jeweller's Orb that goes to a skill in sight.
 expect {
 	orb = "Item Class: Stackable Currency\nRarity: Currency\nGreater Jeweller's Orb"
@@ -1742,7 +1910,7 @@ after_reading = |text| {
 
 # With the skills window open and nothing pointed at, the uncut gem in the bag and the row of the
 # skill it levels are outlined.
-expect texts(gem_beside_skills).contains("Uncut Skill Gem (level 2): ${level_cage}")
+expect texts(gem_beside_skills).contains("The outlined Uncut Skill Gem (level 2): ${level_cage}")
 
 orb_area : Overlay.ScreenArea
 orb_area = { left: 3230, top: 1956, right: 3390, bottom: 2116 }

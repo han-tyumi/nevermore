@@ -96,6 +96,7 @@ Next :: [].{
 				is_in_sight : Bool,
 			},
 		),
+		UseGem({ gem : Item, reason : Verdict.Reason, is_in_sight : Bool }),
 		LevelUp({ level : U64, area : Ready.Area, level_to_reach : U64 }),
 		Died({ area : Ready.Area, fix : DeathFix }),
 		CountOrbs(Age.Known),
@@ -104,9 +105,10 @@ Next :: [].{
 	]
 
 	## The most useful steps, with the best first. Dying again and again comes first, because it's
-	## what's most in the way. Each of the others relies on the ones before it: what's worn decides
-	## what's better, and orbs are wasted on gear that's about to be replaced. What sellers have
-	## comes last, after everything about what the character already owns.
+	## what's most in the way. A gem comes right after the gear, because it makes a skill stronger
+	## at once and only waits in the bag. Each of the others relies on the ones before it: what's
+	## worn decides what's better, and orbs are wasted on gear that's about to be replaced. What
+	## sellers have comes last, after everything about what the character already owns.
 	steps : Known, Verdict.Profile -> List(Step)
 	steps = |known, profile| {
 		died = after_deaths(known)
@@ -159,6 +161,7 @@ Next :: [].{
 		died
 			.concat(gear)
 			.concat(wear)
+			.concat(gem_to_use(known))
 			.concat(bag)
 			.concat(improvement(known, { kept, profile }))
 			.concat(if (died.is_empty()) levelling(known) else [])
@@ -203,6 +206,34 @@ after_deaths = |{ level, area, resistances, .. }|
 			[Died({ area: last, fix })]
 		}
 		_ => []
+	}
+
+## One gem from the bag to use: for a skill first, then for a support, or else to ask for a look at
+## the skills when that's all there is to say about an uncut gem.
+gem_to_use : Next.Known -> List(Next.Step)
+gem_to_use = |{ checked, .. }| {
+	kinds = [is_for_skill, is_for_support, |reason| reason == SeeSkills]
+	kinds
+		.keep_oks(|is_kind| checked.find_first(|{ verdict, .. }| is_kind(verdict.reason)))
+		.take_first(1)
+		.map(
+			|{ item, verdict, is_in_sight }|
+				UseGem({ gem: item, reason: verdict.reason, is_in_sight }),
+		)
+}
+
+is_for_skill : Verdict.Reason -> Bool
+is_for_skill = |reason|
+	match reason {
+		CutSkill(_) | LevelSkill(_) => True
+		_ => False
+	}
+
+is_for_support : Verdict.Reason -> Bool
+is_for_support = |reason|
+	match reason {
+		MakeSupport(_) | PutSupport(_) => True
+		_ => False
 	}
 
 ## Enough to be worth counting, with the common ones going on almost anything.
@@ -376,6 +407,7 @@ names = |found|
 				UseRune({ rune: used, item, .. }) => "${used.name} in ${item.name}"
 				UseMaterial({ material, gear, .. }) =>
 					"${Verdict.material_name(material)} on ${gear.name}"
+				UseGem({ gem, .. }) => "use ${gem.name}"
 				LevelUp({ level_to_reach, .. }) => "reach ${level_to_reach.to_str()}"
 				Died({ area, .. }) => "died ${area.deaths.to_str()}"
 				CountOrbs(_) => "count"
@@ -386,6 +418,33 @@ names = |found|
 
 next_steps : Next.Known -> List(Next.Step)
 next_steps = |known| Next.steps(known, test_profile)
+
+# One gem is named, after gear to put on. One for a skill comes before one for a support, and asking
+# for a look at the skills comes last.
+expect {
+	gem = |name, reason| {
+		item = test_item("Uncut Gems\nRarity: Currency\n${name}")
+		checked([item]).map(
+			|entry| { ..entry, verdict: { ..entry.verdict, action: Use, reason } },
+		)
+	}
+	unseen = gem("Unseen Gem", SeeSkills)
+	for_support = gem(
+		"Support Gem",
+		PutSupport({ skill: "BoneCage", next: Err(NoneNext), takes: Err(Unsaid) }),
+	)
+	for_skill = gem("Skill Gem", CutSkill("BoneCage"))
+	steps_with = |gems| names(next_steps({ ..all_done, checked: gems }))
+	[
+		steps_with(unseen),
+		steps_with(unseen.concat(for_support)),
+		steps_with(for_support.concat(for_skill).concat(checked([better_boots]))),
+	] == [
+		["use Unseen Gem"],
+		["use Support Gem"],
+		["wear ${better_boots.name}", "use Skill Gem"],
+	]
+}
 
 # With everything to do, only the most useful is said.
 busy : Next.Known
@@ -997,6 +1056,7 @@ says_the_same = |{ worn, found, orbs }| {
 				| CheckBag(_)
 				| UseRune(_)
 				| UseMaterial(_)
+				| UseGem(_)
 				| LevelUp(_)
 				| Died(_)
 				| CountOrbs(_)
