@@ -72,7 +72,7 @@ the count of outlines.
 The outlines last for the whole trip, until you next leave a town or hideout, so finding gold and
 selling things is fine. An item has to be checked again when:
 
-- it moves, or might be another that looks the same
+- it moves, or might be another that looks the same, which the card says
 - you buy something, or anything else leaves you with less gold
 - you log back in, or leave an area where Nevermore can't tell if there's a stash
 

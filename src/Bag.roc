@@ -29,12 +29,14 @@ Bag :: [].{
 		in_sight : List(Checked),
 		gone : List(Checked),
 		unchecked : List(Squares.Place),
+		asked_again : List(Squares.Place),
 	}
 
 	## Brings what's remembered up to date with the bag on screen, and the item that was just read
 	## if there is one. Returns the checked items that should still be there, the ones of those that
 	## can be seen, the ones that left their place, and the squares where unchecked ones can be seen
-	## that could matter. A stack can't be better than what's worn, so it doesn't.
+	## that could matter. A stack can't be better than what's worn, so it doesn't. The places asked
+	## for again are of checked items that count as unchecked, only because another looks the same.
 	##
 	## The covered areas are where tooltips could be, which can be more than they cover.
 	sync :
@@ -57,6 +59,7 @@ Bag :: [].{
 				in_sight: [],
 				gone: [],
 				unchecked: [],
+				asked_again: [],
 			}
 		}
 
@@ -116,12 +119,17 @@ Bag :: [].{
 		is_unchecked = |place|
 			Squares.is_filled(squares, place) and !stacks.contains(place) and !is_taken(place)
 		unchecked = Squares.all_squares.keep_if(is_unchecked)
+		is_asked_again = |entry| {
+			is_part_unchecked = unchecked.any(|square| Squares.overlap(square, entry.place))
+			is_part_unchecked and is_in_sight(entry)
+		}
 		{
 			remembered: { gold: moment.gold, trip: moment.trip, checked },
 			still_there,
 			in_sight: still_there.keep_if(is_in_sight),
 			gone,
 			unchecked,
+			asked_again: checked.keep_if(is_asked_again).map(|entry| entry.place),
 		}
 	}
 
@@ -297,13 +305,36 @@ empty_square : Squares.Place
 empty_square = { column: 8, row: 4, columns: 1, rows: 1 }
 
 expect one_gem_left.in_sight.map(|entry| entry.item.name) == ["belt", "second gem"]
+expect one_gem_left.asked_again == []
 
 # Then one that looks the same is back in its square, and there's no telling which is which.
 expect marked(one_gem_left.remembered, full_bag) == ["belt"]
+expect look_at(one_gem_left.remembered, full_bag).asked_again == [second_gem]
 
 ## The full bag with a third gem that looks the same.
 three_gems : Squares.Seen
 three_gems = copied(full_bag, { from: first_gem, to: empty_square })
+
+# Every checked one that the new one looks like is asked for again.
+expect look_at(after_gems, three_gems).asked_again == [first_gem, second_gem]
+expect look_at(after_gems, full_bag).asked_again == []
+
+# One that's marked as a stack doesn't have to be pointed at, and one under a tooltip can't be.
+expect {
+	in_stacks = look_at(after_gems, { ..three_gems, stacks: [first_gem] })
+	in_stacks.asked_again == [second_gem]
+}
+expect {
+	over_first = { left: 3070, top: 1956, right: 3230, bottom: 2116 }
+	is_first = |{ across, down }| across < 8 and down < 8
+	under_tooltip = drawn_over({ color: 0xc8c8c8, is_under: is_first })
+	seen = copied(under_tooltip, { from: second_gem, to: empty_square })
+	covered = { areas: [over_first], panel_side: Ok(5120) }
+	{ remembered, .. } = look_at(after_gems, three_gems)
+	now = { seen, covered, moment: in_field, read: Err(NothingRead) }
+	{ asked_again, .. } = Bag.sync(remembered, now)
+	asked_again == [second_gem]
+}
 
 # The first gem and the new one are gone at once, so the new one could be in the second's square.
 expect {

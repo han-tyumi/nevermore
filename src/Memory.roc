@@ -59,7 +59,7 @@ Memory := {
 	## have to be pointed at, and where the checked items are that should still be there and that
 	## can be seen. The unchecked ones that are known not to be for the build don't count as
 	## unchecked. Those that show an empty socket are apart from the rest, because they're for the
-	## salvage bench.
+	## salvage bench. The ones asked for again were checked before, but another item looks the same.
 	Looked : {
 		memory : Memory,
 		unsure_of : List(Kind.Slot),
@@ -68,6 +68,7 @@ Memory := {
 		not_for_build : List(Squares.Place),
 		with_empty_socket : List(Squares.Place),
 		has_unchecked : Bool,
+		asked_again : List(Squares.Place),
 	}
 
 	## Brings everything up to date with the screen.
@@ -174,6 +175,7 @@ Memory := {
 			has_unchecked: checked.unchecked.any(
 				|square| !not_for_build.any(|place| Squares.overlap(place, square)),
 			),
+			asked_again: checked.asked_again,
 		}
 	}
 

@@ -207,7 +207,10 @@ item_card = |known| {
 	if !used.is_empty() {
 		Cards.mark_use(card, used)
 	} else if known.seen.purpose.is_err() {
-		card |> mark_bag(checked_in_sight(known), { look: known.look }) |> mark_not_for_build(known)
+		card
+			|> explain_asked_again({ known, asks_for_all: False })
+			|> mark_bag(checked_in_sight(known), { look: known.look })
+			|> mark_not_for_build(known)
 	} else {
 		# Whether these go in the window isn't known.
 		mark_bag(card, checked_in_sight(known), { look: known.look })
@@ -433,7 +436,10 @@ random_items_card = |known| {
 	about = known_for_gamble(known)
 	most_gold = Upgrade.gold_to_risk(about.gold ?? 0)
 	found = Gamble.best(about).map_ok(|weak| { weak, most_gold })
-	Cards.random_items(found, { is_sure: unsure_of.is_empty(), has_unchecked })
+	card = Cards.random_items(found, { is_sure: unsure_of.is_empty(), has_unchecked })
+	asks_for_all = found.is_ok() and has_unchecked
+	explained = if (asks_for_all) explain_asked_again(card, { known, asks_for_all }) else card
+	explained
 		|> with_news(known)
 		|> Cards.point_out(unsure_gear(known))
 }
@@ -473,6 +479,7 @@ window_card = |action, known| {
 		not_for_build: not_for_build.len(),
 		look,
 	})
+		|> explain_asked_again({ known, asks_for_all: True })
 		|> with_news(known)
 		|> Cards.point_out(if (is_waiting) unsure_gear(known) else [])
 		|> mark_bag(settled, { look: known.look })
@@ -498,6 +505,7 @@ stash_tab_card = |known| {
 	steps = Next.steps(in_tab, profile)
 	is_new = memory.orbs != before.orbs or memory.in_stash != before.in_stash
 	Cards.stash_tab({ found: found_in_tab(seen.stash, memory), is_new, steps, look })
+		|> explain_asked_again({ known, asks_for_all: False })
 		|> with_news(known)
 		|> suggest_sockets({ steps, memory })
 		|> outline_steps({ used: to_use_in_steps(steps, known, { needs_both: True }), known })
@@ -571,11 +579,29 @@ to_do_card = |known| {
 		play: planned_now(known),
 		look,
 	})
+		|> explain_asked_again({ known, asks_for_all: steps.any(is_bag_check) })
 		|> with_news(known)
 		|> with_age_for_gem({ steps, memory })
 		|> suggest_sockets({ steps, memory })
 		|> outline_steps({ used, known })
 }
+
+is_bag_check : Next.Step -> Bool
+is_bag_check = |step|
+	match step {
+		CheckBag(_) => True
+		PointAtGear(_)
+		| Wear(_)
+		| UseOrb(_)
+		| UseRune(_)
+		| UseMaterial(_)
+		| UseGem(_)
+		| LevelUp(_)
+		| Died(_)
+		| CountOrbs(_)
+		| SeeRunes(_)
+		| LookAtSellers(_) => False
+	}
 
 ## Says how old what's known about the skills is, if a gem to use goes by that.
 with_age_for_gem : Cards.Draft, { steps : List(Next.Step), memory : Memory } -> Cards.Draft
@@ -613,6 +639,7 @@ known_for_steps = |known| {
 			not_for_build,
 			with_empty_socket,
 			has_unchecked,
+			..,
 		},
 		bag,
 		profile,
@@ -795,6 +822,15 @@ mark_bag = |card, items, { look }| {
 	)
 	to_equip = items.keep_if(is_to_equip).map(|{ area, .. }| area)
 	Cards.mark_checked(card, marks, { look: look }) |> Cards.mark_to_equip(to_equip, { look: look })
+}
+
+## Says why items that were checked before have to be pointed at again, if it's because another
+## looks the same. A card that doesn't ask to check the whole bag only does so for the ones it
+## outlines.
+explain_asked_again : Cards.Draft, { known : Known, asks_for_all : Bool } -> Cards.Draft
+explain_asked_again = |card, { known: { looked, .. }, asks_for_all }| {
+	is_asked_for = |place| asks_for_all or looked.not_for_build.contains(place)
+	Cards.explain_asked_again(card, looked.asked_again.count_if(is_asked_for))
 }
 
 mark_not_for_build : Cards.Draft, Known -> Cards.Draft
@@ -2694,6 +2730,91 @@ expect {
 }
 expect outlines_with_twin(["YOUR OFFER"]) == []
 
+## Looks at the bag with nothing pointed at, after a belt in it was read and another that looks the
+## same was put beside it.
+look_beside_twin :
+	Squares.Picture,
+	{
+		title : Str,
+		subject : Judge.Subject,
+		profile : Verdict.Profile,
+	} -> Judge.Judged
+look_beside_twin = |squares, { title, subject, profile }| {
+	screen = screen_from(Fixture.full_bag)
+	before = { ..after_belt, worn: [], pictures: screen.slots }
+	shown = with_text({ ..screen, bag: { ..screen.bag, squares: with_twin(squares) } }, [title])
+	judge_shown(before, shown, { ..usual_press, subject, profile })
+}
+
+twin_reason : Str
+twin_reason =
+	"One to point at looks like one I've seen, but I can't tell them apart until you point at each."
+
+# A card that asks to check the whole bag says why the belt is asked for again, and one that only
+# outlines what isn't for the build does if the belt is.
+expect {
+	says_why = |title| {
+		says_why_for = |profile| {
+			judged = look_beside_twin(full_squares, { title, subject: InFocus, profile })
+			texts(judged).contains(twin_reason)
+		}
+		[Fixture.wand_and_belt_profile, unused_belt_profile].map(says_why_for)
+	}
+	["", "BUY OR SELL", "Enter keywords here..."].map(says_why) == [
+		[True, True],
+		[True, True],
+		[False, True],
+	]
+}
+expect texts(
+	look_beside_twin(
+		full_squares,
+		{ title: "", subject: Status, profile: Fixture.wand_and_belt_profile },
+	),
+) == ["What to do next", "Point at the items in your bag to check them.", twin_reason]
+
+# The rest of the bag is empty, so only the two belts have to be pointed at.
+expect ["", "BUY OR SELL"].all(
+	|title| {
+		shown = { title, subject: InFocus, profile: unused_belt_profile }
+		texts(look_beside_twin(only_belt, shown)).last() == Ok(twin_reason)
+	},
+)
+expect [Fixture.wand_and_belt_profile, unused_belt_profile].map(
+	|profile| texts(point_at_twin([], { profile: profile })).contains(twin_reason),
+) == [False, True]
+
+# With this much else to do first, the card doesn't ask to check the bag, so it doesn't say why.
+expect {
+	place = { column: 1, row: 0, columns: 1, rows: 1 }
+	wand = {
+		item: Fixture.item(plain_wand),
+		place,
+		picture: Squares.picture_of(full_squares, place),
+		lookalikes: 1,
+	}
+	screen = screen_from(Fixture.full_bag)
+	before = {
+		..after_belt,
+		area: Ok({ level: 10, is_there: True, deaths: 2 }),
+		worn: [Fixture.item(Fixture.copied_belt)],
+		pictures: screen.slots.map(|entry| if (entry.slot == Belt) whitened(entry) else entry),
+		bag: { ..after_belt.bag, checked: after_belt.bag.checked.append(wand) },
+	}
+	shown = { ..screen, bag: { ..screen.bag, squares: with_twin(full_squares) } }
+	lines = texts(judge_shown(before, shown, usual_press))
+	lines.last() == Ok("Wear Thing. It's better than yours.")
+}
+
+# A seller's random items have nothing to do with the bag's, and the card doesn't ask for those.
+expect {
+	shown = { title: "OBSCURITIES", subject: InFocus, profile: unused_belt_profile }
+	!texts(look_beside_twin(only_belt, shown)).contains(twin_reason)
+}
+
+# Nothing looks like the belt here, so nothing has to be explained.
+expect !texts(look(after_belt, Fixture.full_bag)).contains(twin_reason)
+
 # The cursor can be on a quest item without it being what the card is about.
 expect {
 	screen = screen_from(Fixture.full_bag)
@@ -3544,15 +3665,29 @@ expect texts(look_at_random(with_plain_belt, { pointed_at: [] })) == [
 	unchecked_warning,
 ]
 expect {
-	good_belt =
-		\\Item Class: Belts
-		\\Rarity: Rare
-		\\Good Belt
-		\\--------
-		\\40% increased Mana Recovery from Flasks
-		\\9% more Spell Damage
 	dressed = { ..with_plain_belt, worn: [good_belt, plain_wand].map(Fixture.item) }
 	texts(look_at_random(dressed, { pointed_at: [] })).first() == Ok("Nothing is worth a try here")
+}
+
+good_belt : Str
+good_belt =
+	\\Item Class: Belts
+	\\Rarity: Rare
+	\\Good Belt
+	\\--------
+	\\40% increased Mana Recovery from Flasks
+	\\9% more Spell Damage
+
+# It only says why a checked item is asked for again when it asks to check the bag.
+expect {
+	is_beside_twin = |entry| { ..entry, lookalikes: 2 }
+	checked = after_belt.bag.checked.map(is_beside_twin)
+	says_why = |worn| {
+		bag = { ..after_belt.bag, gold: Ok(2175), checked }
+		dressed = { ..with_plain_belt, bag, worn: worn.map(Fixture.item) }
+		texts(look_at_random(dressed, { pointed_at: [] })).contains(twin_reason)
+	}
+	[[Fixture.worn_linen_belt, plain_wand], [good_belt, plain_wand]].map(says_why) == [True, False]
 }
 
 # Until the changed belt has been read again, there's no telling.
