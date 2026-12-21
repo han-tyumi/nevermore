@@ -194,6 +194,26 @@ Squares :: [].{
 		|color, index| if (index // (cells - 4) < 2 and index % (cells - 4) < 2) unseen else color,
 	)
 
+	## Leaves out what's dark in and beside tooltips. One can go further than where it seems to end,
+	## and is dark there.
+	without_dark_beside :
+		Picture,
+		{
+			areas : List(Overlay.ScreenArea),
+			panel_side : Try(U32, [UnknownShape]),
+		} -> Picture
+	without_dark_beside = |squares, { areas, panel_side }| {
+		widened = areas.map(
+			|box| {
+				..box,
+				left: box.left.minus_saturated(furthest_past_end),
+				right: box.right + furthest_past_end,
+			},
+		)
+		without_beside = Squares.without_covered(squares, { areas: widened, panel_side })
+		squares.map2(without_beside, |color, seen| if (is_dark(color)) seen else color)
+	}
+
 	## Leaves out every cell that a tooltip could be over.
 	without_covered :
 		Picture,
@@ -251,15 +271,23 @@ Squares :: [].{
 	}
 
 	## Whether something else, or nothing, can be seen where an item was. Something else only counts
-	## where no tooltip could be.
-	has_left : Place, { picture : Picture, squares : Picture, uncovered : Picture } -> Bool
-	has_left = |place, { picture, squares, uncovered }| {
+	## where no tooltip could be. What's in the open is what's left of that without the dark beside
+	## tooltips.
+	has_left :
+		Place,
+		{
+			picture : Picture,
+			squares : Picture,
+			uncovered : Picture,
+			in_the_open : Picture,
+		} -> Bool
+	has_left = |place, { picture, squares, uncovered, in_the_open }| {
 		under = Squares.all_squares.keep_if(|square| Squares.overlap(square, place))
 		under.any(
 			|square| is_empty(squares, square),
 		) or (
 			under.all(|square| Squares.is_filled(uncovered, square)) and !agree(
-				Squares.without_blue(Squares.picture_of(uncovered, place)),
+				Squares.without_blue(Squares.picture_of(in_the_open, place)),
 				Squares.without_blue(picture),
 				{ tolerance: 6 },
 			)
@@ -359,6 +387,10 @@ Squares :: [].{
 
 cursor_thickness : U32
 cursor_thickness = 6
+
+## How far past where it seems to end a wide tooltip can go.
+furthest_past_end : U32
+furthest_past_end = 160
 
 ## Whether a colour could be grey over the blue or red background of an item. Either background is
 ## the same in two of red, green and blue.
@@ -674,4 +706,30 @@ expect {
 expect {
 	sword = { column: 6, row: 0, columns: 2, rows: 3 }
 	!Squares.has_empty_socket(bag_with_middle(sword, Squares.empty_socket), { ..sword, rows: 2 })
+}
+
+# A tooltip can go further past its sides than it seems to, where it's as dark as nothing would be.
+# What's bright there isn't left out, and neither is anything further away, or above or below it.
+expect {
+	unseen_across = |color, row| {
+		bag = List.repeat(color, Squares.bag_columns * Squares.cells * Squares.bag_rows * 8)
+		over = { left: 3550, top: 2116, right: 3710, bottom: 2276 }
+		seen = Squares.without_dark_beside(bag, { areas: [over], panel_side: Ok(5120) })
+		cells_across = seen.sublist({ start: row * 96, len: 96 })
+		{
+			before: cells_across.find_first_index(|cell| cell == unseen) ?? 0,
+			unseen: cells_across.count_if(|cell| cell == unseen),
+		}
+	}
+	[
+		unseen_across(0x090909, 8),
+		unseen_across(0xc8c8c8, 8),
+		unseen_across(0x090909, 7),
+		unseen_across(0x090909, 16),
+	] == [
+		{ before: 16, unseen: 24 },
+		{ before: 0, unseen: 0 },
+		{ before: 0, unseen: 0 },
+		{ before: 0, unseen: 0 },
+	]
 }

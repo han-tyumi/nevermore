@@ -66,6 +66,7 @@ Bag :: [].{
 		quest_items = before.checked.keep_if(|entry| entry.item.is_for_quest())
 		known = if (is_same_trip(before, moment)) before.checked else quest_items
 		uncovered = Squares.without_covered(squares, covered)
+		in_the_open = Squares.without_dark_beside(uncovered, covered)
 
 		now_read = match (read, Squares.pointed_at(seen)) {
 			(Ok(item), Ok(place)) => {
@@ -81,7 +82,8 @@ Bag :: [].{
 			is_other = |new| old.place != new.place or old.item != new.item
 			now_read.any(|new| Squares.overlap(old.place, new.place) and is_other(new))
 		}
-		has_left = |{ place, picture, .. }| Squares.has_left(place, { picture, squares, uncovered })
+		has_left = |{ place, picture, .. }|
+			Squares.has_left(place, { picture, squares, uncovered, in_the_open })
 		gone = known.keep_if(|old| is_replaced(old) or (!old.item.is_for_quest() and has_left(old)))
 
 		# Once a new item that looks the same is where a checked one was, any that look like it
@@ -370,7 +372,8 @@ drawn_over = |{ color, is_under }| {
 }
 
 # A tooltip over part of an item can be as dark as an empty square, or have a bright edge. Only
-# what's beside it tells whether something else is there, but an empty square is one wherever it is.
+# what's beside it tells whether something else is there, but not what's dark there or a bright edge
+# in the dark, because the tooltip can go on for a bit. An empty square is one wherever it is.
 # An item that hasn't left doesn't need checking.
 expect {
 	over_left_square = |{ across, down }| across < 8 and down >= 24 and down < 32
@@ -392,14 +395,31 @@ expect {
 	empty = drawn_over({ color: 0x050505, is_under: over_left_square })
 	bright = drawn_over({ color: 0xc8c8c8, is_under: over_top })
 	replaced = drawn_over({ color: 0xc8c8c8, is_under: over_belt })
+	some_past_end = |{ across, down }| across >= 10 and across < 14 and down == 27
+	dark_past_end = drawn_over({ color: 0x050001, is_under: some_past_end })
+	is_edge = |index| some_past_end({ across: index % 96, down: index // 96 })
+	with_edge = |color, index| if (is_edge(index)) 0xc8c8c8 else color
+	all_dark = drawn_over({ color: 0x050001, is_under: over_belt })
+	edge_past_end = { ..all_dark, squares: all_dark.squares.map_with_index(with_edge) }
 	[
 		look(dark, cells_at({ right: 8, bottom: 32 })),
 		look(bright, cells_at({ right: 16, bottom: 26 })),
+		look(dark_past_end, cells_at({ right: 8, bottom: 32 })),
+		look(edge_past_end, cells_at({ right: 8, bottom: 32 })),
 		look(replaced, cells_at({ right: 8, bottom: 32 })),
 		look(empty, cells_at({ right: 16, bottom: 32 })),
 		look(bright, no_tooltips),
 		look(replaced, cells_at({ right: 16, bottom: 32 })),
-	] == [(1, 1, False), (1, 1, False), (0, 0, True), (0, 0, True), (0, 0, True), (1, 1, False)]
+	] == [
+		(1, 1, False),
+		(1, 1, False),
+		(1, 1, False),
+		(1, 1, False),
+		(0, 0, True),
+		(0, 0, True),
+		(0, 0, True),
+		(1, 1, False),
+	]
 }
 
 ## The belt as it was checked while the glow of an orb that was just used was on it.
