@@ -1891,7 +1891,7 @@ test "a filled corner is in the outline's colour, with a dark edge that leaves t
 
     // Points on the line from the corner to the middle of the item, and one on the frame.
     const length = cornerLength(area, scaled(filled_corner_length));
-    const in_edge = @divTrunc(length, 2) - 2;
+    const in_edge = @divTrunc(length - 2, 2);
     const points = [_]struct { from_right: i32, down: i32, color: u32 }{
         .{ .from_right = scaled(6), .down = scaled(6), .color = test_border },
         .{ .from_right = in_edge, .down = in_edge, .color = corner_edge_color },
