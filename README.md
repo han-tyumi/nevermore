@@ -67,7 +67,7 @@ count has a small mark that's drawn like its outlines. The colour says what an i
 How the outline is drawn says where the item stands:
 
 - plain: you've checked it, and that's what to do with it
-- a filled corner: the card says to do it now, such as the belt to wear, or an orb and what to use it on
+- a filled corner at the top right: the card says to do it now, such as the belt to wear, or an orb and what to use it on
 - dashes: you've checked it, but that may change, because it goes by gear, skills or orbs that you have to
   look at again
 - only the corners: you haven't checked it, so it only goes by the item's picture
