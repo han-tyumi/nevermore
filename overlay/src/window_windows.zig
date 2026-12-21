@@ -35,7 +35,12 @@ const margin = 24;
 const padding = 16;
 const line_gap = 5;
 const row_gap = 10;
-const outline_thickness = 3;
+
+/// How far inside its area an outline is drawn, and how thick. Squares of the bag touch, so without
+/// room between them, two outlines side by side look like one, and four corner marks like a cross.
+/// Together they stay left of the number on a stack.
+const outline_inset = 1;
+const outline_thickness = 2;
 
 /// About how long each dash of an outline is, and each gap. A square of the bag is 80 pixels wide
 /// on a screen 1600 pixels tall, so at 200% scaling each side has three dashes and two gaps.
@@ -46,7 +51,7 @@ const fewest_dashes_and_gaps = 5;
 
 /// How far corner marks go along each side. On a square of the bag, that leaves half of the side
 /// open, where a dashed one has a dash.
-const corner_mark_length = 10;
+const corner_mark_length = 9;
 
 /// How far a filled corner goes along both of its sides at most. It's at the top right, because the
 /// game writes how many are in a stack at the top left, and the level of a gem at the bottom right.
@@ -54,7 +59,7 @@ const filled_corner_length = 28;
 
 /// The part of its shortest side that a filled corner can take up. On one square of the bag, that
 /// leaves room for a stack's number of three digits.
-const filled_corner_part = .{ .of = 20, .taken = 11 };
+const filled_corner_part = .{ .of = 40, .taken = 21 };
 
 /// How much of a filled corner is a dark edge, which tells it from a picture of the same colour.
 const parts_to_an_edge = 7;
@@ -66,10 +71,11 @@ const mark_dot_size = 10;
 const mark_thickness = 2;
 const mark_gap = 5;
 
-/// The top edge of an outline is drawn wider than a small outline and as thick as a real one, so
-/// that it isn't taken for either, and its dashes aren't taken for corners.
+/// The top edge of an outline is drawn wider and thicker than a small outline, so that it isn't
+/// taken for one, and its dashes aren't taken for corners.
 const edge_width = 28;
 const edge_height = 10;
+const edge_thickness = 3;
 const edge_dash_length = 5;
 const edge_corner_mark_length = 8;
 
@@ -662,7 +668,7 @@ fn showOutlines() void {
 fn outlinesShape(bounds: Rect) ?win32.HRGN {
     const shape = win32.CreateRectRgn(0, 0, 0, 0);
     for (outlines.items) |outline| {
-        const frame = frameShape(within(bounds, outline.area), .{
+        const frame = frameShape(drawnArea(outline, bounds), .{
             .style = outline.style,
             .thickness = scaled(outline_thickness),
             .dash = scaled(dash_length),
@@ -982,7 +988,7 @@ fn drawOutlines(canvas: ?win32.HDC) void {
     if (outlines.items.len == 0) return;
     const bounds = outlineBounds();
     for (outlines.items) |outline| {
-        const area = within(bounds, outline.area);
+        const area = drawnArea(outline, bounds);
         fill(canvas, area, .{ .color = outline.color });
         if (outline.style == .filled_corner) drawCornerEdge(canvas, area);
     }
@@ -1016,6 +1022,18 @@ fn outlineBounds() Rect {
         };
     }
     return bounds;
+}
+
+/// Where an outline is drawn in the window the outlines share.
+fn drawnArea(outline: Outline, bounds: Rect) Rect {
+    const area = within(bounds, outline.area);
+    const inset = scaled(outline_inset);
+    return .{
+        .left = area.left + inset,
+        .top = area.top + inset,
+        .right = area.right - inset,
+        .bottom = area.bottom - inset,
+    };
 }
 
 /// Measures an area from the top left corner of another.
@@ -1264,7 +1282,7 @@ fn drawMark(canvas: ?win32.HDC, area: Rect, options: struct { mark: Mark, color:
         .dot => dotShape(place_of_mark, scaled(mark_dot_size)),
         .top_edge => |style| edgeShape(place_of_mark, .{
             .style = style,
-            .thickness = scaled(outline_thickness),
+            .thickness = scaled(edge_thickness),
             .dash = scaled(edge_dash_length),
             .corner_mark = scaled(edge_corner_mark_length),
             .filled_corner = height,
@@ -1861,8 +1879,10 @@ test "corner marks leave the middle of every side open, and a filled corner is a
         const down = @divTrunc(item.down, 2);
         const Point = struct { x: i32, y: i32 };
         if (style == .corner_marks) {
-            const past_mark = scaled(corner_mark_length) + 1;
-            try std.testing.expect(4 * past_mark <= scaled(item.across) + 4);
+            const inset = scaled(outline_inset);
+            const past_mark = inset + scaled(corner_mark_length) + 1;
+            const side = scaled(item.across) - 2 * inset;
+            try std.testing.expect(4 * scaled(corner_mark_length) <= side);
             try std.testing.expect(win32.PtInRegion(shape, past_mark, scaled(1)) == 0);
             try std.testing.expect(win32.PtInRegion(shape, scaled(1), past_mark) == 0);
         }
@@ -1919,9 +1939,45 @@ test "no outline is over a stack's number, a gem's level or a socket" {
     };
 }
 
+test "outlines of items side by side or one above the other have room between them" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    for (test_items) |item| for (every_style) |style| for (every_style) |neighbour_style| {
+        const across = scaled(item.across);
+        const down = scaled(item.down);
+        const first: Rect = .{ .left = 0, .top = 0, .right = across, .bottom = down };
+        const beside: Rect = .{ .left = across, .top = 0, .right = 2 * across, .bottom = down };
+        const below: Rect = .{ .left = 0, .top = down, .right = across, .bottom = 2 * down };
+        outlines = .empty;
+        try addOutline(.{ .area = first, .color = test_border, .style = style });
+        try addOutline(.{ .area = beside, .color = test_border, .style = neighbour_style });
+        try addOutline(.{ .area = below, .color = test_border, .style = neighbour_style });
+        const shape = outlinesShape(outlineBounds());
+        defer _ = win32.DeleteObject(shape);
+
+        const room = scaled(1);
+        const between_beside: Rect = .{
+            .left = across - room,
+            .top = 0,
+            .right = across + room,
+            .bottom = down,
+        };
+        const between_below: Rect = .{
+            .left = 0,
+            .top = down - room,
+            .right = across,
+            .bottom = down + room,
+        };
+        try std.testing.expect(win32.RectInRegion(shape, &between_beside) == 0);
+        try std.testing.expect(win32.RectInRegion(shape, &between_below) == 0);
+        try std.testing.expect(win32.PtInRegion(shape, across - room - 1, room) != 0);
+        try std.testing.expect(win32.PtInRegion(shape, across + room, room) != 0);
+    };
+}
+
 test "a filled corner is over half of one square, larger on a large item, and inside a low row" {
     const areas = [_]struct { across: i32, down: i32, length: i32 }{
-        .{ .across = 40, .down = 40, .length = 22 },
+        .{ .across = 40, .down = 40, .length = 21 },
         .{ .across = 80, .down = 80, .length = 28 },
         .{ .across = 300, .down = 10, .length = 5 },
     };
@@ -1951,16 +2007,33 @@ test "a filled corner is in the outline's colour, with a dark edge that leaves t
     drawOutlines(canvas);
     _ = win32.GdiFlush();
 
-    // Points on the line from the corner to the middle of the item, and one on the frame.
-    const length = cornerLength(area, scaled(filled_corner_length));
-    const in_edge = @divTrunc(length - 2, 2);
-    const points = [_]struct { from_right: i32, down: i32, color: u32 }{
+    // Points on the line from the corner to the middle of the item, and all of the frame along the
+    // corner, measured from where the outline is drawn.
+    const inset = scaled(outline_inset);
+    const thickness = scaled(outline_thickness);
+    const drawn_area = drawnArea(outlines.items[0], area);
+    const length = cornerLength(drawn_area, scaled(filled_corner_length));
+    const in_edge = @divTrunc(length - 1, 2);
+    const Point = struct { from_right: i32, down: i32, color: u32 };
+    var points: std.ArrayList(Point) = .empty;
+    defer points.deinit(std.testing.allocator);
+    try points.appendSlice(std.testing.allocator, &.{
         .{ .from_right = scaled(6), .down = scaled(6), .color = test_border },
         .{ .from_right = in_edge, .down = in_edge, .color = corner_edge_color },
-        .{ .from_right = length - 2, .down = 0, .color = test_border },
-    };
-    for (points) |point| {
-        const index: usize = @intCast(point.down * side + side - 1 - point.from_right);
+    });
+    var along: i32 = 0;
+    while (along < length + thickness) : (along += 1) {
+        var into: i32 = 0;
+        while (into < thickness) : (into += 1) {
+            try points.appendSlice(std.testing.allocator, &.{
+                .{ .from_right = along, .down = into, .color = test_border },
+                .{ .from_right = into, .down = along, .color = test_border },
+            });
+        }
+    }
+    for (points.items) |point| {
+        const row = inset + point.down;
+        const index: usize = @intCast(row * side + side - 1 - inset - point.from_right);
         const drawn = pixels.colors[index][0..3];
         try std.testing.expectEqualSlices(u8, &blueGreenRed(point.color), drawn);
     }
