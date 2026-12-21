@@ -4280,6 +4280,34 @@ expect {
 	]
 }
 
+# Gear that waits for a skill counts on the press that shows the skill, as the next thing to do.
+expect {
+	exsanguinate = Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })
+	slot = { class: Staves, needs_energy_shield: False }
+	waiting = { ..staves_later, later_slots: [{ slot, needs: [exsanguinate] }] }
+	staff =
+		\\Item Class: Staves
+		\\Rarity: Rare
+		\\Doom Song
+		\\Voltaic Staff
+		\\--------
+		\\50% more Spell Damage
+	entry = {
+		item: Fixture.item(staff),
+		place: { column: 0, row: 0, columns: 2, rows: 4 },
+		picture: [],
+		is_carried_over: False,
+	}
+	memory = { ..after_wand, level: Ok(40), bag: { ..after_wand.bag, checked: [entry] } }
+	row = { ..skills_window, text: "LVL:1 EXSANGUINATE", top: 625, bottom: 670 }
+	steps_after = |lines| {
+		window = { ..Sight.unreadable, width: Ok(5120), lines }
+		press = { ..usual_press, subject: Status, profile: waiting }
+		texts(judge_shown(memory, window, press)).any(|line| line.starts_with("Wear Doom Song"))
+	}
+	[steps_after([skills_window]), steps_after([skills_window, row])] == [False, True]
+}
+
 # The skills window starts a stage of play that waits for a skill on the press that shows it, and
 # until then the card says what the next stage waits for.
 expect {
