@@ -17,6 +17,7 @@ import Resistances
 import Resisted
 import Sight
 import Squares
+import Start
 import Stash
 import Support
 import Tooltip
@@ -217,6 +218,14 @@ Memory := {
 			resistances: resistances_with(before, worn),
 			support_room: room_with(before, worn),
 		}
+	}
+
+	## What's known of the character, which tells which changes in the build have started.
+	character : Memory -> Start.Character
+	character = |{ level, skill_levels, worn, .. }| {
+		level,
+		skills: skill_levels.map(|row| { name: row.name, level: row.level }),
+		worn,
 	}
 
 	## When this press is, to tell how old what's remembered is.

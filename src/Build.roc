@@ -6,6 +6,7 @@ import Play
 import Reach
 import Resisted
 import Skill
+import Start
 import Support
 import Verdict
 
@@ -45,6 +46,7 @@ Build :: [].{
 		UnknownField(Str),
 		UnweightedStat({ place : Str, stat : Str }),
 		UnknownSupport({ place : Str, id : Str }),
+		UnknownSkill({ place : Str, skill : Str }),
 		OldPlay(Str),
 	]
 
@@ -119,12 +121,22 @@ RawCase : {
 	use : Lenient(List(Lenient(RawStep))),
 }
 
-RawStage : {
-	from_level : Lenient(U64),
-	rule : Try(Lenient(Str), [Missing]),
-	against : Lenient(List(Lenient(RawCase))),
-	others : Try(Lenient(List(Lenient(RawStep))), [Missing]),
+## What a stage or a slot needs before it starts, each in a field of its own, beside the others.
+RawNeeds(others) : {
+	from_level : Try(Lenient(U64), [Missing]),
+	from_skill : Try(Lenient(Str), [Missing]),
+	from_skill_level : Try(Lenient(U64), [Missing]),
+	from_gear : Try(Lenient(Str), [Missing]),
+	..others,
 }
+
+RawStage : RawNeeds(
+	{
+		rule : Try(Lenient(Str), [Missing]),
+		against : Lenient(List(Lenient(RawCase))),
+		others : Try(Lenient(List(Lenient(RawStep))), [Missing]),
+	},
+)
 
 ## How the build is played, which only builds that say so have.
 RawPlay : { sources : Lenient(List(Lenient(RawSource))), stages : Lenient(List(Lenient(RawStage))) }
@@ -156,18 +168,10 @@ profile_in = |text| {
 		nevermore.slots,
 		{ list: "slots", each_is: "an object", read_entry: read_slot },
 	)?
-	starts : Try(
-		{ nevermore : { slots : Lenient(List(Lenient(Dict(Str, Lenient(U64))))) } },
-		[InvalidJson(Str)],
-	)
-	starts = Json.parse(text)
-	{ nevermore: { slots: slot_fields } } = starts ? |_| not_an_object
-	from_levels = Lenient.read_list(
-		slot_fields,
-		{ list: "slots", each_is: "an object", read_entry: read_from_level },
-	)?
-	by_level = slots.map2(from_levels, |slot, from_level| { slot, from_level })
-	is_from_start = |{ from_level, .. }| from_level <= 1
+	slot_names : Try({ nevermore : { slots : List(Names) } }, [InvalidJson(Str)])
+	slot_names = Json.parse(text)
+	slot_entries = slot_names.map_ok(|named| named.nevermore.slots) ?? []
+	check_each(slot_entries, { list: "slots", known: slot_fields })?
 	granted_skills = Lenient.read_list(
 		nevermore.granted_skills,
 		{ list: "granted_skills", each_is: "an object", read_entry: read_granted_skill },
@@ -194,16 +198,37 @@ profile_in = |text| {
 		Err(_) => Err(NotSet)
 	}
 
+	planned_skills = skills_in(text)
+	named_skills = planned_skills.map(|skill| skill.name)
+		.concat(granted_skills.map(|granted| granted.skill))
 	plays : Try({ nevermore : Dict(Str, Lenient(RawPlay)) }, [InvalidJson(Str)])
 	plays = Json.parse(text)
 	{ nevermore: as_plays } = plays ? |_| not_an_object
 	play = match as_plays.get("play") {
 		Ok(raw) => {
 			check_play_names(text)?
-			read_play(Lenient.usable(raw, { place: "play", should_be: "an object" })?)?
+			usable = Lenient.usable(raw, { place: "play", should_be: "an object" })?
+			read_play(usable, { skills: named_skills })?
 		}
 		Err(_) => { sources: [], stages: [] }
 	}
+	known_skills = named_skills.concat(play.sources.map(|source| source.skill))
+	starts : Try(
+		{ nevermore : { slots : Lenient(List(Lenient(RawNeeds({})))) } },
+		[InvalidJson(Str)],
+	)
+	starts = Json.parse(text)
+	{ nevermore: { slots: raw_needs } } = starts ? |_| not_an_object
+	read_slot_needs = |raw, place| read_needs(raw, { place, skills: known_skills })
+	slot_needs = Lenient.read_list(
+		raw_needs,
+		{ list: "slots", each_is: "an object", read_entry: read_slot_needs },
+	)?
+	waiting = slots.map2(
+		slot_needs,
+		|slot, needs| { slot, needs: needs.drop_if(is_from_first_level) },
+	)
+	is_from_start = |{ needs, .. }| needs.is_empty()
 	text_lists : Try({ nevermore : Dict(Str, Lenient(List(Lenient(Str)))) }, [InvalidJson(Str)])
 	text_lists = Json.parse(text)
 	{ nevermore: as_text_lists } = text_lists ? |_| not_an_object
@@ -214,7 +239,6 @@ profile_in = |text| {
 			Err(_) => Ok([])
 		}
 	level_order = names_in("level_order")?
-	planned_skills = skills_in(text)
 	is_socketed_by_level = |name| is_from_passive(name, { skills: planned_skills, play })
 	planned_order = names_in("support_order")?
 	support_order = planned_order.drop_if(is_socketed_by_level)
@@ -233,8 +257,8 @@ profile_in = |text| {
 		},
 	)
 	Ok({
-		slots: by_level.keep_if(is_from_start).map(|{ slot, .. }| slot),
-		later_slots: by_level.drop_if(is_from_start),
+		slots: waiting.keep_if(is_from_start).map(|{ slot, .. }| slot),
+		later_slots: waiting.drop_if(is_from_start),
 		granted_skills,
 		energy_shield_weight,
 		pure_energy_shield_after_level,
@@ -263,6 +287,17 @@ optional_fields = [
 	"search",
 ]
 
+slot_fields : Known
+slot_fields = { needed: ["class", "needs_energy_shield"], optional: need_fields }
+
+## A slot from level 1 is one from the start, which is the same while the level isn't known.
+is_from_first_level : Start.Need -> Bool
+is_from_first_level = |need|
+	match need {
+		Level(level) => level <= 1
+		Skill(_) | Gear(_) => False
+	}
+
 read_slot : RawSlot, Str -> Try(Verdict.Slot, Build.Problem)
 read_slot = |slot, place|
 	Ok({
@@ -272,23 +307,6 @@ read_slot = |slot, place|
 			{ place: "${place}: needs_energy_shield", should_be: "true or false" },
 		)?,
 	})
-
-## The level a slot counts from, which is 1 when it doesn't say.
-read_from_level : Dict(Str, Lenient(U64)), Str -> Try(U64, Build.Problem)
-read_from_level = |fields, place| {
-	known = ["class", "needs_energy_shield", "from_level"]
-	match (fields.keys().find_first(|name| !known.contains(name)), fields.get("from_level")) {
-		(Ok(unknown), _) => Err(UnknownField("${place}: ${unknown}"))
-		(_, Ok(level)) =>
-			Ok(
-				Lenient.usable(
-					level,
-					{ place: "${place}: from_level", should_be: "a whole number" },
-				)?,
-			)
-		_ => Ok(1)
-	}
-}
 
 read_granted_skill : RawGrantedSkill, Str -> Try(Verdict.GrantedSkill, Build.Problem)
 read_granted_skill = |granted, place|
@@ -368,7 +386,11 @@ check_play_names = |text| {
 Known : { needed : List(Str), optional : List(Str) }
 
 stage_fields : Known
-stage_fields = { needed: ["from_level", "against"], optional: ["rule", "others"] }
+stage_fields = { needed: ["against"], optional: ["rule", "others"].concat(need_fields) }
+
+## The fields that say what a stage or a slot needs before it starts.
+need_fields : List(Str)
+need_fields = ["from_level", "from_skill", "from_skill_level", "from_gear"]
 
 case_fields : Known
 case_fields = { needed: ["what", "use"], optional: ["seen_as"] }
@@ -376,18 +398,24 @@ case_fields = { needed: ["what", "use"], optional: ["seen_as"] }
 step_fields : Known
 step_fields = { needed: ["skill"], optional: ["how"] }
 
-read_play : RawPlay -> Try(Play.Plan, Build.Problem)
-read_play = |raw|
+## Reads how the build is played. The skills it names are the ones a stage can wait for, along with
+## those in its sources.
+read_play : RawPlay, { skills : List(Str) } -> Try(Play.Plan, Build.Problem)
+read_play = |raw, { skills }| {
+	sources = Lenient.read_list(
+		raw.sources,
+		{ list: "play: sources", each_is: "an object", read_entry: read_source },
+	)?
+	known_skills = skills.concat(sources.map(|source| source.skill))
+	read_entry = |stage, place| read_stage(stage, { place, skills: known_skills })
 	Ok({
-		sources: Lenient.read_list(
-			raw.sources,
-			{ list: "play: sources", each_is: "an object", read_entry: read_source },
-		)?,
+		sources,
 		stages: Lenient.read_list(
 			raw.stages,
-			{ list: "play: stages", each_is: "an object", read_entry: read_stage },
+			{ list: "play: stages", each_is: "an object", read_entry },
 		)?,
 	})
+}
 
 ## A skill comes from a passive, an item of a class, or is cut from a gem.
 read_source : RawSource, Str -> Try({ skill : Str, from : Play.Source }, Build.Problem)
@@ -403,19 +431,15 @@ read_source = |source, place| {
 	})
 }
 
-known_class : Str, Str -> Try(Kind.Class, Build.Problem)
-known_class = |class, place|
-	Kind.find(class).map_err(
-		|_| UnknownClass({ place, class, meant: Kind.find_meant(class).map_err(|_| NoGuess) }),
-	)
-
-read_stage : RawStage, Str -> Try(Play.Stage, Build.Problem)
-read_stage = |stage, place|
+## A stage has to say when it starts.
+read_stage : RawStage, { place : Str, skills : List(Str) } -> Try(Play.Stage, Build.Problem)
+read_stage = |stage, { place, skills }| {
+	needs = read_needs(stage, { place, skills })?
+	if needs.is_empty() {
+		return Err(Missing({ place: "${place}: from_level", found_instead: Err(NothingElse) }))
+	}
 	Ok({
-		from_level: Lenient.usable(
-			stage.from_level,
-			{ place: "${place}: from_level", should_be: "a whole number" },
-		)?,
+		needs,
 		rule: said_in(stage.rule, "${place}: rule")?,
 		against: Lenient.read_list(
 			stage.against,
@@ -430,6 +454,58 @@ read_stage = |stage, place|
 			Err(Missing) => []
 		},
 	})
+}
+
+## What a stage or a slot needs before it starts. A skill has to be one the build names, so a typo
+## in it can't keep the change from ever starting, and a level of a skill needs the skill.
+read_needs :
+	RawNeeds(others), { place : Str, skills : List(Str) } -> Try(List(Start.Need), Build.Problem)
+read_needs = |raw, { place, skills }| {
+	whole_number = "a whole number"
+	level = match raw.from_level {
+		Ok(lenient) => {
+			level_place = "${place}: from_level"
+			[Level(Lenient.usable(lenient, { place: level_place, should_be: whole_number })?)]
+		}
+		Err(Missing) => []
+	}
+	skill_level = match raw.from_skill_level {
+		Ok(lenient) => {
+			should_be = whole_number
+			Ok(Lenient.usable(lenient, { place: "${place}: from_skill_level", should_be })?)
+		}
+		Err(Missing) => Err(AnyLevel)
+	}
+	skill = match (raw.from_skill, skill_level) {
+		(Ok(lenient), _) => {
+			skill_place = "${place}: from_skill"
+			name = Lenient.usable(lenient, { place: skill_place, should_be: "text" })?
+			if !skills.any(|known| Skill.is_same(known, name)) {
+				return Err(UnknownSkill({ place: skill_place, skill: name }))
+			}
+			[Skill({ skill: name, level: skill_level })]
+		}
+		(Err(Missing), Ok(_)) => {
+			return Err(Missing({ place: "${place}: from_skill", found_instead: Err(NothingElse) }))
+		}
+		(Err(Missing), Err(AnyLevel)) => []
+	}
+	gear = match raw.from_gear {
+		Ok(lenient) => {
+			gear_place = "${place}: from_gear"
+			class = Lenient.usable(lenient, { place: gear_place, should_be: "text" })?
+			[Gear(known_class(class, gear_place)?)]
+		}
+		Err(Missing) => []
+	}
+	Ok(level.concat(skill).concat(gear))
+}
+
+known_class : Str, Str -> Try(Kind.Class, Build.Problem)
+known_class = |class, place|
+	Kind.find(class).map_err(
+		|_| UnknownClass({ place, class, meant: Kind.find_meant(class).map_err(|_| NoGuess) }),
+	)
 
 read_case : RawCase, Str -> Try(Play.Case, Build.Problem)
 read_case = |planned, place|
@@ -738,6 +814,7 @@ how_far = |problem|
 		| UnknownField(_)
 		| UnweightedStat(_)
 		| UnknownSupport(_)
+		| UnknownSkill(_)
 		| OldPlay(_) => 4
 	}
 
@@ -895,7 +972,7 @@ expect profile_in(with_optional(play_section)).map_ok(|profile| profile.play) ==
 	],
 	stages: [
 		{
-			from_level: 1,
+			needs: [Level(1)],
 			rule: Ok("Spread it, then wait"),
 			against: [
 				{
@@ -1309,10 +1386,58 @@ expect {
 	boots = { class: Boots, needs_energy_shield: False }
 	["1", "2", "31"].map(slots_from) == [
 		Ok((2, [])),
-		Ok((1, [{ slot: boots, from_level: 2 }])),
-		Ok((1, [{ slot: boots, from_level: 31 }])),
+		Ok((1, [{ slot: boots, needs: [Level(2)] }])),
+		Ok((1, [{ slot: boots, needs: [Level(31)] }])),
 	]
 }
+
+# A slot can wait for a skill the build names, at a level of its own if it says, or for gear.
+# Level 1 goes without saying.
+expect {
+	needs_of = |fields|
+		profile_in(boots_with(fields)).map_ok(
+			|{ later_slots, .. }| later_slots.map(|{ needs, .. }| needs),
+		)
+	[
+		needs_of("\"from_skill\": \"Contagion\""),
+		needs_of("\"from_skill\": \"Bone Cage\", \"from_skill_level\": 5"),
+		needs_of("\"from_level\": 1, \"from_gear\": \"Staves\""),
+		needs_of("\"from_level\": 20, \"from_skill\": \"Contagion\""),
+	] == [
+		Ok([[Skill({ skill: "Contagion", level: Err(AnyLevel) })]]),
+		Ok([[Skill({ skill: "Bone Cage", level: Ok(5) })]]),
+		Ok([[Gear(Staves)]]),
+		Ok([[Level(20), Skill({ skill: "Contagion", level: Err(AnyLevel) })]]),
+	]
+}
+
+# A skill the build doesn't name would never be seen, and a skill's level needs the skill.
+expect profile_in(boots_with("\"from_skill\": \"Bonestorm\"")) == Err(
+	UnknownSkill({ place: "slots entry 2: from_skill", skill: "Bonestorm" }),
+)
+expect profile_in(boots_with("\"from_skill_level\": 5")) == Err(
+	Missing({ place: "slots entry 2: from_skill", found_instead: Err(NothingElse) }),
+)
+expect profile_in(boots_with("\"from_gear\": \"Stave\"")) == Err(
+	UnknownClass({ place: "slots entry 2: from_gear", class: "Stave", meant: Ok(Staves) }),
+)
+expect profile_in(boots_with("\"from_skill\": 5")) == Err(
+	WrongType({ place: "slots entry 2: from_skill", should_be: "text" }),
+)
+
+# A stage can wait for a skill from its sources, and has to say when it starts.
+expect play_changed("\"from_level\": 1", "\"from_skill\": \"Exsanguinate\"").map_ok(
+	|profile| profile.play.stages.map(|stage| stage.needs),
+) == Ok([[Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })]])
+expect play_changed("\"from_level\": 1", "\"from_skill\": \"Exsanguinat\"") == Err(
+	UnknownSkill({ place: "play: stages entry 1: from_skill", skill: "Exsanguinat" }),
+)
+expect play_changed("\"from_level\": 1,", "") == Err(
+	Missing({ place: "play: stages entry 1: from_level", found_instead: Err(NothingElse) }),
+)
+expect play_changed("\"from_level\": 1", "\"from_levels\": 1") == Err(
+	UnknownField("play: stages entry 1: from_levels"),
+)
 expect profile_in(boots_with("\"from_level\": \"31\"")) == Err(
 	WrongType({ place: "slots entry 2: from_level", should_be: "a whole number" }),
 )

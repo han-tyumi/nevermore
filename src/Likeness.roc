@@ -266,7 +266,7 @@ expect {
 		{
 			squares: bag_with(Fixture.boots.usable, other_place),
 			unchecked: Squares.all_squares,
-			profile: { ..wands_and_boots, later_slots: [{ slot, from_level: 31 }] },
+			profile: { ..wands_and_boots, later_slots: [{ slot, needs: [Level(31)] }] },
 		},
 	) == []
 }

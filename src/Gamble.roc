@@ -3,6 +3,7 @@ import Item
 import Kind
 import Next
 import Resisted
+import Start
 import Upgrade
 import Verdict
 import Worn
@@ -32,7 +33,7 @@ Gamble :: [].{
 	## Why to buy a random item or not, for `Cards` to word.
 	Reason : [
 		NotUsed,
-		UsedFrom(U64),
+		UsedFrom(List(Start.Need)),
 		NeedsSkill(Str),
 		LosesSkills(List(Str)),
 		HasBetter,
@@ -58,7 +59,7 @@ Gamble :: [].{
 	advise = |class, { defences, price, known }|
 		match look_at_slot(class, known) {
 			NotUsed => { action: DontBuy, reason: NotUsed }
-			UsedFrom(level) => { action: DontBuyYet, reason: UsedFrom(level) }
+			UsedFrom(needs) => { action: DontBuyYet, reason: UsedFrom(needs) }
 			NeedsSkill(skill) => { action: DontBuy, reason: NeedsSkill(skill) }
 			LosesSkills(skills) => { action: DontBuy, reason: LosesSkills(skills) }
 			HasBetter => { action: DontBuy, reason: HasBetter }
@@ -114,7 +115,7 @@ look_at_slot :
 	Kind.Class,
 	Gamble.Known -> [
 		NotUsed,
-		UsedFrom(U64),
+		UsedFrom(List(Start.Need)),
 		NeedsSkill(Str),
 		LosesSkills(List(Str)),
 		HasBetter,
@@ -151,7 +152,7 @@ look_at_slot = |class, { gear, unsure_of, seen_slots, .. }| {
 		}
 		_ =>
 			profile.later_slots.find_first(|{ slot, .. }| slot.class == class)
-				.map_ok(|{ from_level, .. }| UsedFrom(from_level))
+				.map_ok(|{ needs, .. }| UsedFrom(needs))
 				?? NotUsed
 	}
 }
@@ -463,7 +464,7 @@ expect {
 # hands in sight, and isn't worth the skills that come with a wand and a sceptre.
 expect {
 	slot = { class: Staves, needs_energy_shield: False }
-	later = { ..test_profile, later_slots: [{ slot, from_level: 31 }] }
+	later = { ..test_profile, later_slots: [{ slot, needs: [Level(31)] }] }
 	granting = |class, skill|
 		\\Item Class: ${class}
 		\\Rarity: Normal
@@ -472,7 +473,8 @@ expect {
 		\\Grants Skill: ${skill}
 	advice_at = |level, others| {
 		known = known_with(others, { instead_of: [Wands, Sceptres], gold: 2000 })
-		gear = { ..known.gear, profile: Verdict.at_level(later, Ok(level)) }
+		character = { level: Ok(level), skills: [], worn: [] }
+		gear = { ..known.gear, profile: Verdict.wanted_now(later, character) }
 		without_off_hand = known.seen_slots.drop_if(|seen| seen == OffHand)
 		[known.seen_slots, without_off_hand].map(
 			|seen_slots| {
@@ -490,7 +492,7 @@ expect {
 	]
 	empty = Weak({ class: Staves, good_stats: Err(EmptySlot), needs_only_energy_shield: False })
 	[advice_at(30, held), advice_at(31, held), advice_at(31, [])] == [
-		List.repeat((DontBuyYet, UsedFrom(31)), 2),
+		List.repeat((DontBuyYet, UsedFrom([Level(31)])), 2),
 		List.repeat((DontBuy, LosesSkills(["Bone Blast", "Skeletal Warrior"])), 2),
 		[(WorthATry, empty), (CantTellYet, Unsure)],
 	]

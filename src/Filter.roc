@@ -1,6 +1,7 @@
 import Fixture
 import Kind
 import Look
+import Start
 import Verdict
 
 ## Rules for the game's item filter, so what it shows matches the build.
@@ -44,17 +45,22 @@ rules = |profile, look| {
 
 ## Some of the build's gear, and then the same of what it only wears from a level on. A filter can't
 ## read the player's level, so that goes by the area's, which is close. Until then, the rest of the
-## filter decides how those look.
+## filter decides how those look. A filter can't tell skills or worn gear either, so gear that waits
+## for one of those is left to the rest of the filter until it's updated after that's met.
 with_later : Verdict.Profile, (Verdict.Profile -> List(Gear)) -> List(Gear)
 with_later = |profile, gear_for|
 	gear_for(profile).concat(
 		profile.later_slots.join_map(
-			|{ slot, from_level }| gear_for({ ..profile, slots: [slot] }).map(
-				|gear| {
-					..gear,
-					conditions: gear.conditions.append("AreaLevel >= ${from_level.to_str()}"),
+			|{ slot, needs }|
+				match Start.only_level(needs) {
+					Ok(level) => gear_for({ ..profile, slots: [slot] }).map(
+						|gear| {
+							..gear,
+							conditions: gear.conditions.append("AreaLevel >= ${level.to_str()}"),
+						},
+					)
+					Err(NotOnlyLevel) => []
 				},
-			),
 		),
 	)
 
@@ -601,7 +607,7 @@ expect {
 	amulets = { class: Amulets, needs_energy_shield: False }
 	profile = {
 		..test_profile,
-		later_slots: [staves, amulets].map(|slot| { slot, from_level: 31 }),
+		later_slots: [staves, amulets].map(|slot| { slot, needs: [Level(31)] }),
 	}
 	white = { class: Amulets, traits: ["Rarity Normal", "Sockets 0", "Quality 0"], area_level: 0 }
 	shown_at = |area_level| [
@@ -613,4 +619,15 @@ expect {
 		["not shown", "not shown", "Try: weapons, yellow"],
 		["Try: weapons, yellow", "Try outline: white jewellery", "Try: weapons, yellow"],
 	]
+}
+
+# Gear that waits for a skill or other gear is left to the rest of the filter, since the filter
+# can't tell when that's met.
+expect {
+	staves = { class: Staves, needs_energy_shield: False }
+	skill = Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })
+	waiting = |needs| { ..test_profile, later_slots: [{ slot: staves, needs }] }
+	[[skill], [Level(31), skill], [Level(31)]].map(
+		|needs| shown_as(waiting(needs), yellow(Staves, { traits: [], area_level: 40 })),
+	) == ["not shown", "not shown", "Try: weapons, yellow"]
 }

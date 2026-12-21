@@ -240,9 +240,9 @@ expect short_class(Staves) == "stav"
 # Gear for a later level isn't searched for until then.
 expect {
 	slot = { class: Staves, needs_energy_shield: False }
-	profile = { ..Fixture.wand_and_belt_profile, later_slots: [{ slot, from_level: 31 }] }
+	profile = { ..Fixture.wand_and_belt_profile, later_slots: [{ slot, needs: [Level(31)] }] }
 	kinds_at = |level| {
-		copied = Search.for_build(Verdict.at_level(profile, level))
+		copied = Search.for_build(Verdict.wanted_now(profile, { level, skills: [], worn: [] }))
 		copied.map_ok(|{ text, .. }| text.split_first("\" ").map_ok(|parts| parts.before))
 	}
 	[Ok(30), Ok(31)].map(kinds_at) == [Ok(Ok("\"s: (wa|be)")), Ok(Ok("\"s: (wa|be|stav)"))]

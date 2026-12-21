@@ -29,6 +29,7 @@ import Runes
 import Sight
 import Skill
 import Squares
+import Start
 import Stash
 import Support
 import Tooltip
@@ -66,7 +67,7 @@ Judge :: [].{
 			look : Look.Choices,
 		} -> Judged
 	press = |before, reading, { subject, build, trip, look }|
-		match (reading, build.map_ok(|profile| Verdict.at_level(profile, before.level))) {
+		match (reading, build) {
 			(NothingCopied(_), _) => {
 				memory: before,
 				card: Cards.finished(Cards.nothing, look),
@@ -80,7 +81,8 @@ Judge :: [].{
 }
 
 ## Brings everything remembered up to date with the screen, then makes the card. While a modifier
-## is being picked, nothing has changed yet, so it's all left as it was.
+## is being picked, nothing has changed yet, so it's all left as it was. What the build wants goes
+## by what was known of the character before the look, and the card by what's known after it.
 judge_shown :
 	Memory,
 	Sight.Screen,
@@ -90,19 +92,21 @@ judge_shown :
 		trip : Trip.Known,
 		look : Look.Choices,
 	} -> Judge.Judged
-judge_shown = |before, shown, { subject, profile, trip, look }| {
+judge_shown = |before, shown, { subject, profile: wanted, trip, look }| {
 	seen = Sight.of(shown)
+	wanted_before = Verdict.wanted_now(wanted, before.character())
 	match seen.picking {
 		Ok(_) if subject == Status =>
-			judge_shown(before, Sight.unreadable, { subject, profile, trip, look })
+			judge_shown(before, Sight.unreadable, { subject, profile: wanted, trip, look })
 		Ok(picking) => {
 			gear_frames = seen.gear_frames
-			picked = picking_card(before, picking, { slots: shown.slots, gear_frames, profile })
-			{ memory: before, card: Cards.finished(picked, look) }
+			about = { slots: shown.slots, gear_frames, profile: wanted_before }
+			{ memory: before, card: Cards.finished(picking_card(before, picking, about), look) }
 		}
 		Err(NotPicking) => {
-			looked = before.after_look(seen, { profile, trip })
+			looked = before.after_look(seen, { profile: wanted_before, trip })
 			{ memory, unsure_of, .. } = looked
+			profile = Verdict.wanted_now(wanted, memory.character())
 			known = {
 				before,
 				seen,
@@ -538,8 +542,12 @@ found_in_tab = |stash, { orbs, in_stash, .. }|
 skills_card : Known -> Cards.Draft
 skills_card = |known|
 	match (planned_now(known), known.looked.memory.level) {
-		(Ok(steps), Ok(level)) =>
-			Cards.skills_to_use(steps, level) |> with_news(known) |> with_gem_to_use(known)
+		(Ok(steps), Ok(level)) => {
+			waits = waits_now(known)
+			Cards.skills_to_use(steps, { level, waits })
+				|> with_news(known)
+				|> with_gem_to_use(known)
+		}
 		_ => {
 			to_do = Next.steps(known_for_steps(known), known.profile)
 			card = to_do_card(known)
@@ -597,6 +605,7 @@ to_do_card = |known| {
 		level: memory.level,
 		orbs: Verdict.every_orb.map(counted_orb).keep_if(|{ count, .. }| count > 0),
 		play: planned_now(known),
+		waits: waits_now(known),
 		look,
 	})
 		|> with_news(known)
@@ -748,8 +757,12 @@ frames_of = |item, { seen, .. }|
 		.map(|{ frame, .. }| frame)
 
 planned_now : Known -> Try(Play.Rotation, [NothingPlanned])
-planned_now = |{ looked: { memory: { level, worn, .. }, .. }, profile, .. }|
-	Play.at(profile.play, { level, worn })
+planned_now = |{ looked: { memory, .. }, profile, .. }| Play.at(profile.play, memory.character())
+
+## What the next change of play waits for, if that's for the player to bring about.
+waits_now : Known -> List(Start.Need)
+waits_now = |{ looked: { memory, .. }, profile, .. }|
+	Play.waits_for(profile.play, memory.character())
 
 with_news : Cards.Draft, Known -> Cards.Draft
 with_news = |card, { before, looked, .. }|
@@ -1007,11 +1020,13 @@ with_resistances = |card, { seen, looked: { memory, .. }, .. }|
 ## Judges an item the game copied, which may be one that's being put on.
 judge_copied :
 	Memory, Str, { profile : Verdict.Profile, puts_on : Bool, look : Look.Choices } -> Judge.Judged
-judge_copied = |before, text, { profile, puts_on, look }|
+judge_copied = |before, text, { profile: wanted, puts_on, look }|
 	match Item.parse(text) {
 		Err(NotAnItem) => { memory: before, card: Cards.finished(Cards.not_an_item, look) }
 		Ok(item) => {
-			memory = before.after_copy(item, { profile, puts_on })
+			wanted_before = Verdict.wanted_now(wanted, before.character())
+			memory = before.after_copy(item, { profile: wanted_before, puts_on })
+			profile = Verdict.wanted_now(wanted, memory.character())
 			card = match Advice.on_material(item, memory, { unsure_of: [], profile }) {
 				Ok(advice) => forgemark_card(item, advice)
 				Err(NotAMaterial) if Worn.holds(memory.worn, { item, profile }) => {
@@ -1419,7 +1434,7 @@ test_play = {
 	sources: [],
 	stages: [
 		{
-			from_level: 1,
+			needs: [Level(1)],
 			rule: Err(Unsaid),
 			against: [
 				{
@@ -1518,7 +1533,7 @@ shown_after_skills = |lines, { seen, at_level: seen_at_level }| {
 			sources: [],
 			stages: [
 				{
-					from_level: 6,
+					needs: [Level(6)],
 					rule: Err(Unsaid),
 					against: [
 						{
@@ -4194,7 +4209,7 @@ expect {
 staves_later : Verdict.Profile
 staves_later = {
 	..Fixture.wand_and_belt_profile,
-	later_slots: [{ slot: { class: Staves, needs_energy_shield: False }, from_level: 31 }],
+	later_slots: [{ slot: { class: Staves, needs_energy_shield: False }, needs: [Level(31)] }],
 	weights: [
 		{ stat: "Level # Bone Blast", weight: 1 },
 		{ stat: "#% more Spell Damage", weight: 1 },
@@ -4233,6 +4248,68 @@ expect {
 			"It's better than what you're wearing.",
 			"It takes the place of your wand, so you'd lose Bone Blast.",
 		],
+	]
+}
+
+# A staff that waits for a skill is worn once the skills window has shown it, whatever the level.
+expect {
+	exsanguinate = Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })
+	slot = { class: Staves, needs_energy_shield: False }
+	waiting = { ..staves_later, later_slots: [{ slot, needs: [exsanguinate] }] }
+	staff =
+		\\Item Class: Staves
+		\\Rarity: Rare
+		\\Doom Song
+		\\Voltaic Staff
+		\\--------
+		\\50% more Spell Damage
+	first_line = |skills| {
+		seen_at = after_wand.now()
+		rows = skills.map(|name| { name, level: 1, is_raised: False, seen_at })
+		pressed = Judge.press(
+			{ ..after_wand, level: Ok(40), skill_levels: rows },
+			Copied({ text: staff, puts_on: False }),
+			{ subject: InFocus, build: Ok(waiting), trip: Err(Untold), look: Look.defaults },
+		)
+		texts(pressed).get(2) ?? ""
+	}
+	[first_line([]), first_line(["EXSANGUINATE"])] == [
+		"It's better, but this build only uses it once you have Exsanguinate."
+			.concat(" Look with the skills window open then."),
+		"It's better than what you're wearing.",
+	]
+}
+
+# The skills window starts a stage of play that waits for a skill on the press that shows it, and
+# until then the card says what the next stage waits for.
+expect {
+	bonestorm = Skill({ skill: "Bonestorm", level: Err(AnyLevel) })
+	stages = test_play.stages.append({
+		needs: [bonestorm],
+		rule: Err(Unsaid),
+		against: [
+			{
+				what: "Bosses",
+				seen_as: Err(Unsaid),
+				use: [{ skill: "Bonestorm", how: Err(Unsaid) }],
+			},
+		],
+		others: [],
+	})
+	profile = { ..Fixture.wand_and_belt_profile, play: { sources: [], stages } }
+	row = { ..skills_window, text: "LVL:7 BONESTORM", top: 625, bottom: 670 }
+	shown = |lines| {
+		window = { ..Sight.unreadable, width: Ok(5120), lines }
+		texts(judge_shown({ ..new_memory, level: Ok(15) }, window, { ..usual_press, profile }))
+	}
+	[shown([skills_window]), shown([skills_window, row])] == [
+		[
+			"Skills to use at level 15",
+			"Packs: white and blue names",
+			"1. Contagion: First",
+			"How you play changes once you have Bonestorm. Look with the skills window open then.",
+		],
+		["Skills to use at level 15", "Bosses", "1. Bonestorm"],
 	]
 }
 

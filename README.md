@@ -440,12 +440,21 @@ come with, plus the items that do. The weights are what a point of each stat is 
 level of a skill that an item grants can have one too, such as `Level # Bone Blast`. Without it, each
 level of a skill from `granted_skills` is worth 1.
 
-A slot can say the level it counts from, when the build only changes to that gear later, such as
-`{ "class": "Staves", "needs_energy_shield": false, "from_level": 31 }`. Before that, and while your level
-isn't known, the card says to stash one that's already better than what you're wearing, and treats any
-other like gear that's no better. From that level, it's judged like the rest. A staff takes both hands, so it
-has to beat your wand and sceptre together, and the card names the skills you'd lose with them. The filter
-goes by the area's level.
+A slot can say when it starts, when the build only changes to that gear later, such as
+`{ "class": "Staves", "needs_energy_shield": false, "from_level": 31 }`. Each of these fields says one
+thing it waits for, and when there are several it waits for all of them:
+
+- `from_level`: your level.
+- `from_skill`: a skill the build names, once the game's skills window has shown it to Nevermore, such
+  as `"from_skill": "Exsanguinate"`. `from_skill_level` adds the level it has to be at there.
+- `from_gear`: a class of item you wear, such as `"from_gear": "Staves"`.
+
+Until it's known to have everything, the card says to stash one that's already better than what you're
+wearing, and what it waits for, and treats any other like gear that's no better. A level that isn't
+known, or a skill that the skills window hasn't shown, isn't there yet. After that, it's judged like the
+rest. A staff takes both hands, so it has to beat your wand and sceptre together, and the card names the
+skills you'd lose with them. The filter goes by the area's level, and leaves gear that waits for a skill
+or other gear out until it's updated after that's there.
 
 `pure_energy_shield_after_level` is for a build that moves to energy shield. After that level, a body
 armour, helmet, gloves or boots are only worth a look if their base has energy shield and no armour
@@ -453,8 +462,12 @@ or evasion, whatever their slot says. The filter goes by the area's level. The c
 still judge mixed armour you've identified by its stats. Leave it out if mixed armour is always worth
 a look.
 
-`play` says how to play the build, and is optional too. Each stage lasts from its level until the
-next stage's. Its `against` lists the cases the build plays differently, in its own words and order:
+`play` says how to play the build, and is optional too. A stage starts the way a slot does, with
+`from_level`, `from_skill`, `from_skill_level` and `from_gear`, and needs at least one of them. The
+last stage in the list that has started is the one to play, so list them in the order they come. A
+stage that waits for a skill starts once the skills window shows it, whatever your level, so it can
+follow the skill instead of the level a guide guessed. When the next stage waits for a skill or gear,
+and not a level, the card says so. Its `against` lists the cases the build plays differently, in its own words and order:
 `what` each one is, `seen_as` for how to tell it on screen, and the skills to `use` on it, in order,
 each with a few words on `how`. `rule` can say what decides between the cases, and `others` what the
 rest of the skills are for. `rule`, `seen_as`, `how` and `others` can be left out. Look with the

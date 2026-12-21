@@ -21,6 +21,7 @@ import Resisted
 import Runes
 import Settings
 import Skill
+import Start
 import Support
 import Upgrade
 import Verdict
@@ -51,6 +52,7 @@ Cards :: [].{
 					| UnknownField(_)
 					| UnweightedStat(_)
 					| UnknownSupport(_)
+					| UnknownSkill(_)
 					| OldPlay(_) =>
 						message("Fix the nevermore section of ${file}", describe(problem))
 				}
@@ -459,11 +461,12 @@ Cards :: [].{
 		level : Level.Known,
 		orbs : List(CountedOrb),
 		play : Try(Play.Rotation, [NothingPlanned]),
+		waits : List(Start.Need),
 		look : Look.Choices,
 	} -> Draft
 	status = |about| {
 		{ steps, to_do, not_for_build, seen_now, gear_age, .. } = about
-		{ level, orbs, play, look, .. } = about
+		{ level, orbs, play, waits, look, .. } = about
 		in_bag = said_to_do(to_do)
 		if !steps.is_empty() or !in_bag.is_empty() or not_for_build > 0 {
 			title = if (seen_now == Nothing) "What to do next, from memory" else "What to do next"
@@ -497,7 +500,8 @@ Cards :: [].{
 					[heading(title)]
 						.concat(seen.map(|text| body(text, muted)))
 						.append(body(last_counted(orbs), muted))
-						.concat(play.map_ok(skills_in_short) ?? []),
+						.concat(play.map_ok(skills_in_short) ?? [])
+						.append(body(play_changes(waits), muted)),
 					[],
 				)
 			match seen_now {
@@ -519,8 +523,9 @@ Cards :: [].{
 
 	## Says how to play: the rule first, if the build has one, then what each case is and how to
 	## tell it, with its skills in order and how to use them, and then what the others are for.
-	skills_to_use : Play.Rotation, U64 -> Draft
-	skills_to_use = |{ rule, against, others }, level| {
+	## Last, what the next change of play waits for, if it isn't a level.
+	skills_to_use : Play.Rotation, { level : U64, waits : List(Start.Need) } -> Draft
+	skills_to_use = |{ rule, against, others }, { level, waits }| {
 		said = |{ skill, how }| how.map_ok(|words| "${skill}: ${words}") ?? skill
 		numbered_step = |step, index| body("${(index + 1).to_str()}. ${said(step)}", plain)
 		case_lines = |{ what, seen_as, use }| {
@@ -536,7 +541,8 @@ Cards :: [].{
 		draft(
 			[heading("Skills to use at level ${level.to_str()}"), body(rule ?? "", plain)]
 				.concat(against.join_map(case_lines))
-				.concat(other_lines),
+				.concat(other_lines)
+				.append(body(play_changes(waits), muted)),
 			[],
 		)
 	}
@@ -1034,6 +1040,9 @@ describe = |problem|
 			"${place}: \"${stat}\" isn't a stat in weights. Copy it from there."
 		UnknownSupport({ place, id }) =>
 			"${place}: none of your build's skills gets \"${id}\". Copy its id from the skill."
+		UnknownSkill({ place, skill }) =>
+			"${place}: your build has no skill \"${skill}\"."
+				.concat(" Write it as the game does, like \"Bone Cage\".")
 		OldPlay(place) =>
 			"${place}: \"pack\" and \"boss\" are gone. Write each as a case in \"against\","
 				.concat(" with \"what\" it is and the skills to \"use\".")
@@ -1072,6 +1081,10 @@ outlined_to_check = |count|
 	}
 
 ## The skills to use against each case, by name only.
+## What the next change of play waits for, unless it's nothing.
+play_changes : List(Start.Need) -> Str
+play_changes = |waits| if (waits.is_empty()) "" else "How you play changes ${starts_words(waits)}"
+
 skills_in_short : Play.Rotation -> List(Overlay.Line)
 skills_in_short = |{ against, .. }|
 	against.map(
@@ -1530,7 +1543,7 @@ craft_words : Upgrade.Reason -> Str
 craft_words = |reason|
 	match reason {
 		NotForBuild => "This build doesn't use the item."
-		UsedFrom(level) => "This build only uses it from level ${level.to_str()}."
+		UsedFrom(waits) => "This build only uses it ${starts_words(waits)}"
 		UnknownOrb => "I don't know this one yet."
 		Adds({ orb, good_stats }) => adds_words(orb, good_stats)
 		WouldBeat(beaten) => would_beat_words(beaten)
@@ -1591,8 +1604,7 @@ reason_beside = |reason, { yours }|
 		Needs({ missing, near }) =>
 			"It's better, but needs ${joined(missing.map(missing_words))}.${passive_words(near)}"
 		Better => "It's better than ${yours}."
-		BetterFrom(level) =>
-			"It's better, but this build only uses it from level ${level.to_str()}."
+		BetterFrom(waits) => "It's better, but this build only uses it ${starts_words(waits)}"
 		WouldBeat(beaten) => would_beat_words(beaten)
 		BetterIfYouKeep(attributes) => {
 			kept = joined(attributes.map(attribute_words))
@@ -2030,7 +2042,7 @@ gamble_words : Gamble.Reason -> Str
 gamble_words = |reason|
 	match reason {
 		NotUsed => "This build doesn't use it."
-		UsedFrom(level) => "This build only uses it from level ${level.to_str()}."
+		UsedFrom(waits) => "This build only uses it ${starts_words(waits)}"
 		NeedsSkill(skill) =>
 			"This build wants one with ${skill}, and a random one can come with another skill."
 		LosesSkills(skills) => "You'd lose ${joined(skills)}, which come with what you're wearing."
@@ -2051,6 +2063,47 @@ gamble_words = |reason|
 		UnreadPrice => "I couldn't read the price or your gold."
 		UnknownKind => "I don't know this kind of item yet."
 	}
+
+## When a change in the build starts, to end a sentence, such as "from level 31." or "once you have
+## Exsanguinate." A skill is only known once the skills window has shown it, so that says to look.
+starts_words : List(Start.Need) -> Str
+starts_words = |waits|
+	match Start.only_level(waits) {
+		Ok(level) => "from level ${level.to_str()}."
+		Err(NotOnlyLevel) => {
+			look = if (waits.any(is_skill)) " Look with the skills window open then." else ""
+			"once ${joined(waits.map(need_words))}.${look}"
+		}
+	}
+
+need_words : Start.Need -> Str
+need_words = |need|
+	match need {
+		Level(level) => "you reach level ${level.to_str()}"
+		Skill({ skill, level: Err(AnyLevel) }) => "you have ${Skill.readable(skill)}"
+		Skill({ skill, level: Ok(level) }) => "${Skill.readable(skill)} is level ${level.to_str()}"
+		Gear(class) => "you wear ${one_of(class)}"
+	}
+
+is_skill : Start.Need -> Bool
+is_skill = |need|
+	match need {
+		Skill(_) => True
+		Level(_) | Gear(_) => False
+	}
+
+## One item of a kind in a sentence, such as "a staff", "an amulet" or "boots".
+one_of : Kind.Class -> Str
+one_of = |class| {
+	called = Kind.called(class)
+	if called.ends_with("s") {
+		called
+	} else if ["a", "e", "i", "o", "u"].any(|vowel| called.starts_with(vowel)) {
+		"an ${called}"
+	} else {
+		"a ${called}"
+	}
+}
 
 ## Why a kind of random item is worth a try, and which one to get when there are several.
 worth_a_try : Gamble.Weak -> Str
@@ -2679,7 +2732,7 @@ expect {
 		BetterButLoses({ attributes: [lost(12, Intelligence)], is_needed_by_gear: True }),
 		NeedsGold(340),
 		BetterAtLevel(8),
-		BetterFrom(31),
+		BetterFrom([Level(31)]),
 		CantTellWorth,
 	].map(reason_words) == [
 		"It's better than what you're wearing.",
@@ -2776,7 +2829,7 @@ expect {
 		AddsSocket,
 		NeedsTwoGoodStats,
 		NotForBuild,
-		UsedFrom(31),
+		UsedFrom([Level(31)]),
 		UnknownOrb,
 		AsItIs(
 			Needs({
@@ -2821,7 +2874,7 @@ expect {
 	weak = |good_stats| Weak({ class: Boots, good_stats, needs_only_energy_shield: False })
 	reasons = [
 		NotUsed,
-		UsedFrom(31),
+		UsedFrom([Level(31)]),
 		NeedsSkill("Skeletal Warrior"),
 		LosesSkills(["Bone Blast", "Skeletal Warrior"]),
 		HasBetter,
@@ -3280,6 +3333,7 @@ expect {
 			gear_age: Fresh,
 			orbs: [],
 			play: Err(NothingPlanned),
+			waits: [],
 			look: Look.defaults,
 		})
 		marks = [Wear, Use].map(|action| { area, action, standing: Settled })
@@ -3332,6 +3386,7 @@ expect {
 		gear_age: Fresh,
 		orbs: [],
 		play: Err(NothingPlanned),
+		waits: [],
 		look: Look.defaults,
 	})
 	worn = |orb_tip|
@@ -3437,6 +3492,7 @@ expect {
 		gear_age: Fresh,
 		orbs: [],
 		play: Err(NothingPlanned),
+		waits: [],
 		look: Look.defaults,
 	})
 	quest_item = { area, action: QuestItem, standing: Settled }
@@ -3795,6 +3851,7 @@ shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
 		gear_age: Fresh,
 		orbs: [],
 		play: Err(NothingPlanned),
+		waits: [],
 		look: Look.defaults,
 	})
 	{ lines, rows, .. } = Cards.finished(shown, Look.defaults)
@@ -3856,6 +3913,7 @@ expect {
 			gear_age: Fresh,
 			orbs: [],
 			play: Err(NothingPlanned),
+			waits: [],
 			look,
 		})
 		Cards.finished(shown, look)
@@ -3880,6 +3938,7 @@ expect {
 			gear_age: Fresh,
 			orbs: [],
 			play: Err(NothingPlanned),
+			waits: [],
 			look,
 		})
 		Cards.finished(shown, look)
@@ -4006,10 +4065,11 @@ expect shown_with_age({ steps: [], seen_now: Part, age: Fresh }) == [
 	"Orbs last counted: 11 Transmutation",
 ]
 
-# With nothing to do, it says which skills to use against each case, but not when something else
-# comes first.
+# With nothing to do, it says which skills to use against each case, and what the next way to play
+# waits for, but not when something else comes first.
 expect {
 	play = Ok({ ..test_rotation, rule: Ok("Use the first one until it stops working") })
+	waits = [Gear(Staves)]
 	shown = |steps|
 		texts_of(
 			Cards.status({
@@ -4021,6 +4081,7 @@ expect {
 				gear_age: Fresh,
 				orbs: [],
 				play,
+				waits,
 				look: Look.defaults,
 			}),
 		)
@@ -4031,6 +4092,7 @@ expect {
 			"Packs: Contagion, then Unearth",
 			"One tough enemy: Bone Cage, then Bonestorm",
 			"Bosses: Bonestorm",
+			"How you play changes once you wear a staff.",
 		],
 		["What to do next", "Point at your orbs once, so I can say where to use them."],
 	]
@@ -4066,7 +4128,7 @@ test_rotation = {
 }
 
 # Each case is a block: what it is and how to tell it, then its skills in order.
-expect texts_of(Cards.skills_to_use(test_rotation, 12)) == [
+expect texts_of(Cards.skills_to_use(test_rotation, { level: 12, waits: [] })) == [
 	"Skills to use at level 12",
 	"Packs: white and blue names",
 	"1. Contagion: First, on the pack",
@@ -4088,7 +4150,7 @@ expect {
 			{ skill: "Skeletal Warrior", how: Err(Unsaid) },
 		],
 	}
-	texts_of(Cards.skills_to_use(rotation, 14)) == [
+	texts_of(Cards.skills_to_use(rotation, { level: 14, waits: [] })) == [
 		"Skills to use at level 14",
 		"Cage them, and storm whatever survives",
 		"Packs: white and blue names",
@@ -4100,9 +4162,39 @@ expect {
 	]
 }
 
+# Last, it says what the next way to play waits for, and to look at the skills again for a skill.
+expect {
+	waits = [Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })]
+	texts_of(Cards.skills_to_use(test_rotation, { level: 12, waits })).last() == Ok(
+		"How you play changes once you have Exsanguinate. Look with the skills window open then.",
+	)
+}
+
+# What a change in the build waits for ends a sentence, whatever it is.
+expect {
+	exsanguinate = Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })
+	[
+		BetterFrom([Level(31)]),
+		BetterFrom([exsanguinate]),
+		BetterFrom([Skill({ skill: "BoneCage", level: Ok(5) })]),
+		BetterFrom([Level(28), Gear(Staves)]),
+		BetterFrom([Gear(Amulets)]),
+		BetterFrom([Gear(Gloves)]),
+	].map(reason_words) == [
+		"It's better, but this build only uses it from level 31.",
+		"It's better, but this build only uses it once you have Exsanguinate."
+			.concat(" Look with the skills window open then."),
+		"It's better, but this build only uses it once Bone Cage is level 5."
+			.concat(" Look with the skills window open then."),
+		"It's better, but this build only uses it once you reach level 28 and you wear a staff.",
+		"It's better, but this build only uses it once you wear an amulet.",
+		"It's better, but this build only uses it once you wear gloves.",
+	]
+}
+
 # The name of each case stands out from the skills under it.
 expect {
-	shown = Cards.skills_to_use(test_rotation, 12)
+	shown = Cards.skills_to_use(test_rotation, { level: 12, waits: [] })
 	shown.lines.keep_if(|line| line.bold).map(|line| line.text) == [
 		"Skills to use at level 12",
 		"Packs: white and blue names",
@@ -4144,6 +4236,7 @@ expect {
 		gear_age: Fresh,
 		orbs: [],
 		play: Err(NothingPlanned),
+		waits: [],
 		look: Look.defaults,
 	})
 	{ lines, .. } = Cards.finished(shown, Look.defaults)
@@ -4537,6 +4630,7 @@ shown_with_age = |{ steps, seen_now, age }|
 			level: Ok(12),
 			orbs: [{ orb: Transmutation, count: 11, age }],
 			play: Err(NothingPlanned),
+			waits: [],
 			look: Look.defaults,
 		}),
 	)

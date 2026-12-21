@@ -2,6 +2,7 @@ import Fixture
 import Item
 import Kind
 import Level
+import Start
 import Verdict
 import Worn
 
@@ -125,7 +126,7 @@ Upgrade :: [].{
 	## as it is can be the reason.
 	Reason : [
 		NotForBuild,
-		UsedFrom(U64),
+		UsedFrom(List(Start.Need)),
 		UnknownOrb,
 		Adds({ orb : Verdict.Orb, good_stats : U64 }),
 		WouldBeat({ missing_stats : U64, level_to_check : Try(U64, [LevelIsFine]) }),
@@ -148,7 +149,7 @@ Upgrade :: [].{
 		if !Verdict.suits(item, profile) {
 			return {
 				action: SaveIt,
-				reason: Verdict.used_from(item, profile).map_ok(|level| UsedFrom(level))
+				reason: Verdict.used_from(item, profile).map_ok(|needs| UsedFrom(needs))
 					?? NotForBuild,
 			}
 		}
@@ -627,7 +628,11 @@ staying_beside = |replacements, { worn, profile, .. }|
 next_worn : Upgrade.Known, List({ item : Item, verdict : Verdict }) -> List(Replacement)
 next_worn = |known, judged| {
 	level = known.level.map_ok(|now| now + levels_ahead)
-	soon = { ..known, level, profile: Verdict.at_level(known.profile, level) }
+
+	# What the profile still waits for is what wasn't met by what the character had, so the skills
+	# it had don't have to be known again.
+	soon_profile = Verdict.wanted_now(known.profile, { level, skills: [], worn: known.worn })
+	soon = { ..known, level, profile: soon_profile }
 	is_wearable_soon = |item| judge_alone(item, soon).action == Wear
 	is_taken = |best, item| best.any(|other| Kind.compete(item.class, other.item.class))
 	judged
@@ -1377,13 +1382,13 @@ staves_later : Verdict.Profile
 staves_later = {
 	..test_profile,
 	slots: test_profile.slots.append({ class: Sceptres, needs_energy_shield: False }),
-	later_slots: [{ slot: { class: Staves, needs_energy_shield: False }, from_level: 31 }],
+	later_slots: [{ slot: { class: Staves, needs_energy_shield: False }, needs: [Level(31)] }],
 }
 
 # A staff is judged against the wand and sceptre together: 19 life doesn't beat 10 and 9.
 expect {
 	held = [blue("Wands", life(10)), blue("Sceptres", life(9))]
-	profile = Verdict.at_level(staves_later, Ok(31))
+	profile = Verdict.wanted_now(staves_later, { level: Ok(31), skills: [], worn: [] })
 	about = { ..known, worn: held, level: Ok(31), orbs: Verdict.no_orbs, profile }
 	[19, 20].map(|amount| Upgrade.decide(yellow("Staves", life(amount)), about).action) == [
 		Disenchant,
@@ -1398,7 +1403,7 @@ expect {
 	crafted = Upgrade.craft(staff, { orb: Counted(Augmentation), known: about })
 	(Upgrade.decide(staff, about).orb_tip, crafted) == (
 		Err(NoOrb),
-		{ action: SaveIt, reason: UsedFrom(31) },
+		{ action: SaveIt, reason: UsedFrom([Level(31)]) },
 	)
 }
 

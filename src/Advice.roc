@@ -158,10 +158,11 @@ Advice :: [].{
 			Gems.Use,
 			[NotSeen, NoneBelow],
 		)
-	on_uncut = |uncut, { skill_levels: known, level, worn, .. }, { offers, profile }| {
+	on_uncut = |uncut, memory, { offers, profile }| {
+		{ skill_levels: known, level, worn, .. } = memory
 		{ skills, level_order, .. } = profile
 		from_gear = Gems.levels_from_gear(worn)
-		play = Play.at(profile.play, { level, worn })
+		play = Play.at(profile.play, memory.character())
 		Gems.use_on(
 			uncut,
 			{ known, offers, from_gear, level, skills, level_order, play },
@@ -206,9 +207,10 @@ Advice :: [].{
 	## What a choice between supports goes by. The skills to use at the character's level come
 	## first, as they do for an uncut skill gem.
 	about_supports : Memory, Verdict.Profile -> Support.About
-	about_supports = |{ skill_levels: known, level, worn, support_room, .. }, profile| {
+	about_supports = |memory, profile| {
+		{ skill_levels: known, level, support_room, .. } = memory
 		{ skills, supports, play, .. } = profile
-		used_now = Play.at(play, { level, worn }).map_ok(Play.used_against) ?? []
+		used_now = Play.at(play, memory.character()).map_ok(Play.used_against) ?? []
 		{
 			supports: Support.in_order(supports, used_now),
 			is_had: |skill| Gems.is_had(skill, { known, level, skills }),
@@ -573,7 +575,7 @@ uncut_support = "Item Class: Uncut Gems\nRarity: Currency\nUncut Support Gem (le
 expect {
 	bonestorm = { skill: "Bonestorm", how: Err(Unsaid) }
 	stage = {
-		from_level: 1,
+		needs: [Level(1)],
 		rule: Err(Unsaid),
 		against: [{ what: "Bosses", seen_as: Err(Unsaid), use: [bonestorm] }],
 		others: [],

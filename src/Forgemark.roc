@@ -469,7 +469,7 @@ expect {
 # An item the build only wears from a later level is still one of its own to reforge.
 expect {
 	slot = { class: Staves, needs_energy_shield: False }
-	later = { ..test_profile, later_slots: [{ slot, from_level: 31 }] }
+	later = { ..test_profile, later_slots: [{ slot, needs: [Level(31)] }] }
 	staff = test_item("Staves\nRarity: Rare\nDoom Song\nStaff\n--------\n9% increased Cast Speed")
 	action = |profile|
 		Forgemark.pick(

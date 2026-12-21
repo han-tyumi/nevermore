@@ -35,7 +35,7 @@ main! : List(Str) => Try({}, _)
 main! = |arguments|
 	match arguments.drop_first(1) {
 		[] => wait_for_shortcuts!()
-		["filter"] => print_outcome!(update_filter!())
+		["filter"] => print_outcome!(update_filter!(load_memory!()))
 		["hide"] => hide_card!()
 		["quit"] => quit!()
 		["keys", name] => print_presses!(name)
@@ -248,7 +248,7 @@ update! = |running, shortcut|
 		CopySearch => { model: running, card: Ok(copy_search!(running.memory)) }
 		PasteSearch => { model: running, card: Ok(paste_search!(running.memory)) }
 		UpdateFilter =>
-			match update_filter!() {
+			match update_filter!(running.memory) {
 				Ok(card) | Err(card) => { model: running, card: Ok(card) }
 			}
 		Quit => {
@@ -493,7 +493,7 @@ put_search_on_clipboard! = |memory| {
 	match build {
 		Err(failure) => Err(Cards.build_failure(failure))
 		Ok({ profile, .. }) =>
-			match Search.for_build(Verdict.at_level(profile, level)) {
+			match Search.for_build(Verdict.wanted_now(profile, { ..memory.character(), level })) {
 				Err(NoGear) => Err(Cards.search_failure(NoGear))
 				Ok({ text, stats }) =>
 					match Overlay.put_on_clipboard!(text) {
@@ -535,17 +535,20 @@ level_in = |log, { build, remembered }|
 	}
 
 ## Brings the item filter picked in the game up to date with the build, and says how it went.
-update_filter! : () => Try(Overlay.Card, Overlay.Card)
-update_filter! = ||
+update_filter! : Memory => Try(Overlay.Card, Overlay.Card)
+update_filter! = |memory|
 	match read_settings!() {
 		Err(problem) => Err(Cards.settings_failure(problem, "update the filter again"))
-		Ok({ look, .. }) => update_filter_for!({ look: look })
+		Ok({ look, .. }) => update_filter_for!({ look, memory })
 	}
 
-## Brings the filter up to date with the build and how the settings say it should look.
-update_filter_for! : { look : Look.Choices } => Try(Overlay.Card, Overlay.Card)
-update_filter_for! = |{ look }| {
-	profile = read_profile!() ? |failure| Cards.build_failure(failure)
+## Brings the filter up to date with the build and how the settings say it should look. The filter
+## goes by the area's level, so gear that waits for a level stays in it with that level, and gear
+## that waits for anything else is in it once that's known.
+update_filter_for! : { look : Look.Choices, memory : Memory } => Try(Overlay.Card, Overlay.Card)
+update_filter_for! = |{ look, memory }| {
+	wanted = read_profile!() ? |failure| Cards.build_failure(failure)
+	profile = Verdict.wanted_now(wanted, { ..memory.character(), level: Err(UnknownLevel) })
 	name = read_setting!("item_filter") ? |_| Cards.filter_update(NotFound)
 	path = "${game_files!()}/${name}"
 	filter = Overlay.read_file!(path) ? |_| Cards.filter_update(NotFound)

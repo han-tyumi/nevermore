@@ -6,6 +6,7 @@ import Play
 import Reach
 import Resisted
 import Skill
+import Start
 import Support
 
 ## What to do with an item, given a build profile and what's worn in that slot.
@@ -100,7 +101,7 @@ Verdict := {
 		Rune(List({ gear : Str, stat : Str })),
 		NeedsGold(U64),
 		BetterAtLevel(U64),
-		BetterFrom(U64),
+		BetterFrom(List(Start.Need)),
 		CantTellWorth,
 		CutSkill(Str),
 		LevelSkill({ skill : Str, to : U64, why : [UsedMost, UsedNow, NextInBuild] }),
@@ -153,9 +154,9 @@ Verdict := {
 	Profile : {
 		slots : List(Verdict.Slot),
 
-		## The gear the build only wears from a level on, until [Verdict.at_level] finds it's
-		## reached.
-		later_slots : List({ slot : Verdict.Slot, from_level : U64 }),
+		## The gear the build only wears once the character has what it needs, until
+		## [Verdict.wanted_now] finds it has.
+		later_slots : List({ slot : Verdict.Slot, needs : List(Start.Need) }),
 
 		## The skill some kinds of item have to come with, and the items that do.
 		granted_skills : List(Verdict.GrantedSkill),
@@ -192,16 +193,19 @@ Verdict := {
 	## The gear is what's worn besides an item and what that replaces.
 	Player : { level : Level.Known, can_salvage : Bool, gear : Reach.Gear }
 
-	## What the build wants at a level. Gear it wears from that level or below counts like the rest.
-	## While the level isn't known, none of that does.
-	at_level : Profile, Level.Known -> Profile
-	at_level = |profile, level| {
-		has_started = |{ from_level, .. }| level.map_ok(|now| now >= from_level) ?? False
-		started = profile.later_slots.keep_if(has_started).map(|{ slot, .. }| slot)
+	## What the build wants now. Gear that has all it needs counts like the rest, and the gear that
+	## waits keeps only what it still needs. A need that isn't known to be met, such as a level that
+	## isn't known yet, isn't met.
+	wanted_now : Profile, Start.Character -> Profile
+	wanted_now = |profile, character| {
+		waiting = profile.later_slots.map(
+			|later| { ..later, needs: Start.unmet(later.needs, character) },
+		)
+		has_started = |{ needs, .. }| needs.is_empty()
 		{
 			..profile,
-			slots: profile.slots.concat(started),
-			later_slots: profile.later_slots.drop_if(has_started),
+			slots: profile.slots.concat(waiting.keep_if(has_started).map(|{ slot, .. }| slot)),
+			later_slots: waiting.drop_if(has_started),
 		}
 	}
 
@@ -472,15 +476,17 @@ Verdict := {
 	count_good_stats = |item, profile|
 		item.own_stats.count_if(|stat| worth_to(stat, { item, profile }) > 0)
 
-	## The level this build uses an item from, if it's still below that.
-	used_from : Item, Profile -> Try(U64, [NotLater])
+	## What this build still waits for before it uses an item, if it doesn't yet. Of several
+	## slots it fits, the one with the lowest level counts, and one that waits for no level comes
+	## first.
+	used_from : Item, Profile -> Try(List(Start.Need), [NotLater])
 	used_from = |item, profile| {
-		levels = profile.later_slots.keep_if(|{ slot, .. }| fits(item, slot))
-			.map(|{ from_level, .. }| from_level)
+		waiting = profile.later_slots.keep_if(|{ slot, .. }| fits(item, slot))
+			.map(|{ needs, .. }| needs)
 		if Verdict.suits(item, profile) or missing_skill(item, profile).is_ok() {
 			Err(NotLater)
 		} else {
-			levels.min().map_err(|_| NotLater)
+			waiting.sort_by(|needs| Start.only_level(needs) ?? 0).first().map_err(|_| NotLater)
 		}
 	}
 
@@ -552,7 +558,7 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 		recycle(item, { player, waste: NoBetter })
 	} else {
 		match used_from {
-			Ok(level) => { action: Stash, reason: BetterFrom(level) }
+			Ok(needs) => { action: Stash, reason: BetterFrom(needs) }
 			Err(NotLater) if !Verdict.missing_for(item, player.level).is_empty() => {
 				action: Stash,
 				reason: Needs({
@@ -1781,17 +1787,21 @@ expect {
 ## A staff's action and reason at a level, next to a score to beat.
 staff_at : Level.Known, { text : Str, worn_score : Dec } -> (Verdict.Action, Verdict.Reason)
 staff_at = |level, { text, worn_score }| {
-	profile = Verdict.at_level(staves_later, level)
+	profile = Verdict.wanted_now(staves_later, at_level(level))
 	player = { ..test_player, level }
 	{ action, reason, .. } = Verdict.decide(test_item(text), { worn_score, profile, player })
 	(action, reason)
 }
 
+## A character at a level, whose skills and gear haven't been seen.
+at_level : Level.Known -> Start.Character
+at_level = |level| { level, skills: [], worn: [] }
+
 ## A build that changes to staves at level 31.
 staves_later : Verdict.Profile
 staves_later = {
 	..test_profile,
-	later_slots: [{ slot: { class: Staves, needs_energy_shield: False }, from_level: 31 }],
+	later_slots: [{ slot: { class: Staves, needs_energy_shield: False }, needs: [Level(31)] }],
 	weights: test_profile.weights.append({ stat: "Level # Bone Blast", weight: 15 }),
 }
 
@@ -1812,8 +1822,8 @@ yellow_staff =
 expect [Err(UnknownLevel), Ok(30), Ok(31), Ok(32)].map(
 	|level| staff_at(level, { text: yellow_staff, worn_score: 49 }),
 ) == [
-	(Stash, BetterFrom(31)),
-	(Stash, BetterFrom(31)),
+	(Stash, BetterFrom([Level(31)])),
+	(Stash, BetterFrom([Level(31)])),
 	(Wear, Better),
 	(Wear, Better),
 ]
@@ -1836,17 +1846,17 @@ expect {
 		test_item(yellow_staff),
 		{ worn_score: 0, profile: staves_later, player, missing_gold: 0 },
 	)
-	(for_sale.action, for_sale.reason) == (DontBuyYet, BetterFrom(31))
+	(for_sale.action, for_sale.reason) == (DontBuyYet, BetterFrom([Level(31)]))
 }
 
 # Only what the slot takes is used from its level: here, gloves with energy shield.
 expect {
 	slot = { class: Gloves, needs_energy_shield: True }
-	profile = { ..test_profile, slots: [], later_slots: [{ slot, from_level: 31 }] }
+	profile = { ..test_profile, slots: [], later_slots: [{ slot, needs: [Level(31)] }] }
 	gloves = |defence| test_item("Item Class: Gloves\nRarity: Rare\nThing\n--------\n${defence}")
 	["Energy Shield: 9", "Armour: 9"].map(
 		|defence| Verdict.used_from(gloves(defence), profile),
-	) == [Ok(31), Err(NotLater)]
+	) == [Ok([Level(31)]), Err(NotLater)]
 }
 
 # The first level it's used from is the one that counts, and once that's reached, none does.
@@ -1854,20 +1864,52 @@ expect {
 	slot = { class: Staves, needs_energy_shield: False }
 	later = {
 		..staves_later,
-		later_slots: [45, 31].map(|from_level| { slot, from_level }),
+		later_slots: [45, 31].map(|level| { slot, needs: [Level(level)] }),
 	}
 	[Ok(30), Ok(31), Ok(45)].map(
 		|level| {
-			now = Verdict.at_level(later, level)
+			now = Verdict.wanted_now(later, at_level(level))
 			(Verdict.used_from(test_item(yellow_staff), now), now.later_slots.len())
 		},
-	) == [(Ok(31), 2), (Err(NotLater), 1), (Err(NotLater), 0)]
+	) == [(Ok([Level(31)]), 2), (Err(NotLater), 1), (Err(NotLater), 0)]
+}
+
+# A staff that waits for a skill is kept until the skills window has shown it, whatever the level,
+# and then it's worn.
+expect {
+	exsanguinate = Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })
+	slot = { class: Staves, needs_energy_shield: False }
+	later = { ..staves_later, later_slots: [{ slot, needs: [exsanguinate] }] }
+	with_skills = |names| { ..at_level(Ok(40)), skills: names.map(|name| { name, level: 1 }) }
+	decided = |names| {
+		profile = Verdict.wanted_now(later, with_skills(names))
+		player = { ..test_player, level: Ok(40) }
+		{ action, reason, .. } = Verdict.decide(
+			test_item(yellow_staff),
+			{ worn_score: 49, profile, player },
+		)
+		(action, reason)
+	}
+	[decided(["BONE CAGE"]), decided(["EXSANGUINATE"])] == [
+		(Stash, BetterFrom([exsanguinate])),
+		(Wear, Better),
+	]
+}
+
+# Of what a slot waits for, only what isn't met yet is left.
+expect {
+	exsanguinate = Skill({ skill: "Exsanguinate", level: Err(AnyLevel) })
+	slot = { class: Staves, needs_energy_shield: False }
+	later = { ..staves_later, later_slots: [{ slot, needs: [Level(31), exsanguinate] }] }
+	needs_at = |level|
+		Verdict.wanted_now(later, at_level(Ok(level))).later_slots.map(|{ needs, .. }| needs)
+	[30, 31].map(needs_at) == [[[Level(31), exsanguinate]], [[exsanguinate]]]
 }
 
 # One that lacks the skill the build wants isn't used from any level.
 expect {
 	slot = { class: Sceptres, needs_energy_shield: False }
-	profile = { ..test_profile, slots: [], later_slots: [{ slot, from_level: 31 }] }
+	profile = { ..test_profile, slots: [], later_slots: [{ slot, needs: [Level(31)] }] }
 	sceptre = |skill| test_item(
 		\\Item Class: Sceptres
 		\\Rarity: Normal
@@ -1877,7 +1919,7 @@ expect {
 	)
 	["Skeletal Warrior Minion", "Discipline"].map(
 		|skill| Verdict.used_from(sceptre(skill), profile),
-	) == [Ok(31), Err(NotLater)]
+	) == [Ok([Level(31)]), Err(NotLater)]
 }
 
 ## A wand or sceptre with a skill, as worn.
