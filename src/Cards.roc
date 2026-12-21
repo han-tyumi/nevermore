@@ -2276,9 +2276,9 @@ meanings = [
 	NotForBuild,
 ]
 
-## The rows of the key: the colours, then the styles that no colour's entry says in words. The entry
-## of a colour does if all of its outlines have that style, and no other colour's have. White says
-## it in any case, because "to point at" is enough for that.
+## The rows of the key: the colours, then a footnote to the styles that no colour's entry says in
+## words. The entry of a colour does if all of its outlines have that style, and no other colour's
+## have. White says it in any case, because "to point at" is enough for that.
 key_to : List(Cards.Count) -> List(List(Overlay.KeyLine))
 key_to = |counts| {
 	entries = counts.fold([], add_to_key)
@@ -2294,18 +2294,11 @@ key_to = |counts| {
 		}
 	is_left_out = |{ standing, .. }|
 		entries.any(|entry| entry.standings.contains(standing) and said_for(entry) != standing)
-	style_line = |{ standing, words }| {
-		mark = Frame(style_of(standing))
-		key_line(words, { color: muted, mark })
-	}
 	[
 		entries.map(|entry| color_line(entry, said_for(entry))),
-		standings_in_words.keep_if(is_left_out).map(style_line),
+		standings_in_words.keep_if(is_left_out).map(footnote),
 	].drop_if(|row| row.is_empty())
 }
-
-muted : U32
-muted = 0xdcbfb3
 
 ## What the outlines of one colour stand for.
 InColor : {
@@ -2358,7 +2351,7 @@ color_line = |{ stands_for, standings, count, color }, standing| {
 		[only] => Frame(style_of(only))
 		_ => Dot
 	}
-	key_line("${count.to_str()} ${what_for}${how_sure}", { color, mark })
+	{ text: "${count.to_str()} ${what_for}${how_sure}", color, size: 14, bold: True, mark }
 }
 
 ## What the styles stand for that a colour's entry may leave out. Plain isn't one of them, because
@@ -2370,8 +2363,19 @@ standings_in_words = [
 	{ standing: NotChecked, words: "not checked" },
 ]
 
-key_line : Str, { color : U32, mark : Overlay.Mark } -> Overlay.KeyLine
-key_line = |text, { color, mark }| { text, color, size: 14, bold: True, mark }
+## What a style stands for, such as "= not checked" after its shape. It looks like the rest of the
+## card's plain text and not like an entry, because its colour stands for nothing.
+footnote : { standing : Cards.Standing, words : Str } -> Overlay.KeyLine
+footnote = |{ standing, words }| {
+	text: "= ${words}",
+	color: muted,
+	size: 14,
+	bold: False,
+	mark: Frame(style_of(standing)),
+}
+
+muted : U32
+muted = 0xdcbfb3
 
 ## What to do with what's outlined for this, as far as that's known.
 verb_for : Cards.Meaning -> Try(Str, [NotKnown])
@@ -3226,7 +3230,7 @@ expect {
 			("2 to wear or keep", 0xcd5aff),
 			("3 to sell", 0x808080),
 			("1 to stash", 0xff3344),
-			("not checked", muted),
+			("= not checked", muted),
 		],
 		[
 			("2 to wear or keep", 0xcd5aff),
@@ -3653,7 +3657,7 @@ expect key_for([(Sell, NotChecked), (Salvage, NotChecked), (Wear, DoNow)]) == [
 		("1 to sell", 0x808080, Frame(CornerMarks)),
 		("1 to salvage", 0x46dc5f, Frame(CornerMarks)),
 	],
-	[("not checked", muted, Frame(CornerMarks))],
+	[("= not checked", muted, Frame(CornerMarks))],
 ]
 
 # So is one that not all of its colour has, in the same order every time. That colour has a dot,
@@ -3661,11 +3665,24 @@ expect key_for([(Sell, NotChecked), (Salvage, NotChecked), (Wear, DoNow)]) == [
 expect key_for([(Sell, NotChecked), (Sell, Settled), (Use, MayChange), (Use, DoNow)]) == [
 	[("2 to use", 0x78b4ff, Dot), ("2 to sell", 0x808080, Dot)],
 	[
-		("do now", muted, Frame(FilledCorner)),
-		("may change", muted, Frame(Dashed)),
-		("not checked", muted, Frame(CornerMarks)),
+		("= do now", muted, Frame(FilledCorner)),
+		("= may change", muted, Frame(Dashed)),
+		("= not checked", muted, Frame(CornerMarks)),
 	],
 ]
+
+# The footnote is written like the plain text above the key, and the entries are bold.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	marks = [Sell, Salvage].map(|action| { area, action, standing: NotChecked })
+	shown = Cards.mark_in_bag(Cards.nothing, marks, { look: Look.defaults })
+	{ lines, rows, .. } = Cards.finished(shown, Look.defaults)
+	plain_text = lines.drop_first(1).map(|line| (line.color, line.size, line.bold))
+	(plain_text, rows.map(|row| row.map(|line| (line.color, line.size, line.bold)))) == (
+		[(muted, 14, False)],
+		[[(sell_color, 14, True), (Look.defaults.salvage_color, 14, True)], [(muted, 14, False)]],
+	)
+}
 
 # White is always corner marks, and pointing at something is enough to say that it isn't checked, so
 # it leaves the words to another colour that has them.
@@ -3691,7 +3708,7 @@ expect {
 				("1 to salvage", 0x46dc5f, Frame(CornerMarks)),
 				white,
 			],
-			[("not checked", muted, Frame(CornerMarks))],
+			[("= not checked", muted, Frame(CornerMarks))],
 		],
 	]
 }

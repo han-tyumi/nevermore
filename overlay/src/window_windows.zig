@@ -2022,6 +2022,49 @@ test "a line of the row has a mark in its colour and style before its text" {
     }
 }
 
+test "a mark goes to the next row with its words, which stay on one line" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    const words = "= not checked";
+    try addLine(words, test_row_line);
+    _ = testLayOut(.measure);
+    const alone = lines.items[0].area;
+
+    clear();
+    try addLine("12 to disenchant, 3 to sell", test_row_line);
+    try addLine(words, test_row_line);
+    const canvas = win32.CreateCompatibleDC(null);
+    defer _ = win32.DeleteDC(canvas);
+    const size: win32.SIZE = .{ .cx = scaled(width), .cy = layOut(canvas, .measure) };
+    const pixels = drawingSurface(canvas, size) orelse return error.NoSurface;
+    defer pixels.free(canvas);
+    _ = layOut(canvas, .draw);
+    _ = win32.GdiFlush();
+
+    const above = lines.items[0].area;
+    const area = lines.items[1].area;
+    try std.testing.expect(area.top >= above.bottom);
+    try std.testing.expectEqual(alone.left, area.left);
+    try std.testing.expectEqual(alone.right, area.right);
+    try std.testing.expectEqual(alone.bottom - alone.top, area.bottom - area.top);
+
+    const side = scaled(mark_size);
+    const mark_top = area.top + @divTrunc(area.bottom - area.top - side, 2);
+    const mark_corner = pixels.colors[@intCast(mark_top * size.cx + area.left)];
+    try std.testing.expectEqualSlices(u8, &blueGreenRed(test_text), mark_corner[0..3]);
+
+    var has_words = false;
+    var down = area.top;
+    while (down < area.bottom) : (down += 1) {
+        var across = area.left + side + scaled(mark_gap);
+        while (across < area.right) : (across += 1) {
+            const color = pixels.colors[@intCast(down * size.cx + across)];
+            has_words = has_words or !std.mem.eql(u8, color[0..3], &.{ 0, 0, 0 });
+        }
+    }
+    try std.testing.expect(has_words);
+}
+
 test "opening leaves nothing behind when the outlines' window can't be made" {
     windows_left = 1;
     const hook = win32.SetWindowsHookExW(

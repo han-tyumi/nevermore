@@ -75,8 +75,9 @@ How the outline is drawn says where the item stands:
 
 The card says that too, with a small mark before each count. If everything in one colour is drawn the
 same way, so is its mark. If not, the mark is a filled dot, which only stands for the colour. The words
-are beside the count, such as "2 to sell, not checked", or on a line of their own if they aren't true of
-everything in that colour, or are true of other colours too.
+are beside the count, such as "2 to sell, not checked". If they aren't true of everything in that colour,
+or are true of other colours too, a line in plain text below says what the shape stands for, such as "= not
+checked" after the corners.
 
 Purple and green are the colours that `nevermore filter` gives gear worth trying and gear to salvage.
 In the [settings](#settings), `try_color` and `salvage_color` change both, and `color_key` leaves out
