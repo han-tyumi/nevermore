@@ -1169,6 +1169,19 @@ expect {
 	worn.len() == 2 and rings.len() == 2 and rings.all(|{ ring, .. }| worn.contains(ring))
 }
 
+# A worn ring that's read is in the slot that glows, even if the other one looks different too. Only
+# the right one is golden down to its corner here.
+expect {
+	seen = {
+		..Sight.of(screen_from(Fixture.full_bag)),
+		worn: Ok(ring_with("9")),
+		gear: [filled_with(LeftRing, 0x0a0a90), filled_with(RightRing, 0x907040)],
+	}
+	options = { gone: [], profile: Fixture.wand_and_belt_profile }
+	{ remembered: { worn, .. }, unsure_of } = gear_after(wearing_rings, seen, options)
+	(worn, unsure_of) == ([ring_with("5"), ring_with("9")], [LeftRing])
+}
+
 # A file says which version saved it, and one from any other isn't read.
 expect {
 	text = after_belt.to_saved()
