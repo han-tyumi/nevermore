@@ -54,7 +54,8 @@ checked. Nothing is said about what a tooltip hides, unless it was checked befor
 closed, as on a map, the card goes by what's remembered from this trip, and says so.
 
 Items you've checked in your bag are outlined in the colour of what to do with them, and the bottom of
-the card counts them, such as "2 to sell" in grey:
+the card counts them, such as "2 to sell" in grey. Each count has a small mark that's drawn like its
+outlines:
 
 - purple: wear, equip, keep or identify it
 - blue: use it, or use an orb on it
@@ -62,7 +63,7 @@ the card counts them, such as "2 to sell" in grey:
 - green: salvage it
 - amber: disenchant it
 - grey: sell it
-- white: point at it
+- white dashes: point at it
 
 Purple and green are the colours that `nevermore filter` gives gear worth trying and gear to salvage.
 In the [settings](#settings), `try_color` and `salvage_color` change both, and `color_key` leaves out
@@ -79,8 +80,8 @@ Look at a quest item once, and it's known for as long as it stays in its place, 
 stack, such as orbs, has a number on it and never has to be checked, but Nevermore only knows what's in
 it once you have.
 
-Gear of a kind your build never uses, such as a sword for a caster, is outlined in white if Nevermore has
-read one that looks the same, on any trip. It can't be an upgrade, so it doesn't have to be checked for
+Gear of a kind your build never uses, such as a sword for a caster, is outlined in white dashes if Nevermore
+has read one that looks the same, on any trip. It can't be an upgrade, so it doesn't have to be checked for
 that. Point at it before you sell it though, because only its text says whether it's unique, or better to
 disenchant or salvage. After you change the game's brightness or resolution, it has to be read once more.
 

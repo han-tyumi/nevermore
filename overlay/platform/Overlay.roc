@@ -17,15 +17,21 @@ Overlay :: [].{
 	## Part of the screen, measured as a [Overlay.ScreenLine] is.
 	ScreenArea : { left : U32, top : U32, right : U32, bottom : U32 }
 
+	## How an outline is drawn, so that it's told from others by more than its colour.
+	Style : [Plain, Dashed]
+
 	## A box drawn around part of what [Overlay.read_screen!] just saw, for as long as the card
 	## shows.
-	Outline : { area : ScreenArea, color : U32 }
+	Outline : { area : ScreenArea, color : U32, style : Style }
+
+	## A line with a small outline before it, drawn in its colour.
+	KeyLine : { text : Str, color : U32, size : U32, bold : Bool, style : Style }
 
 	## The card moves aside when it would cover an outline. Under its lines, the lines of the row go
-	## side by side, as many as fit across, such as a key to the colours of the outlines.
+	## side by side, as many as fit across, as a key to the outlines.
 	Card : {
 		lines : List(Line),
-		row : List(Line),
+		row : List(KeyLine),
 		outlines : List(Outline),
 		background : U32,
 		border : U32,

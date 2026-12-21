@@ -493,7 +493,7 @@ fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
     for (card.row.items()) |*line| {
         window.addLine(
             line.text.asSlice(),
-            .{ .color = line.color, .size = line.size, .is_bold = line.bold, .is_in_row = true },
+            .{ .color = line.color, .size = line.size, .is_bold = line.bold, .mark = line.style },
         ) catch break;
     }
     if (last_picture) |picture| {
@@ -507,6 +507,7 @@ fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
             window.addOutline(.{
                 .area = picture.onScreen(area),
                 .color = outline.color,
+                .style = outline.style,
             }) catch break;
         }
     }

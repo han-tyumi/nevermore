@@ -943,8 +943,8 @@ Cards :: [].{
 		with_outlines(shown, areas, { meaning: ToEquip, color: action_color(Wear, look) })
 
 	## The card to show. Its row says how many outlines of each colour there are and what to do with
-	## them, such as "2 to sell" in grey, in the same order every time. What the card already
-	## explains isn't said again.
+	## them, such as "2 to sell" in grey, in the same order every time, with a mark that's drawn
+	## like the outlines. What the card already explains isn't said again.
 	finished : Draft, Look.Choices -> Overlay.Card
 	finished = |{ lines, explains, counts, outlines, .. }, look| {
 		key_entry = |meaning|
@@ -961,7 +961,9 @@ Cards :: [].{
 		{
 			..card(lines),
 			row: if (look.shows_color_key) meanings.keep_oks(key_entry).map(key_line) else [],
-			outlines: outlines.map(|{ area, color, .. }| { area, color }),
+			outlines: outlines.map(
+				|{ area, meaning, color }| { area, color, style: style_of(meaning) },
+			),
 		}
 	}
 }
@@ -1039,9 +1041,9 @@ outlined_to_point_at : U64 -> Str
 outlined_to_point_at = |count|
 	match count {
 		0 => ""
-		1 => "The one outlined in white isn't for this build. Point at it before you sell it."
+		1 => "The one in white dashes isn't for this build. Point at it before you sell it."
 		_ =>
-			"The ${count.to_str()} outlined in white aren't for this build."
+			"The ${count.to_str()} in white dashes aren't for this build."
 				.concat(" Point at each before you sell it.")
 	}
 
@@ -2205,7 +2207,7 @@ meanings = [
 ]
 
 ## A count in the key, such as "2 to sell".
-key_line : Cards.Count -> Overlay.Line
+key_line : Cards.Count -> Overlay.KeyLine
 key_line = |{ meaning, count, color }| {
 	what_for = match meaning {
 		ToWear => "to wear"
@@ -2222,8 +2224,34 @@ key_line = |{ meaning, count, color }| {
 		ToPointAt => "to point at"
 		NotForBuild => "not for your build"
 	}
-	{ text: "${count.to_str()} ${what_for}", color, size: 14, bold: True }
+	{
+		text: "${count.to_str()} ${what_for}",
+		color,
+		size: 14,
+		bold: True,
+		style: style_of(meaning),
+	}
 }
+
+## How the outlines with a meaning are drawn. What to point at is the only thing that isn't known
+## yet, and its white is easily taken for the grey of what to sell.
+style_of : Cards.Meaning -> Overlay.Style
+style_of = |meaning|
+	match meaning {
+		ToPointAt => Dashed
+		ToWear
+		| ToEquip
+		| ToKeep
+		| ToIdentify
+		| ToUse
+		| ToUpgrade
+		| ToSell
+		| ToDisenchant
+		| ToSalvage
+		| ToStash
+		| ToDecide
+		| NotForBuild => Plain
+	}
 
 expect Verdict.every_orb.map(an_orb) == [
 	"a Transmutation",
@@ -3370,6 +3398,43 @@ expect {
 	)
 }
 
+# Outlines whose colours only differ in how light they are, such as grey and white, are drawn
+# differently too.
+expect {
+	outlines = [
+		(ToWear, Look.defaults.try_color),
+		(ToSalvage, Look.defaults.salvage_color),
+		(ToUse, tip_color),
+		(ToStash, save_color),
+		(ToDisenchant, disenchant_color),
+		(ToSell, sell_color),
+		(NotForBuild, sell_color),
+		(ToPointAt, point_at_color),
+	]
+	shade_free = |color| oklab(color, normal_vision).drop_first(1)
+	is_told_apart = |((meaning, color), (other_meaning, other_color))| {
+		is_only_lighter = color != other_color
+			and distance(shade_free(color), shade_free(other_color)) < 0.05
+		!is_only_lighter or style_of(meaning) != style_of(other_meaning)
+	}
+	pairs_from = |one, index| outlines.drop_first(index + 1).map(|other| (one, other))
+	outlines.map_with_index(pairs_from).join().all(is_told_apart)
+}
+
+# What to point at is outlined in dashes, and so is its mark in the row. Everything else is plain.
+expect {
+	area = { left: 0, top: 0, right: 10, bottom: 10 }
+	drawn = |mark| {
+		{ row, outlines, .. } = Cards.finished(mark(Cards.nothing), Look.defaults)
+		(row.map(|line| line.style), outlines.map(|outline| outline.style))
+	}
+	[
+		drawn(|shown| Cards.mark_gear(shown, [area])),
+		drawn(|shown| Cards.mark_checked(shown, [{ area, action: Sell }], { look: Look.defaults })),
+		drawn(|shown| Cards.mark_checked(shown, [{ area, action: Wear }], { look: Look.defaults })),
+	] == [([Dashed], [Dashed]), ([Plain], [Plain]), ([Plain], [Plain])]
+}
+
 shown_as_status : {
 	steps : List(Next.Step),
 	to_do : List((Verdict.Action, U64)),
@@ -3389,7 +3454,7 @@ shown_as_status = |{ steps, to_do, not_for_build, seen_now }| {
 		look: Look.defaults,
 	})
 	{ lines, row, .. } = Cards.finished(shown, Look.defaults)
-	lines.concat(row).map(|line| line.text)
+	lines.map(|line| line.text).concat(row.map(|line| line.text))
 }
 
 # The counts come last, and are enough by themselves. They're in the colours of their outlines.
@@ -3431,7 +3496,8 @@ expect {
 		})
 		Cards.finished(shown, look)
 	}
-	said = |shown| shown.lines.concat(shown.row).map(|line| (line.text, line.color))
+	said = |{ lines, row, .. }|
+		lines.map(|line| (line.text, line.color)).concat(row.map(|line| (line.text, line.color)))
 	said(status(Look.defaults)) == [
 		("What to do next", plain),
 		("2 to sell", sell_color),
@@ -3453,7 +3519,8 @@ expect {
 		})
 		Cards.finished(shown, look)
 	}
-	said = |shown| shown.lines.concat(shown.row).map(|line| (line.text, line.color))
+	said = |{ lines, row, .. }|
+		lines.map(|line| (line.text, line.color)).concat(row.map(|line| (line.text, line.color)))
 	said(status({ ..Look.defaults, shows_color_key: False })) == [
 		("What to do next", plain),
 		("You have 2 to sell and 1 to stash.", plain),
@@ -3658,11 +3725,11 @@ expect {
 	}
 	[1, 3].map(without_title) == [
 		[
-			"The one outlined in white isn't for this build. Point at it before you sell it.",
+			"The one in white dashes isn't for this build. Point at it before you sell it.",
 			"2 to sell",
 		],
 		[
-			"The 3 outlined in white aren't for this build. Point at each before you sell it.",
+			"The 3 in white dashes aren't for this build. Point at each before you sell it.",
 			"2 to sell",
 		],
 	]

@@ -1781,8 +1781,12 @@ bag_outlines = |judged|
 belt_area : Overlay.ScreenArea
 belt_area = { left: 3070, top: 2436, right: 3390, bottom: 2596 }
 
+## An outline of anything but what has to be pointed at.
+outlined : Overlay.ScreenArea, U32 -> Overlay.Outline
+outlined = |area, color| { area, color, style: Plain }
+
 # Once it's checked, the belt is outlined in the colour of its verdict on the next press too.
-expect bag_outlines(look(after_wand, Fixture.linen_belt)) == [{ area: belt_area, color: 0xcd5aff }]
+expect bag_outlines(look(after_wand, Fixture.linen_belt)) == [outlined(belt_area, 0xcd5aff)]
 
 after_belt : Memory
 after_belt = look(after_wand, Fixture.linen_belt).memory
@@ -1790,7 +1794,7 @@ after_belt = look(after_wand, Fixture.linen_belt).memory
 # The card is about the tooltip that's shown, not about what was last read at that square.
 expect texts(look(after_belt, unidentified_belt_text)).take_first(2) == ["Identify", "Linen Belt"]
 
-expect bag_outlines(look(after_belt, Fixture.full_bag)) == [{ area: belt_area, color: 0xcd5aff }]
+expect bag_outlines(look(after_belt, Fixture.full_bag)) == [outlined(belt_area, 0xcd5aff)]
 expect bag_outlines(look(after_wand, Fixture.full_bag)) == []
 
 ## The cards for a seller's window, a stash tab, and the seller's window while the belt is pointed
@@ -1866,7 +1870,7 @@ orange_belt = judge_shown(
 orange_look : Look.Choices
 orange_look = { ..Look.defaults, try_color: 0xff8800 }
 
-expect bag_outlines(orange_belt) == [{ area: belt_area, color: 0xff8800 }]
+expect bag_outlines(orange_belt) == [outlined(belt_area, 0xff8800)]
 expect {
 	usual = look(after_wand, Fixture.linen_belt)
 	orange_color = orange_belt.card.lines.first().map_ok(|line| line.color)
@@ -2000,7 +2004,7 @@ expect {
 	lines = screen.lines.map(|line| if (line.top > 2780) line else moved_left(line))
 	full_bag = screen_from(Fixture.full_bag).bag
 	judged = judge_shown(after_orb, { ..screen, lines, bag: full_bag }, usual_press)
-	bag_outlines(judged) == [{ area: orb_area, color: 0x78b4ff }]
+	bag_outlines(judged) == [outlined(orb_area, 0x78b4ff)]
 }
 
 look_at_belt : Memory, { bag : Squares.Seen, stash : List(Squares.Picture) } -> Judge.Judged
@@ -2011,7 +2015,7 @@ tooltip_over_orb : Squares.Seen
 tooltip_over_orb = screen_from(Fixture.linen_belt).bag
 
 expect bag_outlines(look_at_belt(after_orb, { bag: tooltip_over_orb, stash: [] })) == [
-	{ area: belt_area, color: 0xcd5aff },
+	outlined(belt_area, 0xcd5aff),
 ]
 
 # With nothing pointed at, the belt to use it on is outlined too.
@@ -2035,7 +2039,7 @@ expect {
 expect {
 	judged = look_at_bag({ ..after_orb, bag: Bag.nothing }, { worn: [Fixture.worn_linen_belt] })
 	judged.card.outlines == [
-		{ area: { left: 3856, top: 1323, right: 4180, bottom: 1507 }, color: 0x78b4ff },
+		outlined({ left: 3856, top: 1323, right: 4180, bottom: 1507 }, 0x78b4ff),
 	]
 }
 
@@ -2200,12 +2204,12 @@ expect bag_outlines(look_at_belt(after_orb, { bag: tooltip_over_orb, stash: orbs
 expect {
 	judged = look_at_belt(after_orb, { bag: tooltip_over_orb, stash: orbs_in_stash })
 	outlines = judged.card.outlines
-	outlines.contains({ area: { left: 782, top: 578, right: 938, bottom: 734 }, color: 0x78b4ff })
+	outlines.contains(outlined({ left: 782, top: 578, right: 938, bottom: 734 }, 0x78b4ff))
 }
 
 # No orb is suggested without one.
 expect bag_outlines(look_at_belt(after_belt, { bag: tooltip_over_orb, stash: orbs_in_stash })) == [
-	{ area: belt_area, color: 0xcd5aff },
+	outlined(belt_area, 0xcd5aff),
 ]
 
 ## Looks at a tab of the stash with the full bag beside it, and a belt on that an orb can be used
@@ -2343,7 +2347,7 @@ expect {
 
 # It's judged afresh, against the belt that's worn now.
 expect bag_outlines(look(wear(after_belt, Fixture.copied_belt).memory, Fixture.full_bag)) == [
-	{ area: belt_area, color: 0x808080 },
+	outlined(belt_area, 0x808080),
 ]
 
 ## A look at the belt that was checked below its level, once the one that was worn is in its place.
@@ -2379,7 +2383,7 @@ expect texts(needing_look) == [
 	"Score 3.1, yours 0",
 	belt_reminder,
 ]
-expect bag_outlines(needing_look) == [{ area: belt_area, color: 0xff3344 }]
+expect bag_outlines(needing_look) == [outlined(belt_area, 0xff3344)]
 
 # One that's read without its own name this time hasn't been put on either. The card says that the
 # name is missing.
@@ -2573,7 +2577,7 @@ expect texts(look_in_window({ title: "BUY OR SELL", worn: [Fixture.copied_belt] 
 	unchecked_warning,
 ]
 expect look_in_window({ title: "BUY OR SELL", worn: [Fixture.copied_belt] }).card.outlines == [
-	{ area: belt_area, color: 0x808080 },
+	outlined(belt_area, 0x808080),
 ]
 expect texts(look_in_window({ title: "YOUR OFFER", worn: [Fixture.copied_belt] })) == [
 	"Nothing to disenchant yet",
@@ -2623,9 +2627,9 @@ expect {
 		judged = look_at_unused_belt(only_belt, { lines: [], subject })
 		is_said = texts(judged) == [
 			"What to do next",
-			"The one outlined in white isn't for this build. Point at it before you sell it.",
+			"The one in white dashes isn't for this build. Point at it before you sell it.",
 		]
-		is_said and bag_outlines(judged) == [{ area: belt_area, color: 0xffffff }]
+		is_said and bag_outlines(judged) == [{ area: belt_area, color: 0xffffff, style: Dashed }]
 	}
 	[InFocus, Status].all(is_outlined_white)
 }
@@ -2635,7 +2639,7 @@ expect {
 }
 expect {
 	judged = look_at_unused_belt(full_squares, { lines: [], subject: InFocus })
-	bag_outlines(judged) == [{ area: belt_area, color: 0xffffff }]
+	bag_outlines(judged) == [{ area: belt_area, color: 0xffffff, style: Dashed }]
 }
 
 # A window's outlines are for what surely goes there.
@@ -2661,21 +2665,32 @@ expect ["BUY OR SELL", "YOUR OFFER"]
 ## The outlines in the bag, with these lines on screen, while the belt is pointed at and another
 ## that looks the same is in the bag's last column.
 outlines_with_twin : List(Str) -> List(Overlay.Outline)
-outlines_with_twin = |lines| {
+outlines_with_twin = |lines|
+	bag_outlines(point_at_twin(lines, { profile: unused_belt_profile }))
+
+point_at_twin : List(Str), { profile : Verdict.Profile } -> Judge.Judged
+point_at_twin = |lines, { profile }| {
 	screen = screen_from(Fixture.linen_belt)
-	color_at = |across, down| screen.bag.squares.get(down * 96 + across) ?? 0
-	is_twin = |index| index % 96 >= 80 and index // 96 >= 32
-	with_twin = |color, index|
-		if (is_twin(index)) color_at(index % 96 - 80, index // 96 - 8) else color
-	squares = screen.bag.squares.map_with_index(with_twin)
+	squares = with_twin(screen.bag.squares)
 	shown = with_text({ ..screen, bag: { ..screen.bag, squares } }, lines)
-	bag_outlines(judge_shown(after_wand, shown, { ..usual_press, profile: unused_belt_profile }))
+	judge_shown(after_wand, shown, { ..usual_press, profile })
+}
+
+## The belt that's in the bag is in its last column too.
+with_twin : Squares.Picture -> Squares.Picture
+with_twin = |squares| {
+	color_at = |across, down| squares.get(down * 96 + across) ?? 0
+	is_twin = |index| index % 96 >= 80 and index // 96 >= 32
+	squares.map_with_index(
+		|color, index| if (is_twin(index)) color_at(index % 96 - 80, index // 96 - 8) else color,
+	)
 }
 
 # It's the same while one of two belts that look the same is pointed at.
 expect {
 	other_area = Squares.frame({ column: 10, row: 4, columns: 2, rows: 1 }, 5120)
-	outlines_with_twin([]) == [belt_area, other_area].map(|area| { area, color: 0xffffff })
+	dashed = |area| { area, color: 0xffffff, style: Dashed }
+	outlines_with_twin([]) == [belt_area, other_area].map(dashed)
 }
 expect outlines_with_twin(["YOUR OFFER"]) == []
 
@@ -2749,8 +2764,8 @@ expect {
 	texts(about_belt("")).contains(advice)
 }
 expect bag_outlines(about_belt("")) == [
-	{ area: belt_area, color: 0x78b4ff },
-	{ area: orb_area, color: 0x78b4ff },
+	outlined(belt_area, 0x78b4ff),
+	outlined(orb_area, 0x78b4ff),
 ]
 expect {
 	dressed = { ..after_orb, worn: [Fixture.item(Fixture.copied_belt)] }
@@ -2936,7 +2951,7 @@ status_over_belt = {
 # and the stack behind the tooltip is still there.
 expect texts(status_over_belt).first() == Ok("What to do next")
 expect said(status_over_belt).last() == Ok("1 to sell")
-expect bag_outlines(status_over_belt) == [{ area: belt_area, color: 0x808080 }]
+expect bag_outlines(status_over_belt) == [outlined(belt_area, 0x808080)]
 
 # With the inventory closed, it goes by what was remembered, until that's from an earlier trip.
 # Looking says the same when there's nothing else to look at.
@@ -3373,7 +3388,7 @@ expect texts(material_for_wand) == [
 		.concat(" An item can only be reforged once, so look again before you pick."),
 ]
 expect material_for_wand.card.outlines == [
-	{ area: { left: 3285, top: 524, right: 3608, bottom: 1138 }, color: 0x78b4ff },
+	outlined({ left: 3285, top: 524, right: 3608, bottom: 1138 }, 0x78b4ff),
 ]
 expect material_for_wand.memory.bag.checked.map(|entry| entry.item.name) == ["Crimson Copper"]
 
@@ -3636,8 +3651,8 @@ expect {
 		(texts(judged).first(), bag_outlines(judged), judged.card.row.map(|line| line.text))
 	}
 	[after_belt, after_bench].map(with_socket) == [
-		(Ok("What to do next"), [{ area: armour_area, color: 0xff3344 }], ["1 to stash"]),
-		(Ok("What to do next"), [{ area: armour_area, color: 0x46dc5f }], ["1 to salvage"]),
+		(Ok("What to do next"), [outlined(armour_area, 0xff3344)], ["1 to stash"]),
+		(Ok("What to do next"), [outlined(armour_area, 0x46dc5f)], ["1 to salvage"]),
 	]
 }
 
@@ -3648,7 +3663,7 @@ expect {
 	with_rune = Squares.empty_socket.map_with_index(rune_color)
 	is_to_point_at = |(middle, shown)| {
 		judged = look_at_armour(middle, { memory: after_bench, shown, lines: [], unknown: [] })
-		bag_outlines(judged) == [{ area: armour_area, color: 0xffffff }]
+		bag_outlines(judged) == [{ area: armour_area, color: 0xffffff, style: Dashed }]
 	}
 	sockets = [(with_rune, "true"), (Squares.empty_socket, "false"), (Squares.empty_socket, "")]
 	sockets.all(is_to_point_at)
@@ -3669,7 +3684,7 @@ expect {
 	judged = look_at_armour(Squares.empty_socket, seen)
 	(texts(judged).first(), bag_outlines(judged)) == (
 		Ok("Salvage the outlined item"),
-		[{ area: armour_area, color: 0x46dc5f }],
+		[outlined(armour_area, 0x46dc5f)],
 	)
 }
 

@@ -9,6 +9,7 @@ EXPORTS
     CreateSolidBrush
     DeleteDC
     DeleteObject
+    FillRgn
     GdiFlush
     SelectObject
     SetBkMode
