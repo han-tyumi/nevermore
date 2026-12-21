@@ -484,27 +484,7 @@ fn waitForKey(wanted: abi.HostWait_for_keyArgs) callconv(.c) bool {
 fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
     defer card.decref(&roc_host);
     window.clear();
-    for (card.lines.items()) |*line| {
-        window.addLine(
-            line.text.asSlice(),
-            .{ .color = line.color, .size = line.size, .is_bold = line.bold },
-        ) catch break;
-    }
-    rows: for (card.rows.items()) |*row| {
-        for (row.items(), 0..) |*line, index| {
-            window.addLine(line.text.asSlice(), .{
-                .color = line.color,
-                .size = line.size,
-                .is_bold = line.bold,
-                .mark = switch (line.mark.tag) {
-                    .Dot => .dot,
-                    .Frame => .{ .frame = line.mark.payload_frame() },
-                    .TopEdge => .{ .top_edge = line.mark.payload_top_edge() },
-                },
-                .starts_row = index == 0,
-            }) catch break :rows;
-        }
-    }
+    window.addCardLines(card);
     if (last_picture) |picture| {
         for (card.outlines.items()) |outline| {
             const area: screen.Area = .{

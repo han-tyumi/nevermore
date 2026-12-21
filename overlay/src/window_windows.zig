@@ -550,6 +550,33 @@ pub fn clear() void {
     _ = card_memory.reset(.retain_capacity);
 }
 
+/// Adds the lines of a card as the app hands it over, then the lines of each row of its key with
+/// their marks. The first line of a row starts it. Without the memory for all of them, the card has
+/// the lines that fit.
+pub fn addCardLines(card: abi.HostShow_cardArgs) void {
+    for (card.lines.items()) |*line| {
+        addLine(
+            line.text.asSlice(),
+            .{ .color = line.color, .size = line.size, .is_bold = line.bold },
+        ) catch return;
+    }
+    for (card.rows.items()) |*row| {
+        for (row.items(), 0..) |*line, index| {
+            addLine(line.text.asSlice(), .{
+                .color = line.color,
+                .size = line.size,
+                .is_bold = line.bold,
+                .mark = switch (line.mark.tag) {
+                    .Dot => .dot,
+                    .Frame => .{ .frame = line.mark.payload_frame() },
+                    .TopEdge => .{ .top_edge = line.mark.payload_top_edge() },
+                },
+                .starts_row = index == 0,
+            }) catch return;
+        }
+    }
+}
+
 pub fn addLine(text: []const u8, style: LineStyle) !void {
     const memory = card_memory.allocator();
     const wide_text = try std.unicode.utf8ToUtf16LeAllocZ(memory, text);
@@ -2201,6 +2228,111 @@ test "the top edge of an outline is a bar in its style, wider than high and open
         const with_frame = lines.items[0].area.right - lines.items[0].area.left;
         try std.testing.expectEqual(scaled(28 + 5) - scaled(14 + 5), with_edge - with_frame);
     }
+}
+
+/// Text as Roc hands it over, kept where it is.
+fn testRocText(text: []const u8) abi.RocStr {
+    return .{ .bytes = @constCast(text.ptr), .capacity_or_alloc_ptr = 0, .length = text.len };
+}
+
+/// A list as Roc hands it over, of elements kept where they are.
+fn TestRocList(Element: type) type {
+    return struct {
+        fn of(elements: []Element) abi.RocList(Element) {
+            return .{
+                .elements_ptr = elements.ptr,
+                .length = elements.len,
+                .capacity_or_alloc_ptr = 0,
+            };
+        }
+    };
+}
+
+fn testKeyLine(text: []const u8, mark: Mark) abi.HostShow_cardArg0Rows {
+    return .{
+        .text = testRocText(text),
+        .color = test_text,
+        .size = 14,
+        .bold = true,
+        .mark = switch (mark) {
+            .dot => .{ .payload = undefined, .tag = .Dot },
+            .frame => |style| .{ .payload = .{ .frame = style }, .tag = .Frame },
+            .top_edge => |style| .{ .payload = .{ .top_edge = style }, .tag = .TopEdge },
+        },
+    };
+}
+
+test "a card's lines come first, then each row of its key, each line with its own mark" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    var card_lines = [_]abi.HostShow_cardArg0Lines{
+        .{ .text = testRocText("What to do next"), .color = test_text, .size = 18, .bold = true },
+        .{ .text = testRocText("Point at them"), .color = test_border, .size = 16, .bold = false },
+    };
+    var framed = [_]abi.HostShow_cardArg0Rows{
+        testKeyLine("2 to sell", .{ .frame = .plain }),
+        testKeyLine("1 to keep, may change", .{ .frame = .dashed }),
+        testKeyLine("1 to stash, not checked", .{ .frame = .corner_marks }),
+        testKeyLine("1 to wear now", .{ .frame = .filled_corner }),
+    };
+    var edges = [_]abi.HostShow_cardArg0Rows{
+        testKeyLine("= settled", .{ .top_edge = .plain }),
+        testKeyLine("= may change", .{ .top_edge = .dashed }),
+        testKeyLine("= not checked", .{ .top_edge = .corner_marks }),
+        testKeyLine("= do now", .{ .top_edge = .filled_corner }),
+    };
+    var dotted = [_]abi.HostShow_cardArg0Rows{testKeyLine("3 to use", .dot)};
+    var rows = [_]abi.RocList(abi.HostShow_cardArg0Rows){
+        TestRocList(abi.HostShow_cardArg0Rows).of(&framed),
+        TestRocList(abi.HostShow_cardArg0Rows).of(&edges),
+        TestRocList(abi.HostShow_cardArg0Rows).of(&dotted),
+    };
+    addCardLines(.{
+        .lines = TestRocList(abi.HostShow_cardArg0Lines).of(&card_lines),
+        .outlines = .empty(),
+        .rows = TestRocList(abi.RocList(abi.HostShow_cardArg0Rows)).of(&rows),
+        .background = test_background,
+        .border = test_border,
+        .seconds = 5,
+    });
+
+    const card_line_count = card_lines.len;
+    const row_line_count = framed.len + edges.len + dotted.len;
+    try std.testing.expectEqual(card_line_count + row_line_count, lines.items.len);
+    for (card_lines, lines.items[0..card_line_count]) |given, added| {
+        try expectTextOf(given.text, added);
+        const expected: LineStyle = .{
+            .color = given.color,
+            .size = given.size,
+            .is_bold = given.bold,
+        };
+        try std.testing.expectEqual(expected, added.style);
+    }
+    var added_lines = lines.items[card_line_count..];
+    for (rows) |row| {
+        for (row.items(), added_lines[0..row.len()], 0..) |given, added, index| {
+            try expectTextOf(given.text, added);
+            const expected: LineStyle = .{
+                .color = given.color,
+                .size = given.size,
+                .is_bold = given.bold,
+                .mark = switch (given.mark.tag) {
+                    .Dot => .dot,
+                    .Frame => .{ .frame = given.mark.payload.frame },
+                    .TopEdge => .{ .top_edge = given.mark.payload.top_edge },
+                },
+                .starts_row = index == 0,
+            };
+            try std.testing.expectEqual(expected, added.style);
+        }
+        added_lines = added_lines[row.len()..];
+    }
+}
+
+fn expectTextOf(given: abi.RocStr, added: Line) !void {
+    const text = try std.unicode.utf16LeToUtf8Alloc(std.testing.allocator, added.text);
+    defer std.testing.allocator.free(text);
+    try std.testing.expectEqualStrings(given.asSlice(), text);
 }
 
 test "a mark goes to the next row with its words, which stay on one line" {
