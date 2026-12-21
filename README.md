@@ -179,8 +179,9 @@ you're wearing, and what to put it in. If nothing you wear has a free socket, th
 to with an Artificer's Orb. Only the lesser runes that Nevermore knows are compared.
 
 A card that goes by something read before says at which level that was, such as "You last had 7, at level
-11", unless it was at your level on the same day. From two levels later, for orbs, gear and skills, or
-five, for runes, it asks you to look again. It only says so when you press a shortcut.
+11", unless it was at your level on the same day. From two levels later, for orbs, gear, skills, gems in
+the stash and the room for supports, or five, for runes, it asks you to look again. It only says so when
+you press a shortcut.
 
 The numbers under the icons on the character screen can only be read surely on a screen 1600 pixels
 tall. If the card has a ? for one, scroll the stats beneath them down to Resistances and look again.
@@ -206,12 +207,17 @@ with yours. Point at a support that's already made, and it says which skill to p
 pick a support, it says whether the one you point at is the one to pick, or which one is.
 
 A support takes 5 of an attribute. The game's skills window says how many more supports of each
-attribute you have room for, so look there once each time you start Nevermore, and again after you
-change gear or use a gem. Then a support you're too weak for is passed over, and the card says how much
-more it could need. Until then the card only says what the support takes.
+attribute you have room for, so look there once, and again after you change gear or use a gem. That's
+remembered until you change gear. Then a support you're too weak for is passed over, and the card says
+how much more it could need, and at which level it last saw the room if that wasn't at yours. Until then
+the card only says what the support takes.
 
 An uncut gem or a support you've checked in your bag is also named on the card for what to do next,
-with what to make from it or where to put it.
+with what to make from it or where to put it. So is one you've pointed at in the stash's gem tab, to
+fetch it, when there's nothing to do with the ones in your bag. The gems there are only remembered once
+you point at them. One is forgotten when it turns up in your bag, when the skills window shows a skill
+that was cut from it or levelled with it, or when you look at the gem tab again and there's no gem of
+its level left.
 
 Point at a Jeweller's Orb, which gives a skill more support sockets, and the card says which skill to
 use it on, if the build has a `support_order`. With the skills window open, that skill's row is

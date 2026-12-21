@@ -394,7 +394,17 @@ Cards :: [].{
 	with_skills_age = |shown, age| {
 		said = age_words(
 			age,
-			{ read: "I last saw your skills", look_again: "with the skills window open" },
+			{ read: "I last saw your skills", look_again: skills_open },
+		)
+		{ ..shown, lines: shown.lines.concat(card([body(said, plain)]).lines) }
+	}
+
+	## Adds how long ago the room for supports was read, for a card that goes by that.
+	with_room_age : Draft, Age.Known -> Draft
+	with_room_age = |shown, age| {
+		said = age_words(
+			age,
+			{ read: "I last saw your room for supports", look_again: skills_open },
 		)
 		{ ..shown, lines: shown.lines.concat(card([body(said, plain)]).lines) }
 	}
@@ -1148,13 +1158,13 @@ step_line = |step, look|
 			which = if (is_in_sight) "the outlined ${name}" else "the ${name} from your bag"
 			tip("Use ${which} ${on_gear(material, { gear, is_worn })}")
 		}
-		UseGem({ gem, reason, is_in_sight }) => {
-			which = if is_in_sight {
-				"The outlined ${gem.name}"
-			} else {
-				"The ${gem.name} in your bag"
+		UseGem({ gem, reason, gem_place }) => {
+			{ which, then } = match gem_place {
+				InSight => { which: "The outlined ${gem.name}", then: more_to_choose(reason) }
+				InBag => { which: "The ${gem.name} in your bag", then: more_to_choose(reason) }
+				InStash(age) => in_stash(gem.name, { reason, age })
 			}
-			tip("${which}: ${reason_words(reason)}${more_to_choose(reason)}")
+			tip("${which}: ${reason_words(reason)}${then}")
 		}
 		LevelUp({ level, area, level_to_reach }) => {
 			area_level = if area.is_there {
@@ -1207,6 +1217,20 @@ step_line = |step, look|
 			body("Sellers may have new things${since}. Look at what they sell.", plain)
 		}
 	}
+
+## What to call a gem in the stash, and what to add to why it's for something. It isn't worth
+## fetching until it's known what for.
+in_stash : Str, { reason : Verdict.Reason, age : Age.Known } -> { which : Str, then : Str }
+in_stash = |name, { reason, age }| {
+	named = if (reason == SeeSkills) "The ${name}" else "Fetch the ${name}"
+	at_hand = if (reason == SeeSkills) "${named} in your stash" else "${named} from your stash"
+	seen = |when| "${named}, seen in your stash ${when_words(when)}"
+	match age {
+		NeverRead | Fresh => { which: at_hand, then: more_to_choose(reason) }
+		Aged(when) => { which: seen(when), then: more_to_choose(reason) }
+		Old(when) => { which: seen(when), then: " Point at it there again to be sure." }
+	}
+}
 
 ## Why to look at the resistances, and where they are.
 look_at_resistances : Resistances.WhyLook -> Str
@@ -1317,6 +1341,10 @@ gear_age_words = |age| {
 		age_words(age, { read: "I last saw your gear", look_again })
 	}
 }
+
+## Where to see both the skills and the room for supports.
+skills_open : Str
+skills_open = "with the skills window open"
 
 ## How long ago something was read, and how to read it again once it's old.
 age_words : Age.Known, { read : Str, look_again : Str } -> Str
@@ -3923,6 +3951,69 @@ expect {
 		Ok(" Look once with the character screen open first, to see which is lowest."),
 	]
 }
+
+# A gem in the stash is to be fetched, and says when it was seen there. Once that's a while ago, it
+# may be gone. Until the skills are seen, there's no saying what it's for.
+expect {
+	gem = Fixture.item("Item Class: Uncut Gems\nRarity: Currency\nUncut Skill Gem (level 4)")
+	line = |gem_place, reason| step_line(UseGem({ gem, reason, gem_place }), Look.defaults).text
+	[
+		line(InSight, CutSkill("BoneCage")),
+		line(InBag, CutSkill("BoneCage")),
+		line(InStash(Fresh), CutSkill("BoneCage")),
+		line(InStash(Aged(AtLevel(14))), CutSkill("BoneCage")),
+		line(InStash(Old(AtLevel(14))), CutSkill("BoneCage")),
+		line(InStash(Fresh), SeeSkills),
+		line(InStash(Aged(BeforeToday)), SeeSkills),
+	] == [
+		"The outlined Uncut Skill Gem (level 4): Cut Bone Cage from it. You don't have it yet.",
+		"The Uncut Skill Gem (level 4) in your bag: Cut Bone Cage from it. You don't have it yet.",
+		"Fetch the Uncut Skill Gem (level 4) from your stash:"
+			.concat(" Cut Bone Cage from it. You don't have it yet."),
+		"Fetch the Uncut Skill Gem (level 4), seen in your stash at level 14:"
+			.concat(" Cut Bone Cage from it. You don't have it yet."),
+		"Fetch the Uncut Skill Gem (level 4), seen in your stash at level 14:"
+			.concat(" Cut Bone Cage from it. You don't have it yet.")
+			.concat(" Point at it there again to be sure."),
+		"The Uncut Skill Gem (level 4) in your stash:"
+			.concat(" Look once with the skills window open, so I can say which skill to level."),
+		"The Uncut Skill Gem (level 4), seen in your stash before today:"
+			.concat(" Look once with the skills window open, so I can say which skill to level."),
+	]
+}
+
+# When there's more to choose from, pointing at the gem again shows that too.
+expect {
+	gem = Fixture.item("Item Class: Uncut Gems\nRarity: Currency\nUncut Support Gem (level 1)")
+	options = [{ skill: "BoneCage", supports: ["Tempo I", "Chain I"] }]
+	reason = MakeSupport({
+		support: "Tempo I",
+		skill: "BoneCage",
+		takes: Err(Unsaid),
+		first_short: Err(NoneShort),
+		options,
+	})
+	ending = |gem_place|
+		step_line(UseGem({ gem, reason, gem_place }), Look.defaults)
+			.text.split_last("unless it has that.")
+			.map_ok(|parts| parts.after)
+	[InBag, InStash(Fresh), InStash(Aged(AtLevel(9))), InStash(Old(AtLevel(9)))].map(ending) == [
+		Ok(" Point at it to see what comes next."),
+		Ok(" Point at it to see what comes next."),
+		Ok(" Point at it to see what comes next."),
+		Ok(" Point at it there again to be sure."),
+	]
+}
+
+# The room for supports says when it was read, and to look again once that's a while ago.
+expect [NeverRead, Fresh, Aged(AtLevel(11)), Old(AtLevel(9))].map(
+	|age| texts_of(Cards.with_room_age(draft([], []), age)),
+) == [
+	[],
+	[],
+	["I last saw your room for supports at level 11."],
+	["I last saw your room for supports at level 9. Look again with the skills window open."],
+]
 
 # What's worth another look says when it was seen.
 expect [

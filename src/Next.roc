@@ -10,6 +10,7 @@ import Resistances
 import Resisted
 import Runes
 import Stash
+import Support
 import Upgrade
 import Verdict
 
@@ -17,9 +18,10 @@ import Verdict
 Next :: [].{
 
 	## The checked items are the ones in the bag. What was seen in the stash tells how old the
-	## counts of the orbs are, even if there are none, and what's known about the runes. Some items
-	## are known not to be for the build without checking them. The level a seller's gear was last
-	## seen at says whether a seller may have something new.
+	## counts of the orbs are, even if there are none, and what's known about the runes. The gems in
+	## the stash come best first. Some items are known not to be for the build without checking
+	## them. The level a seller's gear was last seen at says whether a seller may have something
+	## new.
 	Known : {
 		worn : List(Item),
 		unsure_of : List(Kind.Slot),
@@ -34,6 +36,7 @@ Next :: [].{
 		in_stash : Owned.InStash,
 		orbs_in_sight : List(Verdict.Orb),
 		stashed_runes : List({ rune : Item, is_in_sight : Bool }),
+		stashed_gems : List({ gem : Item, reason : Verdict.Reason, age : Age.Known }),
 		materials : List({ material : Verdict.Material, is_in_sight : Bool }),
 		seller_seen_at : Try(U64, [NeverSeen]),
 		now : Age.Moment,
@@ -43,8 +46,9 @@ Next :: [].{
 	## sight.
 	ItemPlace : [Worn, InSight, InBag]
 
-	## Where a rune to use is: in sight, in the bag, or in the stash, where it was seen a while ago.
-	RunePlace : [InSight, InBag, InStash(Age.Known)]
+	## Where a rune or gem to use is: in sight, in the bag, or in the stash, where it was seen a
+	## while ago.
+	KeptPlace : [InSight, InBag, InStash(Age.Known)]
 
 	## What could make the character strong enough for an area they keep dying in, if that's known.
 	DeathFix : [
@@ -84,7 +88,7 @@ Next :: [].{
 				rune : Item,
 				item : Item,
 				stat : Str,
-				rune_place : RunePlace,
+				rune_place : KeptPlace,
 				basis : Runes.Basis,
 			},
 		),
@@ -96,7 +100,7 @@ Next :: [].{
 				is_in_sight : Bool,
 			},
 		),
-		UseGem({ gem : Item, reason : Verdict.Reason, is_in_sight : Bool }),
+		UseGem({ gem : Item, reason : Verdict.Reason, gem_place : KeptPlace }),
 		LevelUp({ level : U64, area : Ready.Area, level_to_reach : U64 }),
 		Died({ area : Ready.Area, fix : DeathFix }),
 		CountOrbs(Age.Known),
@@ -208,19 +212,43 @@ after_deaths = |{ level, area, resistances, .. }|
 		_ => []
 	}
 
-## One gem from the bag to use: for a skill first, then for a support, or else to ask for a look at
-## the skills when that's all there is to say about an uncut gem.
+## One gem to use, from the bag or else from the stash, where it has to be fetched: for a skill
+## first, then for a support. When there's no more to say about an uncut gem than to look at the
+## skills, that comes last.
 gem_to_use : Next.Known -> List(Next.Step)
-gem_to_use = |{ checked, .. }| {
-	kinds = [is_for_skill, is_for_support, |reason| reason == SeeSkills]
-	kinds
-		.keep_oks(|is_kind| checked.find_first(|{ verdict, .. }| is_kind(verdict.reason)))
+gem_to_use = |{ checked, stashed_gems, .. }| {
+	in_bag = checked.map(
+		|{ item, verdict, is_in_sight }| {
+			gem: item,
+			reason: verdict.reason,
+			gem_place: if (is_in_sight) InSight else InBag,
+		},
+	)
+	owned = in_bag.map(|{ gem, .. }| gem).concat(stashed_gems.map(|{ gem, .. }| gem))
+	in_stash = stashed_gems.drop_if(|{ reason, .. }| is_made(reason, owned)).map(
+		|{ gem, reason, age }| { gem, reason, gem_place: InStash(age) },
+	)
+	needs_skills = |reason| reason == SeeSkills
+	[
+		in_bag.find_first(|{ reason, .. }| is_for_skill(reason)),
+		in_bag.find_first(|{ reason, .. }| is_for_support(reason)),
+		in_stash.find_first(|{ reason, .. }| is_for_skill(reason)),
+		in_stash.find_first(|{ reason, .. }| is_for_support(reason)),
+		in_bag.find_first(|{ reason, .. }| needs_skills(reason)),
+		in_stash.find_first(|{ reason, .. }| needs_skills(reason)),
+	]
+		.keep_oks(|found| found)
 		.take_first(1)
-		.map(
-			|{ item, verdict, is_in_sight }|
-				UseGem({ gem: item, reason: verdict.reason, is_in_sight }),
-		)
+		.map(|found| UseGem(found))
 }
+
+## Whether the support to make is one of these items already, and only has to be put in.
+is_made : Verdict.Reason, List(Item) -> Bool
+is_made = |reason, owned|
+	match reason {
+		MakeSupport({ support, .. }) => owned.any(|item| Support.is_same(item.name, support))
+		_ => False
+	}
 
 is_for_skill : Verdict.Reason -> Bool
 is_for_skill = |reason|
@@ -446,6 +474,89 @@ expect {
 	]
 }
 
+## The gem to use, out of these in the bag and in the stash.
+gem_step :
+	{
+		in_bag : List({ name : Str, reason : Verdict.Reason }),
+		in_stash : List({ name : Str, reason : Verdict.Reason }),
+	} -> List({ gem : Str, gem_place : Next.KeptPlace })
+gem_step = |{ in_bag, in_stash }| {
+	as_item = |name| test_item("Uncut Gems\nRarity: Currency\n${name}")
+	in_sight = in_bag.join_map(
+		|{ name, reason }| checked([as_item(name)]).map(
+			|entry| { ..entry, verdict: { ..entry.verdict, reason } },
+		),
+	)
+	stashed_gems = in_stash.map(
+		|{ name, reason }| { gem: as_item(name), reason, age: Aged(AtLevel(7)) },
+	)
+	next_steps({ ..all_done, checked: in_sight, stashed_gems }).keep_oks(
+		|step|
+			match step {
+				UseGem({ gem, gem_place, .. }) => Ok({ gem: gem.name, gem_place })
+				_ => Err(NoGem)
+			},
+	)
+}
+
+# What's in the bag comes before what has to be fetched, and asking for a look at the skills comes
+# last.
+expect {
+	for_support = {
+		name: "Support Gem",
+		reason: PutSupport({ skill: "BoneCage", next: Err(NoneNext), takes: Err(Unsaid) }),
+	}
+	for_skill = { name: "Skill Gem", reason: CutSkill("BoneCage") }
+	unseen = { name: "Unseen Gem", reason: SeeSkills }
+	no_use = { name: "Low Gem", reason: NoneBelow(1) }
+	in_stash = InStash(Aged(AtLevel(7)))
+	[
+		gem_step({ in_bag: [for_support], in_stash: [for_skill] }),
+		gem_step({ in_bag: [unseen], in_stash: [for_support, for_skill] }),
+		gem_step({ in_bag: [], in_stash: [unseen, for_support] }),
+		gem_step({ in_bag: [unseen], in_stash: [unseen] }),
+		gem_step({ in_bag: [no_use], in_stash: [unseen] }),
+		gem_step({ in_bag: [], in_stash: [no_use] }),
+	] == [
+		[{ gem: "Support Gem", gem_place: InSight }],
+		[{ gem: "Skill Gem", gem_place: in_stash }],
+		[{ gem: "Support Gem", gem_place: in_stash }],
+		[{ gem: "Unseen Gem", gem_place: InSight }],
+		[{ gem: "Unseen Gem", gem_place: in_stash }],
+		[],
+	]
+}
+
+# A support that's made already, in the bag or the stash, doesn't have to be made from another gem.
+expect {
+	to_make = {
+		name: "Uncut Support Gem (level 1)",
+		reason: MakeSupport({
+			support: "Tempo I",
+			skill: "BoneCage",
+			takes: Err(Unsaid),
+			first_short: Err(NoneShort),
+			options: [],
+		}),
+	}
+	made = |name| { name, reason: NoPlaceForSupport(Replaced) }
+	put_in = {
+		name: "Tempo I",
+		reason: PutSupport({ skill: "BoneCage", next: Err(NoneNext), takes: Err(Unsaid) }),
+	}
+	[
+		gem_step({ in_bag: [], in_stash: [to_make] }),
+		gem_step({ in_bag: [], in_stash: [to_make, made("Heft")] }),
+		gem_step({ in_bag: [made("TEMPO I")], in_stash: [to_make] }),
+		gem_step({ in_bag: [], in_stash: [to_make, put_in] }),
+	].map(|steps| steps.map(|{ gem, .. }| gem)) == [
+		["Uncut Support Gem (level 1)"],
+		["Uncut Support Gem (level 1)"],
+		[],
+		["Tempo I"],
+	]
+}
+
 # With everything to do, only the most useful is said.
 busy : Next.Known
 busy = {
@@ -473,6 +584,7 @@ all_done = {
 	in_stash: { ..Owned.nothing.in_stash, runes_seen_at: Ok(at_level(8)) },
 	orbs_in_sight: [],
 	stashed_runes: [],
+	stashed_gems: [],
 	materials: [],
 	seller_seen_at: Ok(8),
 	now: at_level(8),

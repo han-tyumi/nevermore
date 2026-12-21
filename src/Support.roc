@@ -1,3 +1,4 @@
+import Age
 import Item
 import Level
 import Skill
@@ -23,6 +24,22 @@ Support :: [].{
 	## How many supports of each attribute are in use, and how many the character is strong enough
 	## for. One that couldn't be read is left out.
 	Room : List({ attribute : Item.Attribute, used : U64, holds : U64 })
+
+	## The room for supports, and when it was read. Until the skills window is seen, or once the
+	## gear has changed since, it isn't known.
+	Remembered : Try({ room : Room, seen_at : Age.Moment }, [NotKnown])
+
+	## The room as it was last read, which is empty when it isn't known.
+	room_in : Remembered -> Room
+	room_in = |remembered| remembered.map_ok(|{ room, .. }| room) ?? []
+
+	## How old the reading is. Each level can add to the attributes, and each gem that's put in a
+	## skill takes some.
+	room_age : Remembered, Age.Moment -> Age.Known
+	room_age = |remembered, now| {
+		read_at = remembered.map_ok(|{ seen_at, .. }| seen_at).map_err(|_| NeverRead)
+		Age.of(read_at, { now, levels_it_lasts: 2 })
+	}
 
 	## What a choice goes by. The skills come in the order they need supports.
 	About : {
@@ -145,13 +162,13 @@ Support :: [].{
 	pick : Str, Screen, About -> Picked
 	pick = |name, { titles, greyed }, about| {
 		is_titled = |skill| titles.any(|title| Skill.is_same(title, skill))
-		is_greyed = |{ support, .. }| greyed.any(|other| is_same_support(other, support.name))
+		is_greyed = |{ support, .. }| greyed.any(|other| Support.is_same(other, support.name))
 		is_had = |skill| is_titled(skill) or (about.is_had)(skill)
 		wanted = wanted_now({ ..about, is_had }).drop_if(is_greyed)
 		for_skill = wanted.keep_if(|{ skill, .. }| is_titled(skill))
 		candidates = without_replaced(if (for_skill.is_empty()) wanted else for_skill)
 		best = choose(candidates, about.room)
-		is_pointed_at = |{ support, .. }| is_same_support(support.name, name)
+		is_pointed_at = |{ support, .. }| Support.is_same(support.name, name)
 		in_best_skill = match best {
 			Ok({ skill, .. }) => candidates.keep_if(|entry| entry.skill == skill)
 			Err(_) => candidates
@@ -175,8 +192,8 @@ Support :: [].{
 	place : Str, About -> Try(Placing, NoPlacing)
 	place = |name, about| {
 		{ supports, is_had, level, room } = about
-		uses = every_one(supports).keep_if(|{ support, .. }| is_same_support(support.name, name))
-		match wanted_now(about).keep_if(|{ support, .. }| is_same_support(support.name, name)) {
+		uses = every_one(supports).keep_if(|{ support, .. }| Support.is_same(support.name, name))
+		match wanted_now(about).keep_if(|{ support, .. }| Support.is_same(support.name, name)) {
 			[first, .. as others] =>
 				match shortage(first, room) {
 					Ok(short) => Err(Weak(short))
@@ -198,6 +215,31 @@ Support :: [].{
 				}
 			}
 		}
+	}
+
+	## The level of the uncut gem that makes the support with this name, if the build says.
+	gem_level_of : Str, List(InSkill) -> Try(U64, [Unsaid])
+	gem_level_of = |name, supports| {
+		is_named = |{ support, .. }| Support.is_same(support.name, name)
+		{ support: found, .. } = every_one(supports).find_first(is_named) ? |_| Unsaid
+		found.gem_level
+	}
+
+	## Whether two names are the same support. One without a numeral is the first step.
+	is_same : Str, Str -> Bool
+	is_same = |one, other| {
+		split_name = |name|
+			match name.split_last(" ") {
+				Ok({ before, after }) =>
+					match numeral_in(after) {
+						Ok({ step, .. }) => { base: before, step }
+						Err(NotANumeral) => { base: name, step: 1 }
+					}
+				Err(NotFound) => { base: name, step: 1 }
+			}
+		first = split_name(one)
+		second = split_name(other)
+		first.step == second.step and Skill.is_same(first.base, second.base)
 	}
 }
 
@@ -305,23 +347,6 @@ by_skill = |uses|
 		},
 	)
 
-## Whether two names are the same support. One without a numeral is the first step.
-is_same_support : Str, Str -> Bool
-is_same_support = |one, other| {
-	split_name = |name|
-		match name.split_last(" ") {
-			Ok({ before, after }) =>
-				match numeral_in(after) {
-					Ok({ step, .. }) => { base: before, step }
-					Err(NotANumeral) => { base: name, step: 1 }
-				}
-			Err(NotFound) => { base: name, step: 1 }
-		}
-	first = split_name(one)
-	second = split_name(other)
-	first.step == second.step and Skill.is_same(first.base, second.base)
-}
-
 ## Which support an id is a step of. The first step's id has no number.
 steps_in : Str -> { base : Str, step : U64 }
 steps_in = |id| {
@@ -375,7 +400,7 @@ expect ["Burgeon 1", "Brutality Ii", "Brutality Il", "Chain 11", "Heft", "Spell 
 
 # A name without a numeral is the first step, however it's spaced.
 expect ["Brutality", "BRUTALITY I", "Brutality II", "Heft"]
-	.map(|name| is_same_support("Brutality I", name)) == [True, True, False, False]
+	.map(|name| Support.is_same("Brutality I", name)) == [True, True, False, False]
 
 ## What's known at a level, with all three skills and the most needed one first.
 at_level : U64, Support.Room -> Support.About
@@ -571,4 +596,20 @@ expect {
 		Ok("BoneCage"),
 		Best({ next: Ok("Brutality") }),
 	)
+}
+
+# The build says which gem makes a support, however its name is written.
+expect ["BRUTALITY II", "Brutality", "Heft"].map(
+	|name| Support.gem_level_of(name, test_supports),
+) == [Ok(2), Ok(1), Err(Unsaid)]
+
+# The room is as old as its reading, and unknown without one.
+expect {
+	at = |level| { level: Ok(level), area_level: Err(Unsure), day: Err(Untold) }
+	read = Ok({ room: [{ attribute: Strength, used: 1, holds: 2 }], seen_at: at(8) })
+	[8, 9, 10].map(|level| Support.room_age(read, at(level))) == [
+		Fresh,
+		Aged(AtLevel(8)),
+		Old(AtLevel(8)),
+	] and Support.room_age(Err(NotKnown), at(8)) == NeverRead
 }

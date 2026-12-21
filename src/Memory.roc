@@ -4,6 +4,7 @@ import Color
 import Digits
 import Fixture
 import Gear
+import GemTab
 import Gems
 import Item
 import Kind
@@ -28,9 +29,9 @@ import Worn
 ## come from the game's log, the options from its settings file, and today from the clock. Only the
 ## level is saved of these, because each press reads them again. The options that a card has
 ## suggested are saved too, so that's only once. The orbs that the game refuses are only known for
-## one press. How many supports there's room for isn't saved either, and goes by the gear that was
-## on when the skills window was seen. What can be out of date comes with when it was read. The
-## level at the last look at a seller's gear tells whether a seller may have new things since.
+## one press. How many supports there's room for goes by the gear that was on when the skills window
+## was seen. What can be out of date comes with when it was read. The level at the last look at a
+## seller's gear tells whether a seller may have new things since.
 Memory := {
 	level : Level.Known,
 	area : Try(Ready.Area, [Unsure]),
@@ -49,7 +50,7 @@ Memory := {
 	suggested : List(Str),
 	resistances : Resistances.Remembered,
 	skill_levels : Gems.Known,
-	support_room : Support.Room,
+	support_room : Support.Remembered,
 	seller_seen_at : Try(U64, [NeverSeen]),
 }.{
 	is_eq : _
@@ -132,6 +133,12 @@ Memory := {
 			Ok(level) if shows_sellers_gear => Ok(level)
 			_ => before.seller_seen_at
 		}
+		skill_levels = Gems.remember(
+			before.skill_levels,
+			{ rows: seen.skill_rows, now: this_press },
+		)
+		from_gear = Gems.levels_from_gear(gear.remembered.worn)
+		gems = gems_after(before, seen, { skill_levels, from_gear, profile })
 		{
 			memory: {
 				..before,
@@ -140,7 +147,7 @@ Memory := {
 					(Ok(item), [_, ..]) => Ok({ item, orbs: seen.refused_orbs })
 					_ => Err(NoneRefused)
 				},
-				in_stash,
+				in_stash: { ..in_stash, gems },
 				worn: gear.remembered.worn,
 				gear_seen_at: if (sees_all_gear) Ok(this_press) else before.gear_seen_at,
 				pictures: gear.remembered.pictures,
@@ -151,14 +158,11 @@ Memory := {
 					resistances_with(before, gear.remembered.worn),
 					{ just_read: seen.resistances ?? [], now: this_press },
 				),
-				skill_levels: Gems.remember(
-					before.skill_levels,
-					{ rows: seen.skill_rows, now: this_press },
-				),
+				skill_levels,
 				support_room: if seen.support_room.is_empty() {
 					room_with(before, gear.remembered.worn)
 				} else {
-					seen.support_room
+					Ok({ room: seen.support_room, seen_at: this_press })
 				},
 				seller_seen_at,
 			},
@@ -230,7 +234,7 @@ Memory := {
 	to_saved : Memory -> Str
 	to_saved = |memory| {
 		{ level, orbs, in_stash, worn, gear_seen_at, pictures, bag, likenesses, .. } = memory
-		{ can_salvage, suggested, resistances, skill_levels, seller_seen_at, .. } = memory
+		{ can_salvage, suggested, resistances, skill_levels, support_room, .. } = memory
 		saved : Saved
 		saved = {
 			version: saved_version,
@@ -257,7 +261,8 @@ Memory := {
 			suggested,
 			resistances,
 			skill_levels,
-			seller_seen_at,
+			support_room,
+			seller_seen_at: memory.seller_seen_at,
 		}
 		Json.to_str(saved)
 	}
@@ -300,7 +305,7 @@ Memory := {
 		suggested: [],
 		resistances: NeverRead,
 		skill_levels: [],
-		support_room: [],
+		support_room: Err(NotKnown),
 		seller_seen_at: Err(NeverSeen),
 	}
 }
@@ -428,9 +433,9 @@ resistances_with = |before, worn|
 	}
 
 ## The room for supports, once this is what's worn. Other gear can change the attributes.
-room_with : Memory, List(Item) -> Support.Room
+room_with : Memory, List(Item) -> Support.Remembered
 room_with = |before, worn|
-	if (Worn.changed(before.worn, worn).is_ok()) [] else before.support_room
+	if (Worn.changed(before.worn, worn).is_ok()) Err(NotKnown) else before.support_room
 
 ## The orbs and runes, going by the stash, the bag as it is now, and what the item that was read had
 ## used on it.
@@ -469,6 +474,37 @@ owned_after = |before, seen, { bag, crafted, profile }| {
 	)
 }
 
+## The gems in the stash's gem tab. One that turns up in the bag was most likely taken from there,
+## unless it was in the bag already.
+gems_after :
+	Memory,
+	Sight.Seen,
+	{
+		skill_levels : Gems.Known,
+		from_gear : U64,
+		profile : Verdict.Profile,
+	} -> GemTab.Known
+gems_after = |before, seen, { skill_levels, from_gear, profile }| {
+	in_bag = before.bag.checked.keep_oks(|entry| GemTab.gem_in(entry.item))
+	after_skills = GemTab.after_skills(
+		before.in_stash.gems,
+		{ before: before.skill_levels, after: skill_levels, from_gear, in_bag },
+	)
+	left = match seen.gem_in_bag {
+		Ok(gem) if !in_bag.contains(gem) => GemTab.without(after_skills, gem)
+		_ => after_skills
+	}
+	match seen.gem_tab {
+		Ok({ listing, pointed_at }) =>
+			GemTab.after_tab(
+				left,
+				listing,
+				{ pointed_at, supports: profile.supports, now: before.now() },
+			)
+		Err(NotOpen) => left
+	}
+}
+
 ## What is saved, as JSON. Items are the text they were read from.
 Saved : {
 	version : U64,
@@ -497,18 +533,19 @@ Saved : {
 	suggested : List(Str),
 	resistances : Resistances.Remembered,
 	skill_levels : Gems.Known,
+	support_room : Support.Remembered,
 	seller_seen_at : Try(U64, [NeverSeen]),
 }
 
 ## The shape of what's saved, in state.json and in recordings. It goes up with every change to that
 ## shape, and a file of another version isn't read.
 saved_version : U64
-saved_version = 3
+saved_version = 4
 
 remembered : Saved -> Memory
 remembered = |saved| {
 	{ level, orbs, in_stash, worn, gear_seen_at, pictures, bag, likenesses, .. } = saved
-	{ can_salvage, suggested, resistances, skill_levels, seller_seen_at, .. } = saved
+	{ can_salvage, suggested, resistances, skill_levels, support_room, .. } = saved
 	{
 		level,
 		area: Err(Unsure),
@@ -534,8 +571,8 @@ remembered = |saved| {
 		suggested,
 		resistances,
 		skill_levels,
-		support_room: [],
-		seller_seen_at,
+		support_room,
+		seller_seen_at: saved.seller_seen_at,
 	}
 }
 
@@ -1043,11 +1080,11 @@ expect Memory.from_saved(Memory.fresh.to_saved()) == Memory.fresh
 # A file says which version saved it, and one from any other isn't read.
 expect {
 	text = after_belt.to_saved()
-	of_version = |version| text.replace_first("\"version\":3", "\"version\":${version}")
-	["2", "3", "4"].map(|version| Memory.read_saved(of_version(version))) == [
-		Err(OtherVersion(2)),
+	of_version = |version| text.replace_first("\"version\":4", "\"version\":${version}")
+	["3", "4", "5"].map(|version| Memory.read_saved(of_version(version))) == [
+		Err(OtherVersion(3)),
 		Ok(after_belt),
-		Err(OtherVersion(4)),
+		Err(OtherVersion(5)),
 	]
 }
 
@@ -1065,7 +1102,7 @@ expect {
 		is_not_understood(text),
 		is_not_understood(text.drop_suffix("}")),
 		is_not_understood(text.replace_first("\"can_salvage\":false", "\"can_salvage\":0")),
-		is_not_understood(text.replace_first(",\"version\":3", "")),
+		is_not_understood(text.replace_first(",\"version\":4", "")),
 		is_not_understood(text.replace_first("\"can_salvage\":false,", "")),
 	] == [False, True, True, True, True]
 }
@@ -1302,21 +1339,25 @@ expect {
 	Memory.from_saved(known.to_saved()) == known
 }
 
-# The room for supports is remembered until other gear is worn, and isn't saved.
+# The room for supports is remembered until other gear is worn, with when it was read, and saved.
 expect {
 	capacity = Fixture.lines(
 		\\793|2603|1387|2643|174|174|141|SUPPORT GEM CAPACITY:
 		\\740|2682|961|2736|218|216|205|STR (2/3)
 	)
 	screen = screen_from(Fixture.worn_wand)
-	known = look_at(after_wand, { ..screen, lines: screen.lines.concat(capacity) })
-	later = look(known, Fixture.worn_wand)
+	at_twelve = { ..after_wand, level: Ok(12), today: Ok("2026-12-15") }
+	known = look_at(at_twelve, { ..screen, lines: screen.lines.concat(capacity) })
+	later = look({ ..known, level: Ok(13) }, Fixture.worn_wand)
 	plain_wand = Fixture.item("Item Class: Wands\nRarity: Normal\nWhite Wand")
 	profile = Fixture.wand_and_belt_profile
 	changed = later.after_copy(plain_wand, { profile, puts_on: True })
-	room = [{ attribute: Strength, used: 2, holds: 3 }]
+	read = Ok({
+		room: [{ attribute: Strength, used: 2, holds: 3 }],
+		seen_at: { level: Ok(12), area_level: Err(Unsure), day: Ok("2026-12-15") },
+	})
 	rooms = [known, later, changed, Memory.from_saved(known.to_saved())]
-	rooms.map(|memory| memory.support_room) == [room, room, [], []]
+	rooms.map(|memory| memory.support_room) == [read, read, Err(NotKnown), read]
 }
 
 # The level a seller's gear was seen at is kept.
@@ -1423,4 +1464,67 @@ expect {
 	profile = Fixture.wand_and_belt_profile
 	looked = before.after_look(Sight.of(screen), { profile, trip: Err(Untold) })
 	[Boots, Helmet].map(|slot| looked.unsure_of.contains(slot)) == [False, True]
+}
+
+stashed : Memory -> List(GemTab.Gem)
+stashed = |{ in_stash, .. }| in_stash.gems.map(|{ gem, .. }| gem)
+
+after_gem_tab : Memory
+after_gem_tab = look_at_gems(new_memory, Fixture.pointed_in_gem_tab, Squares.hidden)
+
+## A look at these lines at level 12, with this in the bag.
+look_at_gems : Memory, Str, Squares.Seen -> Memory
+look_at_gems = |before, rows, bag|
+	look_at(
+		{ ..before, level: Ok(12) },
+		{ ..Sight.unreadable, width: Ok(5120), lines: Fixture.lines(rows), bag },
+	)
+
+# A gem pointed at in the gem tab is remembered with when that was, and saved.
+expect after_gem_tab.in_stash.gems == [
+	{ gem: UncutSkill(4), seen_at: { ..new_memory.now(), level: Ok(12) } },
+]
+expect Memory.from_saved(after_gem_tab.to_saved()) == { ..after_gem_tab, area: Err(Unsure) }
+
+# It's saved by its kind and level, or by its name.
+expect {
+	support = { gem: MadeSupport("Heft"), seen_at: new_memory.now() }
+	gems = after_gem_tab.in_stash.gems.append(support)
+	known = { ..after_gem_tab, in_stash: { ..after_gem_tab.in_stash, gems } }
+	saved = known.to_saved()
+	is_there = |text| saved.contains(text)
+	is_there("{\"gem\":{\"UncutSkill\":4},") and is_there("{\"gem\":{\"MadeSupport\":\"Heft\"},")
+		and Memory.from_saved(saved) == known
+}
+
+# It stays while other things are looked at, and goes once the tab has none of its level.
+expect stashed(look(after_gem_tab, Fixture.full_bag)) == [UncutSkill(4)]
+expect stashed(look_at_gems(after_gem_tab, Fixture.gem_tab_lines, Squares.hidden)) == []
+
+# Looking at orbs or copying an item leaves the gems as they were.
+expect stashed(look_in_stash(after_gem_tab, Fixture.stash_tabs.currency)) == [UncutSkill(4)]
+expect stashed(copy(after_gem_tab, Fixture.worn_linen_belt, { puts_on: True })) == [UncutSkill(4)]
+
+# One that turns up in the bag was taken from the tab, but not one that was there already.
+expect {
+	in_bag = screen_from(Fixture.linen_belt).bag
+	without_button = Fixture.pointed_in_gem_tab.replace_each("RESERVE", "")
+	tooltip = without_button.replace_each("Unstash", "Stash")
+	fetched = look_at_gems(after_gem_tab, tooltip, in_bag)
+	seen_again = look_at_gems(
+		{ ..fetched, in_stash: after_gem_tab.in_stash },
+		tooltip,
+		in_bag,
+	)
+	(fetched.bag.checked.len(), stashed(fetched), stashed(seen_again)) == (1, [], [UncutSkill(4)])
+}
+
+# One that a skill was levelled with is gone from the stash.
+expect {
+	skills = |level|
+		\\793|2603|1387|2643|174|174|141|SUPPORT GEM CAPACITY:
+		\\558|1841|981|1880|217|212|192|LVL:${level} CONTAGION
+	after_window = |memory, level| look_at_gems(memory, skills(level), Squares.hidden)
+	at_three = after_window(after_gem_tab, "3")
+	[at_three, after_window(at_three, "4")].map(stashed) == [[UncutSkill(4)], []]
 }

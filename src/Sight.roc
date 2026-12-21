@@ -4,6 +4,7 @@ import Crafting
 import Fixture
 import Forgemark
 import Gear
+import GemTab
 import Gems
 import Item
 import Kind
@@ -87,6 +88,16 @@ Sight :: [].{
 
 		## How many supports there's room for, if the skills window is open.
 		support_room : Support.Room,
+
+		## The headings of the stash's gem tab and the gem that's pointed at in it, if it's open.
+		gem_tab :
+			Try(
+				{ listing : GemTab.Listing, pointed_at : Try(GemTab.Gem, [NoGem]) },
+				[NotOpen],
+			),
+
+		## The gem that's pointed at in the bag.
+		gem_in_bag : Try(GemTab.Gem, [NoGem]),
 		is_salvage_bench_near : Bool,
 		is_gear_shown : Bool,
 
@@ -169,6 +180,15 @@ Sight :: [].{
 
 		# Comparing an item for sale can leave just the worn one to read.
 		price = if (pointed_at.is_ok() and pointed_at == worn) NotForSale else Tooltip.price(lines)
+		place_in_bag = if (worn.is_ok()) Err(NotInBag) else Squares.pointed_at(bag)
+
+		# The square isn't always found while the cursor slides to it, but a controller's hints say
+		# that the item can be stashed.
+		is_in_bag = place_in_bag.is_ok() or lines.any(|line| line.text.ends_with("Y Stash"))
+		gem = match pointed_at {
+			Ok(item) => GemTab.gem_in(item).map_err(|_| NoGem)
+			Err(_) => Err(NoGem)
+		}
 		{
 			picking: Crafting.picking(lines).map_ok(
 				|{ effect, item, choices }| { effect, item: item_in(item), choices },
@@ -202,6 +222,10 @@ Sight :: [].{
 			is_skills_open: Window.is_skills(lines),
 			skill_rows: if (Window.is_skills(lines)) Gems.rows_in(lines) else [],
 			support_room: Gems.support_room_in(lines),
+			gem_tab: GemTab.read(lines).map_ok(
+				|listing| { listing, pointed_at: if (is_in_bag) Err(NoGem) else gem },
+			),
+			gem_in_bag: if (is_in_bag) gem else Err(NoGem),
 			is_salvage_bench_near: lines.any(is_salvage_bench),
 			is_gear_shown,
 			is_holding_item,
@@ -218,7 +242,7 @@ Sight :: [].{
 			near_tooltip: panel_side.map_ok(near_tooltips) ?? [],
 			bag: panel_side.map_ok(without_text) ?? bag,
 			free_squares: Squares.count_free(bag),
-			place_in_bag: if (worn.is_ok()) Err(NotInBag) else Squares.pointed_at(bag),
+			place_in_bag,
 			panel_side,
 			stash,
 			in_window: Window.gear_grid(lines, width).map_ok(
@@ -320,3 +344,40 @@ expect ["Disenchants for:", "Exit Salvage Bench", "Buyback"].map(
 		Sight.of({ ..Sight.unreadable, lines: [line], slots: [belt] }).gear.len()
 	},
 ) == [0, 0, 1]
+
+## The gem pointed at in the stash's gem tab and the one in the bag, for these lines and bag.
+gems_pointed_at :
+	Str,
+	Squares.Seen -> {
+		in_tab : Try(Try(GemTab.Gem, [NoGem]), [NotOpen]),
+		in_bag : Try(GemTab.Gem, [NoGem]),
+	}
+gems_pointed_at = |rows, bag| {
+	{ gem_tab, gem_in_bag, .. } = Sight.of({
+		..Sight.unreadable,
+		width: Ok(5120),
+		lines: Fixture.lines(rows),
+		bag,
+	})
+	{ in_tab: gem_tab.map_ok(|{ pointed_at, .. }| pointed_at), in_bag: gem_in_bag }
+}
+
+# A gem that's pointed at while the gem tab is open is in the tab, unless its square in the bag is
+# found or the game offers to stash it.
+expect {
+	in_tab = Fixture.pointed_in_gem_tab
+	pointed_square = Fixture.bag_in(Fixture.linen_belt)
+	[
+		gems_pointed_at(in_tab, Squares.hidden),
+		gems_pointed_at(in_tab, pointed_square),
+		gems_pointed_at(in_tab.replace_each("Y Unstash", "Y Stash"), Squares.hidden),
+		gems_pointed_at(Fixture.gem_tab_lines, Squares.hidden),
+		gems_pointed_at(in_tab.replace_each("RESERVE", ""), Squares.hidden),
+	] == [
+		{ in_tab: Ok(Ok(UncutSkill(4))), in_bag: Err(NoGem) },
+		{ in_tab: Ok(Err(NoGem)), in_bag: Ok(UncutSkill(4)) },
+		{ in_tab: Ok(Err(NoGem)), in_bag: Ok(UncutSkill(4)) },
+		{ in_tab: Ok(Err(NoGem)), in_bag: Err(NoGem) },
+		{ in_tab: Err(NotOpen), in_bag: Err(NoGem) },
+	]
+}

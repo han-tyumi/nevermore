@@ -88,6 +88,35 @@ Fixture :: [].{
 	stash_tabs : { currency : List(List(U32)), runes : List(List(U32)) }
 	stash_tabs = read(stash_tabs_text)
 
+	## The stash's gem tab with gems of three levels, and nothing pointed at.
+	gem_tab_lines : Str
+	gem_tab_lines =
+		\\976|575|1102|608|231|226|160|SKILL
+		\\1378|574|1592|608|230|224|159|SUPPORT
+		\\1831|575|2026|608|231|225|160|RESERVE
+		\\2283|575|2463|608|230|224|159|UNCUT
+		\\788|710|922|746|236|225|190|LEVEL 3
+		\\788|948|922|982|235|225|190|LEVEL 2
+		\\788|1186|918|1219|237|225|191|LEVEL 1
+		\\1575|2354|1709|2400|228|206|151|5 / 500
+		\\1388|2862|1947|2921|130|118|99|Enter keywords here...
+
+	## The gem tab with the first gem pointed at. Its tooltip covers the numbers below.
+	pointed_in_gem_tab : Str
+	pointed_in_gem_tab =
+		\\1831|575|2026|608|231|225|160|RESERVE
+		\\2283|575|2463|608|230|224|159|UNCUT
+		\\788|710|924|746|236|225|190|LEVEL 4
+		\\788|948|890|982|236|225|190|LEVEL
+		\\788|1186|890|1219|236|225|190|LEVEL
+		\\788|1424|918|1458|237|225|191|LEVEL 1
+		\\1306|798|2090|861|172|160|130|UNCUT SKILL GEM (LEVEL 4)
+		\\968|910|2426|956|163|163|242|CREATES A SKILL GEM OR LEVEL AN EXISTING GEM TO LEVEL 4
+		\\1342|1003|2060|1043|163|163|163|USE TO ENGRAVE A SKILL GEM.
+		\\1889|1112|2172|1158|224|211|57|Y Unstash
+		\\1574|2354|1709|2400|228|206|151|6/ 500
+		\\1388|2862|1947|2921|130|118|99|Enter keywords here...
+
 	## Reads what a test needs from a saved screen. One that doesn't parse stops the tests.
 	read : Str -> parsed where [parsed.Json.Parseable([InvalidJson(Str)])]
 	read = |text|

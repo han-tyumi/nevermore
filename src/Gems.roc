@@ -203,7 +203,8 @@ Gems :: [].{
 		is_new = |skill| !known.is_empty() and row_of(skill).is_err() and !is_offered(skill)
 		is_below = |skill|
 			if offers.is_empty() {
-				row_of(skill).map_ok(|row| own_level(row, from_gear) < gem_level) ?? False
+				row_of(skill).map_ok(|row| Gems.own_levels(row, from_gear).least < gem_level)
+					?? False
 			} else {
 				is_offered(skill)
 			}
@@ -231,6 +232,17 @@ Gems :: [].{
 			}
 		}
 	}
+
+	## The lowest and highest level a skill's gem can have, without what the gear adds. A raised
+	## level has at least one from the gear in it, and at most all it adds to any skill.
+	own_levels : { level : U64, is_raised : Bool, ..others }, U64 -> { least : U64, most : U64 }
+	own_levels = |{ level, is_raised, .. }, from_gear|
+		if (is_raised) {
+			least: level.minus_saturated(from_gear.max(1)).max(1),
+			most: level.minus_saturated(1).max(1),
+		} else {
+			{ least: level, most: level }
+		}
 
 	## The skill to use a Jeweller's Orb on, the one after it, and how many support sockets the orb
 	## gives a skill. It works on any skill that has fewer.
@@ -354,10 +366,6 @@ in_use = |play|
 			[{ name: most, why: UsedMost }].concat(others.map(|name| { name, why: UsedNow }))
 		Ok([]) | Err(NothingPlanned) => []
 	}
-
-own_level : { level : U64, is_raised : Bool, ..others }, U64 -> U64
-own_level = |{ level, is_raised, .. }, from_gear|
-	if (is_raised) level.minus_saturated(from_gear.max(1)).max(1) else level
 
 ## Whether a line is centred right above another, as a name is above the levels.
 is_right_above : Tooltip.Line, Tooltip.Line -> Bool

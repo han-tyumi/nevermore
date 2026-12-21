@@ -1,5 +1,6 @@
 import Age
 import Fixture
+import GemTab
 import Item
 import Squares
 import Stash
@@ -9,13 +10,15 @@ import Verdict
 Owned :: [].{
 
 	## What was last seen in the stash, whether every orb in it was counted in one look, and when
-	## each was last counted and the runes last seen. The oldest count comes first.
+	## each was last counted and the runes last seen. The oldest count comes first. The gems are the
+	## ones that were pointed at.
 	InStash : {
 		orbs : Verdict.Orbs,
 		runes : List(Str),
 		is_counted : Bool,
 		counts : List({ orb : Verdict.Orb, at : Age.Moment }),
 		runes_seen_at : Try(Age.Moment, [NeverRead]),
+		gems : GemTab.Known,
 	}
 
 	## The orbs in the stash and bag together, and what's in the stash.
@@ -97,6 +100,7 @@ Owned :: [].{
 				} else {
 					Ok(now)
 				},
+				gems: before.in_stash.gems,
 			},
 		}
 	}
@@ -124,6 +128,7 @@ Owned :: [].{
 			is_counted: False,
 			counts: [],
 			runes_seen_at: Err(NeverRead),
+			gems: [],
 		},
 	}
 }

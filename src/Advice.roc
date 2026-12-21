@@ -202,7 +202,7 @@ Advice :: [].{
 			supports: Support.in_order(supports, used_now),
 			is_had: |skill| Gems.is_had(skill, { known, level, skills }),
 			level,
-			room: support_room,
+			room: Support.room_in(support_room),
 		}
 	}
 

@@ -11,6 +11,7 @@ import Fixture
 import Forgemark
 import Gamble
 import Gear
+import GemTab
 import Gems
 import Item
 import Kind
@@ -222,7 +223,20 @@ about_item = |known| {
 	match (seen.support_to_pick, seen.pointed_at) {
 		(Ok(shown), Ok(support)) => {
 			picked = Support.pick(support.name, shown, Advice.about_supports(memory, profile))
-			return Cards.pick_support(support.name, picked)
+			reason = match picked.best {
+				Ok(making) => MakeSupport(making)
+				Err(why) => NoSupportToMake(why)
+			}
+			is_too_weak = match picked.standing {
+				TooWeakFor(_) => True
+				Best(_) | After(_) | NotNow => False
+			}
+			card = Cards.pick_support(support.name, picked)
+			return if is_too_weak or goes_by_room(reason) {
+				Cards.with_room_age(card, Support.room_age(memory.support_room, memory.now()))
+			} else {
+				card
+			}
 		}
 		_ => {}
 	}
@@ -478,6 +492,7 @@ stash_tab_card = |known| {
 		checked: about_all.checked.drop_if(is_gem),
 		has_unchecked: False,
 		in_stash: { ..memory.in_stash, runes_seen_at: Ok(memory.now()) },
+		stashed_gems: if (seen.gem_tab.is_ok()) about_all.stashed_gems else [],
 		area: Err(Unsure),
 	}
 	steps = Next.steps(in_tab, profile)
@@ -566,7 +581,7 @@ to_do_card = |known| {
 with_age_for_gem : Cards.Draft, { steps : List(Next.Step), memory : Memory } -> Cards.Draft
 with_age_for_gem = |card, { steps, memory }|
 	match steps.keep_oks(gem_reason) {
-		[reason, ..] => Cards.with_skills_age(card, skills_age(reason, memory))
+		[reason, ..] => with_ages(card, { reason, memory })
 		[] => card
 	}
 
@@ -600,6 +615,7 @@ known_for_steps = |known| {
 			has_unchecked,
 		},
 		bag,
+		profile,
 		..,
 	} = known
 	to_checked = |{ item, place, verdict, .. }| {
@@ -609,6 +625,14 @@ known_for_steps = |known| {
 	}
 	is_stashed = |rune| memory.in_stash.runes.contains(rune.name)
 	stashed_rune = |rune| { rune, is_in_sight: find(rune.name, known).is_ok() }
+	stashed_gem = |{ gem, seen_at }|
+		GemTab.item_for(gem).map_ok(
+			|item| {
+				gem: item,
+				reason: Advice.on_item(item, memory, { unsure_of, profile }).reason,
+				age: GemTab.age(seen_at, memory.now()),
+			},
+		)
 	checked = bag.keep_if(|{ place, .. }| still_there.contains(place)).map(to_checked)
 	owned_material = |material| {
 		name = Verdict.material_name(material)
@@ -635,6 +659,7 @@ known_for_steps = |known| {
 		refused: memory.refused,
 		orbs_in_sight: Verdict.every_orb.keep_if(|orb| find(Verdict.orb_name(orb), known).is_ok()),
 		stashed_runes: Stash.runes.keep_if(is_stashed).map(stashed_rune),
+		stashed_gems: GemTab.best_first(memory.in_stash.gems).keep_oks(stashed_gem),
 		materials: Verdict.every_material.keep_oks(owned_material),
 	}
 }
@@ -949,7 +974,7 @@ verdict_card = |item, verdict, { memory, profile, look, window, can_see_worn }| 
 	is_for_window = window == Ok(verdict.action)
 	count_age = tip_age(verdict.orb_tip, memory)
 	about = Cards.verdict(item, verdict, { look, is_for_window, can_see_worn, count_age })
-	card = Cards.with_skills_age(about, skills_age(verdict.reason, memory))
+	card = with_ages(about, { reason: verdict.reason, memory })
 	if verdict.action == Wear {
 		with_rune_tip(card, Advice.rune_for(item, { memory, profile }))
 	} else {
@@ -964,6 +989,30 @@ tip_age = |orb_tip, memory|
 		Ok({ orb, .. }) =>
 			Owned.count_age(memory.in_stash, { orbs: [orb], now: memory.now() })
 		Err(NoOrb) => Fresh
+	}
+
+## Says how old what's known about the skills is, and the room for supports, if what to do goes by
+## that. Both are in the same window, so when they're as old, once is enough.
+with_ages : Cards.Draft, { reason : Verdict.Reason, memory : Memory } -> Cards.Draft
+with_ages = |card, { reason, memory }| {
+	of_skills = skills_age(reason, memory)
+	of_room = Support.room_age(memory.support_room, memory.now())
+	with_skills = Cards.with_skills_age(card, of_skills)
+	if goes_by_room(reason) and of_room != of_skills {
+		Cards.with_room_age(with_skills, of_room)
+	} else {
+		with_skills
+	}
+}
+
+## Whether what to do with a support depends on the attributes there are to spare.
+goes_by_room : Verdict.Reason -> Bool
+goes_by_room = |reason|
+	match reason {
+		MakeSupport({ takes, first_short, .. }) => takes == Err(KnownToFit) or first_short.is_ok()
+		PutSupport({ takes, .. }) => takes == Err(KnownToFit)
+		NoSupportToMake(TooWeak(_)) | NoPlaceForSupport(Weak(_)) => True
+		_ => False
 	}
 
 ## How old what's known about the skills is, for what to do with an uncut gem.
@@ -1704,7 +1753,14 @@ no_intelligence_left = [
 look_at_support : List(Tooltip.Line), Support.Room -> Judge.Judged
 look_at_support = |lines, support_room|
 	judge_shown(
-		{ ..new_memory, level: Ok(8), support_room },
+		{
+			..new_memory,
+			level: Ok(8),
+			support_room: Ok({
+				room: support_room,
+				seen_at: { ..new_memory.now(), level: Ok(8) },
+			}),
+		},
 		{ ..Sight.unreadable, width: Ok(5120), lines },
 		{ ..usual_press, profile: Fixture.supported_profile },
 	)
@@ -3022,6 +3078,186 @@ expect {
 	texts(orb_for_belt).get(1) == Ok(advice)
 }
 expect orb_for_belt.card.outlines == []
+
+## What's known at level 12, with the skills window and the room for supports last seen at some
+## levels.
+seen_at_levels : { skills : U64, room : U64 } -> Memory
+seen_at_levels = |{ skills, room }| {
+	row = |name| { name, level: 1, is_raised: False, seen_at: at_level(skills) }
+	at_twelve({
+		..new_memory,
+		skill_levels: [row("BONE CAGE"), row("BONESTORM")],
+		support_room: Ok({ room: no_intelligence_left, seen_at: at_level(room) }),
+	})
+}
+
+## The card for these lines, by the build with supports.
+supported_card : Memory, List(Tooltip.Line) -> List(Str)
+supported_card = |memory, lines|
+	texts(
+		judge_shown(
+			memory,
+			{ ..Sight.unreadable, width: Ok(5120), lines },
+			{ ..usual_press, profile: Fixture.supported_profile },
+		),
+	)
+
+# A support's card goes by the room there was, and says how old that is. The skills were seen in the
+# same window, so it's said once unless one of them is older.
+expect {
+	last_lines = |known| supported_card(seen_at_levels(known), uncut_support).drop_first(3)
+	[
+		last_lines({ skills: 12, room: 12 }),
+		last_lines({ skills: 11, room: 11 }),
+		last_lines({ skills: 12, room: 11 }),
+		last_lines({ skills: 11, room: 10 }),
+	] == [
+		[],
+		["I last saw your skills at level 11."],
+		["I last saw your room for supports at level 11."],
+		[
+			"I last saw your skills at level 11.",
+			"I last saw your room for supports at level 10."
+				.concat(" Look again with the skills window open."),
+		],
+	]
+}
+
+# After a restart, the saved room is as good as before.
+expect {
+	known = seen_at_levels({ skills: 12, room: 12 })
+	supported_card(at_twelve(Memory.from_saved(known.to_saved())), uncut_support)
+		== supported_card(known, uncut_support)
+}
+
+# A card that doesn't go by the room says nothing about it.
+expect {
+	about_age = |reason| {
+		memory = seen_at_levels({ skills: 12, room: 11 })
+		with_age = with_ages(Cards.nothing, { reason, memory })
+		card = Cards.finished(with_age, Look.defaults)
+		texts({ memory, card }).contains("I last saw your room for supports at level 11.")
+	}
+	short = { support: "Heft", skill: "BoneCage", attribute: Strength, missing: 5 }
+	make = |takes, first_short|
+		MakeSupport({ support: "Heft", skill: "BoneCage", takes, first_short, options: [] })
+	put_in = |takes| PutSupport({ skill: "BoneCage", next: Err(NoneNext), takes })
+	[
+		make(Err(KnownToFit), Err(NoneShort)),
+		make(Err(Unsaid), Ok(short)),
+		put_in(Err(KnownToFit)),
+		NoSupportToMake(TooWeak(short)),
+		NoPlaceForSupport(Weak(short)),
+		make(Ok(Strength), Err(NoneShort)),
+		put_in(Ok(Strength)),
+		NoSupportToMake(NothingWanted),
+		NoPlaceForSupport(Replaced),
+		CutSkill("BoneCage"),
+	].map(about_age) == [True, True, True, True, True, False, False, False, False, False]
+}
+
+# Where a support is picked, the card says how old the room is that it goes by.
+expect {
+	picking = |name, room| {
+		memory = { ..seen_at_levels({ skills: 12, room: 11 }), support_room: room }
+		pointing = Fixture.picking_support.replace_each("193|BURGEON I", "193|${name}")
+		supported_card(memory, Fixture.lines(pointing)).last()
+	}
+	room_of = |room| Ok({ room, seen_at: at_level(11) })
+	age = Ok("I last saw your room for supports at level 11.")
+	no_room = no_intelligence_left.append({ attribute: Dexterity, used: 0, holds: 0 })
+	no_strength = [{ attribute: Strength, used: 0, holds: 0 }]
+	[
+		picking("BRUTALITY I", room_of(no_room)),
+		picking("BURGEON I", room_of([{ attribute: Intelligence, used: 3, holds: 3 }])),
+		picking("BRUTALITY I", room_of(no_strength)),
+		picking("CHAIN I", Err(NotKnown)),
+		picking("CHAIN I", room_of([{ attribute: Dexterity, used: 0, holds: 1 }])),
+	] == [
+		age,
+		age,
+		age,
+		Ok("It comes first in Bonestorm."),
+		Ok("It comes first in Bonestorm."),
+	]
+}
+
+## What to do next at level 12, once a gem of level 4 was pointed at in the stash at some level and
+## the skills window was seen at another, with Bone Cage at some level.
+stash_gem_step : { seen : U64, window : U64, cage : U64 } -> List(Str)
+stash_gem_step = |{ seen, window, cage }| {
+	in_tab = {
+		..Sight.unreadable,
+		width: Ok(5120),
+		lines: Fixture.lines(Fixture.pointed_in_gem_tab),
+	}
+	press = { ..usual_press, profile: bone_cage_profile }
+	{ memory, .. } = judge_shown({ ..at_twelve(new_memory), level: Ok(seen) }, in_tab, press)
+	row = { name: "BONE CAGE", level: cage, is_raised: False, seen_at: at_level(window) }
+	known = at_twelve({ ..memory, skill_levels: [row] })
+	texts(judge_shown(known, Sight.unreadable, { ..press, subject: Status }))
+}
+
+# What to do next names a gem seen in the stash, with its age, until the skill it's for is at its
+# level.
+expect {
+	fetch = |seen, ending|
+		"Fetch the Uncut Skill Gem (level 4)${seen}: Level Bone Cage to 4. It's next in your build."
+			.concat(ending)
+	[
+		stash_gem_step({ seen: 12, window: 12, cage: 3 }),
+		stash_gem_step({ seen: 11, window: 12, cage: 3 }),
+		stash_gem_step({ seen: 10, window: 12, cage: 3 }),
+	].map(|lines| lines.get(1)) == [
+		Ok(fetch(" from your stash", "")),
+		Ok(fetch(", seen in your stash at level 11", "")),
+		Ok(fetch(", seen in your stash at level 10", " Point at it there again to be sure.")),
+	]
+}
+expect stash_gem_step({ seen: 12, window: 12, cage: 4 }).first()
+	== Ok("Nothing to do that I know of")
+
+# It goes by the skills, so it says how old those are too.
+expect [11, 12].map(
+	|window| stash_gem_step({ seen: 12, window, cage: 3 }).contains(
+		"I last saw your skills at level 11.",
+	),
+) == [True, False]
+
+# While a stash tab is open, only the gem tab's card names a gem in it.
+expect {
+	known = at_twelve({
+		..after_wand,
+		in_stash: {
+			..after_wand.in_stash,
+			gems: [
+				{ gem: UncutSkill(2), seen_at: at_level(12) },
+				{ gem: UncutSkill(3), seen_at: at_level(12) },
+			],
+		},
+		skill_levels: [
+			{ name: "BONE CAGE", level: 1, is_raised: False, seen_at: at_level(12) },
+		],
+	})
+	screen = screen_from(Fixture.full_bag)
+	fetched_from = |rows| {
+		lines = screen.lines.concat(Fixture.lines(rows))
+		press = { ..usual_press, profile: bone_cage_profile }
+		texts(judge_shown(known, { ..screen, lines }, press)).keep_oks(
+			|text|
+				match text {
+					"Fetch the ${name} from your stash${_}" => Ok(name)
+					_ => Err(NoGem)
+				},
+		)
+	}
+	flask_tab = Fixture.gem_tab_lines.replace_each("RESERVE", "")
+	[fetched_from(Fixture.gem_tab_lines), fetched_from(flask_tab), fetched_from("")] == [
+		["Uncut Skill Gem (level 3)"],
+		[],
+		["Uncut Skill Gem (level 3)"],
+	]
+}
 
 # A tooltip on something in the stash only keeps the status from saying how much room there is when
 # it's over the gear or bag.
