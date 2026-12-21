@@ -93,7 +93,11 @@ Host := [].{
 					color : U32,
 					size : U32,
 					bold : Bool,
-					mark : [Dot, Frame([Plain, Dashed, CornerMarks, FilledCorner])],
+					mark : [
+						Dot,
+						Frame([Plain, Dashed, CornerMarks, FilledCorner]),
+						TopEdge([Plain, Dashed, CornerMarks, FilledCorner]),
+					],
 				},
 			),
 		),

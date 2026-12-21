@@ -553,7 +553,14 @@ expect {
 		rows: [
 			[
 				{ text: "1 to sell", color: 0x808080, size: 14, bold: True, mark: Dot },
-				{ text: "not checked", color: 0xffffff, size: 14, bold: True, mark: Frame(Dashed) },
+				{ text: "1 to keep", color: 0xffffff, size: 14, bold: True, mark: Frame(Dashed) },
+				{
+					text: "= may change",
+					color: 0xffffff,
+					size: 14,
+					bold: False,
+					mark: TopEdge(Dashed),
+				},
 			],
 		],
 		outlines: [

@@ -2363,15 +2363,16 @@ standings_in_words = [
 	{ standing: NotChecked, words: "not checked" },
 ]
 
-## What a style stands for, such as "= not checked" after its shape. It looks like the rest of the
-## card's plain text and not like an entry, because its colour stands for nothing.
+## What a style stands for, such as "= not checked" after the top edge of such an outline. It looks
+## like the rest of the card's plain text and not like an entry, because its colour stands for
+## nothing.
 footnote : { standing : Cards.Standing, words : Str } -> Overlay.KeyLine
 footnote = |{ standing, words }| {
 	text: "= ${words}",
 	color: muted,
 	size: 14,
 	bold: False,
-	mark: Frame(style_of(standing)),
+	mark: TopEdge(style_of(standing)),
 }
 
 muted : U32
@@ -3657,7 +3658,7 @@ expect key_for([(Sell, NotChecked), (Salvage, NotChecked), (Wear, DoNow)]) == [
 		("1 to sell", 0x808080, Frame(CornerMarks)),
 		("1 to salvage", 0x46dc5f, Frame(CornerMarks)),
 	],
-	[("= not checked", muted, Frame(CornerMarks))],
+	[("= not checked", muted, TopEdge(CornerMarks))],
 ]
 
 # So is one that not all of its colour has, in the same order every time. That colour has a dot,
@@ -3665,9 +3666,9 @@ expect key_for([(Sell, NotChecked), (Salvage, NotChecked), (Wear, DoNow)]) == [
 expect key_for([(Sell, NotChecked), (Sell, Settled), (Use, MayChange), (Use, DoNow)]) == [
 	[("2 to use", 0x78b4ff, Dot), ("2 to sell", 0x808080, Dot)],
 	[
-		("= do now", muted, Frame(FilledCorner)),
-		("= may change", muted, Frame(Dashed)),
-		("= not checked", muted, Frame(CornerMarks)),
+		("= do now", muted, TopEdge(FilledCorner)),
+		("= may change", muted, TopEdge(Dashed)),
+		("= not checked", muted, TopEdge(CornerMarks)),
 	],
 ]
 
@@ -3708,7 +3709,7 @@ expect {
 				("1 to salvage", 0x46dc5f, Frame(CornerMarks)),
 				white,
 			],
-			[("= not checked", muted, Frame(CornerMarks))],
+			[("= not checked", muted, TopEdge(CornerMarks))],
 		],
 	]
 }

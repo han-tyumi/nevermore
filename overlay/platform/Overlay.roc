@@ -25,9 +25,9 @@ Overlay :: [].{
 	## shows.
 	Outline : { area : ScreenArea, color : U32, style : Style }
 
-	## What a line of a key has before it: a small outline, or a filled dot, which says nothing of
-	## how outlines are drawn.
-	Mark : [Dot, Frame(Style)]
+	## What a line of a key has before it: a small outline, a filled dot, which says nothing of how
+	## outlines are drawn, or the top edge of an outline, which only says how one is drawn.
+	Mark : [Dot, Frame(Style), TopEdge(Style)]
 
 	## A line with a mark before it in its colour.
 	KeyLine : { text : Str, color : U32, size : U32, bold : Bool, mark : Mark }

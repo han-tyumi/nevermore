@@ -19,7 +19,7 @@ pub const Rect = win32.RECT;
 pub const Style = abi.CornerMarksOrDashedOrFilledCornerOrPlain;
 
 /// What a line of a row has before its text: a small outline, or a filled dot.
-pub const Mark = union(enum) { dot, frame: Style };
+pub const Mark = union(enum) { dot, frame: Style, top_edge: Style };
 
 const class_name = wide("RocOverlay");
 const hide_timer = 1;
@@ -65,6 +65,13 @@ const mark_size = 14;
 const mark_dot_size = 10;
 const mark_thickness = 2;
 const mark_gap = 5;
+
+/// The top edge of an outline is drawn wider than a small outline and as thick as a real one, so
+/// that it isn't taken for either, and its dashes aren't taken for corners.
+const edge_width = 28;
+const edge_height = 10;
+const edge_dash_length = 5;
+const edge_corner_mark_length = 8;
 
 /// The card is drawn with corners and a border like the ones Windows gives small windows.
 const corner_radius = 8;
@@ -1201,7 +1208,7 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
         var measuring = format;
         measuring.CALCRECT = 1;
         _ = win32.DrawTextW(canvas, line.text.ptr, length, &area, measuring);
-        const before_text = if (is_in_row) scaled(mark_size + mark_gap) else 0;
+        const before_text = if (line.style.mark) |mark| scaled(markWidth(mark) + mark_gap) else 0;
         area.right += before_text;
         if (!is_in_row or line.style.starts_row) row_so_far = null;
         if (is_in_row) {
@@ -1233,19 +1240,36 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
     return top - scaled(line_gap) + scaled(padding);
 }
 
+fn markWidth(mark: Mark) i32 {
+    return switch (mark) {
+        .dot, .frame => mark_size,
+        .top_edge => edge_width,
+    };
+}
+
 /// Draws a mark at the left of a line, halfway down it.
 fn drawMark(canvas: ?win32.HDC, area: Rect, options: struct { mark: Mark, color: u32 }) void {
-    const size = scaled(mark_size);
-    const top = area.top + @divTrunc(area.bottom - area.top - size, 2);
-    const square: Rect = .{
+    const height = scaled(switch (options.mark) {
+        .dot, .frame => mark_size,
+        .top_edge => edge_height,
+    });
+    const top = area.top + @divTrunc(area.bottom - area.top - height, 2);
+    const place_of_mark: Rect = .{
         .left = area.left,
         .top = top,
-        .right = area.left + size,
-        .bottom = top + size,
+        .right = area.left + scaled(markWidth(options.mark)),
+        .bottom = top + height,
     };
     const shape = switch (options.mark) {
-        .dot => dotShape(square, scaled(mark_dot_size)),
-        .frame => |style| frameShape(square, .{
+        .dot => dotShape(place_of_mark, scaled(mark_dot_size)),
+        .top_edge => |style| edgeShape(place_of_mark, .{
+            .style = style,
+            .thickness = scaled(outline_thickness),
+            .dash = scaled(edge_dash_length),
+            .corner_mark = scaled(edge_corner_mark_length),
+            .filled_corner = height,
+        }),
+        .frame => |style| frameShape(place_of_mark, .{
             .style = style,
             .thickness = scaled(mark_thickness),
             .dash = scaled(dash_length),
@@ -1257,6 +1281,29 @@ fn drawMark(canvas: ?win32.HDC, area: Rect, options: struct { mark: Mark, color:
     const brush = win32.CreateSolidBrush(windowsColor(options.color));
     defer _ = win32.DeleteObject(brush);
     _ = win32.FillRgn(canvas, shape, brush);
+}
+
+/// The shape of the top edge of a square frame as wide as an area, for the caller to delete. Only
+/// corner marks go down at the sides, so it never looks like a frame of its own.
+fn edgeShape(area: Rect, frame: Frame) ?win32.HRGN {
+    const square: Rect = .{
+        .left = area.left,
+        .top = area.top,
+        .right = area.right,
+        .bottom = area.top + area.right - area.left,
+    };
+    const shape = frameShape(square, frame);
+    const sides = if (frame.style == .corner_marks) frame.corner_mark else frame.thickness;
+    cutOut(shape, .{
+        .left = square.left,
+        .top = square.top + sides,
+        .right = square.right,
+        .bottom = square.bottom,
+    });
+    if (frame.style == .filled_corner) {
+        fillCorner(shape, square, .{ .longest = frame.filled_corner });
+    }
+    return shape;
 }
 
 /// A circle in the middle of an area, for the caller to delete. Windows leaves out the last row and
@@ -2019,6 +2066,67 @@ test "a line of the row has a mark in its colour and style before its text" {
             try expectDrawn(is_filled, inside[side - side / 4]);
             try expectDrawn(false, inside[side / 4]);
         }
+    }
+}
+
+test "the top edge of an outline is a bar in its style, wider than high and open below" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    for (every_style) |style| {
+        clear();
+        var edge_line = test_row_line;
+        edge_line.mark = .{ .top_edge = style };
+        try addLine("1", edge_line);
+        const canvas = win32.CreateCompatibleDC(null);
+        defer _ = win32.DeleteDC(canvas);
+        const size: win32.SIZE = .{ .cx = scaled(width), .cy = layOut(canvas, .measure) };
+        const pixels = drawingSurface(canvas, size) orelse return error.NoSurface;
+        defer pixels.free(canvas);
+        _ = layOut(canvas, .draw);
+        _ = win32.GdiFlush();
+
+        const area = lines.items[0].area;
+        const across = scaled(28);
+        const edge_top = area.top + @divTrunc(area.bottom - area.top - scaled(10), 2);
+        const right = across - 1;
+        const middle = @divTrunc(across, 2);
+        const gaps = [_]i32{ @divTrunc(across * 3, 10), @divTrunc(across * 7, 10) };
+        const has_whole_bar = style == .plain or style == .filled_corner;
+        const has_corners = style == .corner_marks;
+        const is_filled = style == .filled_corner;
+        const points = [_]struct { across: i32, down: i32, is_drawn: bool }{
+            .{ .across = 0, .down = 0, .is_drawn = true },
+            .{ .across = right, .down = scaled(3) - 1, .is_drawn = true },
+            .{ .across = gaps[0], .down = 0, .is_drawn = has_whole_bar },
+            .{ .across = middle, .down = scaled(3) - 1, .is_drawn = !has_corners },
+            .{ .across = gaps[1], .down = 0, .is_drawn = has_whole_bar },
+            .{ .across = 0, .down = scaled(3), .is_drawn = has_corners },
+            .{ .across = right, .down = scaled(3), .is_drawn = has_corners or is_filled },
+            .{ .across = right, .down = scaled(8) - 1, .is_drawn = has_corners or is_filled },
+            .{ .across = across - scaled(5), .down = scaled(4), .is_drawn = is_filled },
+            .{ .across = middle, .down = scaled(3), .is_drawn = false },
+            .{ .across = 0, .down = scaled(8), .is_drawn = false },
+            .{ .across = right, .down = scaled(10), .is_drawn = false },
+        };
+        for (points) |point| {
+            const row = edge_top + point.down;
+            const color = pixels.colors[@intCast(row * size.cx + area.left + point.across)];
+            const expected = if (point.is_drawn) blueGreenRed(test_text) else [3]u8{ 0, 0, 0 };
+            try std.testing.expectEqualSlices(u8, &expected, color[0..3]);
+        }
+
+        // The words start after the gap, and nothing is drawn before them.
+        var down = area.top;
+        while (down < area.bottom) : (down += 1) {
+            const first = down * size.cx + area.left + across;
+            const gap = pixels.colors[@intCast(first)..@intCast(first + scaled(5))];
+            for (gap) |color| try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0 }, color[0..3]);
+        }
+        const with_edge = area.right - area.left;
+        lines.items[0].style.mark = .{ .frame = style };
+        _ = testLayOut(.measure);
+        const with_frame = lines.items[0].area.right - lines.items[0].area.left;
+        try std.testing.expectEqual(scaled(28 + 5) - scaled(14 + 5), with_edge - with_frame);
     }
 }
 
