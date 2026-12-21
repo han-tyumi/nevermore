@@ -50,7 +50,9 @@ Next :: [].{
 	## while ago.
 	KeptPlace : [InSight, InBag, InStash(Age.Known)]
 
-	## What could make the character strong enough for an area they keep dying in, if that's known.
+	## What could make the character less likely to die again in an area: reaching the level it
+	## needs, raising the lowest resistance or looking at it first, and worn gear with nothing that
+	## keeps them alive, or without the energy shield the build wants on it.
 	DeathFix : [
 		ReachLevel(U64),
 		RaiseResistance(
@@ -61,8 +63,9 @@ Next :: [].{
 				age : Age.Known,
 			},
 		),
+		AddDefence(List(Item)),
+		AddEnergyShield(List(Item)),
 		SeeResistances(Resistances.WhyLook),
-		NothingKnown,
 	]
 
 	## Something to do next, for [Cards.status] to word. The orbs and runes come with how old what's
@@ -102,7 +105,7 @@ Next :: [].{
 		),
 		UseGem({ gem : Item, reason : Verdict.Reason, gem_place : KeptPlace }),
 		LevelUp({ level : U64, area : Ready.Area, level_to_reach : U64 }),
-		Died({ area : Ready.Area, fix : DeathFix }),
+		Died({ area : Ready.Area, fixes : List(DeathFix) }),
 		CountOrbs(Age.Known),
 		SeeRunes(Age.Known),
 		LookAtSellers({ last_seen_at : Try(U64, [NeverSeen]) }),
@@ -115,7 +118,7 @@ Next :: [].{
 	## sellers have comes last, after everything about what the character already owns.
 	steps : Known, Verdict.Profile -> List(Step)
 	steps = |known, profile| {
-		died = after_deaths(known)
+		died = after_deaths(known, profile)
 		better = better_items(known)
 		kept = Upgrade.staying(for_orbs(known, profile)).drop_if(
 			|item| Next.is_unsure(item, known.unsure_of),
@@ -180,33 +183,71 @@ Next :: [].{
 	}
 }
 
-## A second death in the same area is a sign to get stronger before going on: by levelling, when the
-## area is too far above the character, or else by raising the lowest resistance, when it's under
-## what the area needs.
-after_deaths : Next.Known -> List(Next.Step)
-after_deaths = |{ level, area, resistances, .. }|
+## A death is worth saying on the screen after it and just after coming back, and from the second
+## one in the same area for as long as the character is there. It comes with at most two things that
+## could help, the surest first: levelling when the area is too far above the character, raising the
+## lowest resistance when it's under what the area needs, then the gear. Without a number for the
+## resistances, looking at them comes last.
+after_deaths : Next.Known, Verdict.Profile -> List(Next.Step)
+after_deaths = |known, profile| {
+	{ level, area, resistances, .. } = known
 	match area {
-		Ok(last) if last.deaths >= 2 => {
+		Ok(last) if last.deaths >= 2 or last.latest_death != NotRecent => {
 			target = Resistances.target(last.level).percent
 			level_for_area = Ready.level_for(last.level)
-			fix = match resistances {
-				_ if Level.is_below(level, level_for_area) => ReachLevel(level_for_area)
-				Err(why) => SeeResistances(why)
-				Ok({ known, age }) =>
-					match Resisted.lowest(known) {
-						Ok({ damages, percent }) if percent < target => RaiseResistance({
-							damages,
-							percent,
-							target,
-							age,
-						})
-						_ => NothingKnown
+			reach = if (Level.is_below(level, level_for_area)) [ReachLevel(level_for_area)] else []
+			{ raise, see } = match resistances {
+				Err(why) => { raise: [], see: [SeeResistances(why)] }
+				Ok({ known: resisted, age }) =>
+					match Resisted.lowest(resisted) {
+						Ok({ damages, percent }) if percent < target => {
+							raise: [RaiseResistance({ damages, percent, target, age })],
+							see: [],
+						}
+						_ => { raise: [], see: [] }
 					}
 			}
-			[Died({ area: last, fix })]
+			fixes = reach.concat(raise).concat(gear_fixes(known, profile)).concat(see)
+			[Died({ area: last, fixes: fixes.take_first(2) })]
 		}
 		_ => []
 	}
+}
+
+## The worn armour and jewellery with nothing that keeps the character alive, then the armour
+## without the energy shield that the build wants on it. Gear whose place may have changed is left
+## out.
+gear_fixes : Next.Known, Verdict.Profile -> List(Next.DeathFix)
+gear_fixes = |{ worn, unsure_of, .. }, profile| {
+	known_worn = worn.drop_if(|item| Next.is_unsure(item, unsure_of))
+	is_protective_kind = |item| Kind.is_armour(item.class) or Kind.is_jewellery(item.class)
+	without_defence = known_worn.keep_if(|item| is_protective_kind(item) and !has_defence(item))
+	wants_shield = |item|
+		profile.slots.any(|slot| slot.class == item.class and slot.needs_energy_shield)
+	without_shield = known_worn.keep_if(
+		|item| wants_shield(item) and item.energy_shield == 0 and !without_defence.contains(item),
+	)
+	defence = if (without_defence.is_empty()) [] else [AddDefence(without_defence)]
+	shield = if (without_shield.is_empty()) [] else [AddEnergyShield(without_shield)]
+	defence.concat(shield)
+}
+
+## Whether an item gives life, energy shield, armour, evasion or a resistance, which all help to
+## stay alive. Breaking armour and what minions get don't count.
+has_defence : Item -> Bool
+has_defence = |item| {
+	is_defence = |{ pattern, .. }| {
+		name = pattern.with_ascii_lowercased()
+		is_about_others = ["minion", "allies", "break"].any(|word| name.contains(word))
+		is_defence_word = defence_words.any(|word| name.contains(word))
+		!is_about_others and (is_defence_word or !Resisted.raised_by(pattern).is_empty())
+	}
+	item.energy_shield > 0 or item.has_armour_or_evasion or item.stats.any(is_defence)
+}
+
+## Words in the stats that make an item better at keeping its wearer alive.
+defence_words : List(Str)
+defence_words = ["life", "energy shield", "armour", "evasion rating"]
 
 ## One gem to use, from the bag or else from the stash, where it has to be fetched: for a skill
 ## first, then for a support. When there's no more to say about an uncut gem than to look at the
@@ -658,7 +699,11 @@ expect next_steps(all_done) == []
 
 # Levelling comes after everything that can be done now, and before looking for more to do.
 expect {
-	behind = { ..busy, unsure_of: [], area: Ok({ level: 14, is_there: True, deaths: 0 }) }
+	behind = {
+		..busy,
+		unsure_of: [],
+		area: Ok({ level: 14, is_there: True, deaths: 0, latest_death: NotRecent }),
+	}
 	knowns = [
 		behind,
 		{ ..behind, checked: [] },
@@ -676,64 +721,204 @@ expect [Ok(10), Ok(11), Err(UnknownLevel)].map(
 			..all_done,
 			level,
 			seller_seen_at: Ok(11),
-			area: Ok({ level: 14, is_there: False, deaths: 0 }),
+			area: Ok({ level: 14, is_there: False, deaths: 0, latest_death: NotRecent }),
 		}),
 	),
 ) == [["reach 11"], [], []]
 
-# A second death in an area comes before everything else, and says to level instead of a step of its
-# own.
+# A death in an area comes before everything else, on the screen after it and just after coming
+# back, and from the second one for as long as the character is there. It says to level instead of
+# a step of its own.
 expect {
-	died = |deaths|
-		names(
-			next_steps({ ..busy, unsure_of: [], area: Ok({ level: 14, is_there: True, deaths }) }),
-		)
-	[died(1), died(2)] == [
-		["wear Good Boots", "bag", "Orb of Transmutation on Belt"],
+	died = |deaths, latest_death| {
+		area = Ok({ level: 14, is_there: True, deaths, latest_death })
+		names(next_steps({ ..busy, unsure_of: [], area }))
+	}
+	usual = ["wear Good Boots", "bag", "Orb of Transmutation on Belt"]
+	[
+		died(1, NotRecent),
+		died(2, NotRecent),
+		died(1, OnDeathScreen),
+		died(1, JustRevived),
+	] == [
+		usual,
 		["died 2", "wear Good Boots", "bag"],
+		["died 1", "wear Good Boots", "bag"],
+		["died 1", "wear Good Boots", "bag"],
 	]
 }
 
-# At a level that's high enough, the lowest resistance is what to raise, if it's under what the area
-# needs.
-expect {
-	fix = |{ level, area_level, resistances }|
-		match next_steps({
-			..all_done,
-			level,
-			resistances,
+## What could help after three deaths in an area, going by what's known.
+fixes_for : Next.Known, Verdict.Profile -> Try(List(Next.DeathFix), [NoDeaths])
+fixes_for = |known, profile|
+	match Next.steps(
+		{
+			..known,
 			seller_seen_at: Ok(12),
-			area: Ok({ level: area_level, is_there: False, deaths: 3 }),
-		}) {
-			[Died({ fix: found, .. })] => Ok(found)
-			_ => Err(NoDeaths)
-		}
+			area: known.area.map_ok(|area| { ..area, deaths: 3 }),
+		},
+		profile,
+	) {
+		[Died({ fixes, .. }), ..] => Ok(fixes)
+		_ => Err(NoDeaths)
+	}
+
+## Resistances that are all enough for an area of level 14.
+high : Resisted.Known
+high = [
+	{ damage: Fire, percent: 40 },
+	{ damage: Lightning, percent: 30 },
+	{ damage: Chaos, percent: -20 },
+]
+
+# Levelling comes first when the area is too far above the character, then the lowest resistance if
+# it's under what the area needs, or looking at the resistances when there are no numbers for them.
+expect {
+	fixes = |{ level, area_level, resistances }|
+		fixes_for(
+			{
+				..all_done,
+				level,
+				resistances,
+				area: Ok(
+					{ level: area_level, is_there: False, deaths: 3, latest_death: NotRecent },
+				),
+			},
+			test_profile,
+		)
 	low = [{ damage: Fire, percent: 40 }, { damage: Lightning, percent: 0 }]
-	high = [
-		{ damage: Fire, percent: 40 },
-		{ damage: Lightning, percent: 30 },
-		{ damage: Chaos, percent: -20 },
-	]
+	raise_lightning = RaiseResistance({ damages: [Lightning], percent: 0, target: 30, age: Fresh })
 	[
-		fix({ level: Ok(8), area_level: 14, resistances: read(low) }),
-		fix({ level: Ok(8), area_level: 14, resistances: Err(NeverRead) }),
-		fix({ level: Ok(12), area_level: 14, resistances: read(low) }),
-		fix({ level: Ok(12), area_level: 14, resistances: read(high) }),
-		fix({ level: Ok(12), area_level: 14, resistances: Err(GameLowered) }),
-		fix({ level: Err(UnknownLevel), area_level: 70, resistances: read(high) }),
+		fixes({ level: Ok(8), area_level: 14, resistances: read(low) }),
+		fixes({ level: Ok(8), area_level: 14, resistances: Err(NeverRead) }),
+		fixes({ level: Ok(12), area_level: 14, resistances: read(low) }),
+		fixes({ level: Ok(12), area_level: 14, resistances: read(high) }),
+		fixes({ level: Ok(12), area_level: 14, resistances: Err(GameLowered) }),
+		fixes({ level: Err(UnknownLevel), area_level: 70, resistances: read(high) }),
 	] == [
-		Ok(ReachLevel(11)),
-		Ok(ReachLevel(11)),
-		Ok(RaiseResistance({ damages: [Lightning], percent: 0, target: 30, age: Fresh })),
-		Ok(NothingKnown),
-		Ok(SeeResistances(GameLowered)),
-		Ok(RaiseResistance({ damages: [Lightning], percent: 30, target: 75, age: Fresh })),
+		Ok([ReachLevel(11), raise_lightning]),
+		Ok([ReachLevel(11), SeeResistances(NeverRead)]),
+		Ok([raise_lightning]),
+		Ok([]),
+		Ok([SeeResistances(GameLowered)]),
+		Ok([RaiseResistance({ damages: [Lightning], percent: 30, target: 75, age: Fresh })]),
 	]
+}
+
+## Worn gear, in an area of level 14 with resistances that are enough there.
+dressed_in : List(Item), { resistances : Resistances.Current } -> Next.Known
+dressed_in = |worn, { resistances }| {
+	..all_done,
+	level: Ok(12),
+	worn,
+	resistances,
+	area: Ok({ level: 14, is_there: True, deaths: 3, latest_death: NotRecent }),
+}
+
+ring_without_defence : Item
+ring_without_defence = test_item("Rings\nRarity: Magic\nRing\n--------\n9% increased Cold Damage")
+
+armour_gloves : Item
+armour_gloves = test_item("Gloves\nRarity: Normal\nGauntlets\n--------\nArmour: 15")
+
+## Gloves with no defence at all, which is said once.
+bare_gloves : Item
+bare_gloves = test_item("Gloves\nRarity: Normal\nMitts")
+
+## Gloves with only the energy shield of their base.
+silk_gloves : Item
+silk_gloves = test_item("Gloves\nRarity: Normal\nSilk Gloves\n--------\nEnergy Shield: 9")
+
+## A build that wants energy shield on its gloves.
+shield_profile : Verdict.Profile
+shield_profile = {
+	..test_profile,
+	slots: test_profile.slots.map(
+		|slot| if (slot.class == Gloves) { ..slot, needs_energy_shield: True } else slot,
+	),
+}
+
+# Jewellery or armour with nothing that keeps its wearer alive is named, and then armour without the
+# energy shield the build wants on it, even with life. What's worn where it may have changed isn't.
+expect {
+	gear_fixes_with = |worn, unsure_of|
+		fixes_for({ ..dressed_in(worn, { resistances: read(high) }), unsure_of }, shield_profile)
+	[
+		gear_fixes_with([ring_without_defence, belt, life_flask, white_wand], []),
+		gear_fixes_with([ring_without_defence, armour_gloves], []),
+		gear_fixes_with([ring_without_defence, armour_gloves], [LeftRing]),
+		gear_fixes_with([boots, rare_gloves], []),
+		gear_fixes_with([bare_gloves], []),
+		gear_fixes_with([silk_gloves], []),
+	] == [
+		Ok([AddDefence([ring_without_defence, belt])]),
+		Ok([AddDefence([ring_without_defence]), AddEnergyShield([armour_gloves])]),
+		Ok([AddEnergyShield([armour_gloves])]),
+		Ok([AddEnergyShield([rare_gloves])]),
+		Ok([AddDefence([bare_gloves])]),
+		Ok([]),
+	]
+}
+
+# Life, energy shield, armour, evasion and resistances all keep the wearer alive. Breaking armour
+# and what minions get don't.
+expect {
+	amulet_with = |stat| test_item("Amulets\nRarity: Magic\nAmulet\n--------\n${stat}")
+	stats = [
+		"+12 to Maximum Life",
+		"1.4 Life Regeneration per Second",
+		"+20 to maximum Energy Shield",
+		"11% increased Armour",
+		"+8 to Evasion Rating",
+		"+9% to Fire Resistance",
+		"+5% to all Elemental Resistances",
+		"Breaks 20% increased Armour",
+		"Minions have 10% increased maximum Life",
+	]
+	amulets = stats.map(amulet_with)
+	fixes_for(dressed_in(amulets, { resistances: read(high) }), test_profile) == Ok(
+		[AddDefence(amulets.drop_first(7))],
+	)
+}
+
+# The gear comes before looking at the resistances, and after raising one.
+expect {
+	worn = [ring_without_defence]
+	low = [{ damage: Fire, percent: 10 }]
+	[read(low), Err(NeverRead)].map(
+		|resistances| fixes_for(
+			dressed_in(
+				worn,
+				{ resistances: resistances },
+			),
+			test_profile,
+		),
+	) == [
+		Ok([
+			RaiseResistance({ damages: [Fire], percent: 10, target: 30, age: Fresh }),
+			AddDefence(worn),
+		]),
+		Ok([AddDefence(worn), SeeResistances(NeverRead)]),
+	]
+}
+
+# Only the two surest are said.
+expect {
+	low = read([{ damage: Fire, percent: 10 }])
+	behind = { ..dressed_in([ring_without_defence], { resistances: low }), level: Ok(8) }
+	fixes_for(behind, test_profile) == Ok([
+		ReachLevel(11),
+		RaiseResistance({ damages: [Fire], percent: 10, target: 30, age: Fresh }),
+	])
 }
 
 ## Back in town at level 12, from an area of level 10.
 in_town : Next.Known
-in_town = { ..all_done, level: Ok(12), area: Ok({ level: 10, is_there: False, deaths: 0 }) }
+in_town = {
+	..all_done,
+	level: Ok(12),
+	area: Ok({ level: 10, is_there: False, deaths: 0, latest_death: NotRecent }),
+}
 
 # Sellers are worth a look once the character is higher than when one was last seen, or if none was.
 expect [Ok(10), Ok(11), Ok(12), Ok(14), Err(NeverSeen)].map(
@@ -741,7 +926,7 @@ expect [Ok(10), Ok(11), Ok(12), Ok(14), Err(NeverSeen)].map(
 ) == [["sellers"], ["sellers"], [], [], ["sellers"]]
 
 # Only in a town or hideout, and only at a known level.
-expect [Ok({ level: 10, is_there: True, deaths: 0 }), Err(Unsure)].map(
+expect [Ok({ level: 10, is_there: True, deaths: 0, latest_death: NotRecent }), Err(Unsure)].map(
 	|area| next_steps({ ..in_town, area, seller_seen_at: Err(NeverSeen) }),
 ) == [[], []]
 expect [Ok(100), Err(UnknownLevel)].map(

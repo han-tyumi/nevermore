@@ -1203,23 +1203,19 @@ step_line = |step, look|
 			reach = "Reach level ${level_to_reach.to_str()} in lower-level areas before ${then}."
 			body("You're level ${level.to_str()} and ${area_level}. ${reach}", plain)
 		}
-		Died({ area, fix }) => {
+		Died({ area, fixes }) => {
 			which_area = if (area.is_there) "this area" else "the last area"
-			then = if (area.is_there) "going on" else "going back"
-			what_to_do = match fix {
-				ReachLevel(level) =>
-					" Reach level ${level.to_str()} in lower-level areas before ${then}."
-				RaiseResistance({ damages, percent, target, age }) => {
-					names = joined(damages.map(damage_word))
-					resistances = if (damages.len() > 1) "resistances" else "resistance"
-					" Raise your ${names} ${resistances} from ${percent.to_str()}%"
-						.concat(" to ${target.to_str()}% before ${then}.${read_resistances(age)}")
-				}
-				SeeResistances(why) =>
-					" ${look_at_resistances(why)}, so I can say if one is too low."
-				NothingKnown => ""
+			died = if area.deaths == 1 {
+				"You died in ${which_area}."
+			} else {
+				"You've died ${area.deaths.to_str()} times in ${which_area}."
 			}
-			body("You've died ${area.deaths.to_str()} times in ${which_area}.${what_to_do}", plain)
+			what_to_do = if fixes.is_empty() {
+				["I can't tell why."]
+			} else {
+				fixes.map(|fix| fix_words(fix, { is_there: area.is_there }))
+			}
+			body([died].concat(what_to_do) |> Str.join_with(" "), plain)
 		}
 		CountOrbs(age) => body(
 			match passed(age) {
@@ -1244,6 +1240,34 @@ step_line = |step, look|
 			body("Sellers may have new things${since}. Look at what they sell.", plain)
 		}
 	}
+
+## What could make another death less likely, in a sentence.
+fix_words : Next.DeathFix, { is_there : Bool } -> Str
+fix_words = |fix, { is_there }| {
+	then = if (is_there) "going on" else "going back"
+	match fix {
+		ReachLevel(level) => "Reach level ${level.to_str()} in lower-level areas before ${then}."
+		RaiseResistance({ damages, percent, target, age }) => {
+			names = joined(damages.map(damage_word))
+			resistances = if (damages.len() > 1) "resistances" else "resistance"
+			"Raise your ${names} ${resistances} from ${percent.to_str()}%"
+				.concat(" to ${target.to_str()}% before ${then}.${read_resistances(age)}")
+		}
+		AddDefence(items) =>
+			"There's nothing on ${joined(items.map(your_gear))} that keeps you alive,"
+				.concat(" such as life or a resistance.")
+		AddEnergyShield(items) =>
+			"Your build wants energy shield on ${joined(items.map(your_gear))}, and there's none."
+		SeeResistances(why) => "${look_at_resistances(why)}, so I can say if one is too low."
+	}
+}
+
+## What to call a worn item after "on", such as "your belt" or "your Blue Ring".
+your_gear : Item -> Str
+your_gear = |item| {
+	called = Worn.your(item)
+	if (called.starts_with("your ")) called else "your ${called}"
+}
 
 ## What to call a gem in the stash, and what to add to why it's for something. It isn't worth
 ## fetching until it's known what for.
@@ -3871,7 +3895,7 @@ expect {
 
 expect {
 	last_line = |is_there| {
-		area = { level: 14, is_there, deaths: 0 }
+		area = { level: 14, is_there, deaths: 0, latest_death: NotRecent }
 		level_up = LevelUp({ level: 8, area, level_to_reach: 11 })
 		shown = shown_as_status({
 			steps: [level_up],
@@ -3888,11 +3912,13 @@ expect {
 	]
 }
 
-# Deaths are said in one line, without naming the area, and with what to do if that's known.
+# Deaths are said in one line, without naming the area, with what could help if that's known, or
+# else that it isn't.
 expect {
-	died = |{ is_there, fix }| {
+	died = |{ is_there, deaths, fixes }| {
+		area = { level: 14, is_there, deaths, latest_death: NotRecent }
 		shown = shown_as_status({
-			steps: [Died({ area: { level: 14, is_there, deaths: 3 }, fix })],
+			steps: [Died({ area, fixes })],
 			to_do: [],
 			not_for_build: 0,
 			seen_now: Nothing,
@@ -3900,22 +3926,27 @@ expect {
 		shown.drop_first(1)
 	}
 	[
-		died({ is_there: True, fix: ReachLevel(11) }),
+		died({ is_there: True, deaths: 3, fixes: [ReachLevel(11)] }),
 		died({
 			is_there: False,
-			fix: RaiseResistance({ damages: [Lightning], percent: 0, target: 30, age: Fresh }),
+			deaths: 3,
+			fixes: [RaiseResistance({ damages: [Lightning], percent: 0, target: 30, age: Fresh })],
 		}),
 		died({
 			is_there: True,
-			fix: RaiseResistance({
-				damages: [Fire, Cold],
-				percent: -5,
-				target: 30,
-				age: Aged(AtLevel(7)),
-			}),
+			deaths: 3,
+			fixes: [
+				RaiseResistance({
+					damages: [Fire, Cold],
+					percent: -5,
+					target: 30,
+					age: Aged(AtLevel(7)),
+				}),
+			],
 		}),
-		died({ is_there: False, fix: NothingKnown }),
-		died({ is_there: True, fix: SeeResistances(GameLowered) }),
+		died({ is_there: False, deaths: 3, fixes: [] }),
+		died({ is_there: True, deaths: 1, fixes: [] }),
+		died({ is_there: True, deaths: 3, fixes: [SeeResistances(GameLowered)] }),
 	] == [
 		["You've died 3 times in this area. Reach level 11 in lower-level areas before going on."],
 		[
@@ -3927,13 +3958,34 @@ expect {
 				.concat(" Raise your fire and cold resistances from -5% to 30% before going on.")
 				.concat(" I read your resistances at level 7."),
 		],
-		["You've died 3 times in the last area."],
+		["You've died 3 times in the last area. I can't tell why."],
+		["You died in this area. I can't tell why."],
 		[
 			"You've died 3 times in this area."
 				.concat(" The game has lowered your resistances since I read them.")
 				.concat(" Look again with the character screen open,")
 				.concat(" so I can say if one is too low."),
 		],
+	]
+}
+
+# The gear is named as it's worn, and two things to do are both said.
+expect {
+	gear = |text| Fixture.item("Item Class: ${text}\nRarity: Magic\nBlue ${text}")
+	ring = gear("Rings")
+	fixes = [AddDefence([gear("Belts"), ring]), AddEnergyShield([gear("Gloves")])]
+	area = { level: 14, is_there: True, deaths: 1, latest_death: OnDeathScreen }
+	shown = shown_as_status({
+		steps: [Died({ area, fixes })],
+		to_do: [],
+		not_for_build: 0,
+		seen_now: Nothing,
+	})
+	shown.drop_first(1) == [
+		"You died in this area."
+			.concat(" There's nothing on your belt and your Blue Rings that keeps you alive,")
+			.concat(" such as life or a resistance.")
+			.concat(" Your build wants energy shield on your gloves, and there's none."),
 	]
 }
 

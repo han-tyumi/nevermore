@@ -395,7 +395,7 @@ expect {
 		..recorded,
 		subject: Status,
 		reading: Showed(Sight.unreadable),
-		area: Ok({ level: 14, is_there: True, deaths: 0 }),
+		area: Ok({ level: 14, is_there: True, deaths: 0, latest_death: NotRecent }),
 	}
 	read_back(behind) == Ok(behind)
 }
@@ -404,7 +404,7 @@ expect {
 		..recorded,
 		subject: Status,
 		reading: Showed(Sight.unreadable),
-		area: Ok({ level: 14, is_there: True, deaths: 0 }),
+		area: Ok({ level: 14, is_there: True, deaths: 0, latest_death: NotRecent }),
 	}
 	says_so = |press|
 		Recording.judge_again(press, press.reading).lines.any(
@@ -419,7 +419,7 @@ expect {
 		..recorded,
 		subject: Status,
 		reading: Showed(Sight.unreadable),
-		area: Ok({ level: 8, is_there: True, deaths: 2 }),
+		area: Ok({ level: 8, is_there: True, deaths: 2, latest_death: NotRecent }),
 	}
 	read_back(died) == Ok(died)
 }
@@ -428,7 +428,7 @@ expect {
 		..recorded,
 		subject: Status,
 		reading: Showed(Sight.unreadable),
-		area: Ok({ level: 8, is_there: True, deaths: 2 }),
+		area: Ok({ level: 8, is_there: True, deaths: 2, latest_death: NotRecent }),
 	}
 	says_so = |press|
 		Recording.judge_again(press, press.reading).lines.any(
@@ -461,7 +461,7 @@ expect {
 		subject: Status,
 		reading: Showed(Sight.unreadable),
 		state: { ..new_memory, resistances }.to_saved(),
-		area: Ok({ level: 8, is_there: True, deaths: 2 }),
+		area: Ok({ level: 8, is_there: True, deaths: 2, latest_death: NotRecent }),
 	}
 	says_so = |known|
 		Recording.judge_again(known, known.reading).lines.any(

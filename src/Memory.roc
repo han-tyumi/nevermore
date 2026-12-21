@@ -1562,7 +1562,7 @@ expect {
 		\\--------
 		\\+25% to Fire Resistance
 	)
-	in_maps = Ok({ level: 65, is_there: True, deaths: 0 })
+	in_maps = Ok({ level: 65, is_there: True, deaths: 0, latest_death: NotRecent })
 	resisted = { ..new_memory, worn: [ring], area: in_maps }.resisted()
 	fire = resisted.known.find_first(|{ damage, .. }| damage == Fire)
 	(fire.map_ok(|{ percent, .. }| percent), resisted.enough) == (Ok(25), 75)

@@ -22,6 +22,7 @@ import Next
 import Options
 import Owned
 import Play
+import Ready
 import Resistances
 import Resisted
 import Runes
@@ -110,7 +111,12 @@ judge_shown = |before, shown, { subject, profile, trip, look }| {
 				profile,
 				look,
 			}
-			card = match topic(subject, seen) {
+			on_death_screen = before.area.map_ok(|area| area.latest_death == OnDeathScreen) ?? False
+			card = match topic(
+				subject,
+				seen,
+				{ on_death_screen: on_death_screen },
+			) {
 				PointedAt => item_card(known) |> mark_unused_in_window(known)
 				PointedAtRandom(random) => random_item_card(random, known)
 				RandomItems => random_items_card(known)
@@ -156,10 +162,12 @@ picking_card = |memory, picking, { slots, gear_frames, profile }| {
 }
 
 ## What the card is about, out of everything on screen. Someone who points at a quest item isn't
-## asking about it, because the cursor is often there when the bag opens.
+## asking about it, because the cursor is often there when the bag opens. On the screen after a
+## death, text that can't be read as an item is taken to be about the death.
 topic :
 	Judge.Subject,
-	Sight.Seen -> [
+	Sight.Seen,
+	{ on_death_screen : Bool } -> [
 		PointedAt,
 		PointedAtRandom(Tooltip.Random),
 		RandomItems,
@@ -168,11 +176,13 @@ topic :
 		Skills,
 		WhatToDo,
 	]
-topic = |subject, seen| {
+topic = |subject, seen, { on_death_screen }| {
 	{ pointed_at, random_item, sells_random, purpose, .. } = seen
 	{ is_gear_shown, is_stash_open, is_skills_open, .. } = seen
 	is_quest_item = pointed_at.map_ok(Item.is_for_quest) ?? False
-	is_item_pointed_at = subject == InFocus and pointed_at != Err(NoTooltip) and !is_quest_item
+	is_unread = on_death_screen and pointed_at.is_err()
+	is_item_pointed_at =
+		subject == InFocus and pointed_at != Err(NoTooltip) and !is_quest_item and !is_unread
 	match (random_item, purpose) {
 		(Ok(random), _) if subject == InFocus => PointedAtRandom(random)
 		_ if is_item_pointed_at => PointedAt
@@ -1217,7 +1227,7 @@ expect {
 		resistances: Read({ known: [{ damage: Cold, percent: 18 }], at: new_memory.now() }),
 	}
 	in_area = |level| {
-		area = Ok({ level, is_there: True, deaths: 0 })
+		area = Ok({ level, is_there: True, deaths: 0, latest_death: NotRecent })
 		judged = look({ ..dressed, area }, Fixture.character)
 		texts(judged).last()
 	}
@@ -3622,7 +3632,7 @@ expect {
 	in_town = {
 		..dressed,
 		level: Ok(12),
-		area: Ok({ level: 10, is_there: False, deaths: 0 }),
+		area: Ok({ level: 10, is_there: False, deaths: 0, latest_death: NotRecent }),
 		seller_seen_at: Ok(10),
 	}
 	says_sellers = |lines| {
@@ -4024,6 +4034,38 @@ expect shown_lines(Fixture.wand_with_ranges) == ["I can't read roll ranges", "Hi
 
 # An item that can't be read while a modifier is being picked has to be looked at again.
 expect shown_lines(Fixture.picking_lines) == ["I can't read all of it", "Go back, then try again."]
+
+## Dead or just back, at level 12 in an area of level 10.
+after_death : Ready.LatestDeath -> Memory
+after_death = |latest_death| {
+	..new_memory,
+	level: Ok(12),
+	area: Ok({ level: 10, is_there: True, deaths: 1, latest_death }),
+}
+
+# On the screen after a death, text that can't be read as an item is about the death.
+expect {
+	shown_with = |memory| {
+		lines = Fixture.lines(Fixture.wand_with_ranges)
+		screen = { ..Sight.unreadable, width: Ok(5120), lines }
+		texts(judge_shown(memory, screen, usual_press)).take_first(2)
+	}
+	[shown_with(after_death(OnDeathScreen)), shown_with(after_death(JustRevived))] == [
+		[
+			"What to do next, from memory",
+			"You died in this area. Look once with the character screen open,"
+				.concat(" so I can say if one is too low."),
+		],
+		["I can't read roll ranges", "Hide those first."],
+	]
+}
+
+# An item that can be read is what the card is about, even then.
+expect {
+	dead = { ..after_wand, area: after_death(OnDeathScreen).area }
+	first_line = |memory| texts(look(memory, Fixture.worn_wand)).first()
+	first_line(dead) == first_line(after_wand)
+}
 
 # A press that had nothing to copy shows nothing, and changes nothing.
 expect {
