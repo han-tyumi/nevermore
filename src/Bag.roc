@@ -23,8 +23,14 @@ Bag :: [].{
 		is_carried_over : Bool,
 	}
 
-	## The checked items, and when they were last seen.
-	Remembered : { gold : Try(U64, [Unclear]), trip : Trip.Known, checked : List(Checked) }
+	## The checked items, and when they were last seen. The ones set aside were checked on an
+	## earlier trip, and haven't been in sight since.
+	Remembered : {
+		gold : Try(U64, [Unclear]),
+		trip : Trip.Known,
+		checked : List(Checked),
+		aside : List(Checked),
+	}
 
 	## When the bag was seen: how much gold there was, and which trip it was.
 	Moment : { gold : Try(U64, [Unclear]), trip : Trip.Known }
@@ -72,10 +78,10 @@ Bag :: [].{
 
 		# Nothing looks like a quest item, which can stay in the bag for many trips, so that's
 		# remembered until something else is read in its place.
-		carried_over = before.checked
-			.keep_if(|entry| entry.item.is_for_quest() or is_in_sight(entry))
-			.map(|entry| { ..entry, is_carried_over: !entry.item.is_for_quest() })
-		known = if (is_same_trip(before, moment)) before.checked else carried_over
+		is_sure = |entry| is_same_trip(before, moment) or entry.item.is_for_quest()
+		unsure = before.checked.drop_if(is_sure).concat(before.aside)
+		carried_over = unsure.keep_if(is_in_sight).map(|entry| { ..entry, is_carried_over: True })
+		known = before.checked.keep_if(is_sure).concat(carried_over)
 		uncovered = Squares.without_covered(squares, covered)
 		in_the_open = Squares.without_dark_beside(uncovered, covered)
 
@@ -100,12 +106,17 @@ Bag :: [].{
 		is_read_again = |old| now_read.any(|new| new.place == old.place)
 		checked = known.drop_if(|old| is_gone(old) or is_read_again(old)).concat(now_read)
 
+		is_read_over = |old| now_read.any(|new| Squares.overlap(old.place, new.place))
+		aside = unsure.drop_if(
+			|entry| is_in_sight(entry) or has_left(entry) or is_read_over(entry),
+		)
+
 		still_there = checked.drop_if(has_left)
 		is_taken = |place| still_there.any(|entry| Squares.overlap(entry.place, place))
 		is_unchecked = |place|
 			Squares.is_filled(squares, place) and !stacks.contains(place) and !is_taken(place)
 		{
-			remembered: { gold: moment.gold, trip: moment.trip, checked },
+			remembered: { gold: moment.gold, trip: moment.trip, checked, aside },
 			still_there,
 			in_sight: still_there.keep_if(is_in_sight),
 			gone,
@@ -115,7 +126,7 @@ Bag :: [].{
 
 	## Before anything in the bag was checked.
 	nothing : Remembered
-	nothing = { gold: Err(Unclear), trip: Err(Untold), checked: [] }
+	nothing = { gold: Err(Unclear), trip: Err(Untold), checked: [], aside: [] }
 
 	## Where the stacks of some kinds were when they were checked.
 	stacks_of : Remembered, List(Str) -> List(Squares.Place)
@@ -528,7 +539,7 @@ expect {
 		},
 	)
 	checked = after_gems.checked.map(|entry| { ..entry, is_carried_over: True })
-	remembered == { gold: Ok(530), trip: Err(Untold), checked }
+	remembered == { gold: Ok(530), trip: Err(Untold), checked, aside: [] }
 }
 expect {
 	{ remembered, .. } = Bag.sync(
@@ -770,23 +781,92 @@ expect {
 	]
 }
 
-# What looks different at the first look of a trip is forgotten, and so is what's under a tooltip.
-# Neither has left just now, so it isn't what was put on.
+# What looks different at the first look of a trip is forgotten. It hasn't left just now, so
+# it isn't what was put on.
 expect {
-	covered = {
-		areas: [{ left: 3070, top: 1956, right: 3230, bottom: 2116 }],
-		panel_side: Ok(5120),
-	}
-	other_in_first = copied(full_bag, { from: { ..first_gem, column: 1 }, to: first_gem })
-	left = |tooltips| {
-		looked = look_later(
-			after_gems,
-			{ seen: other_in_first, covered: tooltips, moment: next_trip },
-		)
-		(looked.remembered.checked.map(|entry| entry.item.name), looked.gone.len())
-	}
-	[left(no_tooltips), left(covered)] == [(["belt", "second gem"], 0), (["belt", "second gem"], 0)]
+	{ remembered, gone, .. } = look_later(
+		after_gems,
+		{ seen: other_in_first, covered: no_tooltips, moment: next_trip },
+	)
+	(names_of(remembered.checked), names_of(remembered.aside), gone.len()) == (
+		["belt", "second gem"],
+		[],
+		0,
+	)
 }
+
+names_of : List(Bag.Checked) -> List(Str)
+names_of = |entries| entries.map(|entry| entry.item.name)
+
+## The first look of a trip, with a tooltip over the first gem.
+under_tooltip : Bag.Synced
+under_tooltip = look_later(
+	after_gems,
+	{ seen: other_in_first, covered: over_first, moment: next_trip },
+)
+
+over_first : { areas : List(Overlay.ScreenArea), panel_side : Try(U32, [UnknownShape]) }
+over_first = {
+	areas: [{ left: 3070, top: 1956, right: 3230, bottom: 2116 }],
+	panel_side: Ok(5120),
+}
+
+## The full bag with something else in the first gem's square.
+other_in_first : Squares.Seen
+other_in_first = copied(full_bag, { from: { ..first_gem, column: 1 }, to: first_gem })
+
+# What's under a tooltip then is set aside, and counts for nothing until it can be seen.
+expect {
+	{ remembered, still_there, gone, .. } = under_tooltip
+	names_of(remembered.checked) == ["belt", "second gem"]
+		and names_of(remembered.aside) == ["first gem"]
+		and names_of(still_there) == ["belt", "second gem"]
+		and gone.is_empty()
+}
+
+# Once it can be seen, it's carried over if it looks the same, and forgotten if it doesn't. Until
+# then it stays aside, on another trip too.
+expect {
+	look = |{ seen, covered, moment }| {
+		{ remembered, gone, .. } = look_later(under_tooltip.remembered, { seen, covered, moment })
+		carried_over = remembered.checked.keep_if(|entry| entry.is_carried_over)
+		(names_of(carried_over), names_of(remembered.aside), gone.len())
+	}
+	later_trip = { ..next_trip, trip: Ok("later") }
+	[
+		look({ seen: full_bag, covered: no_tooltips, moment: next_trip }),
+		look({ seen: full_bag, covered: no_tooltips, moment: later_trip }),
+		look({ seen: other_in_first, covered: no_tooltips, moment: next_trip }),
+		look({ seen: other_in_first, covered: over_first, moment: next_trip }),
+		look({ seen: other_in_first, covered: over_first, moment: later_trip }),
+	] == [
+		(["belt", "second gem", "first gem"], [], 0),
+		(["belt", "second gem", "first gem"], [], 0),
+		(["belt", "second gem"], [], 0),
+		(["belt", "second gem"], ["first gem"], 0),
+		(["belt", "second gem"], ["first gem"], 0),
+	]
+}
+
+# Whatever is read in its place took it.
+expect {
+	{ remembered, .. } = Bag.sync(
+		under_tooltip.remembered,
+		{
+			seen: { ..other_in_first, edges: first_pointed_at },
+			covered: over_first,
+			moment: next_trip,
+			read: Ok(test_item("other")),
+		},
+	)
+	(names_of(remembered.checked), remembered.aside) == (["belt", "second gem", "other"], [])
+}
+
+## The edges of the full bag's squares while the first one is pointed at.
+first_pointed_at : List(U32)
+first_pointed_at = full_bag.edges.map_with_index(
+	|color, index| if (index // 20 < 2 and index % 20 < 4) 0xebd37f else color,
+)
 
 # An ordinary trip: check some items, find more gold, go home, and sell them one by one.
 expect {

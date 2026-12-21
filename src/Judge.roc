@@ -135,15 +135,15 @@ picking_card :
 		profile : Verdict.Profile,
 	} -> Cards.Draft
 picking_card = |memory, picking, { slots, gear_frames, profile }| {
-	{ worn, pictures, .. } = memory
+	{ worn, pictures, rings, .. } = memory
 	{ effect, item: picked_on, choices } = picking
 	match picked_on {
 		Err(_) => Cards.unreadable_to_pick
 		Ok(item) => {
 			seen = Gear.without_empty(slots)
 			synced = Gear.sync(
-				{ worn, pictures },
-				{ read: Err(NothingRead), seen, near_tooltip: [], profile },
+				{ worn, pictures, rings },
+				{ read: NothingRead, seen, near_tooltip: [], profile },
 			)
 			fitting = Kind.takes_up(item.class)
 			is_in_doubt = |{ slot, .. }| synced.unsure_of.contains(slot) and fitting.contains(slot)

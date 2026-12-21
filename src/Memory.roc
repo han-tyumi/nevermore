@@ -43,6 +43,7 @@ Memory := {
 	worn : List(Item),
 	gear_seen_at : Try(Age.Moment, [NeverRead]),
 	pictures : List(Gear.SlotPicture),
+	rings : List(Gear.RingPlace),
 	bag : Bag.Remembered,
 	likenesses : List(Likeness.Known),
 	can_salvage : Bool,
@@ -155,6 +156,7 @@ Memory := {
 				worn: gear.remembered.worn,
 				gear_seen_at: if (sees_all_gear) Ok(this_press) else before.gear_seen_at,
 				pictures: gear.remembered.pictures,
+				rings: gear.remembered.rings,
 				bag,
 				likenesses,
 				can_salvage: before.can_salvage or seen.is_salvage_bench_near,
@@ -208,6 +210,7 @@ Memory := {
 		{
 			..before,
 			worn,
+			rings: Gear.rings_in(before.rings, worn),
 			orbs,
 			refused: Err(NoneRefused),
 			in_stash,
@@ -237,8 +240,8 @@ Memory := {
 	## Items are saved as the text they were read from, so they're read afresh each time.
 	to_saved : Memory -> Str
 	to_saved = |memory| {
-		{ level, orbs, in_stash, worn, gear_seen_at, pictures, bag, likenesses, .. } = memory
-		{ can_salvage, suggested, resistances, skill_levels, support_room, .. } = memory
+		{ level, orbs, in_stash, worn, gear_seen_at, pictures, rings, bag, .. } = memory
+		{ likenesses, can_salvage, suggested, resistances, skill_levels, support_room, .. } = memory
 		saved : Saved
 		saved = {
 			version: saved_version,
@@ -248,17 +251,12 @@ Memory := {
 			worn: worn.map(|item| item.text),
 			gear_seen_at,
 			pictures,
+			rings: rings.map(|{ slot, ring }| { slot, text: ring.text }),
 			bag: {
 				gold: bag.gold,
 				trip: bag.trip,
-				checked: bag.checked.map(
-					|{ item, place, picture, is_carried_over }| {
-						text: item.text,
-						place,
-						picture,
-						is_carried_over,
-					},
-				),
+				checked: bag.checked.map(saved_entry),
+				aside: bag.aside.map(saved_entry),
 			},
 			likenesses,
 			can_salvage,
@@ -302,6 +300,7 @@ Memory := {
 		worn: [],
 		gear_seen_at: Err(NeverRead),
 		pictures: [],
+		rings: [],
 		bag: Bag.nothing,
 		likenesses: [],
 		can_salvage: False,
@@ -359,11 +358,15 @@ gear_after :
 		remembered : Gear.Remembered,
 		unsure_of : List(Kind.Slot),
 	}
-gear_after = |{ worn, pictures, .. }, seen, { gone, profile }| {
+gear_after = |{ worn, pictures, rings, .. }, seen, { gone, profile }| {
 	{ gear: in_slots, near_tooltip, .. } = seen
+	read = match seen.worn {
+		Ok(item) => PointedAt(item)
+		Err(_) => NothingRead
+	}
 	looked = Gear.sync(
-		{ worn, pictures },
-		{ read: seen.worn.map_err(|_| NothingRead), seen: in_slots, near_tooltip, profile },
+		{ worn, pictures, rings },
+		{ read, seen: in_slots, near_tooltip, profile },
 	)
 	match swapped_in(
 		worn,
@@ -376,8 +379,8 @@ gear_after = |{ worn, pictures, .. }, seen, { gone, profile }| {
 		},
 	) {
 		Ok({ item, worn: others }) if seen.worn.is_err() => Gear.sync(
-			{ worn: others, pictures },
-			{ read: Ok(item), seen: in_slots, near_tooltip, profile },
+			{ worn: others, pictures, rings },
+			{ read: PutOn(item), seen: in_slots, near_tooltip, profile },
 		)
 		_ => looked
 	}
@@ -522,19 +525,12 @@ Saved : {
 	worn : List(Str),
 	gear_seen_at : Try(Age.Moment, [NeverRead]),
 	pictures : List(Gear.SlotPicture),
+	rings : List({ slot : Kind.Slot, text : Str }),
 	bag : {
 		gold : Try(U64, [Unclear]),
 		trip : Trip.Known,
-		checked :
-			List(
-				{
-					text : Str,
-					place : Squares.Place,
-					picture : Squares.Picture,
-					is_carried_over : Bool,
-				},
-			),
-
+		checked : List(SavedEntry),
+		aside : List(SavedEntry),
 	},
 	likenesses : List(Likeness.Known),
 	can_salvage : Bool,
@@ -545,15 +541,30 @@ Saved : {
 	seller_seen_at : Try(U64, [NeverSeen]),
 }
 
+SavedEntry : {
+	text : Str,
+	place : Squares.Place,
+	picture : Squares.Picture,
+	is_carried_over : Bool,
+}
+
+saved_entry : Bag.Checked -> SavedEntry
+saved_entry = |{ item, place, picture, is_carried_over }| {
+	text: item.text,
+	place,
+	picture,
+	is_carried_over,
+}
+
 ## The shape of what's saved, in state.json and in recordings. It goes up with every change to that
 ## shape, and a file of another version isn't read.
 saved_version : U64
-saved_version = 5
+saved_version = 6
 
 remembered : Saved -> Memory
 remembered = |saved| {
-	{ level, orbs, in_stash, worn, gear_seen_at, pictures, bag, likenesses, .. } = saved
-	{ can_salvage, suggested, resistances, skill_levels, support_room, .. } = saved
+	{ level, orbs, in_stash, worn, gear_seen_at, pictures, rings, bag, .. } = saved
+	{ likenesses, can_salvage, suggested, resistances, skill_levels, support_room, .. } = saved
 	{
 		level,
 		area: Err(Unsure),
@@ -565,13 +576,14 @@ remembered = |saved| {
 		worn: worn.keep_oks(Item.parse),
 		gear_seen_at,
 		pictures,
+		rings: rings.keep_oks(
+			|{ slot, text }| Item.parse(text).map_ok(|ring| { slot, ring }),
+		),
 		bag: {
 			gold: bag.gold,
 			trip: bag.trip,
-			checked: bag.checked.keep_oks(
-				|{ text, place, picture, is_carried_over }|
-					Item.parse(text).map_ok(|item| { item, place, picture, is_carried_over }),
-			),
+			checked: bag.checked.keep_oks(remembered_entry),
+			aside: bag.aside.keep_oks(remembered_entry),
 		},
 		likenesses,
 		can_salvage,
@@ -583,6 +595,10 @@ remembered = |saved| {
 		seller_seen_at: saved.seller_seen_at,
 	}
 }
+
+remembered_entry : SavedEntry -> Try(Bag.Checked, [NotAnItem])
+remembered_entry = |{ text, place, picture, is_carried_over }|
+	Item.parse(text).map_ok(|item| { item, place, picture, is_carried_over })
 
 after_wand : Memory
 after_wand = look(new_memory, Fixture.worn_wand)
@@ -624,6 +640,18 @@ expect look(after_belt, Fixture.character).bag.checked == []
 ## What someone wearing the linen belt remembers when a checked belt isn't in the bag any more.
 after_belt_left : Sight.Screen -> Memory
 after_belt_left = |screen| {
+	wearing = {
+		..after_wand,
+		worn: [Fixture.item(Fixture.worn_linen_belt)],
+		pictures: screen_from(Fixture.full_bag).slots,
+		bag: bag_without_belt,
+	}
+	look_at(wearing, screen)
+}
+
+## A bag where a belt was checked, before something else was in its place.
+bag_without_belt : Bag.Remembered
+bag_without_belt = {
 	belt = Fixture.item(
 		\\Item Class: Belts
 		\\Rarity: Magic
@@ -642,14 +670,7 @@ after_belt_left = |screen| {
 		},
 	)
 	whitened = |entry| { ..entry, picture: entry.picture.map(|_| 0xffffff) }
-	left_the_bag = { ..synced.remembered, checked: synced.remembered.checked.map(whitened) }
-	wearing = {
-		..after_wand,
-		worn: [Fixture.item(Fixture.worn_linen_belt)],
-		pictures: screen_from(Fixture.full_bag).slots,
-		bag: left_the_bag,
-	}
-	look_at(wearing, screen)
+	{ ..synced.remembered, checked: synced.remembered.checked.map(whitened) }
 }
 
 ## The full bag, with a belt on that looks different.
@@ -1100,15 +1121,62 @@ expect Memory.from_saved(after_belt.to_saved()) == after_belt
 expect Memory.from_saved(after_bench.to_saved()) == after_bench
 
 expect Memory.from_saved(Memory.fresh.to_saved()) == Memory.fresh
+expect {
+	bag = { ..after_belt.bag, checked: [], aside: after_belt.bag.checked }
+	with_aside = { ..wearing_rings, bag }
+	!with_aside.bag.aside.is_empty() and Memory.from_saved(with_aside.to_saved()) == with_aside
+}
+
+## Someone who wears two rings, whose slots are known.
+wearing_rings : Memory
+wearing_rings = {
+	..new_memory,
+	worn: [ring_with("5"), ring_with("7")],
+	pictures: [filled_with(LeftRing, 0x5a5a5a), filled_with(RightRing, 0x636363)],
+	rings: [
+		{ slot: LeftRing, ring: ring_with("5") },
+		{ slot: RightRing, ring: ring_with("7") },
+	],
+}
+
+filled_with : Kind.Slot, U32 -> Gear.SlotPicture
+filled_with = |slot, color| { slot, picture: List.repeat(color, 36) }
+
+ring_with : Str -> Item
+ring_with = |mana| Fixture.item(
+	"Item Class: Rings\nRarity: Magic\nThing\n--------\n+${mana} to maximum Mana",
+)
+
+# Only the ring that was taken off is forgotten, and a ring that's put on takes the slot of the one
+# that isn't worn any more.
+expect {
+	slots = [filled_with(LeftRing, 0x5a5a5a), filled_with(RightRing, 0)]
+	{ worn, rings, .. } = look_at(wearing_rings, { ..screen_from(Fixture.full_bag), slots })
+	(worn, rings) == ([ring_with("5")], [{ slot: LeftRing, ring: ring_with("5") }])
+}
+expect {
+	left = bag_without_belt.checked.map(|entry| { ..entry, item: ring_with("9") })
+	before = { ..wearing_rings, bag: { ..bag_without_belt, checked: left } }
+	slots = [filled_with(LeftRing, 0x5a5a5a), filled_with(RightRing, 0x909090)]
+	look_at(before, { ..screen_from(Fixture.full_bag), slots }).worn == [
+		ring_with("5"),
+		ring_with("9"),
+	]
+}
+expect {
+	options = { profile: Fixture.wand_and_belt_profile, puts_on: True }
+	{ worn, rings, .. } = wearing_rings.after_copy(ring_with("9"), options)
+	worn.len() == 2 and rings.len() == 2 and rings.all(|{ ring, .. }| worn.contains(ring))
+}
 
 # A file says which version saved it, and one from any other isn't read.
 expect {
 	text = after_belt.to_saved()
-	of_version = |version| text.replace_first("\"version\":5", "\"version\":${version}")
-	["4", "5", "6"].map(|version| Memory.read_saved(of_version(version))) == [
-		Err(OtherVersion(4)),
+	of_version = |version| text.replace_first("\"version\":6", "\"version\":${version}")
+	["5", "6", "7"].map(|version| Memory.read_saved(of_version(version))) == [
+		Err(OtherVersion(5)),
 		Ok(after_belt),
-		Err(OtherVersion(6)),
+		Err(OtherVersion(7)),
 	]
 }
 
@@ -1126,7 +1194,7 @@ expect {
 		is_not_understood(text),
 		is_not_understood(text.drop_suffix("}")),
 		is_not_understood(text.replace_first("\"can_salvage\":false", "\"can_salvage\":0")),
-		is_not_understood(text.replace_first(",\"version\":5", "")),
+		is_not_understood(text.replace_first(",\"version\":6", "")),
 		is_not_understood(text.replace_first("\"can_salvage\":false,", "")),
 	] == [False, True, True, True, True]
 }
@@ -1380,7 +1448,8 @@ expect {
 	Memory.from_saved(known.to_saved()) == known
 }
 
-# The room for supports is remembered until other gear is worn, with when it was read, and saved.
+# The room for supports is remembered until gear with an attribute changes, with when it was read,
+# and saved.
 expect {
 	capacity = Fixture.lines(
 		\\793|2603|1387|2643|174|174|141|SUPPORT GEM CAPACITY:

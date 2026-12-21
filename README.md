@@ -89,8 +89,8 @@ could be another that looks the same, so its outline turns to dashes until you p
 - you buy something, or anything else leaves you with less gold
 - you log back in, or leave an area where Nevermore can't tell if there's a stash
 
-It has to be checked again when it moves, or when a tooltip is over it the first time that Nevermore
-sees your bag after one of those.
+It has to be checked again when it moves. If a tooltip is over it when Nevermore first sees your bag
+after one of those, it has no outline until it can be seen.
 
 Look at a quest item once, and it's known for as long as it stays in its place, on later trips too. A
 stack, such as orbs, has a number on it and never has to be checked, but Nevermore only knows what's in

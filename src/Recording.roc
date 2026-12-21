@@ -575,7 +575,7 @@ expect Recording.from_text("") == Err(NotARecording)
 
 # What was remembered then was saved by another version, so judging by it would go by nothing.
 expect {
-	state = recorded.state.replace_first("\"version\":5", "\"version\":4")
+	state = recorded.state.replace_first("\"version\":6", "\"version\":5")
 	state != recorded.state and read_back({ ..recorded, state }) == Err(NotARecording)
 }
 

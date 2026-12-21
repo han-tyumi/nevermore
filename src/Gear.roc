@@ -19,16 +19,24 @@ Gear :: [].{
 	## What a gear slot looked like.
 	SlotPicture : { slot : Kind.Slot, picture : Picture }
 
-	## The worn items, and what each slot looked like when its item was read.
-	Remembered : { worn : List(Item), pictures : List(SlotPicture) }
+	## The slot that a worn ring is in.
+	RingPlace : { slot : Kind.Slot, ring : Item }
 
-	## Brings the remembered gear up to date with the worn item that was just read, if any, and
-	## the slots that can be seen. A tooltip may be darkening part of the ones near it. Returns the
-	## slots that need to be pointed at.
+	## The worn items, what each slot looked like when its item was read, and which slot each ring
+	## is in, as far as that's known.
+	Remembered : {
+		worn : List(Item),
+		pictures : List(SlotPicture),
+		rings : List(RingPlace),
+	}
+
+	## Brings the remembered gear up to date with the worn item that was just read, if any, or the
+	## one that was put on without reading it there, and the slots that can be seen. A tooltip may
+	## be darkening part of the ones near it. Returns the slots that need to be pointed at.
 	sync :
 		Remembered,
 		{
-			read : Try(Item, [NothingRead]),
+			read : [NothingRead, PointedAt(Item), PutOn(Item)],
 			seen : List(SlotPicture),
 			near_tooltip : List(Kind.Slot),
 			profile : Verdict.Profile,
@@ -38,8 +46,15 @@ Gear :: [].{
 		}
 	sync = |before, { read, seen, near_tooltip, profile }| {
 		after_reading = match read {
-			Err(NothingRead) => before
-			Ok(item) => remember(before, { item, seen, profile })
+			NothingRead => before
+			PointedAt(item) => remember(
+				before,
+				{ item, is_pointed_at: True, seen, near_tooltip, profile },
+			)
+			PutOn(item) => remember(
+				before,
+				{ item, is_pointed_at: False, seen, near_tooltip, profile },
+			)
 		}
 
 		# The off hand shows nothing that can be pointed at while a weapon takes both hands.
@@ -51,20 +66,23 @@ Gear :: [].{
 		filled = Gear.without_empty(seen).drop_if(|entry| is_taken_up(entry.slot))
 		empty = seen.keep_if(|entry| is_empty(entry.picture))
 
+		is_emptied = |slot| empty.any(|entry| entry.slot == slot)
+		taken_off = after_reading.rings.keep_if(|place| is_emptied(place.slot))
+		still_on = after_reading.worn.drop_if(|item| taken_off.any(|{ ring, .. }| ring == item))
+
 		# With more items than slots left for them, something came off. When one of two rings is
-		# gone there's no telling which, so both are forgotten.
+		# gone and it isn't known which slot each was in, both are forgotten.
 		came_off = |class| {
 			possible = Kind.slots_for(class)
-			left = possible.drop_if(|name| empty.any(|entry| entry.slot == name))
-			worn_of_class = after_reading.worn.count_if(|item| item.class == class)
+			left = possible.drop_if(is_emptied)
+			worn_of_class = still_on.count_if(|item| item.class == class)
 			!possible.is_empty() and worn_of_class > left.len()
 		}
-		missing = after_reading.worn.map(|item| item.class).keep_if(came_off)
-		worn = after_reading.worn.drop_if(|item| missing.contains(item.class))
+		missing = still_on.map(|item| item.class).keep_if(came_off)
+		worn = still_on.drop_if(|item| missing.contains(item.class))
 		is_in_missing_slot = |known| missing.any(|class| Kind.slots_for(class).contains(known.slot))
 		is_gone = |known|
-			empty.any(|entry| entry.slot == known.slot) or is_in_missing_slot(known)
-				or is_taken_up(known.slot)
+			is_emptied(known.slot) or is_in_missing_slot(known) or is_taken_up(known.slot)
 		kept = after_reading.pictures.drop_if(is_gone)
 
 		# A slot seen for the first time is taken to hold the item remembered for it.
@@ -77,13 +95,27 @@ Gear :: [].{
 			}
 		}
 		pictures = filled.fold(kept, add_first_seen)
-		is_settled = |entry| {
-			may_be_darkened = near_tooltip.contains(entry.slot)
-			pictures.any(|known| could_be_same(known, entry, { may_be_darkened: may_be_darkened }))
-		}
+		is_settled = |entry| is_as_before(entry, { pictures, near_tooltip })
 		{
-			remembered: { worn, pictures },
+			remembered: {
+				worn,
+				pictures,
+				rings: Gear.rings_in(after_reading.rings, worn),
+			},
 			unsure_of: filled.drop_if(is_settled).map(|entry| entry.slot),
+		}
+	}
+
+	## Where the rings are, once these items are worn. With two of them on, knowing where one is
+	## tells where the other is.
+	rings_in : List(RingPlace), List(Item) -> List(RingPlace)
+	rings_in = |places, worn| {
+		rings = worn.keep_if(|item| item.class == Rings)
+		placed = places.keep_if(|{ ring, .. }| rings.contains(ring))
+		is_placed = |ring| placed.any(|place| place.ring == ring)
+		match (placed, rings.drop_if(is_placed)) {
+			([{ slot, .. }], [ring]) => placed.append({ slot: beside_ring(slot), ring })
+			_ => placed
 		}
 	}
 
@@ -182,47 +214,100 @@ remember :
 	Gear.Remembered,
 	{
 		item : Item,
+		is_pointed_at : Bool,
 		seen : List(Gear.SlotPicture),
+		near_tooltip : List(Kind.Slot),
 		profile : Verdict.Profile,
 	} -> Gear.Remembered
-remember = |before, { item, seen, profile }| {
+remember = |before, { item, is_pointed_at, seen, near_tooltip, profile }| {
+	{ pictures: pictures_before, .. } = before
 	is_known = Worn.holds(before.worn, { item, profile })
+	possible = Kind.slots_for(item.class)
+	is_settled = |entry| is_as_before(entry, { pictures: pictures_before, near_tooltip })
+	could_hold = seen.keep_if(
+		|entry| possible.contains(entry.slot) and !is_empty(entry.picture),
+	)
+	changed = could_hold.drop_if(is_settled)
+	in_slot = if item.class == Rings {
+		ring_slot({ is_pointed_at, could_hold, changed })
+	} else {
+		Err(Unsure)
+	}
+	is_there = |place| Ok(place.slot) == in_slot
+	was_there = before.rings.keep_if(is_there).map(|{ ring, .. }| ring)
 	has_rival = |other| other.class == item.class
 
-	# There's no telling which of two rings this one took the place of, so both are forgotten.
-	is_unclear = before.worn.count_if(has_rival) == 2
+	# When it isn't known which of two rings this one took the place of, both are forgotten.
+	is_unclear = was_there.is_empty()
+		and before.worn.count_if(has_rival) == 2
 		and !Worn.is_place_clear(before.worn, { item, profile })
 	worn =
 		if is_known {
 			Worn.read_again(before.worn, { item, profile })
+		} else if !was_there.is_empty() {
+			before.worn.drop_if(|other| was_there.contains(other)).append(item)
 		} else if is_unclear {
 			before.worn.drop_if(has_rival).append(item)
 		} else {
 			Worn.wear(before.worn, { item, profile })
 		}
-	possible = Kind.slots_for(item.class)
-	is_settled = |entry|
-		before.pictures.any(
-			|known| known.slot == entry.slot and looks_same(known.picture, entry.picture),
-		)
+	this_ring = worn.keep_if(|other| Worn.holds([other], { item, profile }))
+	now_there = match in_slot {
+		Ok(slot) => this_ring.map(|ring| { slot, ring })
+		Err(Unsure) => []
+	}
+	elsewhere = before.rings.drop_if(|place| is_there(place) or this_ring.contains(place.ring))
 
-	# A tooltip hides what's left of its item, so the first slot in sight is the one pointed at.
-	could_hold = seen.keep_if(
-		|entry| possible.contains(entry.slot) and !is_empty(entry.picture),
-	)
-	changed = could_hold.find_first(|entry| !is_settled(entry))
-	found = if (is_known or changed.is_err()) could_hold.first() else changed
+	# A tooltip hides what's left of its item, so the first slot in sight is likely the one.
+	in_order = (if (is_known) [] else changed).concat(could_hold)
+	found = match in_slot {
+		Ok(slot) => could_hold.find_first(|entry| entry.slot == slot).map_err(|_| NotInSight)
+		Err(Unsure) => in_order.first().map_err(|_| NotInSight)
+	}
 	is_replaced = |known, entry|
 		known.slot == entry.slot or (is_unclear and possible.contains(known.slot))
 	pictures = match found {
 		Ok(entry) => before.pictures.drop_if(|known| is_replaced(known, entry)).append(entry)
 
 		# If its slot can't be seen now, the next look at it counts.
-		Err(_) => before.pictures.drop_if(
+		Err(NotInSight) => before.pictures.drop_if(
 			|known| possible.contains(known.slot) and !seen.any(|entry| entry.slot == known.slot),
 		)
 	}
-	{ worn, pictures }
+	{ worn, pictures, rings: Gear.rings_in(now_there.concat(elsewhere), worn) }
+}
+
+## Which slot a ring is in, if that's clear. The one that's pointed at glows, so when only one can
+## be seen and it doesn't, it's the other. A ring that was put on without pointing at it there is in
+## the only slot that looks different.
+ring_slot :
+	{
+		is_pointed_at : Bool,
+		could_hold : List(Gear.SlotPicture),
+		changed : List(Gear.SlotPicture),
+	} -> Try(Kind.Slot, [Unsure])
+ring_slot = |{ is_pointed_at, could_hold, changed }|
+	match (if (is_pointed_at) could_hold.keep_if(glows) else changed, could_hold) {
+		([{ slot, .. }], _) => Ok(slot)
+		([], [{ slot, .. }]) if is_pointed_at => Ok(beside_ring(slot))
+		_ => Err(Unsure)
+	}
+
+beside_ring : Kind.Slot -> Kind.Slot
+beside_ring = |slot| if (slot == LeftRing) RightRing else LeftRing
+
+## Whether a small slot is pointed at, going by its bottom right corner. That's almost black, or
+## green while an item that fits is held, and lights up golden.
+glows : Gear.SlotPicture -> Bool
+glows = |{ picture, .. }|
+	picture.last().map_ok(|corner| Color.channels(corner).red > 30) ?? False
+
+## Whether a slot can still hold what it held in one of these pictures.
+is_as_before :
+	Gear.SlotPicture, { pictures : List(Gear.SlotPicture), near_tooltip : List(Kind.Slot) } -> Bool
+is_as_before = |entry, { pictures, near_tooltip }| {
+	may_be_darkened = near_tooltip.contains(entry.slot)
+	pictures.any(|known| could_be_same(known, entry, { may_be_darkened: may_be_darkened }))
 }
 
 ## Whether a slot can still hold what it held. A flask looks different with every drink. A tooltip
@@ -381,14 +466,14 @@ look :
 look = |before, seen|
 	Gear.sync(
 		before,
-		{ read: Err(NothingRead), seen, near_tooltip: [], profile: test_profile },
+		{ read: NothingRead, seen, near_tooltip: [], profile: test_profile },
 	)
 
 test_profile : Verdict.Profile
 test_profile = { ..Fixture.profile, weights: [{ stat: "+# to maximum Life", weight: 1 }] }
 
 in_boots : Gear.Remembered
-in_boots = { worn: [boots], pictures: [shown(Boots, 90)] }
+in_boots = { worn: [boots], pictures: [shown(Boots, 90)], rings: [] }
 
 boots : Item
 boots = test_item("Boots", "5")
@@ -402,9 +487,15 @@ test_item = |class, life| Fixture.item(
 	\\+${life} to maximum Life
 )
 
-## A slot filled with one shade of grey.
+## A slot filled with one shade of grey, with sides and a bottom that are almost black.
 shown : Kind.Slot, U32 -> Gear.SlotPicture
-shown = |slot, shade| { slot, picture: List.repeat(shade * 0x10101, 36) }
+shown = |slot, shade| {
+	filled = |index| if (is_edge(index)) 0x0b0b0b else shade * 0x10101
+	{ slot, picture: List.repeat(0, 36).map_with_index(|_, index| filled(index)) }
+}
+
+is_edge : U64 -> Bool
+is_edge = |index| index % 6 == 0 or index % 6 == 5 or index >= 30
 
 expect look(in_boots, [shown(Boots, 90)]) == { remembered: in_boots, unsure_of: [] }
 expect look(in_boots, [shown(Boots, 120)]) == { remembered: in_boots, unsure_of: [Boots] }
@@ -412,22 +503,19 @@ expect look(in_boots, [shown(Boots, 120)]) == { remembered: in_boots, unsure_of:
 ## A small slot as it looks pointed at, with its sides and bottom glowing.
 glowing : Gear.SlotPicture -> Gear.SlotPicture
 glowing = |{ slot, picture }| {
-	is_edge = |index| index % 6 == 0 or index % 6 == 5 or index >= 30
-	{
-		slot,
-		picture: picture.map_with_index(
-			|color, index| if (is_edge(index)) color + 0x303030 else color,
-		),
-	}
+	slot,
+	picture: picture.map_with_index(
+		|color, index| if (is_edge(index)) color + 0x303030 else color,
+	),
 }
 
 # A small slot's sides and bottom glow while it's pointed at, and stop when it isn't.
 expect {
-	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [] }
+	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [], rings: [] }
 	pointed_at = Gear.sync(
 		one_amulet,
 		{
-			read: Ok(test_item("Amulets", "5")),
+			read: PointedAt(test_item("Amulets", "5")),
 			seen: [glowing(shown(Amulet, 90))],
 			near_tooltip: [],
 			profile: test_profile,
@@ -436,25 +524,25 @@ expect {
 	look(pointed_at.remembered, [shown(Amulet, 90)]).unsure_of == []
 }
 expect {
-	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [] }
+	one_amulet = { worn: [test_item("Amulets", "5")], pictures: [], rings: [] }
 	look(one_amulet, [glowing(shown(Amulet, 20))]).remembered.worn == []
 }
 expect look(in_boots, [shown(Boots, 20)]) == {
-	remembered: { worn: [], pictures: [] },
+	remembered: { worn: [], pictures: [], rings: [] },
 	unsure_of: [],
 }
 expect look(in_boots, []) == { remembered: in_boots, unsure_of: [] }
-expect look({ worn: [boots], pictures: [] }, [shown(Boots, 90)]) == {
+expect look({ worn: [boots], pictures: [], rings: [] }, [shown(Boots, 90)]) == {
 	remembered: in_boots,
 	unsure_of: [],
 }
-expect look({ worn: [], pictures: [] }, [shown(Boots, 90)]).unsure_of == [Boots]
+expect look({ worn: [], pictures: [], rings: [] }, [shown(Boots, 90)]).unsure_of == [Boots]
 
 # A tooltip can darken a slot near it, but a brighter one holds something else.
 expect [(50, [Boots]), (50, [Belt]), (120, [Boots])].map(
 	|(shade, near_tooltip)| {
 		seen = [shown(Boots, shade)]
-		options = { read: Err(NothingRead), seen, near_tooltip, profile: test_profile }
+		options = { read: NothingRead, seen, near_tooltip, profile: test_profile }
 		Gear.sync(in_boots, options).unsure_of
 	},
 ) == [[], [Boots], [Boots]]
@@ -470,32 +558,40 @@ expect Gear.slots_near([{ left: 0, top: 476, right: 2900, bottom: 1656 }], 5120)
 # A flask empties and fills up again. With none remembered, it still has to be pointed at.
 expect [("Life Flasks", LifeFlask), ("Mana Flasks", ManaFlask)].map(
 	|(class, slot)| {
-		with_flask = { worn: [test_item(class, "5")], pictures: [shown(slot, 90)] }
+		with_flask = { worn: [test_item(class, "5")], pictures: [shown(slot, 90)], rings: [] }
 		look(with_flask, [shown(slot, 200)]).unsure_of
 	},
 ) == [[], []]
-expect look({ worn: [], pictures: [] }, [shown(LifeFlask, 90)]).unsure_of == [LifeFlask]
+expect look({ worn: [], pictures: [], rings: [] }, [shown(LifeFlask, 90)]).unsure_of == [LifeFlask]
 
 new_boots : Item
 new_boots = test_item("Boots", "9")
 
-expect Gear.sync(
-	in_boots,
-	{ read: Ok(new_boots), seen: [shown(Boots, 120)], near_tooltip: [], profile: test_profile },
-) == {
-	remembered: { worn: [new_boots], pictures: [shown(Boots, 120)] },
+expect point_at(in_boots, { item: new_boots, seen: [shown(Boots, 120)] }) == {
+	remembered: { worn: [new_boots], pictures: [shown(Boots, 120)], rings: [] },
 	unsure_of: [],
 }
-expect Gear.sync(
-	in_boots,
-	{ read: Ok(new_boots), seen: [], near_tooltip: [], profile: test_profile },
-).remembered == { worn: [new_boots], pictures: [] }
+expect point_at(in_boots, { item: new_boots, seen: [] }).remembered == {
+	worn: [new_boots],
+	pictures: [],
+	rings: [],
+}
+
+## Points at a worn item, with these slots in sight.
+point_at :
+	Gear.Remembered,
+	{ item : Item, seen : List(Gear.SlotPicture) } -> {
+		remembered : Gear.Remembered,
+		unsure_of : List(Kind.Slot),
+	}
+point_at = |before, { item, seen }|
+	Gear.sync(before, { read: PointedAt(item), seen, near_tooltip: [], profile: test_profile })
 
 one_ring : Gear.Remembered
-one_ring = { worn: [test_item("Rings", "5")], pictures: [] }
+one_ring = { worn: [test_item("Rings", "5")], pictures: [], rings: [] }
 
 expect look(one_ring, [shown(LeftRing, 90), shown(RightRing, 20)]) == {
-	remembered: { ..one_ring, pictures: [shown(LeftRing, 90)] },
+	remembered: { ..one_ring, pictures: [shown(LeftRing, 90)], rings: [] },
 	unsure_of: [],
 }
 expect look(one_ring, [shown(LeftRing, 90), shown(RightRing, 99)]).unsure_of == [RightRing]
@@ -503,10 +599,11 @@ expect look(
 	{
 		worn: [test_item("Rings", "5"), test_item("Rings", "7")],
 		pictures: [shown(LeftRing, 90), shown(RightRing, 99)],
+		rings: [],
 	},
 	[shown(LeftRing, 90), shown(RightRing, 20)],
 ) == {
-	remembered: { worn: [], pictures: [] },
+	remembered: { worn: [], pictures: [], rings: [] },
 	unsure_of: [LeftRing],
 }
 
@@ -514,6 +611,7 @@ two_rings : Gear.Remembered
 two_rings = {
 	worn: [test_item("Rings", "5"), test_item("Rings", "7")],
 	pictures: [shown(LeftRing, 90), shown(RightRing, 99)],
+	rings: [],
 }
 
 ## Points at a ring with this much life, with these slots in sight.
@@ -524,10 +622,7 @@ point_at_ring :
 		unsure_of : List(Kind.Slot),
 	}
 point_at_ring = |before, { life, seen }|
-	Gear.sync(
-		before,
-		{ read: Ok(test_item("Rings", life)), seen, near_tooltip: [], profile: test_profile },
-	)
+	point_at(before, { item: test_item("Rings", life), seen })
 
 # Another ring could have taken the place of either, so the other slot has to be pointed at, whether
 # the slots have changed or not.
@@ -539,6 +634,7 @@ expect [(90, 99), (120, 99), (90, 120)].all(
 			remembered: {
 				worn: [test_item("Rings", "9")],
 				pictures: [if (is_in_right) shown(RightRing, 120) else shown(LeftRing, left)],
+				rings: [],
 			},
 			unsure_of: [if (is_in_right) LeftRing else RightRing],
 		}
@@ -553,10 +649,137 @@ expect {
 	remembered.worn == [test_item("Rings", "7"), test_item("Rings", "9")] and unsure_of == []
 }
 
+## Two rings, with the left one just pointed at.
+rings_in_place : Gear.Remembered
+rings_in_place = point_at_ring(
+	two_rings,
+	{ life: "5", seen: [glowing(shown(LeftRing, 90)), shown(RightRing, 99)] },
+).remembered
+
+# The slot that glows is the one that's pointed at, and the other ring is in the other slot.
+expect rings_in_place.rings == [
+	{ slot: LeftRing, ring: test_item("Rings", "5") },
+	{ slot: RightRing, ring: test_item("Rings", "7") },
+]
+
+# Another ring in the slot of one leaves the other as it was, even if it looks the same.
+expect [(LeftRing, "7"), (RightRing, "5")].all(
+	|(slot, still_on)| [90, 120].all(
+		|shade| {
+			beside = if (slot == LeftRing) shown(RightRing, 99) else shown(LeftRing, 90)
+			seen = [beside, glowing(shown(slot, shade))]
+			swapped = point_at_ring(rings_in_place, { life: "9", seen })
+			after = [test_item("Rings", still_on), test_item("Rings", "9")]
+			swapped.unsure_of == [] and swapped.remembered.worn == after
+				and swapped.remembered.rings.first()
+					== Ok({ slot, ring: test_item("Rings", "9") })
+		},
+	),
+)
+
+# What the other slot looked like still counts, whether it's hidden by the tooltip or has changed.
+expect {
+	read_right = |life, seen| point_at_ring(rings_in_place, { life, seen })
+	glowing_right = glowing(shown(RightRing, 120))
+	(
+		read_right("9", [glowing_right]).remembered.pictures.map(|entry| entry.slot),
+		read_right("7", [shown(LeftRing, 120), glowing_right]).unsure_of,
+	) == ([LeftRing, RightRing], [LeftRing])
+}
+
+# A slot that lights up green fits what's held, and isn't the one that's pointed at.
+expect {
+	green = |{ slot, picture }| {
+		slot,
+		picture: picture.map_with_index(
+			|color, index| if (is_edge(index)) 0x082708 else color,
+		),
+	}
+	seen = [green(shown(LeftRing, 90)), glowing(shown(RightRing, 99))]
+	point_at_ring(rings_in_place, { life: "9", seen }).remembered.worn == [
+		test_item("Rings", "5"),
+		test_item("Rings", "9"),
+	]
+}
+
+# When only one slot can be seen and it doesn't glow, the ring is in the other one.
+expect {
+	{ remembered, unsure_of } = point_at_ring(
+		rings_in_place,
+		{ life: "9", seen: [shown(RightRing, 120)] },
+	)
+	remembered.rings == [
+		{ slot: LeftRing, ring: test_item("Rings", "9") },
+		{ slot: RightRing, ring: test_item("Rings", "7") },
+	] and unsure_of == [RightRing]
+}
+
+# Both are forgotten when neither slot can be seen or neither glows, because the ring could be in
+# either.
+expect [[], [shown(LeftRing, 90), shown(RightRing, 120)]].all(
+	|seen| {
+		{ remembered, .. } = point_at_ring(rings_in_place, { life: "9", seen })
+		(remembered.worn, remembered.rings) == ([test_item("Rings", "9")], [])
+	},
+)
+
+# A ring that's read in the other slot than before has moved there.
+expect {
+	seen = [shown(LeftRing, 99), glowing(shown(RightRing, 90))]
+	point_at_ring(rings_in_place, { life: "5", seen }).remembered.rings == [
+		{ slot: RightRing, ring: test_item("Rings", "5") },
+		{ slot: LeftRing, ring: test_item("Rings", "7") },
+	]
+}
+
+# One that's taken off leaves the other as it was.
+expect look(rings_in_place, [shown(LeftRing, 20), shown(RightRing, 99)]) == {
+	remembered: {
+		worn: [test_item("Rings", "7")],
+		pictures: [shown(RightRing, 99)],
+		rings: [{ slot: RightRing, ring: test_item("Rings", "7") }],
+	},
+	unsure_of: [],
+}
+
+# A ring that was put on without reading it there is in the only slot that looks different, which
+# a slot under the edge of a tooltip doesn't. If both or neither do, it could be in either.
+expect {
+	put_on = |{ seen, near_tooltip }| {
+		read = PutOn(test_item("Rings", "9"))
+		{ remembered, .. } = Gear.sync(
+			rings_in_place,
+			{ read, seen, near_tooltip, profile: test_profile },
+		)
+		remembered.worn.map(|{ stats, .. }| stats.map(|stat| stat.value))
+	}
+	[
+		put_on({ seen: [shown(LeftRing, 90), shown(RightRing, 120)], near_tooltip: [] }),
+		put_on({ seen: [shown(LeftRing, 60), shown(RightRing, 120)], near_tooltip: [LeftRing] }),
+		put_on({ seen: [shown(LeftRing, 60), shown(RightRing, 120)], near_tooltip: [] }),
+		put_on({ seen: [shown(RightRing, 99)], near_tooltip: [] }),
+	] == [[[5], [9]], [[5], [9]], [[9]], [[9]]]
+}
+
+# When only one of the rings is still on, the other one that's worn took its place.
+expect {
+	worn = [test_item("Rings", "7"), test_item("Rings", "9")]
+	Gear.rings_in(rings_in_place.rings, worn) == [
+		{ slot: RightRing, ring: test_item("Rings", "7") },
+		{ slot: LeftRing, ring: test_item("Rings", "9") },
+	]
+}
+expect Gear.rings_in(rings_in_place.rings, [test_item("Rings", "9")]) == []
+
 # Next to the only ring that's known, another one goes in the slot that isn't known.
 expect {
-	before = { ..one_ring, pictures: [shown(LeftRing, 90)] }
-	point_at_ring(before, { life: "7", seen: [shown(RightRing, 99)] }).remembered == two_rings
+	before = { ..one_ring, pictures: [shown(LeftRing, 90)], rings: [] }
+	{ remembered, .. } = point_at_ring(
+		before,
+		{ life: "7", seen: [glowing(shown(RightRing, 99))] },
+	)
+	remembered.worn == two_rings.worn
+		and remembered.pictures.map(|entry| entry.slot) == [LeftRing, RightRing]
 }
 
 # Pointing at the ring that was there already doesn't tell what's in the other slot. The tooltip
@@ -566,8 +789,11 @@ expect {
 	point_at_ring(two_rings, { life: "5", seen: both }).unsure_of == [RightRing]
 }
 expect {
-	{ remembered, .. } = point_at_ring(two_rings, { life: "7", seen: [shown(RightRing, 120)] })
-	remembered.pictures == [shown(LeftRing, 90), shown(RightRing, 120)]
+	{ remembered, .. } = point_at_ring(
+		two_rings,
+		{ life: "7", seen: [glowing(shown(RightRing, 120))] },
+	)
+	remembered.pictures == [shown(LeftRing, 90), glowing(shown(RightRing, 120))]
 }
 expect Gear.visible_slots(5120, [{ left: 0, top: 0, right: 4000, bottom: 3200 }])
 	.map(|entry| entry.slot) == [
@@ -642,12 +868,9 @@ expect Gear.without_empty([shown(Boots, 90), shown(Belt, 20)]) == [shown(Boots, 
 # what was in it is forgotten. A quiver goes with a bow.
 expect {
 	holding = |class| {
-		before = { worn: [test_item("Sceptres", "5")], pictures: [shown(OffHand, 90)] }
+		before = { worn: [test_item("Sceptres", "5")], pictures: [shown(OffHand, 90)], rings: [] }
 		seen = [shown(Weapon, 120), shown(OffHand, 70)]
-		Gear.sync(
-			before,
-			{ read: Ok(test_item(class, "9")), seen, near_tooltip: [], profile: test_profile },
-		)
+		point_at(before, { item: test_item(class, "9"), seen })
 	}
 	staff = holding("Staves")
 	(staff.remembered.pictures, staff.unsure_of, holding("Bows").unsure_of) == (
@@ -657,7 +880,7 @@ expect {
 	)
 }
 expect {
-	in_staff = { worn: [test_item("Staves", "5")], pictures: [shown(Weapon, 120)] }
+	in_staff = { worn: [test_item("Staves", "5")], pictures: [shown(Weapon, 120)], rings: [] }
 	look(in_staff, [shown(Weapon, 90), shown(OffHand, 70)]).unsure_of == [Weapon]
 }
 
@@ -665,7 +888,8 @@ expect {
 # different.
 expect {
 	pictures = [shown(Weapon, 120), shown(OffHand, 90)]
-	held = { worn: [test_item("Two Hand Maces", "5"), test_item("Tower Shields", "5")], pictures }
+	worn = [test_item("Two Hand Maces", "5"), test_item("Tower Shields", "5")]
+	held = { worn, pictures, rings: [] }
 	changed = look(held, [shown(Weapon, 120), shown(OffHand, 70)])
 	(changed.remembered, changed.unsure_of) == (held, [OffHand])
 }
