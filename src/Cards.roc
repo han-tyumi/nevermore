@@ -3974,6 +3974,23 @@ expect {
 	shown.first() == Ok("What to do next")
 }
 
+# The line about it is in the colour of its outline.
+expect {
+	shown = Cards.status({
+		steps: [],
+		to_do: [],
+		not_for_build: 1,
+		seen_now: Part,
+		level: Ok(8),
+		gear_age: Fresh,
+		orbs: [],
+		play: Err(NothingPlanned),
+		look: Look.defaults,
+	})
+	{ lines, .. } = Cards.finished(shown, Look.defaults)
+	lines.keep_if(|line| line.text.contains("grey dashes")).map(|line| line.color) == [sell_color]
+}
+
 shown_for_window : {
 	action : Verdict.Action,
 	count : U64,
