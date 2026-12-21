@@ -496,7 +496,10 @@ fn showCard(card: abi.HostShow_cardArgs) callconv(.c) void {
                 .color = line.color,
                 .size = line.size,
                 .is_bold = line.bold,
-                .mark = line.style,
+                .mark = switch (line.mark.tag) {
+                    .Dot => .dot,
+                    .Frame => .{ .frame = line.mark.payload_frame() },
+                },
                 .starts_row = index == 0,
             }) catch break :rows;
         }

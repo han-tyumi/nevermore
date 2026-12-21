@@ -4,6 +4,7 @@ EXPORTS
     CombineRgn
     CreateCompatibleDC
     CreateDIBSection
+    CreateEllipticRgn
     CreateFontIndirectW
     CreatePolygonRgn
     CreateRectRgn

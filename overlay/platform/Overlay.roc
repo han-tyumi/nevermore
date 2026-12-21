@@ -25,8 +25,12 @@ Overlay :: [].{
 	## shows.
 	Outline : { area : ScreenArea, color : U32, style : Style }
 
-	## A line with a small outline before it, drawn in its colour.
-	KeyLine : { text : Str, color : U32, size : U32, bold : Bool, style : Style }
+	## What a line of a key has before it: a small outline, or a filled dot, which says nothing of
+	## how outlines are drawn.
+	Mark : [Dot, Frame(Style)]
+
+	## A line with a mark before it in its colour.
+	KeyLine : { text : Str, color : U32, size : U32, bold : Bool, mark : Mark }
 
 	## The card moves aside when it would cover an outline. The rows under its lines are a key to
 	## the outlines. The lines of a row go side by side, as many as fit across.

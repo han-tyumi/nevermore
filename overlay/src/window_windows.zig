@@ -18,6 +18,9 @@ pub const Rect = win32.RECT;
 /// How an outline is drawn, so that it's told from others by more than its colour.
 pub const Style = abi.CornerMarksOrDashedOrFilledCornerOrPlain;
 
+/// What a line of a row has before its text: a small outline, or a filled dot.
+pub const Mark = union(enum) { dot, frame: Style };
+
 const class_name = wide("RocOverlay");
 const hide_timer = 1;
 const hold_timer = 2;
@@ -57,8 +60,9 @@ const filled_corner_part = .{ .of = 20, .taken = 11 };
 const parts_to_an_edge = 7;
 const corner_edge_color = 0x000000;
 
-/// The small outline before a line of a row.
+/// The mark before a line of a row.
 const mark_size = 14;
+const mark_dot_size = 10;
 const mark_thickness = 2;
 const mark_gap = 5;
 
@@ -83,12 +87,12 @@ const font_face = wide("Segoe UI");
 const clipboard_attempts = 10;
 const clipboard_retry_milliseconds = 10;
 
-/// Only the lines of a row have a mark, which is a small outline in this style before the text.
+/// Only the lines of a row have a mark.
 const LineStyle = struct {
     color: u32,
     size: u32,
     is_bold: bool,
-    mark: ?Style = null,
+    mark: ?Mark = null,
     starts_row: bool = false,
 };
 
@@ -1216,7 +1220,7 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
         }
         if (mode == .draw) {
             if (line.style.mark) |mark| {
-                drawMark(canvas, area, .{ .style = mark, .color = line.style.color });
+                drawMark(canvas, area, .{ .mark = mark, .color = line.style.color });
             }
             var text_area = area;
             text_area.left += before_text;
@@ -1229,8 +1233,8 @@ fn layOut(canvas: ?win32.HDC, mode: enum { measure, draw }) i32 {
     return top - scaled(line_gap) + scaled(padding);
 }
 
-/// Draws a small outline at the left of a line, halfway down it.
-fn drawMark(canvas: ?win32.HDC, area: Rect, options: struct { style: Style, color: u32 }) void {
+/// Draws a mark at the left of a line, halfway down it.
+fn drawMark(canvas: ?win32.HDC, area: Rect, options: struct { mark: Mark, color: u32 }) void {
     const size = scaled(mark_size);
     const top = area.top + @divTrunc(area.bottom - area.top - size, 2);
     const square: Rect = .{
@@ -1239,17 +1243,28 @@ fn drawMark(canvas: ?win32.HDC, area: Rect, options: struct { style: Style, colo
         .right = area.left + size,
         .bottom = top + size,
     };
-    const shape = frameShape(square, .{
-        .style = options.style,
-        .thickness = scaled(mark_thickness),
-        .dash = scaled(dash_length),
-        .corner_mark = scaled(corner_mark_length),
-        .filled_corner = scaled(filled_corner_length),
-    });
+    const shape = switch (options.mark) {
+        .dot => dotShape(square, scaled(mark_dot_size)),
+        .frame => |style| frameShape(square, .{
+            .style = style,
+            .thickness = scaled(mark_thickness),
+            .dash = scaled(dash_length),
+            .corner_mark = scaled(corner_mark_length),
+            .filled_corner = scaled(filled_corner_length),
+        }),
+    };
     defer _ = win32.DeleteObject(shape);
     const brush = win32.CreateSolidBrush(windowsColor(options.color));
     defer _ = win32.DeleteObject(brush);
     _ = win32.FillRgn(canvas, shape, brush);
+}
+
+/// A circle in the middle of an area, for the caller to delete. Windows leaves out the last row and
+/// column of the box it's given.
+fn dotShape(area: Rect, size: i32) ?win32.HRGN {
+    const left = area.left + @divTrunc(area.right - area.left - size, 2);
+    const top = area.top + @divTrunc(area.bottom - area.top - size, 2);
+    return win32.CreateEllipticRgn(left, top, left + size + 1, top + size + 1);
 }
 
 fn scaled(pixels: i32) i32 {
@@ -1302,7 +1317,7 @@ const test_row_line: LineStyle = .{
     .color = test_text,
     .size = 14,
     .is_bold = true,
-    .mark = .plain,
+    .mark = .{ .frame = .plain },
 };
 
 /// Lays the card out on a canvas that's never shown, and returns its height.
@@ -1919,12 +1934,52 @@ test "short sides keep a gap between their corner marks" {
     try std.testing.expect(win32.PtInRegion(shape, 1, 10) == 0);
 }
 
+test "a dot is a filled circle in its line's colour, with nothing around it" {
+    try open(std.testing.allocator, "");
+    defer closeAfterTest();
+    var dot_line = test_row_line;
+    dot_line.mark = .dot;
+    try addLine("1", dot_line);
+    const canvas = win32.CreateCompatibleDC(null);
+    defer _ = win32.DeleteDC(canvas);
+    const size: win32.SIZE = .{ .cx = scaled(width), .cy = layOut(canvas, .measure) };
+    const pixels = drawingSurface(canvas, size) orelse return error.NoSurface;
+    defer pixels.free(canvas);
+    _ = layOut(canvas, .draw);
+    _ = win32.GdiFlush();
+
+    const area = lines.items[0].area;
+    const side = scaled(mark_size);
+    const mark_top = area.top + @divTrunc(area.bottom - area.top - side, 2);
+    const radius = @as(f32, @floatFromInt(scaled(mark_dot_size))) / 2;
+    const middle = @as(f32, @floatFromInt(side)) / 2;
+    var down: i32 = 0;
+    while (down < side) : (down += 1) {
+        var across: i32 = 0;
+        while (across < side) : (across += 1) {
+            const from_middle = std.math.hypot(
+                @as(f32, @floatFromInt(across)) + 0.5 - middle,
+                @as(f32, @floatFromInt(down)) + 0.5 - middle,
+            );
+
+            // Whether a pixel that the edge goes through is drawn doesn't matter.
+            if (@abs(from_middle - radius) <= 1) continue;
+            const found = pixels.colors[@intCast((mark_top + down) * size.cx + area.left + across)];
+            const is_in_dot = from_middle < radius;
+            const expected = if (is_in_dot) blueGreenRed(test_text) else [3]u8{ 0, 0, 0 };
+            try std.testing.expectEqualSlices(u8, &expected, found[0..3]);
+        }
+    }
+}
+
 test "a line of the row has a mark in its colour and style before its text" {
     try open(std.testing.allocator, "");
     defer closeAfterTest();
     for (every_style) |style| {
         clear();
-        try addLine("1", .{ .color = test_text, .size = 14, .is_bold = true, .mark = style });
+        var framed_line = test_row_line;
+        framed_line.mark = .{ .frame = style };
+        try addLine("1", framed_line);
         const canvas = win32.CreateCompatibleDC(null);
         defer _ = win32.DeleteDC(canvas);
         const size: win32.SIZE = .{ .cx = scaled(width), .cy = layOut(canvas, .measure) };

@@ -2276,9 +2276,9 @@ meanings = [
 	NotForBuild,
 ]
 
-## The rows of the key: the colours, then the styles that no colour's entry says. The entry of a
-## colour says the style of its outlines if they all have that one, and no other colour does. White
-## says it in any case, because "to point at" is enough for that.
+## The rows of the key: the colours, then the styles that no colour's entry says in words. The entry
+## of a colour does if all of its outlines have that style, and no other colour's have. White says
+## it in any case, because "to point at" is enough for that.
 key_to : List(Cards.Count) -> List(List(Overlay.KeyLine))
 key_to = |counts| {
 	entries = counts.fold([], add_to_key)
@@ -2294,11 +2294,13 @@ key_to = |counts| {
 		}
 	is_left_out = |{ standing, .. }|
 		entries.any(|entry| entry.standings.contains(standing) and said_for(entry) != standing)
+	style_line = |{ standing, words }| {
+		mark = Frame(style_of(standing))
+		key_line(words, { color: muted, mark })
+	}
 	[
 		entries.map(|entry| color_line(entry, said_for(entry))),
-		standings_in_words.keep_if(is_left_out).map(
-			|{ standing, words }| key_line(words, { color: muted, standing }),
-		),
+		standings_in_words.keep_if(is_left_out).map(style_line),
 	].drop_if(|row| row.is_empty())
 }
 
@@ -2334,9 +2336,10 @@ add_to_key = |entries, { meaning, standing, count, color }| {
 	}
 }
 
-## An entry for a colour, such as "2 to sell", "3 to wear or keep" or "1 to use now".
+## An entry for a colour, such as "2 to sell", "3 to wear or keep" or "1 to use now". Its mark is
+## drawn like the outlines, or is a dot when those aren't all drawn the same.
 color_line : InColor, Cards.Standing -> Overlay.KeyLine
-color_line = |{ stands_for, count, color, .. }, standing| {
+color_line = |{ stands_for, standings, count, color }, standing| {
 	verbs = stands_for.keep_oks(verb_for)
 
 	# This is true of everything that's outlined like it.
@@ -2351,11 +2354,15 @@ color_line = |{ stands_for, count, color, .. }, standing| {
 		MayChange => ", may change"
 		NotChecked => if (stands_for == [ToPointAt]) "" else ", not checked"
 	}
-	key_line("${count.to_str()} ${what_for}${how_sure}", { color, standing })
+	mark = match standings {
+		[only] => Frame(style_of(only))
+		_ => Dot
+	}
+	key_line("${count.to_str()} ${what_for}${how_sure}", { color, mark })
 }
 
 ## What the styles stand for that a colour's entry may leave out. Plain isn't one of them, because
-## that's how an entry is drawn then.
+## nothing has to be known about those outlines but their colour.
 standings_in_words : List({ standing : Cards.Standing, words : Str })
 standings_in_words = [
 	{ standing: DoNow, words: "do now" },
@@ -2363,14 +2370,8 @@ standings_in_words = [
 	{ standing: NotChecked, words: "not checked" },
 ]
 
-key_line : Str, { color : U32, standing : Cards.Standing } -> Overlay.KeyLine
-key_line = |text, { color, standing }| {
-	text,
-	color,
-	size: 14,
-	bold: True,
-	style: style_of(standing),
-}
+key_line : Str, { color : U32, mark : Overlay.Mark } -> Overlay.KeyLine
+key_line = |text, { color, mark }| { text, color, size: 14, bold: True, mark }
 
 ## What to do with what's outlined for this, as far as that's known.
 verb_for : Cards.Meaning -> Try(Str, [NotKnown])
@@ -3605,28 +3606,28 @@ expect {
 			{ look: Look.defaults },
 		)
 		{ rows, outlines, .. } = Cards.finished(marked, Look.defaults)
-		(rows.join().map(|line| (line.text, line.style)), outlines.map(|outline| outline.style))
+		(rows.join().map(|line| (line.text, line.mark)), outlines.map(|outline| outline.style))
 	}
 	[DoNow, Settled, MayChange, NotChecked].map(drawn) == [
-		([("1 to stash now", FilledCorner)], [FilledCorner]),
-		([("1 to stash", Plain)], [Plain]),
-		([("1 to stash, may change", Dashed)], [Dashed]),
-		([("1 to stash, not checked", CornerMarks)], [CornerMarks]),
+		([("1 to stash now", Frame(FilledCorner))], [FilledCorner]),
+		([("1 to stash", Frame(Plain))], [Plain]),
+		([("1 to stash, may change", Frame(Dashed))], [Dashed]),
+		([("1 to stash, not checked", Frame(CornerMarks))], [CornerMarks]),
 	]
 }
 
-## The key of a card with these outlines in the bag, as the text, colour and style of each entry.
-key_for : List((Verdict.Action, Cards.Standing)) -> List(List((Str, U32, Overlay.Style)))
+## The key of a card with these outlines in the bag, as the text, colour and mark of each entry.
+key_for : List((Verdict.Action, Cards.Standing)) -> List(List((Str, U32, Overlay.Mark)))
 key_for = |outlined| {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
 	marks = outlined.map(|(action, standing)| { area, action, standing })
 	entries_of(Cards.mark_in_bag(Cards.nothing, marks, { look: Look.defaults }))
 }
 
-entries_of : Cards.Draft -> List(List((Str, U32, Overlay.Style)))
+entries_of : Cards.Draft -> List(List((Str, U32, Overlay.Mark)))
 entries_of = |shown|
 	Cards.finished(shown, Look.defaults).rows.map(
-		|row| row.map(|line| (line.text, line.color, line.style)),
+		|row| row.map(|line| (line.text, line.color, line.mark)),
 	)
 
 # Every colour has one entry, however its outlines are drawn. A style that only one colour has is
@@ -3634,34 +3635,35 @@ entries_of = |shown|
 expect key_for([(Sell, MayChange), (Stash, NotChecked), (Sell, MayChange), (Disenchant, Settled)])
 	== [
 		[
-			("2 to sell, may change", 0x808080, Dashed),
-			("1 to disenchant", 0xffb400, Plain),
-			("1 to stash, not checked", 0xff3344, CornerMarks),
+			("2 to sell, may change", 0x808080, Frame(Dashed)),
+			("1 to disenchant", 0xffb400, Frame(Plain)),
+			("1 to stash, not checked", 0xff3344, Frame(CornerMarks)),
 		],
 	]
 
 # Two things in one colour that stand the same share the entry and its style.
 expect key_for([(Wear, MayChange), (Keep, MayChange)]) == [
-	[("2 to wear or keep, may change", 0xcd5aff, Dashed)],
+	[("2 to wear or keep, may change", 0xcd5aff, Frame(Dashed))],
 ]
 
-# One that several colours have is said below them, once.
+# One that several colours have is said below them, once. They're still drawn that way.
 expect key_for([(Sell, NotChecked), (Salvage, NotChecked), (Wear, DoNow)]) == [
 	[
-		("1 to wear now", 0xcd5aff, FilledCorner),
-		("1 to sell", 0x808080, Plain),
-		("1 to salvage", 0x46dc5f, Plain),
+		("1 to wear now", 0xcd5aff, Frame(FilledCorner)),
+		("1 to sell", 0x808080, Frame(CornerMarks)),
+		("1 to salvage", 0x46dc5f, Frame(CornerMarks)),
 	],
-	[("not checked", muted, CornerMarks)],
+	[("not checked", muted, Frame(CornerMarks))],
 ]
 
-# So is one that not all of its colour has, in the same order every time.
+# So is one that not all of its colour has, in the same order every time. That colour has a dot,
+# because a plain frame would say that its outlines are plain.
 expect key_for([(Sell, NotChecked), (Sell, Settled), (Use, MayChange), (Use, DoNow)]) == [
-	[("2 to use", 0x78b4ff, Plain), ("2 to sell", 0x808080, Plain)],
+	[("2 to use", 0x78b4ff, Dot), ("2 to sell", 0x808080, Dot)],
 	[
-		("do now", muted, FilledCorner),
-		("may change", muted, Dashed),
-		("not checked", muted, CornerMarks),
+		("do now", muted, Frame(FilledCorner)),
+		("may change", muted, Frame(Dashed)),
+		("not checked", muted, Frame(CornerMarks)),
 	],
 ]
 
@@ -3679,13 +3681,17 @@ expect {
 			[area],
 		),
 	)
-	white = ("1 to point at", 0xffffff, CornerMarks)
+	white = ("1 to point at", 0xffffff, Frame(CornerMarks))
 	[with_white([]), with_white([Sell]), with_white([Sell, Salvage])] == [
 		[[white]],
-		[[("1 to sell, not checked", 0x808080, CornerMarks), white]],
+		[[("1 to sell, not checked", 0x808080, Frame(CornerMarks)), white]],
 		[
-			[("1 to sell", 0x808080, Plain), ("1 to salvage", 0x46dc5f, Plain), white],
-			[("not checked", muted, CornerMarks)],
+			[
+				("1 to sell", 0x808080, Frame(CornerMarks)),
+				("1 to salvage", 0x46dc5f, Frame(CornerMarks)),
+				white,
+			],
+			[("not checked", muted, Frame(CornerMarks))],
 		],
 	]
 }
@@ -3702,11 +3708,11 @@ expect {
 	colors_of = |shown| entries_of(shown).take_first(1).join()
 	[colors_of(marked), colors_of(Cards.mark_unused(marked, [area])).take_last(1)] == [
 		[
-			("3 to wear, keep or identify", 0xcd5aff, Plain),
-			("3 to use or upgrade", 0x78b4ff, Plain),
-			("3 to sell", 0x808080, Plain),
+			("3 to wear, keep or identify", 0xcd5aff, Frame(Plain)),
+			("3 to use or upgrade", 0x78b4ff, Dot),
+			("3 to sell", 0x808080, Dot),
 		],
-		[("4 not for your build", 0x808080, Plain)],
+		[("4 not for your build", 0x808080, Dot)],
 	]
 }
 
@@ -3721,7 +3727,7 @@ expect {
 	}
 	[key_beside([Settled]), key_beside([Settled, MayChange])] == [
 		[],
-		[[("1 to sell, may change", 0x808080, Dashed)]],
+		[[("1 to sell, may change", 0x808080, Frame(Dashed))]],
 	]
 }
 
