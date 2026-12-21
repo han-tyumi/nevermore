@@ -1077,9 +1077,9 @@ outlined_to_check : U64 -> Str
 outlined_to_check = |count|
 	match count {
 		0 => ""
-		1 => "The one in grey dashes isn't for this build. Point at it before you sell it."
+		1 => "The one with grey corners isn't for this build. Point at it before you sell it."
 		_ =>
-			"The ${count.to_str()} in grey dashes aren't for this build."
+			"The ${count.to_str()} with grey corners aren't for this build."
 				.concat(" Point at each before you sell it.")
 	}
 
@@ -2371,14 +2371,15 @@ either = |words|
 		_ => words |> Str.join_with(", ")
 	}
 
-## How an outline is drawn. What to do now has the most to it, and what may change is the lightest.
+## How an outline is drawn. The less there is of it, the less is known about what's in it, and what
+## to do now has the most to it.
 style_of : Cards.Standing -> Overlay.Style
 style_of = |standing|
 	match standing {
 		DoNow => FilledCorner
 		Settled => Plain
-		MayChange => CornerMarks
-		NotChecked => Dashed
+		MayChange => Dashed
+		NotChecked => CornerMarks
 	}
 
 expect Verdict.every_orb.map(an_orb) == [
@@ -3528,7 +3529,7 @@ expect {
 
 # Every two outlines that can be on screen together and don't mean the same are told apart, by
 # their style or else by colours that differ in more than how light they are. Gear to point at is
-# only on what's worn, where nothing else is dashed.
+# only on what's worn, where nothing else is unchecked.
 expect {
 	possible = [
 		(Look.defaults.try_color, [DoNow, Settled, MayChange]),
@@ -3554,12 +3555,13 @@ expect {
 	outlines.map_with_index(pairs_from).join().all(is_told_apart)
 }
 
-# White is never taken for the grey of what to sell, because it's always dashed.
+# White is always corner marks, and those are only on worn gear, so it's never taken for the grey of
+# what to sell in the bag.
 expect {
 	area = { left: 0, top: 0, right: 10, bottom: 10 }
 	marked = Cards.mark_gear(Cards.nothing, [area])
 	Cards.finished(marked, Look.defaults).outlines == [
-		{ area, color: point_at_color, style: Dashed },
+		{ area, color: point_at_color, style: CornerMarks },
 	]
 }
 
@@ -3578,8 +3580,8 @@ expect {
 	[DoNow, Settled, MayChange, NotChecked].map(drawn) == [
 		([("1 to stash now", FilledCorner)], [FilledCorner]),
 		([("1 to stash", Plain)], [Plain]),
-		([("1 to stash, may change", CornerMarks)], [CornerMarks]),
-		([("1 to stash, not checked", Dashed)], [Dashed]),
+		([("1 to stash, may change", Dashed)], [Dashed]),
+		([("1 to stash, not checked", CornerMarks)], [CornerMarks]),
 	]
 }
 
@@ -3601,9 +3603,9 @@ expect {
 			("1 to use now", 0x78b4ff, FilledCorner),
 			("2 to use or upgrade", 0x78b4ff, Plain),
 			("1 to sell", 0x808080, Plain),
-			("2 to sell, not checked", 0x808080, Dashed),
+			("2 to sell, not checked", 0x808080, CornerMarks),
 		],
-		[("3 not for your build, not checked", 0x808080, Dashed)],
+		[("3 not for your build, not checked", 0x808080, CornerMarks)],
 	]
 }
 
@@ -3960,11 +3962,11 @@ expect {
 	}
 	[1, 3].map(without_title) == [
 		[
-			"The one in grey dashes isn't for this build. Point at it before you sell it.",
+			"The one with grey corners isn't for this build. Point at it before you sell it.",
 			"2 to sell",
 		],
 		[
-			"The 3 in grey dashes aren't for this build. Point at each before you sell it.",
+			"The 3 with grey corners aren't for this build. Point at each before you sell it.",
 			"2 to sell",
 		],
 	]
@@ -3988,7 +3990,7 @@ expect {
 		look: Look.defaults,
 	})
 	{ lines, .. } = Cards.finished(shown, Look.defaults)
-	lines.keep_if(|line| line.text.contains("grey dashes")).map(|line| line.color) == [sell_color]
+	lines.keep_if(|line| line.text.contains("grey corners")).map(|line| line.color) == [sell_color]
 }
 
 shown_for_window : {

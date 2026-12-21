@@ -68,9 +68,9 @@ How the outline is drawn says where the item stands:
 
 - plain: you've checked it, and that's what to do with it
 - a filled corner: the card says to do it now, such as the belt to wear, or an orb and what to use it on
-- only the corners: you've checked it, but that may change, because it goes by gear, skills or orbs that you
-  have to look at again
-- dashes: you haven't checked it, so it only goes by the item's picture
+- dashes: you've checked it, but that may change, because it goes by gear, skills or orbs that you have to
+  look at again
+- only the corners: you haven't checked it, so it only goes by the item's picture
 
 Purple and green are the colours that `nevermore filter` gives gear worth trying and gear to salvage.
 In the [settings](#settings), `try_color` and `salvage_color` change both, and `color_key` leaves out
@@ -87,7 +87,7 @@ Look at a quest item once, and it's known for as long as it stays in its place, 
 stack, such as orbs, has a number on it and never has to be checked, but Nevermore only knows what's in
 it once you have.
 
-Gear of a kind your build never uses, such as a sword for a caster, is outlined in grey dashes if Nevermore
+Gear of a kind your build never uses, such as a sword for a caster, has grey corners if Nevermore
 has read one that looks the same, on any trip. It can't be an upgrade, so it doesn't have to be checked for
 that. Point at it before you sell it though, because only its text says whether it's unique, or better to
 disenchant or salvage. After you change the game's brightness or resolution, it has to be read once more.

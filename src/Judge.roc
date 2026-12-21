@@ -1916,10 +1916,10 @@ outlined_now : Overlay.ScreenArea, U32 -> Overlay.Outline
 outlined_now = |area, color| { area, color, style: FilledCorner }
 
 outlined_loosely : Overlay.ScreenArea, U32 -> Overlay.Outline
-outlined_loosely = |area, color| { area, color, style: CornerMarks }
+outlined_loosely = |area, color| { area, color, style: Dashed }
 
 outlined_unchecked : Overlay.ScreenArea, U32 -> Overlay.Outline
-outlined_unchecked = |area, color| { area, color, style: Dashed }
+outlined_unchecked = |area, color| { area, color, style: CornerMarks }
 
 # Once it's checked, the belt is outlined in the colour of its verdict on the next press too. What
 # to do with it may change, because the belt that's worn has to be pointed at.
@@ -2884,7 +2884,7 @@ expect {
 		judged = look_at_unused_belt(only_belt, { lines: [], subject })
 		is_said = texts(judged) == [
 			"What to do next",
-			"The one in grey dashes isn't for this build. Point at it before you sell it.",
+			"The one with grey corners isn't for this build. Point at it before you sell it.",
 		]
 		is_said and judged.card.row == []
 			and bag_outlines(judged) == [outlined_unchecked(belt_area, 0x808080)]
