@@ -450,6 +450,28 @@ expect {
 	]
 }
 
+# A second step in one skill leaves the first for another skill that only wants that.
+expect {
+	supports = [
+		{ skill: "Bonestorm", wanted: brutality },
+		{ skill: "Contagion", wanted: brutality.take_first(1) },
+	]
+	Support.make(2, { ..at_level(20, []), supports }).map_ok(|making| making.options) == Ok([
+		{ skill: "Bonestorm", supports: ["Brutality II"] },
+		{ skill: "Contagion", supports: ["Brutality"] },
+	])
+}
+
+# With more skills than fit on a card, only the first ones are listed.
+expect {
+	supports = ["Unearth", "Contagion", "BoneCage", "Bonestorm"].map(
+		|skill| { skill, wanted: brutality.take_first(1) },
+	)
+	Support.make(1, { ..at_level(10, []), supports })
+		.map_ok(|making| making.options.map(|{ skill, .. }| skill))
+		== Ok(["Unearth", "Contagion", "BoneCage"])
+}
+
 # A gem that's too low for all of it says which one the next support needs.
 expect {
 	supports = [{ skill: "Bonestorm", wanted: brutality }]

@@ -538,6 +538,49 @@ expect {
 	]
 }
 
+uncut_support : Str
+uncut_support = "Item Class: Uncut Gems\nRarity: Currency\nUncut Support Gem (level 1)"
+
+# The support to make is for the skill to use now, though another comes first in the file.
+expect {
+	bonestorm = { skill: "Bonestorm", how: Err(Unsaid) }
+	stage = {
+		from_level: 1,
+		rule: Err(Unsaid),
+		against: [{ what: "Bosses", seen_as: Err(Unsaid), use: [bonestorm] }],
+		others: [],
+	}
+	made_for = |stages| {
+		profile = { ..Fixture.supported_profile, play: { sources: [], stages } }
+		memory = remember({ worn: [], in_bag: [] })
+		match Advice.on_item(Fixture.item(uncut_support), memory, { unsure_of: [], profile }) {
+			{ reason: MakeSupport({ support, skill, .. }), .. } => (support, skill)
+			_ => ("", "")
+		}
+	}
+	[made_for([]), made_for([stage])] == [("Tempo I", "BoneCage"), ("Brutality I", "Bonestorm")]
+}
+
+# A build that lists no supports says nothing more about an uncut gem or a support than what it is.
+expect {
+	made_support = "Item Class: Support Gems\nRarity: Gem\nBurgeon I"
+	{ supports: planned, .. } = Fixture.supported_profile
+	advice_with = |supports| {
+		profile = { ..Fixture.supported_profile, supports }
+		memory = remember({ worn: [], in_bag: [] })
+		[uncut_support, made_support].map(
+			|text| {
+				item = Fixture.item(text)
+				{ action, reason, .. } = Advice.on_item(item, memory, { unsure_of: [], profile })
+				(action, reason)
+			},
+		)
+	}
+	plain = [(Use, UncutSupport), (Keep, UnknownKind)]
+	without_any = planned.map(|entry| { ..entry, wanted: [] })
+	[advice_with([]), advice_with(without_any)] == [plain, plain]
+}
+
 # What a resistance is worth goes by how much there is, both for an item that's pointed at and for
 # one in the bag.
 expect {
