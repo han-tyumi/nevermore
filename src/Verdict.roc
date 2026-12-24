@@ -1424,6 +1424,15 @@ expect ["Contagion", "Exsanguinate", "Bone Shatter", "Mace Strike", "Bone Cag"].
 	(YourCall, UnknownSkill),
 ]
 
+# For sale, what a skill like that is worth can't be told.
+expect {
+	bought = buying(
+		"Item Class: Skill Gems\nRarity: Gem\nExsanguinate",
+		{ worn_score: 0, missing_gold: 0, level: Ok(8) },
+	)
+	bought == { action: YourCall, reason: CantTellWorth }
+}
+
 # The skills panel also shows the skills that come from gear.
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Warrior Minion").action == Keep
 expect {
