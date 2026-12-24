@@ -98,6 +98,7 @@ Verdict := {
 		Shard(U64),
 		Stack({ name : Str, count : U64 }),
 		UselessRune,
+		UnknownSkill,
 		Rune(List({ gear : Str, stat : Str })),
 		NeedsGold(U64),
 		BetterAtLevel(U64),
@@ -235,7 +236,7 @@ Verdict := {
 			}
 			Stash if item.rarity != Unique => { action: DontBuy, reason: owned.reason }
 			Keep if item.class == Charms => { action: YourCall, reason: owned.reason }
-			Stash | Keep | Identify | Use => { action: YourCall, reason: CantTellWorth }
+			Stash | Keep | Identify | Use | YourCall => { action: YourCall, reason: CantTellWorth }
 			Upgrade
 			| Sell
 			| Disenchant
@@ -245,7 +246,6 @@ Verdict := {
 			| BuyToUpgrade
 			| DontBuy
 			| DontBuyYet
-			| YourCall
 			| UseIt
 			| SaveIt
 			| PickThis
@@ -527,8 +527,10 @@ choose = |{ item, item_score, worn_score, profile, player }| {
 	} else if item.class == SkillGems {
 		if uses_skill(item.name, profile) {
 			{ action: Keep, reason: UsesSkill }
-		} else {
+		} else if Skill.cut_from(item.name).is_ok() {
 			{ action: Stash, reason: NotForBuild }
+		} else {
+			{ action: YourCall, reason: UnknownSkill }
 		}
 	} else if item.is_for_quest() {
 		{ action: QuestItem, reason: ForQuest }
@@ -1406,6 +1408,30 @@ expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nContagion").action == K
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nBone Cage").action == Keep
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Sniper").action == Stash
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nAlchemist's Boon").action == Keep
+
+# A skill that no gem is known to make can't be said to be one to stash. It can come from gear, a
+# passive or an ascendancy, be a basic attack, or be a name that was misread.
+expect ["Contagion", "Exsanguinate", "Bone Shatter", "Mace Strike", "Bone Cag"].map(
+	|name| {
+		verdict = verdict_for("Item Class: Skill Gems\nRarity: Gem\n${name}")
+		(verdict.action, verdict.reason)
+	},
+) == [
+	(Keep, UsesSkill),
+	(YourCall, UnknownSkill),
+	(Stash, NotForBuild),
+	(YourCall, UnknownSkill),
+	(YourCall, UnknownSkill),
+]
+
+# For sale, what a skill like that is worth can't be told.
+expect {
+	bought = buying(
+		"Item Class: Skill Gems\nRarity: Gem\nExsanguinate",
+		{ worn_score: 0, missing_gold: 0, level: Ok(8) },
+	)
+	bought == { action: YourCall, reason: CantTellWorth }
+}
 
 # The skills panel also shows the skills that come from gear.
 expect verdict_for("Item Class: Skill Gems\nRarity: Gem\nSkeletal Warrior Minion").action == Keep

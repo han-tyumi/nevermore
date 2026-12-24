@@ -1625,6 +1625,7 @@ reason_beside = |reason, { yours }|
 		Shard(count) => "You have ${count.to_str()}. A full stack turns into an orb."
 		Stack({ name, count }) => "You have ${count.to_str()}. ${use_of(name)}".trim()
 		UselessRune => "It has no stats this build wants."
+		UnknownSkill => "I don't know a gem by this name, and don't see it in your build."
 		Rune(effects) => {
 			added = effects.map(|{ gear, stat }| "${gear}: ${stat}.") |> Str.join_with(" ")
 			"${added} It can't be taken back out, so use it on gear you'll keep."
@@ -4400,6 +4401,9 @@ expect [NotForBuild, ForQuest, UnknownKind, UniqueToIdentify, UniqueWithStats, U
 	"It's unique and has stats this build wants. Read its other effects before you wear it.",
 	"It's unique, but has no stats this build wants. Keep it for another character.",
 ]
+
+expect reason_words(UnknownSkill)
+	== "I don't know a gem by this name, and don't see it in your build."
 
 # Copied or pasted, the card says what the search looks for, and where the cursor has to be.
 expect texts_of(Cards.search_copied(["to spirit"])) == [
