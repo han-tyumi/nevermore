@@ -4402,10 +4402,10 @@ expect [NotForBuild, ForQuest, UnknownKind, UniqueToIdentify, UniqueWithStats, U
 	"It's unique, but has no stats this build wants. Keep it for another character.",
 ]
 
-# Copied or pasted, the card says what the search looks for, and where the cursor has to be.
 expect reason_words(UnknownSkill)
 	== "I don't know a gem by this name, and don't see it in your build."
 
+# Copied or pasted, the card says what the search looks for, and where the cursor has to be.
 expect texts_of(Cards.search_copied(["to spirit"])) == [
 	"Search copied",
 	"It finds the kinds of gear you wear with \"to spirit\".",
