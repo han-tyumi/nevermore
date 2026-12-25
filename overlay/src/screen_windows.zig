@@ -48,6 +48,14 @@ const letter_brightness_percent = 80;
 /// As dim as a pixel can be, so an average takes in every one.
 const every_pixel = 0;
 
+/// A black bar takes up at least one part in this many of the picture's height or width, so a dark
+/// edge isn't taken for one. Around a 16:9 picture on a 16:10 screen, each takes a twentieth.
+const thinnest_bar_part = 50;
+
+/// The narrowest and widest shapes that a game's picture inside bars is taken to have.
+const narrowest_shape = .{ .width = 5, .height = 4 };
+const widest_shape = .{ .width = 32, .height = 9 };
+
 /// A copy of what a window showed.
 pub const Picture = struct {
     canvas: win32.HDC,
@@ -143,9 +151,10 @@ pub const Picture = struct {
         try file.replace(io);
     }
 
-    /// Makes a copy that's the right size for reading.
+    /// Makes a copy that's the right size for reading, of what's inside any black bars.
     pub fn enlarged(original: Picture) !Picture {
-        const area = original.source;
+        const inside = original.insideBars();
+        const area = original.onScreen(inside);
         const source_width = area.right - area.left;
         const source_height = area.bottom - area.top;
         const width: i32 = @min(
@@ -165,14 +174,75 @@ pub const Picture = struct {
             width,
             height,
             original.canvas,
-            0,
-            0,
+            @intCast(inside.left),
+            @intCast(inside.top),
             source_width,
             source_height,
             win32.SRCCOPY,
         ) == 0) return error.CaptureFailed;
         _ = win32.GdiFlush();
         return picture;
+    }
+
+    /// The part inside black bars above and below the picture, or at its sides. It's all of the
+    /// picture unless it's clear that there are bars.
+    fn insideBars(picture: Picture) Area {
+        const whole: Area = .{
+            .left = 0,
+            .top = 0,
+            .right = @intCast(picture.width),
+            .bottom = @intCast(picture.pixels.len / picture.width),
+        };
+        const above_and_below = picture.barsAlong(.rows);
+        const at_sides = picture.barsAlong(.columns);
+
+        // Black on all four sides is more likely a dark scene, or a loading screen.
+        if (above_and_below != null and at_sides != null) return whole;
+        var inside = whole;
+        if (above_and_below) |bars| {
+            inside.top = bars.before;
+            inside.bottom -= bars.after;
+        }
+        if (at_sides) |bars| {
+            inside.left = bars.before;
+            inside.right -= bars.after;
+        }
+        const width = inside.right - inside.left;
+        const height = inside.bottom - inside.top;
+        const is_too_narrow = width * narrowest_shape.height < height * narrowest_shape.width;
+        const is_too_wide = width * widest_shape.height > height * widest_shape.width;
+        return if (is_too_narrow or is_too_wide) whole else inside;
+    }
+
+    /// How thick the black bars are before and after the picture, along its rows or columns. The
+    /// game centres its picture, so black that's thicker on one side is something dark in it.
+    fn barsAlong(picture: Picture, lines: Lines) ?struct { before: u32, after: u32 } {
+        const length: u32 = @intCast(switch (lines) {
+            .rows => picture.pixels.len / picture.width,
+            .columns => picture.width,
+        });
+        var before: u32 = 0;
+        while (before < length and picture.isBlack(lines, before)) before += 1;
+        if (before == length or before * thinnest_bar_part < length) return null;
+        var after: u32 = 0;
+        while (picture.isBlack(lines, length - 1 - after)) after += 1;
+
+        // An odd number of pixels can't be split evenly.
+        if (@max(before, after) - @min(before, after) > 1) return null;
+        return .{ .before = before, .after = after };
+    }
+
+    /// Whether a row or column is nothing but black, as the game's bars are. Dark parts of a scene
+    /// are seldom quite black all the way across.
+    fn isBlack(picture: Picture, lines: Lines, index: usize) bool {
+        const first: usize, const step: usize, const count: usize = switch (lines) {
+            .rows => .{ index * picture.width, 1, picture.width },
+            .columns => .{ index, picture.width, picture.pixels.len / picture.width },
+        };
+        for (0..count) |along| {
+            if (brightness(picture.pixels[first + along * step]) != 0) return false;
+        }
+        return true;
     }
 
     pub fn copy(original: Picture) !Picture {
@@ -340,6 +410,9 @@ pub const Picture = struct {
         return picture.pixels[row * picture.width ..][sides.left..sides.right];
     }
 };
+
+/// Which way the lines of pixels go that bars are looked for in.
+const Lines = enum { rows, columns };
 
 pub fn freeLines(allocator: Allocator, lines: []Line) void {
     for (lines) |line| line.free(allocator);
@@ -726,4 +799,94 @@ test "finds part of a picture on the screen it came from" {
         expected,
         picture.onScreen(.{ .left = 3856, .top = 1323, .right = 4180, .bottom = 1507 }),
     );
+}
+
+/// A black picture with part of it painted, for the tests of bars.
+fn painted(size: win32.SIZE, part: Area) !Picture {
+    const picture: Picture = try .blank(null, size);
+    @memset(picture.pixels, .{ 0, 0, 0, 0 });
+    for (part.top..part.bottom) |row| {
+        const pixels = picture.pixels[row * picture.width ..][part.left..part.right];
+        @memset(pixels, .{ 40, 40, 40, 0 });
+    }
+    return picture;
+}
+
+fn expectInside(expected: Area, size: win32.SIZE, lit: Area) !void {
+    const picture = try painted(size, lit);
+    defer picture.free();
+    try std.testing.expectEqual(expected, picture.insideBars());
+}
+
+test "black bars above and below the picture are left out" {
+    const inside: Area = .{ .left = 0, .top = 80, .right = 2560, .bottom = 1520 };
+    try expectInside(inside, .{ .cx = 2560, .cy = 1600 }, inside);
+}
+
+test "black bars at the sides of the picture are left out" {
+    const inside: Area = .{ .left = 840, .top = 0, .right = 4280, .bottom = 1440 };
+    try expectInside(inside, .{ .cx = 5120, .cy = 1440 }, inside);
+}
+
+test "bars can differ by a pixel, when the rest can't be split evenly" {
+    const inside: Area = .{ .left = 0, .top = 50, .right = 1600, .bottom = 950 };
+    try expectInside(inside, .{ .cx = 1600, .cy = 1001 }, inside);
+}
+
+test "a picture without bars is read whole" {
+    const whole: Area = .{ .left = 0, .top = 0, .right = 2560, .bottom = 1600 };
+    try expectInside(whole, .{ .cx = 2560, .cy = 1600 }, whole);
+}
+
+test "a dark scene is read whole" {
+    const screen: win32.SIZE = .{ .cx = 2560, .cy = 1600 };
+    const whole: Area = .{ .left = 0, .top = 0, .right = 2560, .bottom = 1600 };
+
+    // Nearly black all over.
+    const dim = try painted(screen, whole);
+    defer dim.free();
+    @memset(dim.pixels, .{ 1, 1, 1, 0 });
+    try std.testing.expectEqual(whole, dim.insideBars());
+
+    // Quite black all over.
+    try expectInside(whole, screen, .{ .left = 0, .top = 0, .right = 0, .bottom = 0 });
+
+    // Black at one edge only, and more at one than at the other.
+    try expectInside(whole, screen, .{ .left = 0, .top = 80, .right = 2560, .bottom = 1600 });
+    try expectInside(whole, screen, .{ .left = 0, .top = 80, .right = 2560, .bottom = 1400 });
+
+    // A light in the middle of the dark, with black on every side.
+    try expectInside(whole, screen, .{ .left = 400, .top = 300, .right = 2160, .bottom = 1300 });
+
+    // Black edges too thin to be bars.
+    try expectInside(whole, screen, .{ .left = 0, .top = 8, .right = 2560, .bottom = 1592 });
+
+    // What's left between them is no shape a game's picture has.
+    try expectInside(whole, screen, .{ .left = 800, .top = 0, .right = 1760, .bottom = 1600 });
+    try expectInside(whole, screen, .{ .left = 0, .top = 500, .right = 2560, .bottom = 1100 });
+}
+
+test "a picture inside bars is read at its own shape, and placed on the whole screen" {
+    const inside: Area = .{ .left = 0, .top = 80, .right = 2560, .bottom = 1520 };
+    var original = try painted(.{ .cx = 2560, .cy = 1600 }, inside);
+    defer original.free();
+    original.source = .{ .left = 100, .top = 50, .right = 2660, .bottom = 1650 };
+    const enlarged = try original.enlarged();
+    defer enlarged.free();
+
+    const without_bars = try painted(.{ .cx = 2560, .cy = 1440 }, .{
+        .left = 0,
+        .top = 0,
+        .right = 2560,
+        .bottom = 1440,
+    });
+    defer without_bars.free();
+    const expected = try without_bars.enlarged();
+    defer expected.free();
+    try std.testing.expectEqual(expected.width, enlarged.width);
+    try std.testing.expectEqualSlices([4]u8, expected.pixels, enlarged.pixels);
+
+    const quarter: Area = .{ .left = 0, .top = 0, .right = 2844, .bottom = 1422 };
+    const on_screen: Rect = .{ .left = 100, .top = 130, .right = 1380, .bottom = 770 };
+    try std.testing.expectEqual(on_screen, enlarged.onScreen(quarter));
 }
