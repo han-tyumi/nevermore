@@ -542,8 +542,8 @@ characters, so the last ones are left out when there's no room.
 Without `search`, it takes the stats a usual roll of is worth most: the weight times what the stat
 typically rolls, so that life, which rolls in the hundreds, isn't behind a stat that rolls in single
 digits. The typical rolls come from [Path of Building
-Community](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)'s data, and a stat it
-doesn't have a roll for counts as a middling one. Stats only flasks and charms have are left out, as
+Community](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)'s data, and stats it
+doesn't have a roll for go in the middle. Stats only flasks and charms have are left out, as
 are flasks and charms that none of the stats can be on, and stats that end the same are written as
 one, such as `to (fire|cold) resistance`.
 

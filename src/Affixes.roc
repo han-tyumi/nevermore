@@ -13,12 +13,10 @@ import Kind
 
 Affixes :: [].{
 
-	## What a modifier usually gives of a stat. A stat that isn't listed counts as the median of
-	## those that are, so it's ranked neither first nor last for being unknown.
-	typical_roll : Str -> Dec
+	## What a modifier usually gives of a stat, for the stats listed here.
+	typical_roll : Str -> Try(Dec, [NotFound])
 	typical_roll = |stat|
-		rolls.find_first(|entry| Item.is_same_stat(entry.stat, stat))
-			.map_ok(|entry| entry.roll) ?? median_roll
+		rolls.find_first(|entry| Item.is_same_stat(entry.stat, stat)).map_ok(|entry| entry.roll)
 
 	## Whether a flask or charm of this class can have a modifier with this stat. Gear can't have
 	## any of those listed here, so it's never true of it.
@@ -35,12 +33,6 @@ Affixes :: [].{
 		}
 		listed.any(|known| Item.is_same_stat(known, stat))
 	}
-}
-
-median_roll : Dec
-median_roll = {
-	sorted = rolls.map(|entry| entry.roll).sort_by(|roll| roll)
-	sorted.get(sorted.len() // 2) ?? 1
 }
 
 rolls : List({ stat : Str, roll : Dec })
@@ -159,11 +151,9 @@ charm = [
 	"Also grants # Guard",
 ]
 
-expect Affixes.typical_roll("+# to maximum life") == 109.5
+expect Affixes.typical_roll("+# to maximum life") == Ok(109.5)
 
-# A stat that isn't listed is in the middle.
-expect Affixes.typical_roll("#% increased Light Radius") == median_roll
-expect median_roll > 2 and median_roll < 173.75
+expect Affixes.typical_roll("#% increased Light Radius") == Err(NotFound)
 
 expect {
 	classes = [LifeFlasks, ManaFlasks, Charms, Belts]

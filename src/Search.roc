@@ -165,14 +165,25 @@ unique_start = |name, { others, length }| {
 	}
 }
 
-## The stats a usual roll of is worth most. Those only flasks and charms have are left out, as
+## The stats a usual roll of is worth most. A stat with no typical roll can't be compared with
+## them, so those go in the middle, by weight. Those only flasks and charms have are left out, as
 ## the search is for gear.
 most_valuable : List(Verdict.Weight) -> List(Str)
-most_valuable = |weights|
-	weights
+most_valuable = |weights| {
+	wanted = weights
 		.keep_if(|entry| entry.weight > 0 and !is_flask_or_charm_stat(entry.stat))
-		.sort_by_reversed(|entry| entry.weight * Affixes.typical_roll(entry.stat))
+		.sort_by_reversed(|entry| entry.weight)
+	worth = |entry| Affixes.typical_roll(entry.stat).map_ok(|roll| entry.weight * roll)
+	listed = wanted
+		.keep_if(|entry| worth(entry).is_ok())
+		.sort_by_reversed(|entry| worth(entry) ?? 0)
+	unlisted = wanted.drop_if(|entry| worth(entry).is_ok())
+	above = (listed.len() + 1) // 2
+	listed.take_first(above)
+		.concat(unlisted)
+		.concat(listed.drop_first(above))
 		.map(|entry| entry.stat)
+}
 
 ## Flasks and charms have stats about their own charges, recovery and duration that don't say
 ## whose they are, such as "#% increased Charges gained", where a belt's says "Flask Charges".
@@ -222,7 +233,7 @@ expect short_class(LifeFlasks) == "li"
 
 expect {
 	copied = Search.for_build(Fixture.wand_and_belt_profile)?
-	stats = "more spell damage|mana regeneration rate|recovery from flasks"
+	stats = "more spell damage|recovery from flasks|mana regeneration rate"
 	copied.text == "\"s: (wa|be)\" \"${stats}\""
 }
 
@@ -256,6 +267,22 @@ expect {
 		{ stat: "#% increased Cast Speed", weight: 1 },
 	])?
 	copied.stats == ["to maximum life", "increased cast speed"]
+}
+
+# A stat with no typical roll goes in the middle, however much a point of it is worth.
+expect {
+	copied = with_weights([
+		{ stat: "+#% to maximum Fire Resistance", weight: 5 },
+		{ stat: "+# to Level of all Spell Skills", weight: 10 },
+		{ stat: "+# to maximum Life", weight: 0.3 },
+		{ stat: "+#% to Fire Resistance", weight: 0.8 },
+	])?
+	copied.stats == [
+		"to maximum life",
+		"to fire resistance",
+		"maximum fire resistance",
+		"all spell skills",
+	]
 }
 
 # Stats that end the same share the ending, where the first of them was.
