@@ -537,8 +537,15 @@ card can suggest one that your gem can't make or that you're too weak for.
 `search` names the stats the copied search looks for after the skills in `granted_skills`, in the
 order they matter, as `weights` writes them, such as
 `"search": ["+# to Level of all Spell Skills", "+# to maximum Life"]`. The search holds 250
-characters, so the last ones are left out when there's no room. Without `search`, it takes the stats
-whose points are worth most, apart from those only flasks and charms have.
+characters, so the last ones are left out when there's no room.
+
+Without `search`, it takes the stats a usual roll of is worth most: the weight times what the stat
+typically rolls, so that life, which rolls in the hundreds, isn't behind a stat that rolls in single
+digits. The typical rolls come from [Path of Building
+Community](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)'s data, and a stat it
+doesn't have a roll for counts as a middling one. Stats only flasks and charms have are left out, as
+are flasks and charms that none of the stats can be on, and stats that end the same are written as
+one, such as `to (fire|cold) resistance`.
 
 Every other field is needed. A `class` is one of Amulets, Belts, Body Armours, Boots, Bows, Bucklers,
 Charms, Claws, Crest Shields, Crossbows, Daggers, Flails, Foci, Gloves, Helmets, Jewels, Life Flasks,

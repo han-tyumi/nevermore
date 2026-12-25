@@ -1,3 +1,4 @@
+import Affixes
 import Fixture
 import Kind
 import Verdict
@@ -10,28 +11,128 @@ import Verdict
 ## as "Item Class: Wands".
 Search :: [].{
 
-	## The stats are the words looked for, most valuable first.
+	## The stats are the words looked for, most valuable first, each on its own even where the text
+	## has them in one pattern.
 	Copied : { text : Str, stats : List(Str) }
 
 	## The skills that some kinds of gear have to come with go first, because those kinds are no
-	## use without them. Then come the stats the build names to search for, or else the ones it
-	## weighs most, as many as fit. Gear the build only wears from a later level is left out.
+	## use without them. Then come the stats the build names to search for, or else the ones a
+	## usual roll of is worth most, as many as fit. Gear the build only wears from a later level is
+	## left out. Without the build naming them, so are flasks and charms that can't have any of the
+	## stats, and stats that end the same share that ending.
 	for_build : Verdict.Profile -> Try(Copied, [NoGear])
 	for_build = |profile| {
 		if profile.slots.is_empty() {
 			return Err(NoGear)
 		}
-		kinds = kinds_term(profile.slots.map(|slot| short_class(slot.class)))
-		skills = profile.granted_skills.map(|wanted| wanted.skill.with_ascii_lowercased())
-		searched = (profile.search ?? most_weighed(profile.weights)).map(words_of)
-		fits = |stats| search_text(kinds, stats).count_utf8_bytes() <= longest
-		stats = skills.concat(searched).fold(
+		classes = profile.slots.map(|slot| slot.class)
+		skills = profile.granted_skills.map(|wanted| Skill(wanted.skill.with_ascii_lowercased()))
+		{ stats, picked_by } = match profile.search {
+			Ok(named) => { stats: named, picked_by: TheBuild }
+			Err(NotSet) => { stats: most_valuable(profile.weights), picked_by: Weight }
+		}
+		text_of = |wanted| search_text(wanted, { classes, picked_by })
+		kept = skills.concat(stats.map(|stat| Stat(stat))).fold(
 			[],
-			|kept, stat| if (fits(kept.append(stat))) kept.append(stat) else kept,
+			|so_far, next| {
+				with_next = so_far.append(next)
+				if (text_of(with_next).count_utf8_bytes() <= longest) with_next else so_far
+			},
 		)
-		Ok({ text: search_text(kinds, stats), stats })
+		Ok({ text: text_of(kept), stats: kept.map(looked_for) })
 	}
 }
+
+## A skill, by the name looked for, or a stat, as the build names it.
+Wanted : [Skill(Str), Stat(Str)]
+
+search_text : List(Wanted), { classes : List(Kind.Class), picked_by : [TheBuild, Weight] } -> Str
+search_text = |wanted, { classes, picked_by }| {
+	{ kinds, terms } = match picked_by {
+		TheBuild => { kinds: classes, terms: wanted.map(looked_for) }
+		Weight => {
+			skills = wanted.keep_if(is_skill).map(looked_for)
+			stats = wanted.drop_if(is_skill)
+			shared = skills.concat(merged(stats.map(looked_for)))
+			{ kinds: able_to_have(classes, stats), terms: shared }
+		}
+	}
+	kinds_part = kinds_term(kinds.map(short_class))
+	if (terms.is_empty()) kinds_part else "${kinds_part} ${quoted(Str.join_with(terms, "|"))}"
+}
+
+is_skill : Wanted -> Bool
+is_skill = |wanted|
+	match wanted {
+		Skill(_) => True
+		Stat(_) => False
+	}
+
+## Leaves out flasks and charms that can't have any of the stats, unless nothing else is worn.
+able_to_have : List(Kind.Class), List(Wanted) -> List(Kind.Class)
+able_to_have = |classes, wanted| {
+	is_useless = |class|
+		(Kind.is_flask(class) or class == Charms) and !wanted.any(
+			|entry|
+				match entry {
+					Stat(stat) => Affixes.can_be_on(stat, class)
+					Skill(_) => False
+				},
+		)
+	useful = classes.drop_if(is_useless)
+	if (useful.is_empty()) classes else useful
+}
+
+## Puts terms that end in the same word into one, such as "to (fire|cold) resistance", where the
+## first of them was. It finds just the lines they found, as only what they share is written once.
+merged : List(Str) -> List(Str)
+merged = |terms| {
+	distinct = terms.fold([], |kept, term| if (kept.contains(term)) kept else kept.append(term))
+	ending = |term| term.split_on(" ").last() ?? term
+	distinct
+		.map(|term| { term, alike: distinct.keep_if(|other| ending(other) == ending(term)) })
+		.keep_if(|{ term, alike }| alike.first() == Ok(term))
+		.map(|{ alike, .. }| as_one(alike))
+}
+
+## Terms that end alike as one, with what they all start and end with outside the parentheses. Each
+## keeps a word of its own inside them, so one that has none to spare leaves them apart.
+as_one : List(Str) -> Str
+as_one = |terms| {
+	split = terms.map(|term| term.split_on(" "))
+	spare = (split.map(|words| words.len()).min() ?? 1) - 1
+	at_end = shared_at_start(split.map(|words| words.rev()), spare)
+	if terms.len() == 1 or at_end == 0 {
+		return Str.join_with(terms, "|")
+	}
+	at_start = shared_at_start(split, spare - at_end)
+	own = split.map(|words| Str.join_with(words.drop_first(at_start).drop_last(at_end), " "))
+	first = split.first() ?? []
+	start = first.take_first(at_start)
+	end = first.take_last(at_end)
+	Str.join_with(start.append("(${Str.join_with(own, "|")})").concat(end), " ")
+}
+
+## How many words all of them start with, up to a limit.
+shared_at_start : List(List(Str)), U64 -> U64
+shared_at_start = |lists, limit| {
+	var $count = 0
+	while $count < limit {
+		words = lists.map(|list| list.get($count))
+		if !words.all(|word| Ok(word) == words.first()) {
+			break
+		}
+		$count = $count + 1
+	}
+	$count
+}
+
+looked_for : Wanted -> Str
+looked_for = |wanted|
+	match wanted {
+		Skill(name) => name
+		Stat(stat) => words_of(stat)
+	}
 
 ## Matches the line "Item Class: Wands" by its end.
 kinds_term : List(Str) -> Str
@@ -64,13 +165,13 @@ unique_start = |name, { others, length }| {
 	}
 }
 
-## The stats worth most a point. Those only flasks and charms have are left out, because their
-## numbers are small, so a point of them is worth a lot, and they would push out the gear's.
-most_weighed : List(Verdict.Weight) -> List(Str)
-most_weighed = |weights|
+## The stats a usual roll of is worth most. Those only flasks and charms have are left out, as
+## the search is for gear.
+most_valuable : List(Verdict.Weight) -> List(Str)
+most_valuable = |weights|
 	weights
 		.keep_if(|entry| entry.weight > 0 and !is_flask_or_charm_stat(entry.stat))
-		.sort_by_reversed(|entry| entry.weight)
+		.sort_by_reversed(|entry| entry.weight * Affixes.typical_roll(entry.stat))
 		.map(|entry| entry.stat)
 
 ## Flasks and charms have stats about their own charges, recovery and duration that don't say
@@ -99,10 +200,6 @@ words_of = |stat| {
 	words = after_number.drop_prefix("%").split_on(" ").drop_if(|word| word.is_empty())
 	Str.join_with(words.take_last(3), " ").with_ascii_lowercased()
 }
-
-search_text : Str, List(Str) -> Str
-search_text = |kinds, stats|
-	if (stats.is_empty()) kinds else "${kinds} ${quoted(Str.join_with(stats, "|"))}"
 
 quoted : Str -> Str
 quoted = |text| "\"${text}\""
@@ -150,14 +247,68 @@ expect {
 	copied.stats == ["to spirit"]
 }
 
-# The most valuable stats come first, and the rest are left out once there's no room.
+# The stats worth most a usual roll come first, and the rest are left out once there's no room.
+# Life rolls in the hundreds, so it beats a stat worth more a point.
 expect {
 	copied = with_weights([
 		{ stat: "+# to maximum Life", weight: 0.3 },
 		{ stat: "#% increased ${"x".repeat(240)} Spell Damage", weight: 0.5 },
 		{ stat: "#% increased Cast Speed", weight: 1 },
 	])?
-	copied.stats == ["increased cast speed", "to maximum life"]
+	copied.stats == ["to maximum life", "increased cast speed"]
+}
+
+# Stats that end the same share the ending, where the first of them was.
+expect {
+	copied = with_weights([
+		{ stat: "+#% to Fire Resistance", weight: 3 },
+		{ stat: "+# to Spirit", weight: 1 },
+		{ stat: "+#% to Cold Resistance", weight: 1 },
+		{ stat: "+#% to Lightning Resistance", weight: 0.5 },
+	])?
+	copied.text == "\"s: (wa|be)\" \"to (fire|cold|lightning) resistance|to spirit\""
+}
+
+expect {
+	terms = ["all spell skills", "fire spell skills", "all melee skills"]
+	merged(terms) == ["(all spell|fire spell|all melee) skills"]
+}
+
+expect merged(["all spell skills", "all melee skills"]) == ["all (spell|melee) skills"]
+
+# A term with no word to spare keeps the others to sharing less.
+expect merged(["fire damage", "extra fire damage"]) == ["(fire|extra fire) damage"]
+
+# The same words are looked for once.
+expect merged(["damage to attacks", "damage to attacks"]) == ["damage to attacks"]
+
+expect merged(["to spirit", "maximum life"]) == ["to spirit", "maximum life"]
+
+# Life rolls in the hundreds, so it's looked for where a point-by-point order would have left it
+# out for want of room.
+expect {
+	stats = [
+		"#% increased Critical Spell Damage Bonus",
+		"#% increased Critical Hit Chance for Spells",
+		"#% increased Elemental Damage with Attacks",
+		"#% increased Energy Shield Recharge Rate",
+		"#% increased Mana Regeneration Rate",
+		"#% increased Rarity of Items found",
+		"+# to Level of all Projectile Skills",
+		"#% increased Flask Charges gained",
+		"# Life Regeneration per second",
+		"#% increased Movement Speed",
+		"+# to all Attributes",
+		"+# to Accuracy Rating",
+		"+# to maximum Life",
+	]
+	weights = stats.map_with_index(|stat, index| { stat, weight: if (index < 12) 1 else 0.9 })
+	by_the_point = Search.for_build(
+		{ ..Fixture.wand_and_belt_profile, weights, search: Ok(stats) },
+	)?
+	by_the_roll = with_weights(weights)?
+	!by_the_point.stats.contains("to maximum life")
+		and by_the_roll.stats.contains("to maximum life")
 }
 
 # The box takes 250 characters, quotes and all.
@@ -167,6 +318,15 @@ expect {
 		with_weights(weights).map_ok(|copied| copied.stats.len())
 	}
 	[stats_of_length(235), stats_of_length(236)] == [Ok(1), Ok(0)]
+}
+
+# The quotes and all of a text with shared endings are still no more than 250.
+expect {
+	weights = List.repeat({}, 40).map_with_index(
+		|_, index| { stat: "+# to ${"x".repeat(index)} Resistance", weight: 1 },
+	)
+	copied = with_weights(weights)?
+	copied.text.count_utf8_bytes() <= 250 and copied.stats.len() > 5
 }
 
 # A sceptre has to come with the skill the build wants from it, which has no weight of its own.
@@ -193,6 +353,39 @@ expect {
 expect {
 	copied = Search.for_build({ ..Fixture.wand_and_belt_profile, search: Ok([]) })?
 	copied.stats == []
+}
+
+worn : List(Kind.Class) -> List(Verdict.Slot)
+worn = |classes| classes.map(|class| { class, needs_energy_shield: False })
+
+# Flasks and charms are left out when they can't have any of the stats looked for.
+expect {
+	slots = worn([Belts, LifeFlasks, ManaFlasks, Charms])
+	kinds_of = |stat| {
+		weights = [{ stat, weight: 1 }]
+		copied = Search.for_build({ ..Fixture.profile, slots, weights })
+		copied.map_ok(|{ text, .. }| text.split_first("\" ").map_ok(|parts| parts.before))
+	}
+	[kinds_of("+# to maximum Life"), kinds_of("#% increased Life Recovered")] == [
+		Ok(Ok("\"s: be")),
+		Ok(Ok("\"s: (be|li)")),
+	]
+}
+
+# A build that only wears flasks and charms still searches them.
+expect {
+	weights = [{ stat: "+# to maximum Life", weight: 1 }]
+	copied = Search.for_build({ ..Fixture.profile, slots: worn([Charms]), weights })?
+	copied.text == "\"s: ch\" \"to maximum life\""
+}
+
+# A search the build names keeps every kind, its own order and each stat on its own.
+expect {
+	slots = worn([Belts, LifeFlasks, Charms])
+	search = Ok(["+#% to Cold Resistance", "+# to maximum Life", "+#% to Fire Resistance"])
+	copied = Search.for_build({ ..Fixture.profile, slots, search })?
+	stats = "to cold resistance|to maximum life|to fire resistance"
+	copied.text == "\"s: (be|li|ch)\" \"${stats}\""
 }
 
 # Without the build saying, the stats only flasks and charms have aren't searched for, however
