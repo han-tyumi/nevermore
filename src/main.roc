@@ -477,10 +477,7 @@ paste_search! : Memory => Overlay.Card
 paste_search! = |memory|
 	match put_search_on_clipboard!(memory) {
 		Ok(stats) =>
-			match Overlay.paste_into!({ title: game_title, class: game_class }) {
-				Ok({}) => Cards.search_pasted(stats)
-				Err(NotInFront) => Cards.search_failure(NotInFront)
-			}
+			Cards.paste_result(Overlay.paste_into!({ title: game_title, class: game_class }), stats)
 		Err(card) => card
 	}
 
