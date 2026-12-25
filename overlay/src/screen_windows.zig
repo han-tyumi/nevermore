@@ -866,20 +866,26 @@ test "a dark scene is read whole" {
     try expectInside(whole, screen, .{ .left = 0, .top = 500, .right = 2560, .bottom = 1100 });
 }
 
-test "a picture inside bars is read at its own shape, and placed on the whole screen" {
-    const inside: Area = .{ .left = 0, .top = 80, .right = 2560, .bottom = 1520 };
-    var original = try painted(.{ .cx = 2560, .cy = 1600 }, inside);
+/// Reads a picture that has bars around `inside`, and expects the pixels that the part inside gives
+/// on its own, with the top left quarter of them placed at `on_screen`.
+fn expectReadAsInside(screen: win32.SIZE, inside: Area, on_screen: Rect) !void {
+    var original = try painted(screen, inside);
     defer original.free();
-    original.source = .{ .left = 100, .top = 50, .right = 2660, .bottom = 1650 };
+    original.source = .{
+        .left = 100,
+        .top = 50,
+        .right = 100 + screen.cx,
+        .bottom = 50 + screen.cy,
+    };
     const enlarged = try original.enlarged();
     defer enlarged.free();
 
-    const without_bars = try painted(.{ .cx = 2560, .cy = 1440 }, .{
-        .left = 0,
-        .top = 0,
-        .right = 2560,
-        .bottom = 1440,
-    });
+    const width = inside.right - inside.left;
+    const height = inside.bottom - inside.top;
+    const without_bars = try painted(
+        .{ .cx = @intCast(width), .cy = @intCast(height) },
+        .{ .left = 0, .top = 0, .right = width, .bottom = height },
+    );
     defer without_bars.free();
     const expected = try without_bars.enlarged();
     defer expected.free();
@@ -887,6 +893,18 @@ test "a picture inside bars is read at its own shape, and placed on the whole sc
     try std.testing.expectEqualSlices([4]u8, expected.pixels, enlarged.pixels);
 
     const quarter: Area = .{ .left = 0, .top = 0, .right = 2844, .bottom = 1422 };
-    const on_screen: Rect = .{ .left = 100, .top = 130, .right = 1380, .bottom = 770 };
     try std.testing.expectEqual(on_screen, enlarged.onScreen(quarter));
+}
+
+test "a picture inside bars is read at its own shape, and placed on the whole screen" {
+    try expectReadAsInside(
+        .{ .cx = 2560, .cy = 1600 },
+        .{ .left = 0, .top = 80, .right = 2560, .bottom = 1520 },
+        .{ .left = 100, .top = 130, .right = 1380, .bottom = 770 },
+    );
+    try expectReadAsInside(
+        .{ .cx = 5120, .cy = 1440 },
+        .{ .left = 1280, .top = 0, .right = 3840, .bottom = 1440 },
+        .{ .left = 1380, .top = 50, .right = 2660, .bottom = 690 },
+    );
 }
