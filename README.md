@@ -7,7 +7,8 @@ and says whether to use or save the orb you pick in the crafting menu.
 
 It's an early test. It only runs on Windows, and it only reads English. Keeping track of your gear and
 bag takes a controller and a 16:10 or 16:9 screen, and finding orbs in the stash a 16:10 one. On other
-screens, it compares items with the gear it last knew you had on. Turn HDR off in the game, because it
+screens, it compares items with the gear it last knew you had on. When the game puts black bars around
+its picture, it's the picture's shape inside them that counts. Turn HDR off in the game, because it
 changes the colours that tell items apart.
 
 Press F9 to look at the screen. That judges the item, counts a stack of orbs, and catches up with your
