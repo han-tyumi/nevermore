@@ -149,15 +149,20 @@ Cards :: [].{
 			tip("Paste it where a seller or your stash says \"Enter keywords here\"."),
 		])
 
-	## What a pasted search looks for, as [Cards.search_copied] says it. Nothing tells whether the
-	## cursor was in a search box, so the card says where it has to be.
-	search_pasted : List(Str) -> Overlay.Card
-	search_pasted = |stats|
-		card([
-			heading("Search pasted"),
-			body(what_search_finds(stats), muted),
-			tip("Nothing there? Put the cursor in the game's search box and press again."),
-		])
+	## The card after a try at pasting a search with the given stats. A pasted one says what it
+	## looks for, as [Cards.search_copied] does. Nothing tells whether the cursor was in a search
+	## box, so the card says where it has to be.
+	paste_result : Try({}, [NotInFront]), List(Str) -> Overlay.Card
+	paste_result = |pasted, stats|
+		match pasted {
+			Ok({}) =>
+				card([
+					heading("Search pasted"),
+					body(what_search_finds(stats), muted),
+					tip("Nothing there? Put the cursor in the game's search box and press again."),
+				])
+			Err(NotInFront) => Cards.search_failure(NotInFront)
+		}
 
 	## Why no search was copied or pasted.
 	SearchFailure : [NoGear, NotCopied, NotInFront]
@@ -4411,12 +4416,12 @@ expect texts_of(Cards.search_copied(["to spirit"])) == [
 	"It finds the kinds of gear you wear with \"to spirit\".",
 	"Paste it where a seller or your stash says \"Enter keywords here\".",
 ]
-expect texts_of(Cards.search_pasted(["to spirit"])) == [
+expect texts_of(Cards.paste_result(Ok({}), ["to spirit"])) == [
 	"Search pasted",
 	"It finds the kinds of gear you wear with \"to spirit\".",
 	"Nothing there? Put the cursor in the game's search box and press again.",
 ]
-expect texts_of(Cards.search_failure(NotInFront)) == [
+expect texts_of(Cards.paste_result(Err(NotInFront), ["to spirit"])) == [
 	"Open the game's search box first",
 	"Put the cursor in it, then press again to paste the search.",
 ]
