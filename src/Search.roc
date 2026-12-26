@@ -334,8 +334,10 @@ expect {
 		{ ..Fixture.wand_and_belt_profile, weights, search: Ok(stats) },
 	)?
 	by_the_roll = with_weights(weights)?
-	!by_the_point.stats.contains("to maximum life")
-		and by_the_roll.stats.contains("to maximum life")
+	[by_the_point, by_the_roll].map(|copied| copied.stats.contains("to maximum life")) == [
+		False,
+		True,
+	]
 }
 
 # The box takes 250 characters, quotes and all.
@@ -353,7 +355,7 @@ expect {
 		|_, index| { stat: "+# to ${"x".repeat(index)} Resistance", weight: 1 },
 	)
 	copied = with_weights(weights)?
-	copied.text.count_utf8_bytes() <= 250 and copied.stats.len() > 5
+	[copied.text.count_utf8_bytes() <= 250, copied.stats.len() > 5] == [True, True]
 }
 
 # A sceptre has to come with the skill the build wants from it, which has no weight of its own.

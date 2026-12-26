@@ -7,7 +7,9 @@
 ##
 ## A stat's typical roll is the median, over the tiers of the modifier that gives only that stat on
 ## gear, of the middle of each tier's range. Where several modifiers give it, the one with the most
-## tiers counts. A range of damage counts as its average, as [Item.stat_of] reads it.
+## tiers counts. A range of damage counts as its average, as [Item.stat_of] reads it. The modifier
+## is what the data calls a `group`, and tiers that only the `genesis_tree_*`, `soul` and
+## `marksman` tags allow are left out.
 import Item
 import Kind
 
