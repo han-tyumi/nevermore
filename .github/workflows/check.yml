@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run. Every run on main has its own group.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: windows-latest
@@ -17,13 +22,23 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@v5
 
-      # Zig's downloaded packages.
+      # Zig's downloaded packages and build results. Only a pull request starts from an older
+      # cache, so that main's cache always comes from a clean build and doesn't keep growing.
       - uses: actions/cache@v6
         with:
-          path: ~/AppData/Local/zig/p
-          key: zig-packages-${{ hashFiles('overlay/build.zig.zon') }}
+          path: |
+            ~/AppData/Local/zig
+            overlay/.zig-cache
+          key: zig-build-${{ hashFiles('mise.toml', 'overlay/build.zig.zon') }}-${{ hashFiles('overlay/**') }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('zig-build-{0}-', hashFiles('mise.toml', 'overlay/build.zig.zon')) || '' }}
       - run: mise run check
-      - run: mise run build
+
+      # A pull request only has to show that the program builds and links, with the specialization
+      # the optimized build also does. Main makes the optimized build.
+      - if: github.event_name == 'pull_request'
+        run: roc build --opt=dev --specialize=yes src/main.roc --output=nevermore.exe
+      - if: github.event_name == 'push'
+        run: mise run build
 
       # The bindings are generated, so they should match what the platform declares.
       - run: mise run glue
