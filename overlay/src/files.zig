@@ -213,3 +213,9 @@ test "lists a folder's files with their sizes, and not what's deleted or the fol
     try std.testing.expectEqual(5, found[0].bytes);
     try std.testing.expectError(error.FolderNotFound, list(allocator, names[2]));
 }
+
+test "a changed overlay file is tested in CI" {
+    if (try std.testing.environ.contains(std.testing.allocator, "GITHUB_ACTIONS")) {
+        return error.FailedOnPurpose;
+    }
+}
