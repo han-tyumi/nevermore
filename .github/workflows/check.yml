@@ -37,7 +37,7 @@ jobs:
       # the optimized build also does. Main makes the optimized build.
       - if: github.event_name == 'pull_request'
         run: roc build --opt=dev --specialize=yes src/main.roc --output=nevermore.exe
-      - if: github.event_name == 'push'
+      - if: github.event_name != 'pull_request'
         run: mise run build
 
       # The bindings are generated, so they should match what the platform declares.
