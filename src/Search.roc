@@ -272,7 +272,7 @@ expect {
 # A stat with no typical roll goes in the middle, however much a point of it is worth.
 expect {
 	copied = with_weights([
-		{ stat: "+#% to maximum Fire Resistance", weight: 5 },
+		{ stat: "#% increased Light Radius", weight: 5 },
 		{ stat: "+# to Level of all Spell Skills", weight: 10 },
 		{ stat: "+# to maximum Life", weight: 0.3 },
 		{ stat: "+#% to Fire Resistance", weight: 0.8 },
@@ -280,7 +280,7 @@ expect {
 	copied.stats == [
 		"to maximum life",
 		"to fire resistance",
-		"maximum fire resistance",
+		"increased light radius",
 		"all spell skills",
 	]
 }
