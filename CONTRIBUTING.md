@@ -3,7 +3,8 @@
 ## Set up
 
 [mise](https://mise.jdx.dev) installs every tool at the version this repository pins. You need
-Windows to build and test.
+Windows to run the app, `mise run replay` and the Zig tests: an Apple silicon Mac can build and check
+the overlay, but not run it or its tests.
 
 ```
 mise install

@@ -122,7 +122,11 @@ pub fn build(builder: *std.Build) !void {
     tested.addImport("win32", win32);
     tested.addImport("zigimg", zigimg);
     for (extra_library_files) |file| tested.addLibraryPath(file.dirname());
-    test_step.dependOn(&builder.addRunArtifact(builder.addTest(.{ .root_module = tested })).step);
+    const run_tests = builder.addRunArtifact(builder.addTest(.{ .root_module = tested }));
+
+    // On Windows, a test program that can't start has to fail the check, not be skipped.
+    run_tests.skip_foreign_checks = builder.graph.host.result.os.tag != .windows;
+    test_step.dependOn(&run_tests.step);
     if (try filesLeftOut(builder)) |message| test_step.dependOn(&builder.addFail(message).step);
 }
 
@@ -133,7 +137,7 @@ fn linkWithoutApp(builder: *std.Build) !*std.Build.Step.Run {
     const io = builder.graph.io;
     const allocator = builder.allocator;
     builder.dependOnFileContents(builder.path("platform/main.roc"));
-    var overlay = try builder.root.openDir(io, "", .{});
+    var overlay = try builder.root.openDir(io, ".", .{});
     defer overlay.close(io);
     const platform = try overlay.readFileAlloc(io, "platform/main.roc", allocator, .unlimited);
 
@@ -170,7 +174,7 @@ fn filesLeftOut(builder: *std.Build) !?[]const u8 {
     builder.dependOnDirectoryContents(builder.path("src"));
     builder.dependOnFileContents(builder.path("src/tests.zig"));
     builder.dependOnFileContents(builder.path(".ziglint.zon"));
-    var overlay = try builder.root.openDir(io, "", .{});
+    var overlay = try builder.root.openDir(io, ".", .{});
     defer overlay.close(io);
     const test_root = try overlay.readFileAlloc(io, "src/tests.zig", allocator, .unlimited);
     const lint_settings = try overlay.readFileAlloc(io, ".ziglint.zon", allocator, .unlimited);
