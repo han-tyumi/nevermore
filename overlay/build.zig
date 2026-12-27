@@ -123,6 +123,7 @@ pub fn build(builder: *std.Build) !void {
     tested.addImport("zigimg", zigimg);
     for (extra_library_files) |file| tested.addLibraryPath(file.dirname());
     const run_tests = builder.addRunArtifact(builder.addTest(.{ .root_module = tested }));
+
     // On Windows, a test program that can't start has to fail the check, not be skipped.
     run_tests.skip_foreign_checks = builder.graph.host.result.os.tag != .windows;
     test_step.dependOn(&run_tests.step);
