@@ -4,7 +4,7 @@
 
 [mise](https://mise.jdx.dev) installs every tool at the version this repository pins. You need
 Windows to run the app, `mise run replay` and the Zig tests: an Apple silicon Mac can build and check
-the overlay, but not run it or its tests.
+the overlay, but not run it or its tests. It can try the app under Wine, as [Trials](#trials) says.
 
 ```
 mise install
@@ -18,6 +18,7 @@ mise run setup
 | `mise run build`  | Builds `nevermore.exe`. Quit the running one first                       |
 | `mise run replay` | Prints the card each screenshot or recording you name gives              |
 | `mise run glue`   | Regenerates the Zig bindings, after changing `overlay/platform/Host.roc` |
+| `mise run trial`  | Tries Nevermore under Wine, on an Apple silicon Mac                      |
 
 `mise run setup` adds Git hooks that format what you commit, check its message, and run the checks
 before a push.
@@ -88,6 +89,32 @@ pressed. `mise run replay --status <screenshot>...` gives the card of the `statu
 - `overlay/src/` is its Zig host, the only code that calls Windows. `roc_platform_abi.zig` is
   generated. `icon.zig` draws the icon during the build. `tests.zig` runs the tests of every file but
   `host.zig`.
+- `trial/` is what `mise run trial` runs, in Zig: a Windows program for each trial in `trials/`, and
+  in `src/` the runner and what trials share.
+
+## Trials
+
+`mise run trial` tries Nevermore under Wine on an Apple silicon Mac, such as saving its settings with
+a real editor while it runs, which no test does. It builds `nevermore.exe`, runs every trial, prints
+a line per check and exits with how many failed, or 255 if it refuses or can't run. It needs Rosetta.
+The first run downloads Wine and the editors, about 260 MB, and keeps them in `.trial/`.
+
+It's the one exception to the rule in [AGENTS.md](AGENTS.md) against sending keys: a trial sends them
+only inside a Wine that has no display, and that can't reach the desktop or the network, read the
+rest of your home folder, or write outside `.trial/run/`. The run refuses to start if it can't close
+Wine in like that.
+
+A trial is one Zig file in `trial/trials/`. It starts with no settings and nothing remembered, uses
+`trial/src/nevermore.zig` to start Nevermore, press keys and watch for cards, and ends with `finish`,
+without which it counts as failed. A program it needs, such as another editor, is pinned in `editors`
+in `trial/src/main.zig`. `mise run check` builds every trial and never runs one.
+
+What a trial can't show:
+
+- It's Wine and not Windows, and Wine has its own code for folder notices and shortcuts.
+- Nothing is drawn on a screen, so a card is told by being visible and by its size, not its text.
+- `look`, `status`, `judge_copy`, `wear_copy` and `paste_search` need the game in front, so they
+  can't be tried.
 
 ## The game's rules
 

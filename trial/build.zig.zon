@@ -1,0 +1,13 @@
+.{
+    .name = .trial,
+    .version = "0.0.0",
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .win32 = .{
+            .url = "git+https://github.com/marlersoft/zigwin32#e7573f0fe81d730bd54dd29af369fa393b372b76",
+            .hash = "win32-42.0.39-preview-mX5pFbT94wOrQ1prMoIqaoW_wWazM7T14XVLnrvyafKS",
+        },
+    },
+    .fingerprint = 0x74a25e3f5358d495,
+    .paths = .{ "build.zig", "build.zig.zon", "src", "trials" },
+}
