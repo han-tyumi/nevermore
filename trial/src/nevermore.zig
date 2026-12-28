@@ -15,6 +15,20 @@ const poll_milliseconds = 5;
 /// How long a program that ends by itself can take, such as an editor that saves and quits.
 const longest_run_milliseconds = 15000;
 
+const shortcut_setup_milliseconds = 1000;
+const longest_card_wait_milliseconds = 3000;
+
+/// How long no card has to come for, to count as none coming.
+const shortest_quiet_milliseconds = 900;
+
+const longest_hide_milliseconds = 3000;
+const longest_window_wait_milliseconds = 10000;
+const window_poll_milliseconds = 50;
+const key_hold_milliseconds = 60;
+const key_settle_milliseconds = 60;
+const editor_settle_milliseconds = 200;
+const typing_gap_milliseconds = 4;
+
 pub const Trial = struct {
     io: std.Io,
     arena: std.mem.Allocator,
@@ -63,7 +77,7 @@ pub const Trial = struct {
         try trial.check(window != null, "Nevermore is running", .{});
 
         // It's still setting up its shortcuts when its window is there.
-        win32.Sleep(1000);
+        win32.Sleep(shortcut_setup_milliseconds);
     }
 
     /// Prints a line for one check, with the card's size if one is up.
@@ -94,13 +108,13 @@ pub const Trial = struct {
 
     /// Checks that a card comes, and hides it.
     pub fn showsCard(trial: *Trial, what: []const u8) !void {
-        const after = trial.waitForCard(3000);
+        const after = trial.waitForCard(longest_card_wait_milliseconds);
         try trial.check(after != null, what, .{ .milliseconds = after });
         try trial.hideCard();
     }
 
     pub fn showsNothing(trial: *Trial, what: []const u8) !void {
-        try trial.check(trial.waitForCard(900) == null, what, .{});
+        try trial.check(trial.waitForCard(shortest_quiet_milliseconds) == null, what, .{});
     }
 
     /// How long until a card was up, or null if none came in `longest_milliseconds`.
@@ -117,7 +131,7 @@ pub const Trial = struct {
     pub fn hideCard(trial: *Trial) !void {
         try trial.runToEnd(&.{ ".\\nevermore.exe", "hide" });
         const started = win32.GetTickCount64();
-        while (win32.GetTickCount64() - started < 3000) {
+        while (win32.GetTickCount64() - started < longest_hide_milliseconds) {
             trial.lookForCard();
             if (trial.card == null) return;
             win32.Sleep(poll_milliseconds);
@@ -167,11 +181,12 @@ pub const Trial = struct {
     }
 };
 
-/// Waits up to 10 seconds for a window of this class, with this title if one is given.
+/// Waits up to `longest_window_wait_milliseconds` for a window of this class, with this title if
+/// one is given.
 pub fn waitForWindow(class: [*:0]const u16, title: ?[*:0]const u16) ?win32.HWND {
-    for (0..200) |_| {
+    for (0..longest_window_wait_milliseconds / window_poll_milliseconds) |_| {
         if (win32.FindWindowW(class, title)) |window| return window;
-        win32.Sleep(50);
+        win32.Sleep(window_poll_milliseconds);
     }
     return null;
 }
@@ -179,7 +194,7 @@ pub fn waitForWindow(class: [*:0]const u16, title: ?[*:0]const u16) ?win32.HWND 
 /// Presses the keys together, as a shortcut is pressed, then lets them go in reverse.
 pub fn press(keys: []const win32.VIRTUAL_KEY) void {
     for (keys) |key| sendKey(.{ .key = key, .flags = .{} });
-    win32.Sleep(60);
+    win32.Sleep(key_hold_milliseconds);
     var index = keys.len;
     while (index > 0) {
         index -= 1;
@@ -190,20 +205,20 @@ pub fn press(keys: []const win32.VIRTUAL_KEY) void {
 /// Replaces all the text of the window's editor with `text`.
 pub fn replaceText(window: win32.HWND, text: []const u8) !void {
     _ = win32.SetForegroundWindow(window);
-    win32.Sleep(200);
+    win32.Sleep(editor_settle_milliseconds);
     press(&.{ .CONTROL, .A });
-    win32.Sleep(60);
+    win32.Sleep(key_settle_milliseconds);
     press(&.{.DELETE});
-    win32.Sleep(60);
+    win32.Sleep(key_settle_milliseconds);
 
     var characters = (try std.unicode.Utf8View.init(text)).iterator();
     while (characters.nextCodepoint()) |character| {
         const unit = std.math.cast(u16, character) orelse return error.CharacterTooHighToType;
         sendKey(.{ .character = unit, .flags = .{ .UNICODE = 1 } });
         sendKey(.{ .character = unit, .flags = .{ .UNICODE = 1, .KEYUP = 1 } });
-        win32.Sleep(4);
+        win32.Sleep(typing_gap_milliseconds);
     }
-    win32.Sleep(200);
+    win32.Sleep(editor_settle_milliseconds);
 }
 
 fn sendKey(options: struct {

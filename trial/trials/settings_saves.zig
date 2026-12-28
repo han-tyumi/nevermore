@@ -12,6 +12,11 @@ const win32 = @import("win32").everything;
 const vim = ".\\editors\\vim\\vim\\vim92\\vim.exe";
 const notepad_plus_plus = ".\\editors\\npp\\notepad++.exe";
 
+const editor_load_milliseconds = 2000;
+const longest_save_card_wait_milliseconds = 4000;
+const second_card_wait_milliseconds = 1200;
+const longest_quit_milliseconds = 5000;
+
 pub fn main(init: std.process.Init) !void {
     var trial = try nevermore.Trial.start(init);
     try trial.writeSettings(
@@ -68,7 +73,7 @@ fn tryNotepadPlusPlus(trial: *nevermore.Trial) !void {
     const window = editor orelse return;
 
     // Its window is there before it has read the file.
-    win32.Sleep(2000);
+    win32.Sleep(editor_load_milliseconds);
 
     try saveWithNotepadPlusPlus(trial, .{
         .window = window,
@@ -133,7 +138,7 @@ fn saveWithNotepadPlusPlus(
 
 /// Checks that the save just made brings one card by itself.
 fn checkSave(trial: *nevermore.Trial, how: []const u8) !void {
-    const after = trial.waitForCard(4000);
+    const after = trial.waitForCard(longest_save_card_wait_milliseconds);
     try trial.check(
         after != null,
         try trial.arena.print("{s}: a card comes by itself", .{how}),
@@ -143,7 +148,7 @@ fn checkSave(trial: *nevermore.Trial, how: []const u8) !void {
     try trial.say("      settings.json: {s}", .{settings});
     try trial.hideCard();
     try trial.check(
-        trial.waitForCard(1200) == null,
+        trial.waitForCard(second_card_wait_milliseconds) == null,
         try trial.arena.print("{s}: and only one", .{how}),
         .{},
     );
@@ -156,7 +161,8 @@ fn checkQuit(trial: *nevermore.Trial) !void {
 
     press(&.{.F18});
     const started = win32.GetTickCount64();
-    const has_ended = win32.WaitForSingleObject(process, 5000) == win32.WAIT_OBJECT_0;
+    const wait = win32.WaitForSingleObject(process, longest_quit_milliseconds);
+    const has_ended = wait == win32.WAIT_OBJECT_0;
     var exit_code: u32 = 0;
     _ = win32.GetExitCodeProcess(process, &exit_code);
     try trial.check(

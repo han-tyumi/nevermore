@@ -50,6 +50,9 @@ const editors = [_]Download{
     },
 };
 
+/// Every download, which are all that `downloads/` keeps.
+const downloads = [_]Download{wine} ++ editors;
+
 const wine_programs = wine.folder() ++ "/Wine Devel.app/Contents/Resources/wine/bin";
 
 const run_folders = [_][]const u8{
@@ -266,6 +269,27 @@ const Runner = struct {
         return std.fmt.bytesToHex(hasher.finalResult(), .lower);
     }
 
+    /// Deletes what isn't a current download, such as the folder of an old pin, which for Wine is
+    /// over a gigabyte. Refuses a `downloads` that's a link, so nothing elsewhere is deleted.
+    fn removeUnpinned(runner: *Runner) !void {
+        var folder = try runner.dir.openDir(runner.io, "downloads", .{
+            .iterate = true,
+            .follow_symlinks = false,
+        });
+        defer folder.close(runner.io);
+
+        var unpinned: std.ArrayList([]const u8) = .empty;
+        var entries = folder.iterate();
+        next_entry: while (try entries.next(runner.io)) |entry| {
+            inline for (downloads) |download| {
+                const pinned = Io.Dir.path.basename(download.folder());
+                if (std.mem.eql(u8, entry.name, pinned)) continue :next_entry;
+            }
+            try unpinned.append(runner.arena, try runner.arena.dupe(u8, entry.name));
+        }
+        for (unpinned.items) |name| try folder.deleteTree(runner.io, name);
+    }
+
     /// Sets up a new Wine folder with no display, and copies into it what the trials run.
     fn prepare(runner: *Runner) !void {
         try runner.dir.deleteTree(runner.io, "run");
@@ -390,7 +414,10 @@ const Runner = struct {
         // What's left of a stuck trial would keep the next one from starting clean.
         if (is_stuck) try runner.stopWine();
         if (!tally.endTrial()) {
-            const why = if (is_stuck) "printed nothing for 60 s" else "ended before it was done";
+            const why = if (is_stuck)
+                try runner.arena.print("printed nothing for {d} s", .{longest_silence.toSeconds()})
+            else
+                "ended before it was done";
             try runner.output.print("FAIL  {s} {s}\n", .{ name, why });
         }
         try runner.output.flush();
@@ -505,8 +532,8 @@ fn tryAll(init: std.process.Init, options: struct {
         error.ToolFailed => return error.RosettaIsNotInstalled,
         else => |other| return other,
     };
-    try runner.fetch(wine);
-    inline for (editors) |editor| try runner.fetch(editor);
+    inline for (downloads) |download| try runner.fetch(download);
+    try runner.removeUnpinned();
 
     try runner.makeRunFolders();
     try runner.checkSandbox();
