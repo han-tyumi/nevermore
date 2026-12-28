@@ -1,0 +1,263 @@
+//! What trials share: starting Nevermore, watching for its cards, pressing keys and saying what was
+//! seen. A trial runs inside Wine with no display, and [Trial.start] refuses to run anywhere else,
+//! as it would press keys on a real desktop.
+
+const std = @import("std");
+const wide = std.unicode.utf8ToUtf16LeStringLiteral;
+
+const win32 = @import("win32").everything;
+
+/// The class of the card's window, and of the window Nevermore takes messages with.
+const window_class = wide("RocOverlay");
+
+const poll_milliseconds = 5;
+
+/// How long a program that ends by itself can take, such as an editor that saves and quits.
+const longest_run_milliseconds = 15000;
+
+pub const Trial = struct {
+    io: std.Io,
+    arena: std.mem.Allocator,
+    output: *std.Io.Writer,
+    settings_path: []const u8,
+
+    /// The card that was up at the last look, if one was.
+    card: ?win32.RECT = null,
+
+    nevermore: ?win32.HANDLE = null,
+
+    /// Starts a trial with no settings and nothing remembered, so it depends on no other.
+    /// Everything it starts ends when it does.
+    pub fn start(init: std.process.Init) !Trial {
+        if (!isUnderWine() or init.environ_map.get("TRIAL_SERVER") == null) {
+            std.debug.print("A trial presses keys, so only `mise run trial` can run it.\n", .{});
+            return error.NotClosedIn;
+        }
+        try endChildrenWithThisProcess();
+
+        const arena = init.arena.allocator();
+        const app_data = init.environ_map.get("LOCALAPPDATA") orelse return error.NoAppData;
+        const folder = try std.Io.Dir.path.join(arena, &.{ app_data, "Nevermore" });
+        try std.Io.Dir.cwd().deleteTree(init.io, folder);
+        try std.Io.Dir.cwd().createDirPath(init.io, folder);
+
+        const writer = try arena.create(std.Io.File.Writer);
+        writer.* = std.Io.File.stdout().writerStreaming(init.io, try arena.alloc(u8, 1024));
+        return .{
+            .io = init.io,
+            .arena = arena,
+            .output = &writer.interface,
+            .settings_path = try std.Io.Dir.path.join(arena, &.{ folder, "settings.json" }),
+        };
+    }
+
+    /// Says that the trial got to its end, without which it counts as failed.
+    pub fn finish(trial: *Trial) !void {
+        try trial.say("done", .{});
+    }
+
+    pub fn startNevermore(trial: *Trial) !void {
+        const child = try trial.spawn(&.{".\\nevermore.exe"});
+        trial.nevermore = child.id;
+        const window = waitForWindow(window_class, wide("Nevermore"));
+        try trial.check(window != null, "Nevermore is running", .{});
+
+        // It's still setting up its shortcuts when its window is there.
+        win32.Sleep(1000);
+    }
+
+    /// Prints a line for one check, with the card's size if one is up.
+    pub fn check(
+        trial: *Trial,
+        passed: bool,
+        what: []const u8,
+        options: struct { milliseconds: ?u64 = null },
+    ) !void {
+        try trial.output.print("{s}  {s}", .{ if (passed) "ok  " else "FAIL", what });
+        if (options.milliseconds) |milliseconds| {
+            try trial.output.print(" ({d} ms)", .{milliseconds});
+        }
+        if (trial.card) |card| {
+            try trial.output.print(" [card {d}x{d}]", .{
+                card.right - card.left,
+                card.bottom - card.top,
+            });
+        }
+        try trial.say("", .{});
+    }
+
+    /// Prints a line, at once, so that it's passed on even if the trial stops after it.
+    pub fn say(trial: *Trial, comptime format: []const u8, arguments: anytype) !void {
+        try trial.output.print(format ++ "\n", arguments);
+        try trial.output.flush();
+    }
+
+    /// Checks that a card comes, and hides it.
+    pub fn showsCard(trial: *Trial, what: []const u8) !void {
+        const after = trial.waitForCard(3000);
+        try trial.check(after != null, what, .{ .milliseconds = after });
+        try trial.hideCard();
+    }
+
+    pub fn showsNothing(trial: *Trial, what: []const u8) !void {
+        try trial.check(trial.waitForCard(900) == null, what, .{});
+    }
+
+    /// How long until a card was up, or null if none came in `longest_milliseconds`.
+    pub fn waitForCard(trial: *Trial, longest_milliseconds: u64) ?u64 {
+        const started = win32.GetTickCount64();
+        while (win32.GetTickCount64() - started < longest_milliseconds) {
+            trial.lookForCard();
+            if (trial.card != null) return win32.GetTickCount64() - started;
+            win32.Sleep(poll_milliseconds);
+        }
+        return null;
+    }
+
+    pub fn hideCard(trial: *Trial) !void {
+        try trial.runToEnd(&.{ ".\\nevermore.exe", "hide" });
+        const started = win32.GetTickCount64();
+        while (win32.GetTickCount64() - started < 3000) {
+            trial.lookForCard();
+            if (trial.card == null) return;
+            win32.Sleep(poll_milliseconds);
+        }
+        try trial.check(false, "the card was taken down", .{});
+    }
+
+    pub fn writeSettings(trial: *Trial, json: []const u8) !void {
+        try std.Io.Dir.cwd().writeFile(trial.io, .{
+            .sub_path = trial.settings_path,
+            .data = json,
+        });
+    }
+
+    pub fn readSettings(trial: *Trial) ![]const u8 {
+        return std.Io.Dir.cwd().readFileAlloc(
+            trial.io,
+            trial.settings_path,
+            trial.arena,
+            .limited(64 * 1024),
+        );
+    }
+
+    /// Starts a program, which is ended with the trial.
+    pub fn spawn(trial: *Trial, command: []const []const u8) !std.process.Child {
+        return std.process.spawn(trial.io, .{
+            .argv = command,
+            .stdin = .ignore,
+            .stdout = .ignore,
+        });
+    }
+
+    /// Runs a program that ends by itself.
+    pub fn runToEnd(trial: *Trial, command: []const []const u8) !void {
+        var child = try trial.spawn(command);
+        const process = child.id orelse return error.NoProcess;
+        if (win32.WaitForSingleObject(process, longest_run_milliseconds) != win32.WAIT_OBJECT_0) {
+            child.kill(trial.io);
+            return error.ProgramDidNotEnd;
+        }
+        _ = try child.wait(trial.io);
+    }
+
+    fn lookForCard(trial: *Trial) void {
+        trial.card = null;
+        _ = win32.EnumWindows(noteCard, @bitCast(@intFromPtr(&trial.card)));
+    }
+};
+
+/// Waits up to 10 seconds for a window of this class, with this title if one is given.
+pub fn waitForWindow(class: [*:0]const u16, title: ?[*:0]const u16) ?win32.HWND {
+    for (0..200) |_| {
+        if (win32.FindWindowW(class, title)) |window| return window;
+        win32.Sleep(50);
+    }
+    return null;
+}
+
+/// Presses the keys together, as a shortcut is pressed, then lets them go in reverse.
+pub fn press(keys: []const win32.VIRTUAL_KEY) void {
+    for (keys) |key| sendKey(.{ .key = key, .flags = .{} });
+    win32.Sleep(60);
+    var index = keys.len;
+    while (index > 0) {
+        index -= 1;
+        sendKey(.{ .key = keys[index], .flags = .{ .KEYUP = 1 } });
+    }
+}
+
+/// Replaces all the text of the window's editor with `text`.
+pub fn replaceText(window: win32.HWND, text: []const u8) !void {
+    _ = win32.SetForegroundWindow(window);
+    win32.Sleep(200);
+    press(&.{ .CONTROL, .A });
+    win32.Sleep(60);
+    press(&.{.DELETE});
+    win32.Sleep(60);
+
+    var characters = (try std.unicode.Utf8View.init(text)).iterator();
+    while (characters.nextCodepoint()) |character| {
+        const unit = std.math.cast(u16, character) orelse return error.CharacterTooHighToType;
+        sendKey(.{ .character = unit, .flags = .{ .UNICODE = 1 } });
+        sendKey(.{ .character = unit, .flags = .{ .UNICODE = 1, .KEYUP = 1 } });
+        win32.Sleep(4);
+    }
+    win32.Sleep(200);
+}
+
+fn sendKey(options: struct {
+    key: ?win32.VIRTUAL_KEY = null,
+    character: u16 = 0,
+    flags: win32.KEYBD_EVENT_FLAGS,
+}) void {
+    // A typed character has no virtual key, and `VIRTUAL_KEY` has no value for none, so the input
+    // starts as zeroes and only a pressed key sets one.
+    var input: win32.INPUT = undefined;
+    @memset(std.mem.asBytes(&input), 0);
+    input.type = .KEYBOARD;
+    if (options.key) |key| input.Anonymous.ki.wVk = key;
+    input.Anonymous.ki.wScan = options.character;
+    input.Anonymous.ki.dwFlags = options.flags;
+    _ = win32.SendInput(1, @ptrCast(&input), @sizeOf(win32.INPUT));
+}
+
+/// Wine exports a function from `ntdll` that Windows doesn't have.
+fn isUnderWine() bool {
+    const ntdll = win32.GetModuleHandleW(wide("ntdll.dll")) orelse return false;
+    return win32.GetProcAddress(ntdll, "wine_get_version") != null;
+}
+
+/// Puts this process in a job that ends its processes when the last handle to it closes, which is
+/// when this one ends, however it does.
+fn endChildrenWithThisProcess() !void {
+    const job = win32.CreateJobObjectW(null, null) orelse return error.NoJob;
+    var limits = std.mem.zeroes(win32.JOBOBJECT_EXTENDED_LIMIT_INFORMATION);
+    limits.BasicLimitInformation.LimitFlags = win32.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    const is_set = win32.SetInformationJobObject(
+        job,
+        .JobObjectExtendedLimitInformation,
+        &limits,
+        @sizeOf(win32.JOBOBJECT_EXTENDED_LIMIT_INFORMATION),
+    );
+    if (is_set == 0) return error.NoJobLimit;
+    if (win32.AssignProcessToJobObject(job, win32.GetCurrentProcess()) == 0) {
+        return error.NotInJob;
+    }
+}
+
+/// Writes the card's place to the `?win32.RECT` that `found` points to, if this window is one.
+fn noteCard(window: win32.HWND, found: win32.LPARAM) callconv(.winapi) win32.BOOL {
+    var name: [64:0]u16 = undefined;
+    const length = win32.GetClassNameW(window, &name, name.len);
+    if (length <= 0) return win32.TRUE;
+    const is_overlay = std.mem.eql(u16, name[0..@intCast(length)], window_class);
+    if (!is_overlay or win32.IsWindowVisible(window) == 0) return win32.TRUE;
+
+    var area: win32.RECT = undefined;
+    if (win32.GetWindowRect(window, &area) != 0) {
+        const card: *?win32.RECT = @ptrFromInt(@as(usize, @bitCast(found)));
+        card.* = area;
+    }
+    return win32.TRUE;
+}

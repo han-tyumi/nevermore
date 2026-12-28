@@ -1,0 +1,30 @@
+; What Wine, and everything it runs, is kept to: writes only in the run folder, no network, no
+; desktop or clipboard, nothing read from the home folder outside the trial's, and no programs but
+; the trial's own. TRIAL, RUN and HOME_FOLDER have to be real paths, with no links in them.
+(version 1)
+(allow default)
+
+(deny file-write*)
+(allow file-write*
+    (subpath (param "RUN"))
+    (literal "/dev/null")
+    (literal "/dev/zero")
+    (literal "/dev/tty")
+    (literal "/dev/dtracehelper"))
+
+(deny file-read-data (subpath (param "HOME_FOLDER")))
+(allow file-read-data (subpath (param "TRIAL")))
+
+(deny network*)
+(allow network*
+    (local unix-socket (subpath (param "RUN")))
+    (remote unix-socket (subpath (param "RUN"))))
+
+(deny mach-lookup
+    (global-name-prefix "com.apple.windowserver")
+    (global-name-prefix "com.apple.pasteboard"))
+
+; Wine opens links with macOS's `open`, which would reach the real desktop.
+(deny process-exec*)
+(allow process-exec* (subpath (param "TRIAL")))
+(deny lsopen)
