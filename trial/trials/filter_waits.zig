@@ -56,8 +56,8 @@ pub fn main(init: std.process.Init) !void {
     try trial.finish();
 }
 
-/// Puts rings in the filter, so that the next build shows whether it was taken: leaving them out
-/// changes the file, and so does refusing a build that should leave them out.
+/// Puts rings in the filter, so that the next build shows whether it was taken: taking one that
+/// leaves them out changes the file, and refusing one leaves the file as it was.
 fn putRingsBack(trial: *nevermore.Trial) !void {
     try trial.pickBuild(build(
         \\, "from_level": 45
