@@ -1,0 +1,136 @@
+//! Presses a key that hides the card when pressed twice, as strings of short presses. Two taps of
+//! three presses hide it, as does a string of five or six. Three or four don't, and a string that
+//! goes on counts as a hold.
+
+const std = @import("std");
+
+const nevermore = @import("nevermore");
+const press = nevermore.press;
+const win32 = @import("win32").everything;
+
+const press_milliseconds = 48;
+const release_milliseconds = 15;
+
+/// A gap this long between two presses of a string was sent too slowly to count as meant.
+const longest_gap_microseconds = 25_000;
+
+const tries_to_send = 5;
+const card_wait_milliseconds = 3000;
+const card_settle_milliseconds = 200;
+const after_keys_milliseconds = 1000;
+const before_retry_milliseconds = 700;
+
+const Expected = enum { hidden, up, up_while_held };
+
+const Case = struct {
+    what: []const u8,
+    presses: usize,
+    then: ?struct { after_milliseconds: u64, presses: usize } = null,
+    expected: Expected,
+};
+
+pub fn main(init: std.process.Init) !void {
+    var trial = try nevermore.Trial.start(init);
+    try trial.writeSettings(
+        \\{ "shortcuts": { "look": ["F9"], "copy_search": ["F13"], "mark_card": ["F14"],
+        \\  "hide": ["F14 twice"] } }
+        \\
+    );
+    try trial.startNevermore();
+    const cases = [_]Case{
+        .{ .what = "a string of 3 leaves the card", .presses = 3, .expected = .up },
+        .{ .what = "a string of 4 leaves the card", .presses = 4, .expected = .up },
+        .{
+            .what = "two strings of 3, 60 ms apart, hide it",
+            .presses = 3,
+            .then = .{ .after_milliseconds = 60, .presses = 3 },
+            .expected = .hidden,
+        },
+        .{ .what = "a string of 5 hides it", .presses = 5, .expected = .hidden },
+        .{ .what = "a string of 6 hides it", .presses = 6, .expected = .hidden },
+        .{
+            .what = "a string of 5 hides it, and a tap 100 ms later brings none back",
+            .presses = 5,
+            .then = .{ .after_milliseconds = 100, .presses = 1 },
+            .expected = .hidden,
+        },
+        .{
+            .what = "a string of 12 keeps it up while it lasts",
+            .presses = 12,
+            .expected = .up_while_held,
+        },
+    };
+    for (cases) |case| try tryKeys(&trial, case);
+    try trial.finish();
+}
+
+/// Brings up a card and sends the case's keys, again if they weren't sent as meant.
+fn tryKeys(trial: *nevermore.Trial, case: Case) !void {
+    for (0..tries_to_send) |_| {
+        press(&.{.F13});
+        if (trial.waitForCard(card_wait_milliseconds) == null) {
+            return trial.check(false, "F13 shows a card to hide", .{});
+        }
+        win32.Sleep(card_settle_milliseconds);
+
+        var longest_gap: u64 = 0;
+        sendString(case.presses, &longest_gap);
+        if (case.then) |then| {
+            wait(then.after_milliseconds);
+            sendString(then.presses, &longest_gap);
+        }
+        const is_up_at_end = trial.isCardUp();
+        if (longest_gap >= longest_gap_microseconds) {
+            try trial.say("      a gap took {d} us, sending again", .{longest_gap});
+            try trial.hideCard();
+            win32.Sleep(before_retry_milliseconds);
+            continue;
+        }
+
+        win32.Sleep(after_keys_milliseconds);
+        const is_up_later = trial.isCardUp();
+        try trial.check(
+            switch (case.expected) {
+                .hidden => !is_up_later,
+                .up => is_up_later,
+                .up_while_held => is_up_at_end,
+            },
+            try trial.arena.print("{s} (longest gap {d} us)", .{ case.what, longest_gap }),
+            .{},
+        );
+        try trial.hideCard();
+        return;
+    }
+    try trial.check(false, try trial.arena.print("{s}: the keys were sent as meant", .{
+        case.what,
+    }), .{});
+}
+
+/// Presses F14 `presses` times, and notes the longest time it was up between two of them.
+fn sendString(presses: usize, longest_gap: *u64) void {
+    for (0..presses) |index| {
+        nevermore.sendKey(.{ .key = .F14, .flags = .{} });
+        wait(press_milliseconds);
+        nevermore.sendKey(.{ .key = .F14, .flags = .{ .KEYUP = 1 } });
+        if (index + 1 == presses) return;
+
+        const released = now();
+        wait(release_milliseconds);
+        longest_gap.* = @max(longest_gap.*, now() - released);
+    }
+}
+
+/// Spins rather than sleeps, as `Sleep` can overshoot by more than a gap between presses.
+fn wait(milliseconds: u64) void {
+    const started = now();
+    while (now() - started < milliseconds * std.time.us_per_ms) std.atomic.spinLoopHint();
+}
+
+/// The time in microseconds.
+fn now() u64 {
+    var count: win32.LARGE_INTEGER = undefined;
+    var frequency: win32.LARGE_INTEGER = undefined;
+    _ = win32.QueryPerformanceCounter(&count);
+    _ = win32.QueryPerformanceFrequency(&frequency);
+    return @intCast(@divTrunc(count.QuadPart * std.time.us_per_s, frequency.QuadPart));
+}

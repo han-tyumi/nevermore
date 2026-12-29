@@ -104,10 +104,11 @@ only inside a Wine that has no display, and that can't reach the desktop or the 
 rest of your home folder, or write outside `.trial/run/`. The run refuses to start if it can't close
 Wine in like that.
 
-A trial is one Zig file in `trial/trials/`. It starts with no settings and nothing remembered, uses
-`trial/src/nevermore.zig` to start Nevermore, press keys and watch for cards, and ends with `finish`,
-without which it counts as failed. A program it needs, such as another editor, is pinned in `editors`
-in `trial/src/main.zig`. `mise run check` builds every trial and never runs one.
+A trial is one Zig file in `trial/trials/`. It starts with no settings, no build picked and nothing
+remembered, uses `trial/src/nevermore.zig` to start Nevermore, pick a build, press keys, read the
+clipboard and watch for cards, and ends with `finish`, without which it counts as failed. A program it
+needs, such as another editor, is pinned in `editors` in `trial/src/main.zig`. `mise run check` builds
+every trial and never runs one.
 
 What a trial can't show:
 
