@@ -9,10 +9,11 @@ const press = nevermore.press;
 
 pub fn main(init: std.process.Init) !void {
     var trial = try nevermore.Trial.start(init);
-    try trial.writeSettings(
+    const good_settings =
         \\{ "shortcuts": { "look": ["F9"], "copy_search": ["F13"] } }
         \\
-    );
+    ;
+    try trial.writeSettings(good_settings);
     try trial.startNevermore();
     inline for (.{
         .{
@@ -38,6 +39,11 @@ pub fn main(init: std.process.Init) !void {
         try trial.showsNothing(what ++ " is refused: the new key does nothing");
         press(&.{.F13});
         try trial.showsCard(what ++ " is refused: the key before it still works");
+
+        // A wrong one that was taken would otherwise fail the cases after it.
+        try trial.saveSettings(good_settings, .{
+            .what = what ++ ": saving the good settings again brings a card",
+        });
     }
     try trial.saveSettings(
         \\{ "shortcuts": { "copy_search": ["F16"], "paste_search": ["F15"] } }

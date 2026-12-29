@@ -51,7 +51,6 @@ pub fn main(init: std.process.Init) !void {
     try update(&trial, "from gear");
     try checkFilter(&trial, "\"Rings\"", .{ .is_there = false });
 
-    try putRingsBack(&trial);
     try tryWrongConditions(&trial);
     try trial.finish();
 }
@@ -67,7 +66,6 @@ fn putRingsBack(trial: *nevermore.Trial) !void {
 }
 
 fn tryWrongConditions(trial: *nevermore.Trial) !void {
-    const before = try trial.readGameFile("Trial.filter");
     inline for (.{
         .{
             "a skill the build doesn't name",
@@ -87,6 +85,8 @@ fn tryWrongConditions(trial: *nevermore.Trial) !void {
         },
     }) |wrong| {
         const what, const condition = wrong;
+        try putRingsBack(trial);
+        const before = try trial.readGameFile("Trial.filter");
         try trial.pickBuild(build(condition));
         try update(trial, what);
         const after = try trial.readGameFile("Trial.filter");

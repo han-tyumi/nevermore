@@ -25,6 +25,9 @@ pub fn main(init: std.process.Init) !void {
         try trial.showsNothing(wrong ++ " is refused: its key does nothing");
         press(&.{.F15});
         try trial.showsCard(wrong ++ " is refused: the key before it still works");
+
+        // A wrong one that was taken would otherwise fail the cases after it.
+        try save(&trial, "1000", .{ .key = "F15" });
     }
     try trial.finish();
 }

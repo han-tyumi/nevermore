@@ -17,6 +17,9 @@ const release_milliseconds = 15;
 /// A gap this long between two presses of a string was sent too slowly to count as meant.
 const longest_gap_microseconds = 25_000;
 
+/// A press this long was held up, and is too near the 100 ms at which it's no longer a short one.
+const longest_press_microseconds = 80_000;
+
 const tries_to_send = 5;
 const card_wait_milliseconds = 3000;
 const card_settle_milliseconds = 200;
@@ -24,6 +27,9 @@ const after_keys_milliseconds = 1000;
 const before_retry_milliseconds = 700;
 
 const Expected = enum { hidden, up, up_while_held };
+
+/// The longest a key was down, and the longest it was up between two presses, in microseconds.
+const Longest = struct { press: u64 = 0, gap: u64 = 0 };
 
 const Case = struct {
     what: []const u8,
@@ -82,15 +88,20 @@ fn tryKeys(trial: *nevermore.Trial, case: Case) !void {
         }
         win32.Sleep(card_settle_milliseconds);
 
-        var longest_gap: u64 = 0;
-        sendString(case.presses, &longest_gap);
+        var longest: Longest = .{};
+        sendString(case.presses, &longest);
         if (case.then) |then| {
             wait(then.after_milliseconds);
-            sendString(then.presses, &longest_gap);
+            sendString(then.presses, &longest);
         }
         const is_up_at_end = trial.isCardUp();
-        if (longest_gap >= longest_gap_microseconds) {
-            try trial.say("      a gap took {d} us, sending again", .{longest_gap});
+        const was_held_up = longest.press >= longest_press_microseconds or
+            longest.gap >= longest_gap_microseconds;
+        if (was_held_up) {
+            try trial.say("      a press took {d} us and a gap {d} us, sending again", .{
+                longest.press,
+                longest.gap,
+            });
             try trial.hideCard();
             win32.Sleep(before_retry_milliseconds);
             continue;
@@ -104,7 +115,11 @@ fn tryKeys(trial: *nevermore.Trial, case: Case) !void {
                 .up => is_up_later,
                 .up_while_held => is_up_at_end and !is_up_later,
             },
-            try trial.arena.print("{s} (longest gap {d} us)", .{ case.what, longest_gap }),
+            try trial.arena.print("{s} (longest press {d} us, gap {d} us)", .{
+                case.what,
+                longest.press,
+                longest.gap,
+            }),
             .{},
         );
         try trial.hideCard();
@@ -115,17 +130,19 @@ fn tryKeys(trial: *nevermore.Trial, case: Case) !void {
     }), .{});
 }
 
-/// Presses F14 `presses` times, and notes the longest time it was up between two of them.
-fn sendString(presses: usize, longest_gap: *u64) void {
+/// Presses F14 `presses` times, and notes how long its presses and the gaps between them took.
+fn sendString(presses: usize, longest: *Longest) void {
     for (0..presses) |index| {
+        const pressed = now();
         nevermore.sendKey(.{ .key = .F14, .flags = .{} });
         wait(press_milliseconds);
         nevermore.sendKey(.{ .key = .F14, .flags = .{ .KEYUP = 1 } });
+        longest.press = @max(longest.press, now() - pressed);
         if (index + 1 == presses) return;
 
         const released = now();
         wait(release_milliseconds);
-        longest_gap.* = @max(longest_gap.*, now() - released);
+        longest.gap = @max(longest.gap, now() - released);
     }
 }
 
