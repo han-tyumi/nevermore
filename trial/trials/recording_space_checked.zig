@@ -6,8 +6,6 @@ const std = @import("std");
 const nevermore = @import("nevermore");
 const press = nevermore.press;
 
-const save_card_wait_milliseconds = 4000;
-
 pub fn main(init: std.process.Init) !void {
     var trial = try nevermore.Trial.start(init);
     try trial.writeSettings(
@@ -36,12 +34,7 @@ fn save(
     comptime space: []const u8,
     comptime options: struct { key: []const u8 },
 ) !void {
-    try trial.writeSettings("{ \"recording_space_gb\": " ++ space ++
+    try trial.saveSettings("{ \"recording_space_gb\": " ++ space ++
         ", \"shortcuts\": { \"look\": [\"F9\"], \"copy_search\": [\"" ++ options.key ++
-        "\"] } }\n");
-    const after = trial.waitForCard(save_card_wait_milliseconds);
-    try trial.check(after != null, "saving " ++ space ++ " brings a card", .{
-        .milliseconds = after,
-    });
-    try trial.hideCard();
+        "\"] } }\n", .{ .what = "saving " ++ space ++ " brings a card" });
 }

@@ -44,14 +44,26 @@ pub fn main(init: std.process.Init) !void {
     try checkFilter(&trial, "\"Rings\"", .{ .is_there = false });
     try checkFilter(&trial, "\"Belts\"", .{ .is_there = true });
 
+    try putRingsBack(&trial);
     try trial.pickBuild(build(
         \\, "from_gear": "Wands"
     ));
     try update(&trial, "from gear");
     try checkFilter(&trial, "\"Rings\"", .{ .is_there = false });
 
+    try putRingsBack(&trial);
     try tryWrongConditions(&trial);
     try trial.finish();
+}
+
+/// Puts rings in the filter, so that the next build shows whether it was taken: leaving them out
+/// changes the file, and so does refusing a build that should leave them out.
+fn putRingsBack(trial: *nevermore.Trial) !void {
+    try trial.pickBuild(build(
+        \\, "from_level": 45
+    ));
+    try update(trial, "from level 45 again");
+    try checkFilter(trial, "\"Rings\"", .{ .is_there = true });
 }
 
 fn tryWrongConditions(trial: *nevermore.Trial) !void {

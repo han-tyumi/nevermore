@@ -17,6 +17,7 @@ const longest_run_milliseconds = 15000;
 
 const shortcut_setup_milliseconds = 1000;
 const longest_card_wait_milliseconds = 3000;
+const longest_save_card_wait_milliseconds = 4000;
 
 /// How long no card has to come for, to count as none coming.
 const shortest_quiet_milliseconds = 900;
@@ -163,6 +164,18 @@ pub const Trial = struct {
             .sub_path = trial.settings_path,
             .data = json,
         });
+    }
+
+    /// Saves the settings while Nevermore runs, checks that a card comes, and hides it.
+    pub fn saveSettings(
+        trial: *Trial,
+        json: []const u8,
+        options: struct { what: []const u8 },
+    ) !void {
+        try trial.writeSettings(json);
+        const after = trial.waitForCard(longest_save_card_wait_milliseconds);
+        try trial.check(after != null, options.what, .{ .milliseconds = after });
+        try trial.hideCard();
     }
 
     pub fn readSettings(trial: *Trial) ![]const u8 {

@@ -1,6 +1,9 @@
 //! Presses a key that hides the card when pressed twice, as strings of short presses. Two taps of
 //! three presses hide it, as does a string of five or six. Three or four don't, and a string that
 //! goes on counts as a hold.
+//!
+//! For the last, two presses of the key bring a card instead of hiding it, as only then does a hold
+//! leave something else behind than a double press or an ignored key.
 
 const std = @import("std");
 
@@ -54,13 +57,19 @@ pub fn main(init: std.process.Init) !void {
             .then = .{ .after_milliseconds = 100, .presses = 1 },
             .expected = .hidden,
         },
-        .{
-            .what = "a string of 12 keeps it up while it lasts",
-            .presses = 12,
-            .expected = .up_while_held,
-        },
     };
     for (cases) |case| try tryKeys(&trial, case);
+
+    try trial.saveSettings(
+        \\{ "shortcuts": { "look": ["F9"], "copy_search": ["F13", "F14 twice"],
+        \\  "mark_card": ["F14"] } }
+        \\
+    , .{ .what = "two presses now bring a card: saving that brings one" });
+    try tryKeys(&trial, .{
+        .what = "a string of 12 is a hold: the card is up while it lasts, and gone after",
+        .presses = 12,
+        .expected = .up_while_held,
+    });
     try trial.finish();
 }
 
@@ -93,7 +102,7 @@ fn tryKeys(trial: *nevermore.Trial, case: Case) !void {
             switch (case.expected) {
                 .hidden => !is_up_later,
                 .up => is_up_later,
-                .up_while_held => is_up_at_end,
+                .up_while_held => is_up_at_end and !is_up_later,
             },
             try trial.arena.print("{s} (longest gap {d} us)", .{ case.what, longest_gap }),
             .{},
