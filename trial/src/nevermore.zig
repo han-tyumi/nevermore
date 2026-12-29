@@ -17,6 +17,7 @@ const longest_run_milliseconds = 15000;
 
 const shortcut_setup_milliseconds = 1000;
 const longest_card_wait_milliseconds = 3000;
+const longest_save_card_wait_milliseconds = 4000;
 
 /// How long no card has to come for, to count as none coming.
 const shortest_quiet_milliseconds = 900;
@@ -28,12 +29,17 @@ const key_hold_milliseconds = 60;
 const key_settle_milliseconds = 60;
 const editor_settle_milliseconds = 200;
 const typing_gap_milliseconds = 4;
+const clipboard_tries = 20;
+const longest_file_bytes = 64 * 1024;
 
 pub const Trial = struct {
     io: std.Io,
     arena: std.mem.Allocator,
     output: *std.Io.Writer,
     settings_path: []const u8,
+
+    /// Where the game keeps its settings and item filters.
+    game_folder: []const u8,
 
     /// The card that was up at the last look, if one was.
     card: ?win32.RECT = null,
@@ -55,6 +61,14 @@ pub const Trial = struct {
         try std.Io.Dir.cwd().deleteTree(init.io, folder);
         try std.Io.Dir.cwd().createDirPath(init.io, folder);
 
+        const user = init.environ_map.get("USERPROFILE") orelse return error.NoUserFolder;
+        const game_folder = try std.Io.Dir.path.join(
+            arena,
+            &.{ user, "Documents", "My Games", "Path of Exile 2" },
+        );
+        try std.Io.Dir.cwd().deleteTree(init.io, game_folder);
+        try std.Io.Dir.cwd().createDirPath(init.io, game_folder);
+
         const writer = try arena.create(std.Io.File.Writer);
         writer.* = std.Io.File.stdout().writerStreaming(init.io, try arena.alloc(u8, 1024));
         return .{
@@ -62,6 +76,7 @@ pub const Trial = struct {
             .arena = arena,
             .output = &writer.interface,
             .settings_path = try std.Io.Dir.path.join(arena, &.{ folder, "settings.json" }),
+            .game_folder = game_folder,
         };
     }
 
@@ -117,6 +132,11 @@ pub const Trial = struct {
         try trial.check(trial.waitForCard(shortest_quiet_milliseconds) == null, what, .{});
     }
 
+    pub fn isCardUp(trial: *Trial) bool {
+        trial.lookForCard();
+        return trial.card != null;
+    }
+
     /// How long until a card was up, or null if none came in `longest_milliseconds`.
     pub fn waitForCard(trial: *Trial, longest_milliseconds: u64) ?u64 {
         const started = win32.GetTickCount64();
@@ -146,13 +166,73 @@ pub const Trial = struct {
         });
     }
 
+    /// Saves the settings while Nevermore runs, checks that a card comes, and hides it.
+    pub fn saveSettings(
+        trial: *Trial,
+        json: []const u8,
+        options: struct { what: []const u8 },
+    ) !void {
+        try trial.writeSettings(json);
+        const after = trial.waitForCard(longest_save_card_wait_milliseconds);
+        try trial.check(after != null, options.what, .{ .milliseconds = after });
+        try trial.hideCard();
+    }
+
     pub fn readSettings(trial: *Trial) ![]const u8 {
         return std.Io.Dir.cwd().readFileAlloc(
             trial.io,
             trial.settings_path,
             trial.arena,
-            .limited(64 * 1024),
+            .limited(longest_file_bytes),
         );
+    }
+
+    /// Writes a build with this text, and picks it and the filter `Trial.filter` in the game's own
+    /// settings.
+    pub fn pickBuild(trial: *Trial, build: []const u8) !void {
+        const path = try trial.gameFile("Trial.build");
+        try trial.writeGameFile("Trial.build", build);
+        const with_slashes = try trial.arena.dupe(u8, path);
+        std.mem.replaceScalar(u8, with_slashes, '\\', '/');
+        try trial.writeGameFile("poe2_production_Config.ini", try trial.arena.print(
+            "[UI]\r\nactive_builds=[{{\"path\":\"file:{s}\"}}]\r\nitem_filter=Trial.filter\r\n",
+            .{with_slashes},
+        ));
+    }
+
+    pub fn writeGameFile(trial: *Trial, name: []const u8, text: []const u8) !void {
+        try std.Io.Dir.cwd().writeFile(trial.io, .{
+            .sub_path = try trial.gameFile(name),
+            .data = text,
+        });
+    }
+
+    pub fn readGameFile(trial: *Trial, name: []const u8) ![]const u8 {
+        return std.Io.Dir.cwd().readFileAlloc(
+            trial.io,
+            try trial.gameFile(name),
+            trial.arena,
+            .limited(longest_file_bytes),
+        );
+    }
+
+    fn gameFile(trial: *Trial, name: []const u8) ![]const u8 {
+        return std.Io.Dir.path.join(trial.arena, &.{ trial.game_folder, name });
+    }
+
+    /// The text on Wine's clipboard, which the sandbox keeps apart from the desktop's.
+    pub fn readClipboard(trial: *Trial) ![]const u8 {
+        for (0..clipboard_tries) |_| {
+            if (win32.OpenClipboard(null) != 0) break;
+            win32.Sleep(poll_milliseconds);
+        } else return error.ClipboardBusy;
+        defer _ = win32.CloseClipboard();
+        const data = win32.GetClipboardData(@backingInt(win32.CF_UNICODETEXT)) orelse return "";
+        const memory: isize = @bitCast(@intFromPtr(data));
+        const locked = win32.GlobalLock(memory) orelse return error.NoText;
+        defer _ = win32.GlobalUnlock(memory);
+        const text: [*:0]const u16 = @ptrCast(@alignCast(locked));
+        return std.unicode.utf16LeToUtf8Alloc(trial.arena, std.mem.span(text));
     }
 
     /// Starts a program, which is ended with the trial.
@@ -221,7 +301,7 @@ pub fn replaceText(window: win32.HWND, text: []const u8) !void {
     win32.Sleep(editor_settle_milliseconds);
 }
 
-fn sendKey(options: struct {
+pub fn sendKey(options: struct {
     key: ?win32.VIRTUAL_KEY = null,
     character: u16 = 0,
     flags: win32.KEYBD_EVENT_FLAGS,
