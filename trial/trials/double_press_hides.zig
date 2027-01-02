@@ -158,5 +158,5 @@ fn now() u64 {
     var frequency: win32.LARGE_INTEGER = undefined;
     _ = win32.QueryPerformanceCounter(&count);
     _ = win32.QueryPerformanceFrequency(&frequency);
-    return @intCast(@divTrunc(count.QuadPart * std.time.us_per_s, frequency.QuadPart));
+    return nevermore.clock.toMicroseconds(count.QuadPart, frequency.QuadPart);
 }
