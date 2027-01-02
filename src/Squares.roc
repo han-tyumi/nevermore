@@ -194,15 +194,15 @@ Squares :: [].{
 		|color, index| if (index // (cells - 4) < 2 and index % (cells - 4) < 2) unseen else color,
 	)
 
-	## Leaves out what's dark in and beside tooltips. One can go further than where it seems to end,
-	## and is dark there.
-	without_dark_beside :
+	## Leaves out every cell that a tooltip could be over, and those beside them. One can go further
+	## than where it seems to end, where it dims or darkens what's under it.
+	without_covered_or_beside :
 		Picture,
 		{
 			areas : List(Overlay.ScreenArea),
 			panel_side : Try(U32, [UnknownShape]),
 		} -> Picture
-	without_dark_beside = |squares, { areas, panel_side }| {
+	without_covered_or_beside = |squares, { areas, panel_side }| {
 		widened = areas.map(
 			|box| {
 				..box,
@@ -210,8 +210,7 @@ Squares :: [].{
 				right: box.right + furthest_past_end,
 			},
 		)
-		without_beside = Squares.without_covered(squares, { areas: widened, panel_side })
-		squares.map2(without_beside, |color, seen| if (is_dark(color)) seen else color)
+		Squares.without_covered(squares, { areas: widened, panel_side })
 	}
 
 	## Leaves out every cell that a tooltip could be over.
@@ -271,27 +270,27 @@ Squares :: [].{
 	}
 
 	## Whether something else, or nothing, can be seen where an item was. Something else only counts
-	## where no tooltip could be. What's in the open is what's left of that without the dark beside
-	## tooltips.
+	## where no tooltip could be. Right beside one, where it could still go on, only what's much
+	## brighter than the item was counts.
 	has_left :
 		Place,
 		{
 			picture : Picture,
 			squares : Picture,
 			uncovered : Picture,
-			in_the_open : Picture,
+			clear_of_tooltips : Picture,
 		} -> Bool
-	has_left = |place, { picture, squares, uncovered, in_the_open }| {
+	has_left = |place, { picture, squares, uncovered, clear_of_tooltips }| {
 		under = Squares.all_squares.keep_if(|square| Squares.overlap(square, place))
+		is_something_else = || {
+			before = Squares.without_blue(picture)
+			clear = Squares.without_blue(Squares.picture_of(clear_of_tooltips, place))
+			shown = Squares.without_blue(Squares.picture_of(uncovered, place))
+			!agree(clear, before, { tolerance: 6 }) or is_anywhere_brighter(shown, before)
+		}
 		under.any(
 			|square| is_empty(squares, square),
-		) or (
-			under.all(|square| Squares.is_filled(uncovered, square)) and !agree(
-				Squares.without_blue(Squares.picture_of(in_the_open, place)),
-				Squares.without_blue(picture),
-				{ tolerance: 6 },
-			)
-		)
+		) or (under.all(|square| Squares.is_filled(uncovered, square)) and is_something_else())
 	}
 
 	## Every square of the bag, one by one.
@@ -539,6 +538,24 @@ agree = |one, other, { tolerance }| {
 	one.map2(other, is_close).all(|agrees| agrees)
 }
 
+## Whether the first picture is much brighter than the second anywhere both were seen.
+is_anywhere_brighter : Squares.Picture, Squares.Picture -> Bool
+is_anywhere_brighter = |shown, before| {
+	is_brighter = |now, old| {
+		first = Color.channels(now)
+		second = Color.channels(old)
+		is_seen = now != unseen and old != unseen
+		most_red = second.red + most_tooltip_light
+		most_green = second.green + most_tooltip_light
+		is_seen and (first.red > most_red or first.green > most_green)
+	}
+	shown.map2(before, is_brighter).any(|is_so| is_so)
+}
+
+## How much of its own light a tooltip can add to what's under it, near its corners.
+most_tooltip_light : U32
+most_tooltip_light = 32
+
 ## Takes the place of a colour that was covered.
 unseen : U32
 unseen = 0xffffffff
@@ -708,28 +725,42 @@ expect {
 	!Squares.has_empty_socket(bag_with_middle(sword, Squares.empty_socket), { ..sword, rows: 2 })
 }
 
-# A tooltip can go further past its sides than it seems to, where it's as dark as nothing would be.
-# What's bright there isn't left out, and neither is anything further away, or above or below it.
+# A tooltip can go further past its sides than it seems to, so the cells beside it are left out, and
+# nothing further away, or above or below it.
 expect {
-	unseen_across = |color, row| {
-		bag = List.repeat(color, Squares.bag_columns * Squares.cells * Squares.bag_rows * 8)
+	unseen_across = |row| {
+		bag = List.repeat(0xc8c8c8, Squares.bag_columns * Squares.cells * Squares.bag_rows * 8)
 		over = { left: 3550, top: 2116, right: 3710, bottom: 2276 }
-		seen = Squares.without_dark_beside(bag, { areas: [over], panel_side: Ok(5120) })
+		seen = Squares.without_covered_or_beside(bag, { areas: [over], panel_side: Ok(5120) })
 		cells_across = seen.sublist({ start: row * 96, len: 96 })
 		{
 			before: cells_across.find_first_index(|cell| cell == unseen) ?? 0,
 			unseen: cells_across.count_if(|cell| cell == unseen),
 		}
 	}
-	[
-		unseen_across(0x090909, 8),
-		unseen_across(0xc8c8c8, 8),
-		unseen_across(0x090909, 7),
-		unseen_across(0x090909, 16),
-	] == [
+	[unseen_across(8), unseen_across(7), unseen_across(16)] == [
 		{ before: 16, unseen: 24 },
-		{ before: 0, unseen: 0 },
 		{ before: 0, unseen: 0 },
 		{ before: 0, unseen: 0 },
 	]
 }
+
+## Whether an item has left the first square, with everything there this colour now.
+has_left_for : U32, { is_beside_tooltip : Bool } -> Bool
+has_left_for = |color, { is_beside_tooltip }| {
+	place = { column: 0, row: 0, columns: 1, rows: 1 }
+	bag_of = |shade| List.repeat(shade, Squares.bag_columns * Squares.cells * Squares.bag_rows * 8)
+	picture = Squares.picture_of(bag_of(0x3a322b), place)
+	squares = bag_of(color)
+	clear_of_tooltips = if (is_beside_tooltip) bag_of(unseen) else squares
+	Squares.has_left(place, { picture, squares, uncovered: squares, clear_of_tooltips })
+}
+
+# Beside a tooltip, only what's much brighter than the item was, in red or in green, is something
+# else. The item dimmed by the tooltip isn't.
+expect [0x5b322b, 0x3a532b, 0x5a522b, 0x302924].map(
+	|color| has_left_for(color, { is_beside_tooltip: True }),
+) == [True, True, False, False]
+
+# Away from any tooltip, the same dimmed colour is something else.
+expect has_left_for(0x302924, { is_beside_tooltip: False })

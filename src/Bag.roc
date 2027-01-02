@@ -83,7 +83,7 @@ Bag :: [].{
 		carried_over = unsure.keep_if(is_in_sight).map(|entry| { ..entry, is_carried_over: True })
 		known = before.checked.keep_if(is_sure).concat(carried_over)
 		uncovered = Squares.without_covered(squares, covered)
-		in_the_open = Squares.without_dark_beside(uncovered, covered)
+		clear_of_tooltips = Squares.without_covered_or_beside(squares, covered)
 
 		now_read = match (read, Squares.pointed_at(seen)) {
 			(Ok(item), Ok(place)) => {
@@ -100,7 +100,7 @@ Bag :: [].{
 			now_read.any(|new| Squares.overlap(old.place, new.place) and is_other(new))
 		}
 		has_left = |{ place, picture, .. }|
-			Squares.has_left(place, { picture, squares, uncovered, in_the_open })
+			Squares.has_left(place, { picture, squares, uncovered, clear_of_tooltips })
 		gone = known.keep_if(|old| is_replaced(old) or (!old.item.is_for_quest() and has_left(old)))
 		is_gone = |old| gone.any(|other| other.place == old.place)
 		is_read_again = |old| now_read.any(|new| new.place == old.place)
@@ -360,9 +360,9 @@ drawn_over = |{ color, is_under }| {
 }
 
 # A tooltip over part of an item can be as dark as an empty square, or have a bright edge. Only
-# what's beside it tells whether something else is there, but not what's dark there or a bright edge
-# in the dark, because the tooltip can go on for a bit. An empty square is one wherever it is.
-# An item that hasn't left doesn't need checking.
+# what's beside it tells whether something else is there. The tooltip can go on for a bit, so what's
+# dimmed or dark there doesn't, and neither does a bright edge in the dark. An empty square is one
+# wherever it is. An item that hasn't left doesn't need checking.
 expect {
 	over_left_square = |{ across, down }| across < 8 and down >= 24 and down < 32
 	over_top = |{ across, down }| across < 16 and down >= 24 and down < 26
@@ -389,11 +389,14 @@ expect {
 	with_edge = |color, index| if (is_edge(index)) 0xc8c8c8 else color
 	all_dark = drawn_over({ color: 0x050001, is_under: over_belt })
 	edge_past_end = { ..all_dark, squares: all_dark.squares.map_with_index(with_edge) }
+	dim = |color, index| if (is_edge(index)) dimmed(color) else color
+	dimmed_past_end = { ..full_bag, squares: full_bag.squares.map_with_index(dim) }
 	[
 		look(dark, cells_at({ right: 8, bottom: 32 })),
 		look(bright, cells_at({ right: 16, bottom: 26 })),
 		look(dark_past_end, cells_at({ right: 8, bottom: 32 })),
 		look(edge_past_end, cells_at({ right: 8, bottom: 32 })),
+		look(dimmed_past_end, cells_at({ right: 8, bottom: 32 })),
 		look(replaced, cells_at({ right: 8, bottom: 32 })),
 		look(empty, cells_at({ right: 16, bottom: 32 })),
 		look(bright, no_tooltips),
@@ -403,11 +406,19 @@ expect {
 		(1, 1, False),
 		(1, 1, False),
 		(1, 1, False),
+		(1, 1, False),
 		(0, 0, True),
 		(0, 0, True),
 		(0, 0, True),
 		(1, 1, False),
 	]
+}
+
+## A colour as it shows through the last column of a tooltip.
+dimmed : U32 -> U32
+dimmed = |color| {
+	{ red, green, blue } = Color.channels(color)
+	(red * 83 // 100) * 0x10000 + (green * 83 // 100) * 0x100 + blue * 83 // 100
 }
 
 ## The belt as it was checked while the glow of an orb that was just used was on it.
