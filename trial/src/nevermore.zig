@@ -7,6 +7,8 @@ const wide = std.unicode.utf8ToUtf16LeStringLiteral;
 
 const win32 = @import("win32").everything;
 
+pub const clock = @import("clock.zig");
+
 /// The class of the card's window, and of the window Nevermore takes messages with.
 const window_class = wide("RocOverlay");
 
