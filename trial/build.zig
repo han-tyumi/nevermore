@@ -67,14 +67,11 @@ pub fn build(builder: *std.Build) !void {
 
     const test_step = builder.step("test", "Build everything and run the tests, trying nothing");
     test_step.dependOn(install);
-    for ([_][]const u8{ "src/clock.zig", "src/tally.zig" }) |path| {
-        const tested = builder.createModule(.{
-            .root_source_file = builder.path(path),
-            .target = builder.graph.host,
-        });
-        const run = builder.addRunArtifact(builder.addTest(.{ .root_module = tested }));
-        test_step.dependOn(&run.step);
-    }
+    const tests = builder.createModule(.{
+        .root_source_file = builder.path("src/tests.zig"),
+        .target = builder.graph.host,
+    });
+    test_step.dependOn(&builder.addRunArtifact(builder.addTest(.{ .root_module = tests })).step);
 }
 
 /// The name of each trial, in order: every Zig file in `trials/`.
