@@ -359,6 +359,13 @@ drawn_over = |{ color, is_under }| {
 	),
 }
 
+## A colour as it shows through the last column of a tooltip.
+dimmed : U32 -> U32
+dimmed = |color| {
+	{ red, green, blue } = Color.channels(color)
+	(red * 83 // 100) * 0x10000 + (green * 83 // 100) * 0x100 + blue * 83 // 100
+}
+
 # A tooltip over part of an item can be as dark as an empty square, or have a bright edge. Only
 # what's beside it tells whether something else is there. The tooltip can go on for a bit, so what's
 # dimmed or dark there doesn't, and neither does a bright edge in the dark. An empty square is one
@@ -412,13 +419,6 @@ expect {
 		(0, 0, True),
 		(1, 1, False),
 	]
-}
-
-## A colour as it shows through the last column of a tooltip.
-dimmed : U32 -> U32
-dimmed = |color| {
-	{ red, green, blue } = Color.channels(color)
-	(red * 83 // 100) * 0x10000 + (green * 83 // 100) * 0x100 + blue * 83 // 100
 }
 
 ## The belt as it was checked while the glow of an orb that was just used was on it.
